@@ -2,9 +2,9 @@
  * Build the DEMO dataset from scratch — fictional people, fictional teams.
  *
  * DEMO ONLY, and it refuses to run otherwise. There is no override flag, on
- * purpose: this script wipes the container it points at.
+ * purpose: this script wipes the table it points at.
  *
- * Why it exists: the demo container had become a byte-for-byte copy of
+ * Why it exists: the demo dataset had become a byte-for-byte copy of
  * production — 45 real colleagues, their real check-ins, their real tasks —
  * because someone ran a clone-real-into-demo script that purged the fictional
  * seed on its way in. A "demo" holding real people's data is worse than no demo
@@ -19,7 +19,7 @@
  * never be mistakable for the real team.
  *
  * Run (from app/):
- *   pnpm seed:demo          — wipe the demo container and rebuild it
+ *   pnpm seed:demo          — wipe the demo table and rebuild it
  */
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../app.module.js';
@@ -27,7 +27,7 @@ import { UsersService } from '../modules/users/users.service.js';
 import { UsersRepository } from '../modules/users/users.repository.js';
 import { TeamsService } from '../modules/teams/teams.service.js';
 import { TwinRepository } from '../modules/twin/twin.repository.js';
-import { CosmosService } from '../modules/cosmos/cosmos.service.js';
+import { PostgresService } from '../modules/postgres/postgres.service.js';
 import { AppConfigService } from '../modules/config/config.service.js';
 import type { User } from '../modules/users/users.types.js';
 
@@ -145,39 +145,30 @@ async function main(): Promise<void> {
   const usersRepo = app.get(UsersRepository);
   const teams = app.get(TeamsService);
   const twin = app.get(TwinRepository);
-  const cosmos = app.get(CosmosService);
+  const postgres = app.get(PostgresService);
 
   // The guard that makes wiping safe. Demo or nothing.
   if (!config.isDemo) {
     console.error(
-      `Refusing to run: seed:demo WIPES the container it points at, and DATA_MODE is ` +
-        `"${config.dataMode}" → "${config.cosmosDb.dataContainerName}".\n` +
+      `Refusing to run: seed:demo WIPES the table it points at, and DATA_MODE is ` +
+        `"${config.dataMode}" → "${config.dataTable}".\n` +
         `  There is no override. Run:  pnpm seed:demo`,
     );
     await app.close();
     process.exit(1);
   }
 
-  const container = config.cosmosDb.dataContainerName;
-  console.log(`Rebuilding DEMO dataset in "${container}"\n`);
+  // `table()` is the demo-swapped name and is identifier-guarded, so the
+  // interpolation below is provably injection-free (see assertIdent).
+  const table = postgres.table();
+  console.log(`Rebuilding DEMO dataset in "${table}"\n`);
 
-  // 1. Wipe. The demo container currently holds a copy of real production data;
-  //    that is the thing being removed.
-  const cont = cosmos.dataContainer();
-  const { resources: existing } = await cont.items
-    .query<{ id: string; pk?: string; type?: string }>('SELECT c.id, c.pk, c.type FROM c')
-    .fetchAll();
-  let purged = 0;
-  for (const doc of existing) {
-    try {
-      await cont.item(doc.id, doc.pk ?? doc.id).delete();
-      purged++;
-    } catch {
-      // Partition key layout varies by doc type; a miss here just means the doc
-      // is already gone or keyed differently — the reseed below is idempotent.
-    }
-  }
-  console.log(`  purged ${purged}/${existing.length} existing documents\n`);
+  // 1. Wipe. The demo table currently holds a copy of real production data;
+  //    that is the thing being removed. One statement, unlike the per-document
+  //    delete loop this replaced: there is no partition key to guess, and the
+  //    whole purge either lands or rolls back.
+  const purged = await postgres.query(`DELETE FROM ${table}`);
+  console.log(`  purged ${purged.rowCount ?? 0} existing documents\n`);
 
   // 2. The people.
   //
@@ -247,7 +238,7 @@ async function main(): Promise<void> {
   }
   console.log(`  ${checkins} check-ins for ${day} (${BLOCKED.size} need a belay)`);
 
-  console.log(`\nDone. "${container}" now holds fictional people only.`);
+  console.log(`\nDone. "${table}" now holds fictional people only.`);
   await app.close();
   process.exit(0);
 }

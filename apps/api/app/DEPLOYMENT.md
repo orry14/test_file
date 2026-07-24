@@ -357,8 +357,8 @@ create tasks — and lose all of it on the next deploy or restart. This is the
 most dangerous failure in this runbook precisely because nothing looks broken.
 
 Backend selection is: `DB_DRIVER` → the `dbDriver` config field → auto-select
-(Postgres if a URL is present, else Cosmos, else memory). Landing on `memory`
-means the API never saw a connection string.
+(Postgres if a URL is present, else memory). Landing on `memory` means the API
+never saw a connection string.
 
 Check, in order:
 

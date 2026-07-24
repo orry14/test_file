@@ -1,0 +1,281 @@
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import type { AppConfigService } from '../config/config.service.js';
+import type { MailService } from '../mail/mail.service.js';
+import { MembershipsRepository } from '../orgs/memberships.repository.js';
+import { OrgsRepository } from '../orgs/orgs.repository.js';
+import type { Org, OrgMembership, OrgRole } from '../orgs/orgs.types.js';
+import type { UsersService } from '../users/users.service.js';
+import type { User } from '../users/users.types.js';
+import type { JwtPayload } from '../../common/types/auth.types.js';
+import { AuthService } from './auth.service.js';
+import { OtpStore } from './otp.store.js';
+import { TokenService } from './token.service.js';
+
+const SECRET = 'test-secret-at-least-sixteen-chars-long';
+const EMAIL = 'jane@acme.com';
+const USER_ID = 'user-jane';
+const ORG_A = 'org-acme';
+const ORG_B = 'org-globex';
+
+function config(auth: Partial<AppConfigService['auth']> = {}): AppConfigService {
+  return {
+    auth: {
+      otpLength: 6,
+      otpTtlSeconds: 600,
+      allowedEmailDomains: ['acme.com'],
+      openSignup: false,
+      ...auth,
+    },
+  } as unknown as AppConfigService;
+}
+
+function user(over: Partial<User> = {}): User {
+  return {
+    id: USER_ID,
+    email: EMAIL,
+    role: 'member',
+    status: 'active',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    ...over,
+  };
+}
+
+function org(id: string, slug: string, name: string): Org {
+  return {
+    id,
+    slug,
+    name,
+    autoJoinDomains: [],
+    timezone: 'UTC',
+    plan: 'free',
+    seatLimit: 50,
+    createdBy: USER_ID,
+    createdAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
+function membership(orgId: string, over: Partial<OrgMembership> = {}): OrgMembership {
+  return {
+    id: `${orgId}:${USER_ID}`,
+    orgId,
+    userId: USER_ID,
+    email: EMAIL,
+    role: 'member',
+    status: 'active',
+    joinedAt: '2026-01-01T00:00:00.000Z',
+    tokenVersion: 1,
+    ...over,
+  };
+}
+
+interface Harness {
+  service: AuthService;
+  otps: OtpStore;
+  memberships: MembershipsRepository;
+  orgs: OrgsRepository;
+  jwt: JwtService;
+  /** The OTP the mail transport was handed, or null when nothing was sent. */
+  sentOtp: () => string | null;
+}
+
+function build(opts: { cfg?: AppConfigService; mailFails?: string } = {}): Harness {
+  const otps = new OtpStore();
+  const memberships = new MembershipsRepository();
+  const orgs = new OrgsRepository();
+  const jwt = new JwtService({ secret: SECRET, signOptions: { expiresIn: '1h' } });
+
+  let sent: string | null = null;
+  const mail = {
+    sendOtp: jest.fn(async (m: { otp: string }) => {
+      if (opts.mailFails) throw new Error(opts.mailFails);
+      sent = m.otp;
+    }),
+  } as unknown as MailService;
+
+  const users = {
+    ensureUser: jest.fn(async () => user({ status: 'pending' })),
+    findByEmail: jest.fn(async () => user()),
+    markActive: jest.fn(async () => user()),
+  } as unknown as UsersService;
+
+  const service = new AuthService(
+    opts.cfg ?? config(),
+    users,
+    mail,
+    otps,
+    new TokenService(jwt),
+    memberships,
+    orgs,
+  );
+
+  return { service, otps, memberships, orgs, jwt, sentOtp: () => sent };
+}
+
+describe('AuthService — signup gate', () => {
+  it('rejects a domain that is not on the allowlist', async () => {
+    const { service } = build();
+    await expect(service.signup('jane@evil.com')).rejects.toThrow(ForbiddenException);
+  });
+
+  it('accepts a domain that is', async () => {
+    const { service } = build();
+    await expect(service.signup(EMAIL)).resolves.toMatchObject({ message: 'OTP sent' });
+  });
+
+  // Empty-means-closed is right for a single-tenant install and wrong for a
+  // multi-tenant one; the flag is what makes the difference explicit.
+  it('an empty allowlist is CLOSED by default', async () => {
+    const { service } = build({ cfg: config({ allowedEmailDomains: [] }) });
+    await expect(service.signup('anyone@wherever.com')).rejects.toThrow(
+      /No email domains are currently whitelisted/,
+    );
+  });
+
+  it('an empty allowlist is OPEN when openSignup is set', async () => {
+    const { service } = build({ cfg: config({ allowedEmailDomains: [], openSignup: true }) });
+    await expect(service.signup('anyone@wherever.com')).resolves.toMatchObject({
+      message: 'OTP sent',
+    });
+  });
+
+  it('openSignup never widens a configured allowlist', async () => {
+    const { service } = build({
+      cfg: config({ allowedEmailDomains: ['acme.com'], openSignup: true }),
+    });
+    await expect(service.signup('jane@evil.com')).rejects.toThrow(ForbiddenException);
+  });
+});
+
+describe('AuthService — OTP delivery failure', () => {
+  it('discards the stored OTP and reports the failure', async () => {
+    const { service, otps } = build({ mailFails: 'Resend 403: domain not verified' });
+
+    await expect(service.signup(EMAIL)).rejects.toThrow(ServiceUnavailableException);
+    // The bug this closes: the code was persisted, the send blew up, and a
+    // valid-but-undeliverable credential was left behind for its whole TTL —
+    // during which the user could neither use it nor replace it.
+    expect(await otps.get(EMAIL)).toBeNull();
+  });
+
+  it('names the underlying failure so the caller knows to retry', async () => {
+    const { service } = build({ mailFails: 'Resend 403: domain not verified' });
+    await expect(service.signup(EMAIL)).rejects.toThrow(/domain not verified/);
+    await expect(service.signup(EMAIL)).rejects.toThrow(/try again/);
+  });
+
+  it('keeps the OTP when the send succeeds', async () => {
+    const { service, otps } = build();
+    await service.signup(EMAIL);
+    expect(await otps.get(EMAIL)).not.toBeNull();
+  });
+});
+
+describe('AuthService — verifyOtp', () => {
+  let h: Harness;
+
+  beforeEach(async () => {
+    h = build();
+    await h.orgs.create(org(ORG_A, 'acme', 'Acme Inc'));
+    await h.orgs.create(org(ORG_B, 'globex', 'Globex'));
+  });
+
+  const signInPayload = async (): Promise<JwtPayload> => {
+    await h.service.signup(EMAIL);
+    const otp = h.sentOtp();
+    const res = await h.service.verifyOtp(EMAIL, otp as string);
+    return h.jwt.verify<JwtPayload>(res.accessToken);
+  };
+
+  it('issues an IDENTITY token — no org, no role, no token version', async () => {
+    const payload = await signInPayload();
+    expect(payload.typ).toBe('idn');
+    expect(payload.sub).toBe(USER_ID);
+    expect(payload.org).toBeUndefined();
+    expect(payload.role).toBeUndefined();
+    expect(payload.tv).toBeUndefined();
+  });
+
+  it('returns the orgs the caller can enter, so the client can route', async () => {
+    await h.memberships.create(membership(ORG_A, { role: 'owner' }));
+    await h.memberships.create(membership(ORG_B, { role: 'member' }));
+
+    await h.service.signup(EMAIL);
+    const res = await h.service.verifyOtp(EMAIL, h.sentOtp() as string);
+
+    expect(res.memberships).toEqual([
+      { orgId: ORG_A, slug: 'acme', name: 'Acme Inc', role: 'owner' as OrgRole },
+      { orgId: ORG_B, slug: 'globex', name: 'Globex', role: 'member' as OrgRole },
+    ]);
+  });
+
+  it('omits orgs the caller cannot actually enter', async () => {
+    await h.memberships.create(membership(ORG_A, { status: 'deactivated' }));
+    await h.memberships.create(membership(ORG_B, { status: 'invited' }));
+
+    await h.service.signup(EMAIL);
+    const res = await h.service.verifyOtp(EMAIL, h.sentOtp() as string);
+
+    // Offering either would hand the client a destination switch-org refuses.
+    expect(res.memberships).toEqual([]);
+  });
+
+  it('rejects a wrong code', async () => {
+    await h.service.signup(EMAIL);
+    await expect(h.service.verifyOtp(EMAIL, '000000')).rejects.toThrow('Invalid OTP');
+  });
+});
+
+describe('AuthService — switchOrg', () => {
+  let h: Harness;
+  const caller = { id: USER_ID, email: EMAIL };
+
+  beforeEach(async () => {
+    h = build();
+    await h.orgs.create(org(ORG_A, 'acme', 'Acme Inc'));
+  });
+
+  it('mints an ORG token carrying the stored role and token version', async () => {
+    await h.memberships.create(membership(ORG_A, { role: 'admin', tokenVersion: 7 }));
+
+    const res = await h.service.switchOrg(caller, ORG_A);
+    expect(res).toMatchObject({ tokenType: 'Bearer', orgId: ORG_A, role: 'admin' });
+
+    const payload = h.jwt.verify<JwtPayload>(res.accessToken);
+    expect(payload).toMatchObject({ typ: 'org', sub: USER_ID, org: ORG_A, role: 'admin', tv: 7 });
+  });
+
+  it('refuses an org the caller has no membership of', async () => {
+    await expect(h.service.switchOrg(caller, ORG_B)).rejects.toThrow(ForbiddenException);
+  });
+
+  it('refuses a deactivated membership with the same message as a missing one', async () => {
+    await h.memberships.create(membership(ORG_A, { status: 'deactivated' }));
+    // Identical wording on purpose — otherwise this endpoint tells anyone with
+    // a token which orgs a given account belongs to.
+    await expect(h.service.switchOrg(caller, ORG_A)).rejects.toThrow(
+      'You do not have access to that organization.',
+    );
+  });
+
+  it('refuses an unredeemed invitation, and says so', async () => {
+    await h.memberships.create(membership(ORG_A, { status: 'invited' }));
+    await expect(h.service.switchOrg(caller, ORG_A)).rejects.toThrow(/has not been accepted yet/);
+  });
+});
+
+describe('TokenService', () => {
+  it('mints identity and org tokens that differ only where they must', async () => {
+    const jwt = new JwtService({ secret: SECRET, signOptions: { expiresIn: '1h' } });
+    const tokens = new TokenService(jwt);
+
+    const idn = jwt.verify<JwtPayload>(await tokens.issueIdentityToken({ id: 'u', email: 'e' }));
+    const org = jwt.verify<JwtPayload>(
+      await tokens.issueOrgToken({ id: 'u', email: 'e' }, membership(ORG_A, { role: 'owner' })),
+    );
+
+    expect(idn).toMatchObject({ typ: 'idn', sub: 'u', email: 'e' });
+    expect(org).toMatchObject({ typ: 'org', sub: 'u', org: ORG_A, role: 'owner', tv: 1 });
+  });
+});

@@ -48,7 +48,7 @@ export const NOTIFICATION_ENTITY_TYPES = [
 export type NotificationEntityType = (typeof NOTIFICATION_ENTITY_TYPES)[number];
 
 /**
- * The canonical Notification shape — the in-memory record and the Cosmos
+ * The canonical Notification shape — the in-memory record and the stored
  * document body (`pk`/`type` added at storage time; pk = recipientId).
  *
  * `title`/`body`/`tone` are computed at write time so the read path is dumb:
@@ -71,9 +71,13 @@ export interface Notification {
   entityId?: string;
   read: boolean;
   createdAt: string;
-  /** Cosmos honours this per-doc (seconds) — notifications self-expire. */
+  /**
+   * Per-doc TTL in seconds — notifications self-expire. Stored as the row's
+   * `expires_at`: the `<table>_live` view hides the row once it passes and the
+   * periodic reaper deletes it.
+   */
   ttl?: number;
 }
 
-/** Notifications older than this auto-expire (Cosmos per-doc TTL). */
+/** Notifications older than this auto-expire (per-doc TTL). */
 export const NOTIFICATION_TTL_SECONDS = 90 * 24 * 60 * 60; // ~90 days

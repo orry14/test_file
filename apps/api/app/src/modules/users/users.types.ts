@@ -34,8 +34,8 @@ export interface User {
   deactivatedAt?: string;
   /**
    * Optional profile picture, stored inline as a small `data:image/...;base64`
-   * URL (the UI resizes to a 256px square before upload, so this stays well
-   * under the Cosmos document limit). `undefined` means "fall back to initials".
+   * URL (the UI resizes to a 256px square before upload, so the row stays
+   * small). `undefined` means "fall back to initials".
    */
   avatarDataUrl?: string;
   /**

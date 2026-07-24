@@ -7,7 +7,7 @@ passwordless **email + OTP** authentication.
 
 - NestJS 11, TypeScript (NodeNext ESM), Node 20+
 - **PostgreSQL** — single JSONB `documents` table, documents discriminated by a `type` field
-  (a Cosmos DB driver also exists and is selectable; see [docs/database-backend.md](docs/database-backend.md))
+  (see [docs/database-backend.md](docs/database-backend.md))
 - JWT (HS256) access tokens, global `JwtAuthGuard` (routes opt out with `@Public()`)
 - Config from **environment variables** in hosted envs, `src/config/coder.json` locally
 

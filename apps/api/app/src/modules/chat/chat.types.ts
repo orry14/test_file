@@ -6,7 +6,7 @@
 
 export interface ChatMessage {
   id: string;
-  /** Canonical pair key — `threadKeyFor(a, b)`. Also the Cosmos pk, so a
+  /** Canonical pair key — `threadKeyFor(a, b)`. Also the storage pk, so a
    * whole conversation lives in one partition. */
   threadKey: string;
   fromId: string;

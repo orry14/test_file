@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DOC_TYPE } from '../cosmos/cosmos.types.js';
+import { DOC_TYPE } from '../storage/doc-types.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { TwinRepository } from './twin.repository.js';
 import type { Checkin, TaskSuggestion, Twin, TwinMessage } from './twin.types.js';

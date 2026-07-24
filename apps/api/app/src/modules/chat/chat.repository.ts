@@ -3,7 +3,7 @@ import type { ChatMessage } from './chat.types.js';
 
 /**
  * Default in-memory implementation of the chat repository contract.
- * Production overrides this with `CosmosChatRepository` (see chat.module.ts).
+ * Production overrides this with `PostgresChatRepository` (see chat.module.ts).
  */
 @Injectable()
 export class ChatRepository {

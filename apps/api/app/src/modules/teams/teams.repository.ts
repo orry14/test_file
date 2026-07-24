@@ -3,8 +3,8 @@ import type { Team } from './teams.types.js';
 
 /**
  * Default in-memory implementation of the teams repository contract.
- * Production overrides this provider with the Cosmos-backed
- * `CosmosTeamsRepository` (see teams.module.ts) — same factory pattern as
+ * Production overrides this provider with the Postgres-backed
+ * `PostgresTeamsRepository` (see teams.module.ts) — same factory pattern as
  * UsersRepository.
  *
  * The contract is async even in-memory so the DB-backed implementation drops

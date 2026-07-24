@@ -11,7 +11,7 @@ import type {
 
 /**
  * Default in-memory implementation of the Rope Team repository contract.
- * Production overrides this with `CosmosRopeteamRepository` (see
+ * Production overrides this with `PostgresRopeteamRepository` (see
  * ropeteam.module.ts) — same factory pattern as UsersRepository / TasksRepository.
  */
 @Injectable()

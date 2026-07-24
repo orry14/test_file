@@ -3,14 +3,14 @@ import type { JiraAccount } from './jira.types.js';
 
 /**
  * Default in-memory implementation of the Jira accounts store contract.
- * Production modules override this with `CosmosJiraAccountsStore`.
+ * Production modules override this with `PostgresJiraAccountsStore`.
  *
  * Keyed by **Atlassian accountId** — globally unique across Jira sites, so one
  * row covers every site that account can reach. The accessible cloudIds are
  * stored on the row itself (`resources`). Re-connecting the same accountId
  * overwrites tokens and refreshes the resource list.
  *
- * The contract is async even for in-memory so the Cosmos-backed implementation
+ * The contract is async even for in-memory so the Postgres-backed implementation
  * can drop in without callers branching on the storage type.
  */
 @Injectable()

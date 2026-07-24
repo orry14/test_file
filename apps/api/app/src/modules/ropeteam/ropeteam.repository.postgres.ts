@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DOC_TYPE } from '../cosmos/cosmos.types.js';
+import { DOC_TYPE } from '../storage/doc-types.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
 import type {
@@ -177,7 +177,11 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
   }
 
   override async deleteNapsterProfile(memberId: string): Promise<void> {
-    await this.base.pointDelete(this.napsterDocId(memberId), memberId);
+    await this.base.pointDelete(
+      DOC_TYPE.ROPE_NAPSTER_PROFILE,
+      this.napsterDocId(memberId),
+      memberId,
+    );
   }
 
   // ── progress stories (generated summaries, cached per member+window) ──────

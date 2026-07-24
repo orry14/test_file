@@ -8,7 +8,6 @@ import {
 } from '@nestjs/terminus';
 import { Public } from '../../common/decorators/public.decorator.js';
 import { AppConfigService } from '../config/config.service.js';
-import { CosmosHealthIndicator } from './cosmos.health.js';
 import { PostgresHealthIndicator } from './postgres.health.js';
 
 /**
@@ -32,7 +31,6 @@ export class HealthController {
   constructor(
     private readonly health: HealthCheckService,
     private readonly memory: MemoryHealthIndicator,
-    private readonly cosmosHealth: CosmosHealthIndicator,
     private readonly postgresHealth: PostgresHealthIndicator,
     private readonly cfg: AppConfigService,
   ) {}
@@ -43,17 +41,15 @@ export class HealthController {
    * The `memory` driver has no external dependency to probe, so outside
    * production it reports "up" — that is the intended local-dev state. In
    * production it is a broken deploy: `dbDriver()` only falls back to memory
-   * when no DATABASE_URL and no Cosmos config were found, which means the
-   * database env vars are missing. Every signup would then be accepted, stored
-   * in a process-local Map, and silently lost on the next restart or redeploy.
-   * Reporting "down" makes that visible immediately (terminus turns a resolved
-   * `down` into a failing check, so readiness 503s and the instance never
-   * takes traffic) instead of after a week of vanished accounts.
+   * when no DATABASE_URL was found, which means the database env vars are
+   * missing. Every signup would then be accepted, stored in a process-local
+   * Map, and silently lost on the next restart or redeploy. Reporting "down"
+   * makes that visible immediately (terminus turns a resolved `down` into a
+   * failing check, so readiness 503s and the instance never takes traffic)
+   * instead of after a week of vanished accounts.
    */
   private dbHealth(): Promise<HealthIndicatorResult> {
-    const driver = this.cfg.dbDriver();
-    if (driver === 'postgres') return this.postgresHealth.isHealthy('postgres');
-    if (driver === 'cosmos') return this.cosmosHealth.isHealthy('cosmos');
+    if (this.cfg.dbDriver() === 'postgres') return this.postgresHealth.isHealthy('postgres');
     if (this.cfg.env === 'production') {
       return Promise.resolve({
         database: {

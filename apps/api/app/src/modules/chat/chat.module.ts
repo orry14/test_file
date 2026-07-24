@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { CosmosBaseRepository } from '../cosmos/cosmos-base.repository.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { AppConfigService } from '../config/config.service.js';
 import { TasksModule } from '../tasks/tasks.module.js';
@@ -7,7 +6,6 @@ import { TeamsModule } from '../teams/teams.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { ChatController } from './chat.controller.js';
 import { ChatRepository } from './chat.repository.js';
-import { CosmosChatRepository } from './chat.repository.cosmos.js';
 import { PostgresChatRepository } from './chat.repository.postgres.js';
 import { ChatService } from './chat.service.js';
 
@@ -19,17 +17,12 @@ import { ChatService } from './chat.service.js';
     // Backend chosen by dbDriver() — house pattern.
     {
       provide: ChatRepository,
-      useFactory: (
-        cfg: AppConfigService,
-        cosmos: CosmosBaseRepository,
-        pg: PostgresBaseRepository,
-      ) => {
+      useFactory: (cfg: AppConfigService, pg: PostgresBaseRepository) => {
         const driver = cfg.dbDriver();
         if (driver === 'postgres') return new PostgresChatRepository(pg);
-        if (driver === 'cosmos') return new CosmosChatRepository(cosmos);
         return new ChatRepository();
       },
-      inject: [AppConfigService, CosmosBaseRepository, PostgresBaseRepository],
+      inject: [AppConfigService, PostgresBaseRepository],
     },
   ],
   exports: [ChatService],

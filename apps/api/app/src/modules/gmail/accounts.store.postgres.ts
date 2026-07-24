@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DOC_TYPE } from '../cosmos/cosmos.types.js';
+import { DOC_TYPE } from '../storage/doc-types.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { AccountsStore } from './accounts.store.js';
 import type { ConnectedAccount } from './gmail.types.js';
@@ -54,7 +54,7 @@ export class PostgresAccountsStore extends AccountsStore {
   }
 
   override async delete(email: string, userId: string): Promise<void> {
-    await this.base.pointDelete(email.toLowerCase(), userId);
+    await this.base.pointDelete(DOC_TYPE.GMAIL_ACCOUNT, email.toLowerCase(), userId);
   }
 
   override async countByUser(userId: string): Promise<number> {

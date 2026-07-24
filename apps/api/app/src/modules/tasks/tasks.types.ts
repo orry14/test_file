@@ -58,10 +58,9 @@ export interface TaskHistoryEvent {
 }
 
 /**
- * The canonical Task shape — the in-memory record and the Cosmos document
- * body (`pk`/`type` added at storage time; pk = ownerId, matching
- * partnership-board's partition strategy so "my tasks" is a single-partition
- * query).
+ * The canonical Task shape — the in-memory record and the stored document
+ * body (`pk`/`type` added at storage time; pk = ownerId, so "my tasks" is a
+ * single-partition query).
  */
 export interface Task {
   id: string;

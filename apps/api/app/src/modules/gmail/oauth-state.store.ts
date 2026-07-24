@@ -11,7 +11,7 @@ interface StateRecord {
 
 /**
  * Default in-memory implementation of the OAuth state store contract.
- * Production modules override this with `CosmosOAuthStateStore`
+ * Production modules override this with `PostgresOAuthStateStore`
  * (see gmail.module.ts) so that multi-instance deployments don't lose state
  * between /connect and /callback.
  *
@@ -20,12 +20,12 @@ interface StateRecord {
  * user from it at /gmail/oauth/callback. Doubles as CSRF protection — `state`
  * is single-use and expires fast.
  *
- * The contract is async even for in-memory so the Cosmos-backed implementation
+ * The contract is async even for in-memory so the Postgres-backed implementation
  * can drop in without callers branching on the storage type.
  */
 @Injectable()
 export class OAuthStateStore {
-  /** Shared with subclasses — used as the per-doc TTL in the Cosmos implementation. */
+  /** Shared with subclasses — used as the per-doc TTL in the Postgres implementation. */
   protected static readonly TTL_SECONDS = STATE_TTL_SECONDS;
 
   private readonly store = new Map<string, StateRecord>();

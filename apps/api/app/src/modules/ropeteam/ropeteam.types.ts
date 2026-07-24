@@ -410,8 +410,8 @@ export const MAX_ISSUED_AT_SKEW_MS = 5 * 60_000;
 /** How many recent sessions/checkins/trail points a DevSnapshot keeps inline.
  *  Sessions raised 20 → 50 → 75 so the Progress Story reaches further back and
  *  the longer windows (This Month vs Quarter) have a chance to differ instead of
- *  showing the same slice (avg ~1.3 KB/session ≈ 98 KB in the snapshot doc, well
- *  under Cosmos's 2 MB).
+ *  showing the same slice (avg ~1.3 KB/session ≈ 98 KB in the snapshot doc,
+ *  comfortably within a single JSONB row).
  *  Note: this also grows the team-snapshot payload (cap × members). */
 export const MAX_SESSIONS_KEPT = 75;
 export const MAX_CHECKINS_KEPT = 20;

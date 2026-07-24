@@ -1,6 +1,6 @@
 /**
  * Seed check-in docs for TODAY for the DEMO roster, so the admin digest has
- * something to show in a demo. Writes through the same TwinRepository + Cosmos
+ * something to show in a demo. Writes through the same TwinRepository + Postgres
  * wiring as the API, so these are real documents in the demo container — not a
  * frontend mock.
  *
@@ -82,7 +82,7 @@ async function main(): Promise<void> {
   if (!config.isDemo) {
     console.error(
       `Refusing to run: this seeder writes invented check-ins and is demo-only.\n` +
-        `  DATA_MODE is "${config.dataMode}", which targets container "${config.cosmosDb.dataContainerName}".\n` +
+        `  DATA_MODE is "${config.dataMode}", which targets table "${config.dataTable}".\n` +
         `  Re-run as:  pnpm seed:checkins:demo   (or set DATA_MODE=demo)`,
     );
     await app.close();
@@ -90,9 +90,7 @@ async function main(): Promise<void> {
   }
 
   const seed = DEMO_SEED;
-  console.log(
-    `Seeding DEMO check-ins (${seed.length}) → container "${config.cosmosDb.dataContainerName}"\n`,
-  );
+  console.log(`Seeding DEMO check-ins (${seed.length}) → table "${config.dataTable}"\n`);
 
   const day = today();
   const now = new Date().toISOString();

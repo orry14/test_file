@@ -135,16 +135,13 @@ async function bootstrap(): Promise<void> {
 /**
  * One-line description of the store we will actually read and write.
  *
- * The old boot line always printed the Cosmos container name, which on a
- * Postgres deploy names a container nothing ever touches — the single most
- * misleading line in the log, right where an operator looks first to confirm a
- * deploy is pointed at the right data. Report the driver the repositories are
- * bound to (see AppConfigService.dbDriver) and that driver's own target.
+ * An operator looks here first to confirm a deploy is pointed at the right
+ * data, so this reports the driver the repositories are bound to (see
+ * AppConfigService.dbDriver) and that driver's own target — never a target the
+ * process isn't actually using.
  */
 function describeDataStore(cfg: AppConfigService): string {
-  const driver = cfg.dbDriver();
-  if (driver === 'postgres') return `postgres table="${cfg.dataTable}"`;
-  if (driver === 'cosmos') return `cosmos container="${cfg.cosmosDb.dataContainerName}"`;
+  if (cfg.dbDriver() === 'postgres') return `postgres table="${cfg.dataTable}"`;
   return 'memory (NOT PERSISTENT — data is lost on restart)';
 }
 

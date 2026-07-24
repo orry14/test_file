@@ -177,12 +177,53 @@ export function assertIdent(name: string): string {
   return name;
 }
 
-/** DDL for one documents table + its indexes + its live view. Exported for the setup tool. */
+/**
+ * DDL for one documents table + its indexes + its live view. Exported for the
+ * setup tool.
+ *
+ * Multi-tenancy: `org_id` is the leading column of the primary key and of every
+ * lookup index, because it is the leading column of every query —
+ * PostgresBaseRepository puts `org_id = $n` in front of the caller's predicate
+ * on all reads, so an index that doesn't start with it can't be used for a seek.
+ * Rows that are genuinely not tenant-scoped (see GLOBAL_DOC_TYPES) live under
+ * the all-zero sentinel, which is also the column default: an existing row that
+ * predates tenancy, or a row written by a tool that never sets the column, lands
+ * in the global partition rather than inside somebody's tenant.
+ *
+ * The index set is deliberately small — every index is write amplification on a
+ * table that takes a row per check-in, notification and sync event:
+ *   - `(org_id, type, pk)` and `(org_id, type, id)` cover the two shapes every
+ *     repository actually issues: "this partition's rows of this type" and
+ *     "this row of this type by id".
+ *   - the old standalone `(type)` index is gone: it is a strict prefix-redundant
+ *     subset of the composite indexes above for any query that also filters
+ *     `org_id`, which is now all of them.
+ *   - the old `gin (doc jsonb_path_ops)` index is gone: `jsonb_path_ops` only
+ *     answers `@>` applied to the indexed expression itself, and nothing in the
+ *     codebase tests containment on `doc`. (The one `@>` we do use is
+ *     `doc->'members' @> …` in the teams repository — a different expression the
+ *     index could never serve.) It was pure write cost.
+ *
+ * `security_invoker = true` on the live view (PG 15+): without it a view runs
+ * with the *owner's* privileges, so once we add an RLS policy on the base table
+ * every read through `<table>_live` would bypass it — the view would become a
+ * hole punched straight through row-level security. Setting it now means the
+ * policy applies the day it is written, instead of depending on someone
+ * remembering to change the view first.
+ *
+ * NO MIGRATION / BACKFILL: this is greenfield — Postgres starts empty, so there
+ * is nothing to move and no `ALTER TABLE` here. The consequence is that a dev
+ * database created *before* this change keeps its old, org-less table (CREATE
+ * TABLE IF NOT EXISTS is a no-op against it) and will fail on the first query
+ * referencing `org_id`. The fix there is to drop the table and let boot recreate
+ * it, not to add a migration.
+ */
 export function buildSchemaSql(table: string, view: string): string {
   assertIdent(table);
   assertIdent(view);
   return `
     CREATE TABLE IF NOT EXISTS ${table} (
+      org_id     text        NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
       pk         text        NOT NULL,
       id         text        NOT NULL,
       type       text        NOT NULL,
@@ -191,13 +232,12 @@ export function buildSchemaSql(table: string, view: string): string {
       expires_at timestamptz,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
-      PRIMARY KEY (pk, id)
+      PRIMARY KEY (org_id, pk, id)
     );
-    CREATE INDEX IF NOT EXISTS ${table}_type_idx ON ${table} (type);
-    CREATE INDEX IF NOT EXISTS ${table}_type_pk_idx ON ${table} (type, pk);
+    CREATE INDEX IF NOT EXISTS ${table}_org_type_pk_idx ON ${table} (org_id, type, pk);
+    CREATE INDEX IF NOT EXISTS ${table}_org_type_id_idx ON ${table} (org_id, type, id);
     CREATE INDEX IF NOT EXISTS ${table}_expires_idx ON ${table} (expires_at) WHERE expires_at IS NOT NULL;
-    CREATE INDEX IF NOT EXISTS ${table}_doc_gin_idx ON ${table} USING gin (doc jsonb_path_ops);
-    CREATE OR REPLACE VIEW ${view} AS
+    CREATE OR REPLACE VIEW ${view} WITH (security_invoker = true) AS
       SELECT * FROM ${table} WHERE expires_at IS NULL OR expires_at > now();
   `;
 }

@@ -13,12 +13,6 @@
     "bootstrapAdminEmails": ["admin@example.com"]
   },
   "dbDriver": "postgres",
-  "cosmosDb": {
-    "url": "",
-    "key": "",
-    "databaseName": "team-management",
-    "dataContainerName": "data"
-  },
   "database": {
     "url": "postgresql://USER:PASSWORD@localhost:5432/ropeteam",
     "tableName": "documents",

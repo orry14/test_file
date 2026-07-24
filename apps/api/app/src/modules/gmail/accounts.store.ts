@@ -3,15 +3,15 @@ import type { ConnectedAccount } from './gmail.types.js';
 
 /**
  * Default in-memory implementation of the Gmail accounts store contract.
- * Production modules override this with `CosmosAccountsStore`
+ * Production modules override this with `PostgresAccountsStore`
  * (see gmail.module.ts).
  *
- * The contract is async even for in-memory so the Cosmos-backed implementation
+ * The contract is async even for in-memory so the Postgres-backed implementation
  * can drop in without callers branching on the storage type.
  *
  * One row per (Gmail address × owning user). The same Gmail address can be
  * connected by two different users — each gets their own row, partitioned by
- * userId in Cosmos. `findByEmail` does NOT scope to a user, so callers that
+ * userId. `findByEmail` does NOT scope to a user, so callers that
  * already know the user MUST use `findByUserAndEmail` to avoid returning the
  * wrong user's row.
  */

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DOC_TYPE } from '../cosmos/cosmos.types.js';
+import { DOC_TYPE } from '../storage/doc-types.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { ChatRepository } from './chat.repository.js';
 import type { ChatMessage } from './chat.types.js';

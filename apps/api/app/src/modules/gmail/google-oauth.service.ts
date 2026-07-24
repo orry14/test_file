@@ -167,8 +167,8 @@ export class GoogleOAuthService {
   /**
    * Use a stored refresh token to mint a new access token. Scoped by
    * (userId, email) — multiple users can OAuth the same Gmail address, and the
-   * cross-partition `findByEmail` would otherwise return whichever of their
-   * rows Cosmos hands back first, using the wrong user's refresh token and
+   * cross-user `findByEmail` would otherwise return whichever of their rows
+   * the store hands back first, using the wrong user's refresh token and
    * getting `invalid_grant` from Google.
    */
   async refreshAccessToken(userId: string, email: string): Promise<string> {

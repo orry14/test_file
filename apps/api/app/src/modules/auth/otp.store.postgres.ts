@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DOC_TYPE } from '../cosmos/cosmos.types.js';
+import { DOC_TYPE } from '../storage/doc-types.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { OtpStore, type OtpRecord } from './otp.store.js';
 
@@ -12,7 +12,7 @@ import { OtpStore, type OtpRecord } from './otp.store.js';
  *           after expiry and the periodic reaper deletes it.
  *
  * The app-level `expiresAt` check is kept alongside the DB TTL so behaviour is
- * identical to the Cosmos store even in the second before the row is reaped.
+ * identical to the in-memory store even in the second before the row is reaped.
  */
 @Injectable()
 export class PostgresOtpStore extends OtpStore {
@@ -54,6 +54,6 @@ export class PostgresOtpStore extends OtpStore {
 
   override async delete(email: string): Promise<void> {
     const key = email.toLowerCase();
-    await this.base.pointDelete(key, key);
+    await this.base.pointDelete(DOC_TYPE.OTP, key, key);
   }
 }

@@ -98,9 +98,9 @@ export class NotificationsService {
 
   /**
    * Fan-out helper for producers that notify several people (e.g. every
-   * manager of a blocked task's team). Best-effort and NON-atomic: recipients
-   * live in different Cosmos partitions, so these are independent writes — a
-   * single failure is logged and skipped, never rolled back.
+   * manager of a blocked task's team). Best-effort and NON-atomic: each
+   * recipient gets their own row, so these are independent writes — a single
+   * failure is logged and skipped, never rolled back.
    */
   async createMany(
     recipientIds: string[],

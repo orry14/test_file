@@ -40,8 +40,34 @@ const AuthConfigSchema = z.object({
   otpLength: z.number().int().min(4).max(10).default(6),
   /** OTP validity window in seconds. */
   otpTtlSeconds: z.number().int().min(60).default(600),
-  /** Domains permitted to sign up. Case-insensitive. e.g. ["napster.com"]. */
+  /**
+   * Domains permitted to sign up, install-wide. Case-insensitive.
+   * e.g. ["napster.com"].
+   *
+   * Being install-wide is a hangover from the single-tenant era. The per-ORG
+   * allowlist that actually matters now is `Org.autoJoinDomains`, which decides
+   * who may join a given tenant without an invite. This list stays as the outer
+   * gate on *account creation*: when it is non-empty, only these domains may
+   * request an OTP at all, whatever org they are headed for.
+   */
   allowedEmailDomains: z.array(z.string()).default([]),
+  /**
+   * Whether an EMPTY `allowedEmailDomains` means "anyone may sign up" instead
+   * of "nobody may".
+   *
+   * Empty-means-closed is the right default for a single-tenant install — an
+   * operator who forgets to configure the list gets a locked door rather than
+   * an open one. But a multi-tenant product has to be reachable by strangers:
+   * public self-serve signup is exactly the case where there is no list to
+   * write, and under the old rule that state was indistinguishable from a
+   * misconfiguration and refused. So opening it stays an explicit, greppable
+   * decision (`AUTH_OPEN_SIGNUP=true`) rather than a silent consequence of an
+   * empty array.
+   *
+   * Ignored when `allowedEmailDomains` is non-empty: a configured allowlist is
+   * always enforced, so this flag can never quietly widen one.
+   */
+  openSignup: z.boolean().default(false),
   /**
    * Emails granted the `admin` role (the manager / leader — Edo in V1). Everyone
    * else is a `member`. Case-insensitive, exact-match per address. Empty = no
@@ -51,30 +77,11 @@ const AuthConfigSchema = z.object({
   bootstrapAdminEmails: z.array(z.string()).default([]),
 });
 
-const CosmosDbConfigSchema = z.object({
-  /** Cosmos account endpoint, e.g. "https://your-account.documents.azure.com:443/". */
-  url: z.string().default(''),
-  /**
-   * Account key — local/dev only. In coder.json keep this `""` and put the real
-   * key in `.env` as COSMOS_DB_KEY (gitignored). In prod leave both empty and
-   * grant the API's managed identity the Cosmos DB Data Contributor role.
-   */
-  key: z.string().default(''),
-  /** Database id, e.g. "team-management". */
-  databaseName: z.string().default(''),
-  /**
-   * Single container holding all documents, distinguished by a `type` field
-   * (user / otp). Mirrors the pattern used in connect-api / partnership-board-api.
-   */
-  dataContainerName: z.string().default('data'),
-});
-
 /**
- * PostgreSQL — the alternative persistence backend to Cosmos, selected via
- * `DB_DRIVER=postgres` (or auto-selected when a connection URL is present and
- * Cosmos is not). Mirrors the single-container model as a single JSONB
- * `documents` table (see modules/postgres): every row carries `type`, `pk`,
- * `id`, and the domain object in `doc`.
+ * PostgreSQL — the product's database, selected via `DB_DRIVER=postgres` (or
+ * auto-selected when a connection URL is present). A single JSONB `documents`
+ * table (see modules/postgres): every row carries `type`, `pk`, `id`, and the
+ * domain object in `doc`.
  *
  *   - Non-secret bits (`tableName`, `ssl`) live in JSON.
  *   - The connection string is a secret — put the real one in `.env` as
@@ -90,7 +97,8 @@ const DatabaseConfigSchema = z.object({
   url: z.string().default(''),
   /**
    * The single table holding all documents (JSONB `doc` column + `type`/`pk`/`id`).
-   * Demo mode appends "_demo" (see data-mode.ts), mirroring the Cosmos container swap.
+   * Demo mode appends "_demo" (see data-mode.ts) so demo and real rows live in
+   * physically separate tables.
    */
   tableName: z.string().default('documents'),
   /**
@@ -319,13 +327,11 @@ const AppConfigObjectSchema = z.object({
   /**
    * The one switch that picks the persistence backend:
    *   "postgres" → use PostgreSQL (fill in `database.url` / DATABASE_URL)
-   *   "cosmos"   → use Cosmos DB  (fill in `cosmosDb.*`)
    *   "memory"   → in-memory contract classes (dev only, nothing persists)
-   * Leave empty to auto-select: Postgres if its URL is set, else Cosmos if
-   * configured, else memory. The `DB_DRIVER` env var overrides this at runtime.
+   * Leave empty to auto-select: Postgres if its URL is set, else memory. The
+   * `DB_DRIVER` env var overrides this at runtime.
    */
-  dbDriver: z.enum(['postgres', 'cosmos', 'memory']).optional(),
-  cosmosDb: CosmosDbConfigSchema.default({}),
+  dbDriver: z.enum(['postgres', 'memory']).optional(),
   database: DatabaseConfigSchema.default({}),
   mail: MailConfigSchema.default({}),
   google: GoogleConfigSchema.default({}),
@@ -400,12 +406,17 @@ export const AppConfigSchema = AppConfigObjectSchema.superRefine((cfg, ctx) => {
     );
   }
 
-  if (cfg.auth.allowedEmailDomains.length === 0) {
+  // An empty allowlist is only fatal when it also means "closed". With
+  // AUTH_OPEN_SIGNUP=true it means "public self-serve signup", which is a
+  // deliberate, stated choice — refusing to boot on it would make the flag
+  // unusable in the one environment it exists for.
+  if (cfg.auth.allowedEmailDomains.length === 0 && !cfg.auth.openSignup) {
     refuse(
       ['auth', 'allowedEmailDomains'],
       'auth.allowedEmailDomains is empty in production — signup is closed to everyone, so ' +
         'nobody (not even an admin) can get in. Set AUTH_ALLOWED_EMAIL_DOMAINS to the ' +
-        'comma-separated domains permitted to sign up (e.g. napster.com).',
+        'comma-separated domains permitted to sign up (e.g. napster.com), or set ' +
+        'AUTH_OPEN_SIGNUP=true if this install is meant to accept public self-serve signups.',
     );
   }
 });

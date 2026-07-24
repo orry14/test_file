@@ -1,11 +1,9 @@
 import { Module } from '@nestjs/common';
-import { CosmosBaseRepository } from '../cosmos/cosmos-base.repository.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { AppConfigService } from '../config/config.service.js';
 import { UsersModule } from '../users/users.module.js';
 import { TeamsController } from './teams.controller.js';
 import { TeamsRepository } from './teams.repository.js';
-import { CosmosTeamsRepository } from './teams.repository.cosmos.js';
 import { PostgresTeamsRepository } from './teams.repository.postgres.js';
 import { TeamsService } from './teams.service.js';
 
@@ -17,17 +15,12 @@ import { TeamsService } from './teams.service.js';
     // Backend chosen by dbDriver() — same factory pattern across every module.
     {
       provide: TeamsRepository,
-      useFactory: (
-        cfg: AppConfigService,
-        cosmos: CosmosBaseRepository,
-        pg: PostgresBaseRepository,
-      ) => {
+      useFactory: (cfg: AppConfigService, pg: PostgresBaseRepository) => {
         const driver = cfg.dbDriver();
         if (driver === 'postgres') return new PostgresTeamsRepository(pg);
-        if (driver === 'cosmos') return new CosmosTeamsRepository(cosmos);
         return new TeamsRepository();
       },
-      inject: [AppConfigService, CosmosBaseRepository, PostgresBaseRepository],
+      inject: [AppConfigService, PostgresBaseRepository],
     },
   ],
   exports: [TeamsService],

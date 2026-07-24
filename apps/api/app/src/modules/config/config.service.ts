@@ -19,8 +19,8 @@ export class AppConfigService {
 
   /**
    * Active dataset: "demo" (dummy data) or "real" (default). Driven by the
-   * DATA_MODE env var, independent of `env`/TCENV. The data container in
-   * `cosmosDb` has already been repointed to match at load time.
+   * DATA_MODE env var, independent of `env`/TCENV. The documents table in
+   * `database` has already been repointed to match at load time.
    */
   get dataMode(): DataMode {
     return resolveDataMode();
@@ -91,10 +91,6 @@ export class AppConfigService {
     return this.cfg.auth.bootstrapAdminEmails.some((e) => e.trim().toLowerCase() === normalized);
   }
 
-  get cosmosDb(): AppConfig['cosmosDb'] {
-    return this.cfg.cosmosDb;
-  }
-
   /**
    * The whole mail section — transport choice, From identity, and the
    * per-provider credential blocks (`mail.ses`, `mail.resend`). Transports read
@@ -136,16 +132,6 @@ export class AppConfigService {
     }
   }
 
-  /**
-   * "Configured" = URL + database + container set in JSON. The key itself lives
-   * in `process.env.COSMOS_DB_KEY` (dev) or is supplied via managed identity
-   * (prod), so we deliberately do not check for it here.
-   */
-  isCosmosConfigured(): boolean {
-    const c = this.cfg.cosmosDb;
-    return Boolean(c.url && c.databaseName && c.dataContainerName);
-  }
-
   get database(): AppConfig['database'] {
     return this.cfg.database;
   }
@@ -164,9 +150,9 @@ export class AppConfigService {
   }
 
   /**
-   * "Configured" = a connection string is available (env or JSON). Mirrors
-   * {@link isCosmosConfigured}: presence of the endpoint is enough to select
-   * the backend; connection failures surface at query time / readiness.
+   * "Configured" = a connection string is available (env or JSON). Presence of
+   * the endpoint is enough to select the backend; connection failures surface
+   * at query time / readiness.
    */
   isPostgresConfigured(): boolean {
     return Boolean(this.postgresUrl);
@@ -176,19 +162,14 @@ export class AppConfigService {
    * Which persistence backend the repository factories should bind. Precedence:
    *   1. `DB_DRIVER` env var (runtime override) —
    *   2. the `dbDriver` field in config (coder.json / App Configuration) —
-   *   3. auto-select: Postgres when its URL is set, then Cosmos, then in-memory
-   *      (so a fresh local checkout still boots and can log in before any DB is
-   *      wired).
-   * Exactly one backend is ever selected, so Cosmos and Postgres never conflict.
+   *   3. auto-select: Postgres when its URL is set, else in-memory (so a fresh
+   *      local checkout still boots and can log in before any DB is wired).
    */
-  dbDriver(): 'postgres' | 'cosmos' | 'memory' {
+  dbDriver(): 'postgres' | 'memory' {
     const forced = (process.env.DB_DRIVER ?? this.cfg.dbDriver ?? '').trim().toLowerCase();
     if (forced === 'postgres') return 'postgres';
-    if (forced === 'cosmos') return 'cosmos';
     if (forced === 'memory') return 'memory';
-    if (this.isPostgresConfigured()) return 'postgres';
-    if (this.isCosmosConfigured()) return 'cosmos';
-    return 'memory';
+    return this.isPostgresConfigured() ? 'postgres' : 'memory';
   }
 
   get google(): AppConfig['google'] {

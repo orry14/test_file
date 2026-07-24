@@ -3,14 +3,14 @@ import type { BitbucketAccount } from './bitbucket.types.js';
 
 /**
  * Default in-memory implementation of the Bitbucket accounts store contract.
- * Production modules override this with `CosmosBitbucketAccountsStore`.
+ * Production modules override this with `PostgresBitbucketAccountsStore`.
  *
  * Keyed by **Atlassian accountId** — stable across the user's Bitbucket
  * identity, so one row covers every workspace that account can reach. The
  * accessible workspaces are stored on the row itself (`workspaces`).
  * Re-connecting the same accountId overwrites tokens and refreshes the list.
  *
- * The contract is async even for in-memory so the Cosmos-backed implementation
+ * The contract is async even for in-memory so the Postgres-backed implementation
  * can drop in without callers branching on the storage type.
  */
 @Injectable()

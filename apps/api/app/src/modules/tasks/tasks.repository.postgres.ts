@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DOC_TYPE } from '../cosmos/cosmos.types.js';
+import { DOC_TYPE } from '../storage/doc-types.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { TasksRepository, type TaskQuery } from './tasks.repository.js';
 import type { Task } from './tasks.types.js';
@@ -11,9 +11,10 @@ import type { Task } from './tasks.types.js';
  *   pk   = ownerId
  *   type = 'task'
  *
- * Soft delete: live queries always filter `(doc->>'deletedAt') IS NULL`, which
- * covers both a missing key and a JSON null (matching the Cosmos
- * `NOT IS_DEFINED(...) OR IS_NULL(...)`).
+ * Soft delete: live queries always filter `(doc->>'deletedAt') IS NULL`. The
+ * `->>` operator yields SQL NULL for both an absent key and a JSON null, so one
+ * predicate covers a task that was never deleted and one whose `deletedAt` was
+ * explicitly cleared.
  */
 @Injectable()
 export class PostgresTasksRepository extends TasksRepository {
@@ -40,7 +41,7 @@ export class PostgresTasksRepository extends TasksRepository {
     const merged: Task = { ...existing, ...patch, id: existing.id };
     if (patch.ownerId && patch.ownerId !== existing.ownerId) {
       // Reassignment moves the row to the new owner's partition: delete + insert.
-      await this.base.pointDelete(existing.id, existing.ownerId);
+      await this.base.pointDelete(DOC_TYPE.TASK, existing.id, existing.ownerId);
       return this.base.upsert(DOC_TYPE.TASK, merged.ownerId, merged);
     }
     return this.base.upsert(DOC_TYPE.TASK, merged.ownerId, merged);

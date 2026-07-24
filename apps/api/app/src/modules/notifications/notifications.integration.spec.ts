@@ -32,7 +32,7 @@ function task(over: Partial<Task> = {}): Task {
 /**
  * End-to-end through the real event bus: emit a `task.*` event and assert the
  * listener wrote the right notification via the in-memory repository. Verifies
- * DI wiring + @OnEvent binding + dedupe, no Cosmos required.
+ * DI wiring + @OnEvent binding + dedupe, no database required.
  */
 describe('Notifications event pipeline', () => {
   let app: INestApplication;

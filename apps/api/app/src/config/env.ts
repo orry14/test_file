@@ -3,12 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Logger } from '@nestjs/common';
 import { AppConfig, AppConfigSchema } from './config.schema.js';
-import {
-  resolveDataMode,
-  resolveDataContainer,
-  resolveBlobContainer,
-  resolveDataTable,
-} from './data-mode.js';
+import { resolveDataMode, resolveBlobContainer, resolveDataTable } from './data-mode.js';
 
 const logger = new Logger('Config');
 const here = dirname(fileURLToPath(import.meta.url));
@@ -154,9 +149,9 @@ function bool(v: string | undefined): boolean | undefined {
 function driver(v: string | undefined): string | undefined {
   const raw = str(v)?.toLowerCase();
   if (raw === undefined) return undefined;
-  if (raw === 'postgres' || raw === 'cosmos' || raw === 'memory') return raw;
+  if (raw === 'postgres' || raw === 'memory') return raw;
   logger.warn(
-    `DB_DRIVER="${raw}" is not one of postgres|cosmos|memory — ignoring it (auto-select applies).`,
+    `DB_DRIVER="${raw}" is not one of postgres|memory — ignoring it (auto-select applies).`,
   );
   return undefined;
 }
@@ -225,6 +220,7 @@ function buildEnvOverlay(): { overlay: JsonObject; supplied: string[] } {
     'auth.allowedEmailDomains',
     csv(env.AUTH_ALLOWED_EMAIL_DOMAINS),
   );
+  put('AUTH_OPEN_SIGNUP', 'auth.openSignup', bool(env.AUTH_OPEN_SIGNUP));
   put(
     'AUTH_BOOTSTRAP_ADMIN_EMAILS',
     'auth.bootstrapAdminEmails',
@@ -259,6 +255,7 @@ const ENV_VAR_BY_PATH: Record<string, string> = {
   'auth.otpLength': 'AUTH_OTP_LENGTH',
   'auth.otpTtlSeconds': 'AUTH_OTP_TTL_SECONDS',
   'auth.allowedEmailDomains': 'AUTH_ALLOWED_EMAIL_DOMAINS',
+  'auth.openSignup': 'AUTH_OPEN_SIGNUP',
   'auth.bootstrapAdminEmails': 'AUTH_BOOTSTRAP_ADMIN_EMAILS',
   dbDriver: 'DB_DRIVER',
   'database.url': 'DATABASE_URL',
@@ -308,8 +305,8 @@ const HOSTED_REQUIRED_VARS = [
  *
  *   1. `APP_CONFIG_JSON` — one env var holding the entire AppConfig blob as
  *      JSON. The escape hatch for anything the flat variables below don't
- *      cover (OAuth clients, the ropeteam section, Cosmos), and the fastest
- *      way to move a whole environment's settings in one place.
+ *      cover (OAuth clients, the ropeteam section), and the fastest way to
+ *      move a whole environment's settings in one place.
  *   2. `src/config/coder.json` — LOCAL DEV ONLY, and only when (1) is absent.
  *      Never read in a hosted environment; see HOSTED_ENVS.
  *   3. The individual UPPER_SNAKE variables (TCENV, AUTH_JWT_SECRET,
@@ -410,9 +407,8 @@ function validateOrThrow(blob: unknown, env: string, source: string): AppConfig 
   applyDataMode(cfg);
   const postgresOn = Boolean(process.env.DATABASE_URL || cfg.database.url);
   logger.log(
-    `Loaded config from ${source} (TCENV=${env}, cosmos=${cfg.cosmosDb.url ? 'on' : 'off'}, ` +
-      `postgres=${postgresOn ? 'on' : 'off'}, mail=${cfg.mail.provider}, ` +
-      `dataMode=${resolveDataMode()}, container=${cfg.cosmosDb.dataContainerName}, ` +
+    `Loaded config from ${source} (TCENV=${env}, postgres=${postgresOn ? 'on' : 'off'}, ` +
+      `mail=${cfg.mail.provider}, dataMode=${resolveDataMode()}, ` +
       `table=${cfg.database.tableName})`,
   );
   return cfg;
@@ -424,7 +420,7 @@ function validateOrThrow(blob: unknown, env: string, source: string): AppConfig 
  * health check transparently read/write dummy data instead of real data.
  * Real mode (the default) leaves config untouched. See ./data-mode.ts.
  *
- * Three sinks, not one. Swapping only the Cosmos container still left demo runs
+ * Three sinks, not one. Swapping only the documents table still left demo runs
  * writing avatars into the real blob container and — since the Ropeteam enrol
  * flow mails the invitee — sending real mail to real colleagues. Demo must
  * not be able to touch anything that outlives the process, so blob storage gets
@@ -439,9 +435,6 @@ function validateOrThrow(blob: unknown, env: string, source: string): AppConfig 
 function applyDataMode(cfg: AppConfig): void {
   if (resolveDataMode() !== 'demo') return;
 
-  const realData = cfg.cosmosDb.dataContainerName;
-  cfg.cosmosDb.dataContainerName = resolveDataContainer(realData);
-
   const realTable = cfg.database.tableName;
   cfg.database.tableName = resolveDataTable(realTable);
 
@@ -453,7 +446,6 @@ function applyDataMode(cfg: AppConfig): void {
 
   logger.warn(
     `DATA_MODE=demo — using DEMO dataset; real data is untouched.\n` +
-      `  cosmos container: "${realData}" → "${cfg.cosmosDb.dataContainerName}"\n` +
       `  postgres table:   "${realTable}" → "${cfg.database.tableName}"\n` +
       `  blob container:   "${realBlob || '(none)'}" → "${cfg.storage.containerName || '(none)'}"\n` +
       `  mail transport:   "${realMail}" → "console" (mail is logged, never delivered)`,

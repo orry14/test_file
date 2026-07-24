@@ -23,8 +23,9 @@ interface ErrorBody {
  *     pass it through (Nest's ValidationPipe, ForbiddenException, etc. all
  *     produce user-facing copy).
  *   - **5xx / non-HttpException**: the raw message often leaks third-party
- *     internals — we saw a Cosmos "Owner resource does not exist" + ActivityId
- *     being returned to clients. Those go in the server logs (keyed by
+ *     internals — the retired Cosmos driver was caught returning "Owner
+ *     resource does not exist" + an ActivityId straight to clients. Those go in
+ *     the server logs (keyed by
  *     correlationId) and the client sees a generic "Internal server error"
  *     plus the correlationId for support to look up.
  */

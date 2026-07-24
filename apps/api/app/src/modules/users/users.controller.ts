@@ -11,14 +11,13 @@ import {
   Post,
   Res,
   UploadedFile,
-  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
-import { AdminGuard } from '../../common/guards/admin.guard.js';
+import { Roles } from '../../common/decorators/roles.decorator.js';
 import type { AuthenticatedUser } from '../../common/types/auth.types.js';
 import { ImportRosterDto } from './dto/import-roster.dto.js';
 import { InviteUserDto } from './dto/invite-user.dto.js';
@@ -101,7 +100,7 @@ export class UsersController {
   }
 
   @Get('users/all')
-  @UseGuards(AdminGuard)
+  @Roles('owner', 'admin')
   @ApiOperation({
     summary:
       'Full roster for admin pages (active + invited + deactivated) — powers ' +
@@ -112,7 +111,7 @@ export class UsersController {
   }
 
   @Post('users/invite')
-  @UseGuards(AdminGuard)
+  @Roles('owner', 'admin')
   @ApiOperation({
     summary:
       'Invite a teammate by email (admin only). Creates their row at the ' +
@@ -124,7 +123,7 @@ export class UsersController {
   }
 
   @Get('users/import/template')
-  @UseGuards(AdminGuard)
+  @Roles('owner', 'admin')
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="roster-template.csv"')
   @ApiOperation({
@@ -140,7 +139,7 @@ export class UsersController {
   }
 
   @Post('users/import')
-  @UseGuards(AdminGuard)
+  @Roles('owner', 'admin')
   @ApiConsumes('multipart/form-data', 'application/json')
   @UseInterceptors(FileInterceptor('file'))
   @ApiOperation({
@@ -184,7 +183,7 @@ export class UsersController {
   }
 
   @Patch('users/:id/role')
-  @UseGuards(AdminGuard)
+  @Roles('owner', 'admin')
   @ApiOperation({
     summary:
       "Change a user's PLATFORM role (admin ⇄ member) — admin only, never your own. " +
@@ -199,7 +198,7 @@ export class UsersController {
   }
 
   @Post('users/:id/remove')
-  @UseGuards(AdminGuard)
+  @Roles('owner', 'admin')
   @ApiOperation({
     summary:
       'Remove a user from the roster — NOT destructive. Resets their status to ' +
@@ -213,7 +212,7 @@ export class UsersController {
   }
 
   @Patch('users/:id/manager')
-  @UseGuards(AdminGuard)
+  @Roles('owner', 'admin')
   @ApiOperation({
     summary:
       "Set (or clear, with managerId: null) a user's manager — admin only. Rejects a " +
@@ -227,14 +226,14 @@ export class UsersController {
   }
 
   @Get('users/:id/direct-reports')
-  @UseGuards(AdminGuard)
+  @Roles('owner', 'admin')
   @ApiOperation({ summary: 'Everyone whose manager is this user (admin only).' })
   directReports(@Param('id') id: string) {
     return this.users.listDirectReports(id);
   }
 
   @Get('users/:id/subtree-summary')
-  @UseGuards(AdminGuard)
+  @Roles('owner', 'admin')
   @ApiOperation({
     summary:
       'How many people sit under this user in the reporting chain, at any depth (admin only).',

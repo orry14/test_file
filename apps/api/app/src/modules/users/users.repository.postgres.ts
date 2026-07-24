@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { DOC_TYPE } from '../cosmos/cosmos.types.js';
+import { DOC_TYPE } from '../storage/doc-types.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { UsersRepository } from './users.repository.js';
 import type { User } from './users.types.js';
 
 /**
- * Postgres-backed users repository. Postgres twin of CosmosUsersRepository —
+ * Postgres-backed users repository. Postgres twin of PostgresUsersRepository —
  * same key scheme (id = pk = userId), same query semantics, translated to the
  * single `documents` table (JSONB `doc`, scoped by `type = 'user'`).
  *
@@ -21,9 +21,10 @@ export class PostgresUsersRepository extends UsersRepository {
     // Fast path: user rows key pk = id, so a point read resolves them directly.
     const direct = await this.base.pointRead<User>(DOC_TYPE.USER, id, id);
     if (direct) return direct;
-    // Fallback for legacy / externally-written rows whose pk is NOT the id (see
-    // the Cosmos repo's note): those miss the point read but still surface in
-    // the cross-partition listings, so mirror that lookup by id column only.
+    // Fallback for legacy / externally-written rows whose pk is NOT the id —
+    // rows a seed script or an earlier partition scheme wrote under a different
+    // pk. They miss the point read above but are still reachable by id alone,
+    // so match on the id column and ignore the partition.
     const rows = await this.base.queryDocs<User>(`type = $1 AND id = $2`, [DOC_TYPE.USER, id], {
       limit: 1,
     });
@@ -52,7 +53,7 @@ export class PostgresUsersRepository extends UsersRepository {
   }
 
   override async delete(id: string): Promise<boolean> {
-    return this.base.pointDelete(id, id);
+    return this.base.pointDelete(DOC_TYPE.USER, id, id);
   }
 
   override async listActive(): Promise<User[]> {

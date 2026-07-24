@@ -29,7 +29,7 @@ export class CreateJiraIssueDto {
   summary!: string;
 
   @ApiPropertyOptional({
-    example: 'Provision the box, run the seed scripts, link Cosmos.',
+    example: 'Provision the box, run the seed scripts, wire the database.',
     description: 'Plain-text description; the server wraps it as ADF for Jira.',
   })
   @IsOptional()

@@ -27,7 +27,7 @@
  *
  * Run (from app/):  pnpm seed:users --confirm-real --csv ~/roster.csv
  * (builds first — this compiles to build/tools/seed-users.js and boots the
- * real Nest context, so it writes through the same UsersService + Cosmos
+ * real Nest context, so it writes through the same UsersService + Postgres
  * wiring as the API itself. No parallel storage path to drift.)
  */
 import { readFileSync } from 'node:fs';
@@ -207,7 +207,7 @@ async function main(): Promise<void> {
   if (!config.isDemo && !process.argv.includes('--confirm-real')) {
     console.error(
       `Refusing to run: this would write ${roster.length} people (${source}) ` +
-        `to the REAL container "${config.cosmosDb.dataContainerName}".\n` +
+        `to the REAL table "${config.dataTable}".\n` +
         `  If you meant demo:  pnpm seed:users:demo\n` +
         `  If you really mean real, say so:  pnpm seed:users --confirm-real\n` +
         `  To load a real team, hand it a file:  pnpm seed:users --confirm-real --csv ./roster.csv`,
@@ -218,7 +218,7 @@ async function main(): Promise<void> {
 
   console.log(
     `Seeding ${config.dataMode.toUpperCase()} roster from ${source} (${roster.length}) → ` +
-      `container "${config.cosmosDb.dataContainerName}"\n`,
+      `table "${config.dataTable}"\n`,
   );
 
   let created = 0;

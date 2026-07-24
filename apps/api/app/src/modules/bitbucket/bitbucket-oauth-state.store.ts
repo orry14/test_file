@@ -11,18 +11,18 @@ interface StateRecord {
 
 /**
  * Default in-memory implementation of the Bitbucket OAuth state store contract.
- * Production modules override this with `CosmosBitbucketOAuthStateStore`.
+ * Production modules override this with `PostgresBitbucketOAuthStateStore`.
  *
  * Bitbucket Cloud OAuth is a confidential-client flow (consumer secret), so the
  * state just binds the authenticated user to the redirect that follows.
  * Single-use, fast expiry, and doubles as CSRF protection.
  *
- * The contract is async even for in-memory so the Cosmos-backed implementation
+ * The contract is async even for in-memory so the Postgres-backed implementation
  * can drop in without callers branching on the storage type.
  */
 @Injectable()
 export class BitbucketOAuthStateStore {
-  /** Shared with subclasses — used as the per-doc TTL in the Cosmos implementation. */
+  /** Shared with subclasses — used as the per-doc TTL in the Postgres implementation. */
   protected static readonly TTL_SECONDS = STATE_TTL_SECONDS;
 
   private readonly store = new Map<string, StateRecord>();

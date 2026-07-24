@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { CosmosBaseRepository } from '../cosmos/cosmos-base.repository.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { AppConfigService } from '../config/config.service.js';
 import { MailModule } from '../mail/mail.module.js';
@@ -11,7 +10,6 @@ import { NapsterKbSyncService } from './napster-kb-sync.service.js';
 import { NapsterProvisioningService } from './napster-provisioning.service.js';
 import { RopeteamController } from './ropeteam.controller.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
-import { CosmosRopeteamRepository } from './ropeteam.repository.cosmos.js';
 import { PostgresRopeteamRepository } from './ropeteam.repository.postgres.js';
 import { RopeteamService } from './ropeteam.service.js';
 import { StoryLlmClient } from './story-llm.client.js';
@@ -33,17 +31,12 @@ import { ToolKeyGuard } from './tool-key.guard.js';
     // Backend chosen by dbDriver() — same factory pattern across every module.
     {
       provide: RopeteamRepository,
-      useFactory: (
-        cfg: AppConfigService,
-        cosmos: CosmosBaseRepository,
-        pg: PostgresBaseRepository,
-      ) => {
+      useFactory: (cfg: AppConfigService, pg: PostgresBaseRepository) => {
         const driver = cfg.dbDriver();
         if (driver === 'postgres') return new PostgresRopeteamRepository(pg);
-        if (driver === 'cosmos') return new CosmosRopeteamRepository(cosmos);
         return new RopeteamRepository();
       },
-      inject: [AppConfigService, CosmosBaseRepository, PostgresBaseRepository],
+      inject: [AppConfigService, PostgresBaseRepository],
     },
   ],
   exports: [RopeteamService],

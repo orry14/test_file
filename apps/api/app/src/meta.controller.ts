@@ -22,7 +22,12 @@ export class MetaController {
     return {
       env: this.config.env,
       dataMode: this.config.dataMode,
-      dataContainer: this.config.cosmosDb.dataContainerName,
+      // Named `dataContainer` for the Cosmos container it once reported; it now
+      // carries the active Postgres documents table. The name is kept because
+      // it is a published wire field the UI declares in its `ApiMeta` type
+      // (ui/src/services/api.ts) — renaming it is a coordinated change in both
+      // repos, not a side effect of dropping the Cosmos driver.
+      dataContainer: this.config.dataTable,
     };
   }
 }

@@ -19,18 +19,10 @@ export class AppController {
       // serving dummy (demo) or real data — so nobody demos on real by mistake.
       env: this.config.env,
       dataMode: this.config.dataMode,
-      // Report the store the repositories are ACTUALLY bound to. This used to
-      // print the Cosmos container name unconditionally, which on a Postgres
-      // deploy named a container nothing reads or writes — the one field an
-      // operator checks to confirm a deploy is pointed at the right data, and
-      // it was wrong on every deploy that mattered.
+      // Report the store the repositories are ACTUALLY bound to — the one field
+      // an operator checks to confirm a deploy is pointed at the right data.
       dbDriver: driver,
-      dataStore:
-        driver === 'postgres'
-          ? this.config.dataTable
-          : driver === 'cosmos'
-            ? this.config.cosmosDb.dataContainerName
-            : 'in-memory (not persistent)',
+      dataStore: driver === 'postgres' ? this.config.dataTable : 'in-memory (not persistent)',
       docs: '/api/docs',
     };
   }

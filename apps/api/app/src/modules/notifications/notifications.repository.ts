@@ -14,7 +14,7 @@ export const NOTIFICATION_PAGE_SIZE = 20;
 
 /**
  * Default in-memory implementation of the notifications repository contract.
- * Production overrides this with `CosmosNotificationsRepository` (see
+ * Production overrides this with `PostgresNotificationsRepository` (see
  * notifications.module.ts) — the same factory pattern as the other modules.
  */
 @Injectable()

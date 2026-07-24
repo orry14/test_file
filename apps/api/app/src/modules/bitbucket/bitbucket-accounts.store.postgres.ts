@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DOC_TYPE } from '../cosmos/cosmos.types.js';
+import { DOC_TYPE } from '../storage/doc-types.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { BitbucketAccountsStore } from './bitbucket-accounts.store.js';
 import type { BitbucketAccount } from './bitbucket.types.js';
@@ -45,7 +45,7 @@ export class PostgresBitbucketAccountsStore extends BitbucketAccountsStore {
   override async delete(accountId: string): Promise<void> {
     const existing = await this.findByAccountId(accountId);
     if (!existing) return;
-    await this.base.pointDelete(accountId, existing.userId);
+    await this.base.pointDelete(DOC_TYPE.BITBUCKET_ACCOUNT, accountId, existing.userId);
   }
 
   override async countByUser(userId: string): Promise<number> {

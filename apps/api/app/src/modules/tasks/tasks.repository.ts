@@ -10,7 +10,7 @@ export interface TaskQuery {
 
 /**
  * Default in-memory implementation of the tasks repository contract.
- * Production overrides this with `CosmosTasksRepository` (see tasks.module.ts)
+ * Production overrides this with `PostgresTasksRepository` (see tasks.module.ts)
  * — same factory pattern as UsersRepository / TeamsRepository.
  *
  * Soft delete: `deletedAt` set → invisible to every query here; rows are kept.

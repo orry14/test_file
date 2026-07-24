@@ -4,7 +4,7 @@ import type { Checkin, TaskSuggestion, Twin, TwinMessage } from './twin.types.js
 /**
  * Default in-memory implementation of the twin-domain repository contract
  * (twin rows, conversation turns, check-ins, task suggestions). Production
- * overrides this with `CosmosTwinRepository` — house pattern.
+ * overrides this with `PostgresTwinRepository` — house pattern.
  */
 @Injectable()
 export class TwinRepository {

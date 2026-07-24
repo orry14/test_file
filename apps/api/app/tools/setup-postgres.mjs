@@ -35,8 +35,15 @@ if (!url) {
   process.exit(1);
 }
 
+// Keep this byte-for-byte equivalent to buildSchemaSql() in
+// src/modules/postgres/postgres.service.ts — see that function's comment for why
+// `org_id` leads the primary key and every index, why the old `(type)` and
+// `gin (doc jsonb_path_ops)` indexes were dropped, and why the live view is
+// `security_invoker`. Greenfield: no migration, so a database created before
+// multi-tenancy must be dropped rather than patched.
 const schemaSql = `
   CREATE TABLE IF NOT EXISTS ${TABLE} (
+    org_id     text        NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
     pk         text        NOT NULL,
     id         text        NOT NULL,
     type       text        NOT NULL,
@@ -45,13 +52,12 @@ const schemaSql = `
     expires_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (pk, id)
+    PRIMARY KEY (org_id, pk, id)
   );
-  CREATE INDEX IF NOT EXISTS ${TABLE}_type_idx ON ${TABLE} (type);
-  CREATE INDEX IF NOT EXISTS ${TABLE}_type_pk_idx ON ${TABLE} (type, pk);
+  CREATE INDEX IF NOT EXISTS ${TABLE}_org_type_pk_idx ON ${TABLE} (org_id, type, pk);
+  CREATE INDEX IF NOT EXISTS ${TABLE}_org_type_id_idx ON ${TABLE} (org_id, type, id);
   CREATE INDEX IF NOT EXISTS ${TABLE}_expires_idx ON ${TABLE} (expires_at) WHERE expires_at IS NOT NULL;
-  CREATE INDEX IF NOT EXISTS ${TABLE}_doc_gin_idx ON ${TABLE} USING gin (doc jsonb_path_ops);
-  CREATE OR REPLACE VIEW ${VIEW} AS
+  CREATE OR REPLACE VIEW ${VIEW} WITH (security_invoker = true) AS
     SELECT * FROM ${TABLE} WHERE expires_at IS NULL OR expires_at > now();
 `;
 

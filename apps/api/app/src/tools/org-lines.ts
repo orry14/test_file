@@ -76,7 +76,7 @@ async function main(): Promise<void> {
 
   console.log(
     `${apply ? 'APPLYING' : 'DRY RUN (nothing will be written)'} — ` +
-      `${config.dataMode.toUpperCase()} container "${config.cosmosDb.dataContainerName}"\n` +
+      `${config.dataMode.toUpperCase()} table "${config.dataTable}"\n` +
       `Chain: ${TOP} → ${SECOND} → ${THIRD} → interns\n`,
   );
 

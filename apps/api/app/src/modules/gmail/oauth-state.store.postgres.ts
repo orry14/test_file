@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { DOC_TYPE } from '../cosmos/cosmos.types.js';
+import { DOC_TYPE } from '../storage/doc-types.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { OAuthStateStore } from './oauth-state.store.js';
 
@@ -37,7 +37,7 @@ export class PostgresOAuthStateStore extends OAuthStateStore {
     const rec = await this.base.pointRead<OAuthStateDoc>(DOC_TYPE.GMAIL_OAUTH_STATE, state, state);
     if (!rec) return null;
     // Single-use — delete immediately (TTL would clean up regardless).
-    await this.base.pointDelete(state, state);
+    await this.base.pointDelete(DOC_TYPE.GMAIL_OAUTH_STATE, state, state);
     return rec.userId;
   }
 }
