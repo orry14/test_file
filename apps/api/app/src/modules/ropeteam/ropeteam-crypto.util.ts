@@ -39,15 +39,31 @@ export function computeContentHash(body: unknown): string {
   return `sha256:${digest}`;
 }
 
-/** The literal signed message: `memberId | seq | issuedAt | contentHash`. */
+/**
+ * The literal signed message, protocol v2:
+ * `memberId | orgId | seq | issuedAt | contentHash`.
+ *
+ * `orgId` joined the tuple in v2 (see SYNC_PROTOCOL_VERSION). Without it a
+ * signature says only "this key signed this payload at this time" — it names no
+ * tenant, so an envelope captured from a member who belongs to two orgs could be
+ * presented against either one and verify. With it, the bytes the device signed
+ * commit to a specific tenant, and the server checks them against the org on
+ * its OWN device record: a mismatch simply fails to verify.
+ *
+ * Note the orgId is never transmitted in the request — the client folds it into
+ * the signature and the server supplies its own copy. A field the client can
+ * change is a field the client can lie about; a field that only has to *agree*
+ * is one it cannot.
+ */
 export function signedMessage(params: {
   memberId: string;
+  orgId: string;
   seq: number;
   issuedAt: string;
   contentHash: string;
 }): Buffer {
   return Buffer.from(
-    `${params.memberId}|${params.seq}|${params.issuedAt}|${params.contentHash}`,
+    `${params.memberId}|${params.orgId}|${params.seq}|${params.issuedAt}|${params.contentHash}`,
     'utf8',
   );
 }
@@ -82,7 +98,33 @@ export function verifyRopeSignature(
   }
 }
 
-/** Random 128-bit token, hex-encoded — used for one-time enrollment tokens. */
+/** Random 128-bit token, hex-encoded — device ids and enrollment-token secrets. */
 export function randomEnrollToken(): string {
   return randomBytes(16).toString('hex');
+}
+
+/**
+ * An enrollment token: `${orgId}.${secret}`.
+ *
+ * `/enroll` is the one route in the sync protocol that arrives with no tenant
+ * anywhere — no device (that is what it is creating), no session, no signature.
+ * The stored RopeEnrollToken is itself tenant-scoped, so looking it up requires
+ * knowing the org we would only learn *from* it. Rather than open a cross-tenant
+ * read for the bootstrap, the org travels in the credential: the token names its
+ * own partition, and the lookup inside that partition is what proves the token
+ * is real.
+ *
+ * The prefix is not a secret and grants nothing on its own — a fabricated
+ * `${someOrgId}.${guess}` still has to match a stored, unexpired, unused row,
+ * i.e. still has to guess 128 bits. It only tells us where to look.
+ */
+export function formatEnrollToken(orgId: string): string {
+  return `${orgId}.${randomEnrollToken()}`;
+}
+
+/** Split a pasted token back into its parts. Null when it isn't v2-shaped. */
+export function parseEnrollToken(token: string): { orgId: string; secret: string } | null {
+  const idx = token.indexOf('.');
+  if (idx <= 0 || idx === token.length - 1) return null;
+  return { orgId: token.slice(0, idx), secret: token.slice(idx + 1) };
 }

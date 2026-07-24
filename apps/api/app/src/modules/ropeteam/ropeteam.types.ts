@@ -15,9 +15,39 @@
 
 export type RopeDeviceStatus = 'active' | 'revoked';
 
-/** An Ed25519 public key bound to a member's laptop. pk = memberId. */
+/**
+ * Version of the signed-envelope wire format (see SYNC-PROTOCOL.md §3-4 and
+ * `signedMessage` in ropeteam-crypto.util.ts).
+ *
+ *   1 — signed message was `memberId|seq|issuedAt|contentHash`.
+ *   2 — the ORG is inside the signed tuple:
+ *       `memberId|orgId|seq|issuedAt|contentHash`.
+ *
+ * Why the bump matters: one human can be a member of several orgs, so a device
+ * signature that does not name a tenant is valid *everywhere that person is*.
+ * Binding the org into the signed bytes makes a captured envelope replayable
+ * only against the tenant its device actually belongs to.
+ *
+ * v1 is NOT accepted — the whole point is that a v1 signature carries no tenant,
+ * so honouring one would leave the hole open for anybody who simply omits the
+ * version. `protocol` on the envelope exists only so the server can say
+ * "update the desktop app" instead of a bare "Invalid signature".
+ */
+export const SYNC_PROTOCOL_VERSION = 2;
+
+/**
+ * An Ed25519 public key bound to a member's laptop. pk = memberId.
+ *
+ * A device belongs to exactly ONE org: it is bound by an enrollment token that
+ * was minted inside a tenant, and everything it syncs (events, snapshots,
+ * check-ins) lands in that tenant's partition. `orgId` here is the ONLY
+ * authority on which one — it is never read from a request body, because a
+ * body-supplied tenant is a tenant the caller chose.
+ */
 export interface RopeDevice {
   id: string; // = deviceId
+  /** The tenant this device syncs into. Stamped at enrollment, never updated. */
+  orgId: string;
   memberId: string;
   deviceId: string;
   /** Raw 32-byte Ed25519 public key, base64. */
@@ -29,15 +59,46 @@ export interface RopeDevice {
   deviceInfo?: { hostname?: string; os?: string; appVersion?: string };
 }
 
-/** A one-time token a member redeems (via `/enroll`) to bind a new device. pk = memberId. */
+/**
+ * A one-time token a member redeems (via `/enroll`) to bind a new device.
+ * pk = memberId.
+ *
+ * `id` is `${orgId}.${secret}` — see `formatEnrollToken`. The org rides in the
+ * token itself because `/enroll` is the one device route with no tenant to work
+ * from: the desktop presents the token and nothing else, and the record that
+ * would tell us the org is itself tenant-scoped. `orgId` is duplicated as a
+ * field so a stored row is readable without re-parsing its id.
+ */
 export interface RopeEnrollToken {
-  id: string; // the token itself doubles as the id (opaque random string)
+  id: string; // `${orgId}.${secret}` — the token the member pastes
+  orgId: string;
   memberId: string;
   issuedBy: string;
   issuedAt: string;
   expiresAt: string;
   usedAt?: string;
   ttl?: number;
+}
+
+// ── omniagent tool webhooks (wire shape) ──────────────────────────────────
+
+/**
+ * What the `/ropeteam/tools/*` webhooks return to the Napster platform.
+ *
+ * Deliberately NOT the app-wide `{ success, data }` envelope: the consumer here
+ * is a language model mid-conversation, not our web client. It needs a stable
+ * machine-readable failure (`code`) it can act on, a sentence it can say out
+ * loud (`message`), and — most importantly — to be told whether trying again
+ * could possibly help (`retryable`), because an agent that retries a permanent
+ * failure burns the member's call time doing nothing.
+ *
+ * Exempted from ResponseWrapperInterceptor by returning it through `@Res()`
+ * (see the controller) so it is not wrapped into `{ success, data: { ok … } }`.
+ */
+export interface ToolEnvelope<T = unknown> {
+  ok: boolean;
+  data?: T;
+  error?: { code: string; message: string; retryable: boolean };
 }
 
 /**

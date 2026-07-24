@@ -1,4 +1,4 @@
-import { IsISO8601, IsInt, IsObject, IsString, Min, MinLength } from 'class-validator';
+import { IsISO8601, IsInt, IsObject, IsOptional, IsString, Min, MinLength } from 'class-validator';
 
 /**
  * Body for POST /api/ropeteam/keys/rotate — signed by the CURRENT key (see
@@ -6,6 +6,12 @@ import { IsISO8601, IsInt, IsObject, IsString, Min, MinLength } from 'class-vali
  * `/sync`; `body.newPublicKey` carries the replacement raw Ed25519 public key.
  */
 export class RotateKeyDto {
+  /** Same unsigned, diagnostic-only field as SyncEnvelopeDto.protocol. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  protocol?: number;
+
   @IsString()
   @MinLength(1)
   memberId!: string;

@@ -10,6 +10,25 @@ export interface OtpMail {
 }
 
 /**
+ * An invitation to join an org.
+ *
+ * `acceptUrl` carries the ONLY copy of the raw invite token that will ever
+ * exist: the database holds sha256(token) and nothing else, so this email is
+ * the whole credential. Treat it accordingly — it is never echoed back to the
+ * inviter, and the invites service never logs it.
+ */
+export interface InviteMail {
+  to: string;
+  /** The org's display name, as the invitee will see it. Untrusted input. */
+  orgName: string;
+  /** Who sent the invitation — display name, else their email. Untrusted input. */
+  inviterName: string;
+  /** `${frontendOrigin}/invite/${token}` — the single-use acceptance link. */
+  acceptUrl: string;
+  expiresInDays: number;
+}
+
+/**
  * Generic transactional email payload. Used by callers that need to send
  * something other than an OTP (e.g. the weekly digest scheduled job).
  * Always carry both `textBody` and `htmlBody` so clients without HTML
@@ -21,6 +40,23 @@ export interface EmailMessage {
   subject: string;
   textBody: string;
   htmlBody: string;
+}
+
+/**
+ * Minimal HTML entity escaping for values that came from a user (org names,
+ * display names, URLs built from them).
+ *
+ * `&` must be replaced first or it would re-escape the ampersands the later
+ * replacements introduce. Quotes are included because these values land inside
+ * attributes (`href="…"`) as well as in text nodes.
+ */
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 /**
@@ -73,6 +109,35 @@ export class MailService implements OnModuleDestroy {
   }
 
   /**
+   * Send an org invitation. Same three-transport routing as {@link sendOtp},
+   * and for the same reason: the message is rendered once, above the switch, so
+   * the copy a person receives is a property of the product rather than of the
+   * transport.
+   *
+   * The `console` branch prints the acceptance link because `console` IS the dev
+   * inbox — it is the only way to round-trip an invite without a mail account,
+   * exactly as it is the only way to round-trip an OTP. It cannot leak a real
+   * user's token, because config.schema.ts refuses to boot production with
+   * `mail.provider = "console"`.
+   */
+  async sendInvite(mail: InviteMail): Promise<void> {
+    switch (this.cfg.mail.provider) {
+      case 'console':
+        this.logger.warn(
+          `[DEV MAIL] ${mail.inviterName} invited ${mail.to} to ${mail.orgName}: ` +
+            `${mail.acceptUrl} (expires in ${mail.expiresInDays} days)`,
+        );
+        return;
+      case 'ses':
+        return this.sendEmailViaSes(this.renderInviteMessage(mail));
+      case 'resend':
+        return this.sendEmailViaResend(this.renderInviteMessage(mail));
+      default:
+        throw new Error(`Unknown mail provider "${this.cfg.mail.provider}"`);
+    }
+  }
+
+  /**
    * Send an arbitrary email — caller supplies subject + bodies. Same provider
    * routing as `sendOtp`. Used by scheduled jobs (weekly digest) and any
    * future non-OTP notifications.
@@ -115,6 +180,45 @@ export class MailService implements OnModuleDestroy {
       '<p>Your Ropeteam sign-in code is:</p>' +
       `<p style="font-size:28px;font-weight:600;letter-spacing:4px;margin:16px 0">${mail.otp}</p>` +
       `<p style="color:#666;font-size:14px">It expires in ${expiresMin} minutes. If you didn't request this, you can ignore this email.</p>` +
+      '</body></html>';
+    return { to: mail.to, subject, textBody, htmlBody };
+  }
+
+  /**
+   * The one place the invitation email is written — the counterpart to
+   * {@link renderOtpMessage}, above the provider switch for the same reason.
+   *
+   * `orgName` and `inviterName` are attacker-influenced (anyone who can create
+   * an org picks its name), so they are escaped before they reach the HTML body.
+   * The OTP renderer needs no such care because a six-digit code is the only
+   * thing it interpolates; a display name is free-form text, and free-form text
+   * spliced into markup is how an invite email becomes a phishing page in the
+   * recipient's own inbox.
+   */
+  private renderInviteMessage(mail: InviteMail): EmailMessage {
+    const org = escapeHtml(mail.orgName);
+    const inviter = escapeHtml(mail.inviterName);
+    const url = escapeHtml(mail.acceptUrl);
+    const days = mail.expiresInDays;
+    const plural = days === 1 ? 'day' : 'days';
+
+    const subject = `${mail.inviterName} invited you to ${mail.orgName} on Ropeteam`;
+    const textBody =
+      `${mail.inviterName} has invited you to join ${mail.orgName} on Ropeteam.\n\n` +
+      `Accept the invitation:\n${mail.acceptUrl}\n\n` +
+      `This link works once and expires in ${days} ${plural}. You'll be asked to ` +
+      "confirm your email with a one-time code before you join.\n\n" +
+      "If you weren't expecting this, you can ignore this email — nothing happens until " +
+      'you open the link.\n';
+    const htmlBody =
+      '<!doctype html><html><body style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;color:#111">' +
+      `<p><strong>${inviter}</strong> has invited you to join <strong>${org}</strong> on Ropeteam.</p>` +
+      `<p style="margin:24px 0"><a href="${url}" style="background:#111;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;display:inline-block;font-weight:600">Accept the invitation</a></p>` +
+      `<p style="color:#666;font-size:14px">Or paste this link into your browser:<br><span style="word-break:break-all">${url}</span></p>` +
+      `<p style="color:#666;font-size:14px">This link works once and expires in ${days} ${plural}. ` +
+      "You'll be asked to confirm your email with a one-time code before you join.</p>" +
+      '<p style="color:#666;font-size:14px">If you weren\'t expecting this, you can ignore this ' +
+      'email — nothing happens until you open the link.</p>' +
       '</body></html>';
     return { to: mail.to, subject, textBody, htmlBody };
   }

@@ -6,8 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
+import type { OrgRole } from '../orgs/orgs.types.js';
 import { UsersService } from '../users/users.service.js';
 import type { User } from '../users/users.types.js';
+import { callerIsOrgStaff } from './org-staff.js';
 import { TeamsRepository } from './teams.repository.js';
 import type { Team, TeamMembership, TeamRole } from './teams.types.js';
 
@@ -15,14 +17,21 @@ import type { Team, TeamMembership, TeamRole } from './teams.types.js';
  * Teams + per-team roles.
  *
  * Permission model (matches the PRD's admin/manager/member split):
- * - Platform `admin` (User.role, from `auth.bootstrapAdminEmails`) — full
- *   control over every team: create/delete, and everything a manager can do.
+ * - Org staff — `owner` or `admin` on the caller's OrgMembership FOR THE ORG
+ *   THIS REQUEST IS IN — full control over every team in that org: create,
+ *   delete, and everything a manager can do.
  * - Team `manager` (TeamMembership.role) — manages THEIR team: rename,
  *   assign/remove members, change member roles. Cannot create/delete teams.
  * - Team `member` — sees the team; manages nothing.
  *
  * Every mutating method takes the ACTING user's id and enforces the above
  * server-side — the UI's role gating is cosmetic, this is the real boundary.
+ *
+ * The staff half of every rule now comes from `AuthenticatedUser.role`, passed
+ * down by the controller (see the `actorRole` parameters below), NOT from the
+ * global `User.role`. The two disagree the instant somebody is an admin in one
+ * org and a member in another, and reading the global field would then grant or
+ * deny the wrong thing in one of them.
  */
 @Injectable()
 export class TeamsService {
@@ -35,10 +44,15 @@ export class TeamsService {
 
   // ── actor/permission helpers ────────────────────────────────────────────
 
-  private async loadActor(actorId: string): Promise<User> {
+  /**
+   * The acting user must still exist on the roster. This is an existence check
+   * ONLY — it deliberately no longer reads `actor.role`, because the role that
+   * authorizes anything is the per-org one on the membership, not the global
+   * field on this row.
+   */
+  private async assertKnownActor(actorId: string): Promise<void> {
     const actor = await this.users.findByIdOrNull(actorId);
     if (!actor) throw new ForbiddenException('Unknown acting user');
-    return actor;
   }
 
   private isManagerOf(team: Team, userId: string): boolean {
@@ -49,20 +63,22 @@ export class TeamsService {
     return team.members.some((m) => m.userId === userId);
   }
 
-  private async assertAdmin(actorId: string): Promise<User> {
-    const actor = await this.loadActor(actorId);
-    if (actor.role !== 'admin') {
-      throw new ForbiddenException('Only an admin can do this');
-    }
-    return actor;
-  }
-
-  private async assertAdminOrManager(actorId: string, team: Team): Promise<User> {
-    const actor = await this.loadActor(actorId);
-    if (actor.role !== 'admin' && !this.isManagerOf(team, actor.id)) {
+  /**
+   * Team-level write gate: org staff, or a manager OF THIS TEAM.
+   *
+   * The manager half is unchanged — it reads TeamMembership.role, which was
+   * always per-team and therefore always correct. Only the staff half moved.
+   */
+  private async assertStaffOrManager(
+    actorId: string,
+    team: Team,
+    actorRole?: OrgRole,
+  ): Promise<void> {
+    if (callerIsOrgStaff(actorRole)) return;
+    await this.assertKnownActor(actorId);
+    if (!this.isManagerOf(team, actorId)) {
       throw new ForbiddenException('Only an admin or a manager of this team can do this');
     }
-    return actor;
   }
 
   private async getOrThrow(teamId: string): Promise<Team> {
@@ -74,13 +90,19 @@ export class TeamsService {
   // ── reads ───────────────────────────────────────────────────────────────
 
   /**
-   * Teams visible to the actor — admins see every team (they administer all
-   * of them), everyone else sees only teams they belong to. This one endpoint
-   * backs the team switcher everywhere in the UI.
+   * Teams visible to the actor — org staff see every team in the org (they
+   * administer all of them), everyone else sees only teams they belong to. This
+   * one endpoint backs the team switcher everywhere in the UI.
+   *
+   * `actorRole` omitted AND no ambient org scope (a device-signed sync, a seed
+   * script) narrows to "teams I belong to". That is the safe direction, but it
+   * IS a narrowing for callers that used to get the admin-wide list off the
+   * global `User.role` — those need to pass the caller's per-org role.
    */
-  async listForActor(actorId: string): Promise<Team[]> {
-    const actor = await this.loadActor(actorId);
-    return actor.role === 'admin' ? this.repo.listAll() : this.repo.listForUser(actor.id);
+  async listForActor(actorId: string, actorRole?: OrgRole): Promise<Team[]> {
+    if (callerIsOrgStaff(actorRole)) return this.repo.listAll();
+    await this.assertKnownActor(actorId);
+    return this.repo.listForUser(actorId);
   }
 
   /**
@@ -114,11 +136,12 @@ export class TeamsService {
     return team.members.filter((m) => m.role === 'manager').map((m) => m.userId);
   }
 
-  /** A single team — visible to admins and to the team's own members. */
-  async getTeam(actorId: string, teamId: string): Promise<Team> {
+  /** A single team — visible to org staff and to the team's own members. */
+  async getTeam(actorId: string, teamId: string, actorRole?: OrgRole): Promise<Team> {
     const team = await this.getOrThrow(teamId);
-    const actor = await this.loadActor(actorId);
-    if (actor.role !== 'admin' && !this.isMemberOf(team, actor.id)) {
+    if (callerIsOrgStaff(actorRole)) return team;
+    await this.assertKnownActor(actorId);
+    if (!this.isMemberOf(team, actorId)) {
       throw new ForbiddenException('You are not on this team');
     }
     return team;
@@ -127,15 +150,22 @@ export class TeamsService {
   // ── mutations ───────────────────────────────────────────────────────────
 
   /**
-   * Create a team (admin only). Members can be seeded in the same call. The
-   * creating admin automatically joins as a `manager` — whoever runs a team
-   * should BE on it (and their twin/check-ins scope to it like anyone else's).
+   * Create a team. Members can be seeded in the same call. The creator
+   * automatically joins as a `manager` — whoever runs a team should BE on it
+   * (and their twin/check-ins scope to it like anyone else's).
+   *
+   * Staff-only, enforced by `@Roles('owner','admin')` on the route rather than
+   * here: the whole endpoint is privileged, so the rule belongs where a reader
+   * of the controller can see it, and RolesGuard resolves it from the
+   * membership the JWT guard already validated — no second lookup.
    */
   async createTeam(
     actorId: string,
     input: { name: string; description?: string; color?: string; memberIds?: string[] },
   ): Promise<Team> {
-    await this.assertAdmin(actorId);
+    // Existence only — the creator becomes the team's first manager, so a team
+    // must never be created owned by a userId that isn't on the roster.
+    await this.assertKnownActor(actorId);
 
     const name = input.name.trim();
     if (await this.repo.findByName(name)) {
@@ -166,14 +196,15 @@ export class TeamsService {
     return team;
   }
 
-  /** Rename / edit description or colour (admin or team manager). */
+  /** Rename / edit description or colour (org staff or team manager). */
   async updateTeam(
     actorId: string,
     teamId: string,
     patch: { name?: string; description?: string; color?: string },
+    actorRole?: OrgRole,
   ): Promise<Team> {
     const team = await this.getOrThrow(teamId);
-    await this.assertAdminOrManager(actorId, team);
+    await this.assertStaffOrManager(actorId, team, actorRole);
 
     const cleaned: Partial<Team> = {};
     if (patch.name !== undefined) {
@@ -194,16 +225,20 @@ export class TeamsService {
     return updated;
   }
 
-  /** Delete a team (admin only). Membership rows die with the doc. */
+  /**
+   * Delete a team. Membership rows die with the doc.
+   *
+   * Staff-only via `@Roles('owner','admin')` on the route — same reasoning as
+   * {@link createTeam}: the endpoint is privileged in its entirety.
+   */
   async deleteTeam(actorId: string, teamId: string): Promise<void> {
-    await this.assertAdmin(actorId);
     const ok = await this.repo.delete(teamId);
     if (!ok) throw new NotFoundException(`Team ${teamId} not found`);
     this.logger.log(`Team ${teamId} deleted by ${actorId}`);
   }
 
   /**
-   * Add users to a team (admin or team manager). Deduped — re-adding an
+   * Add users to a team (org staff or team manager). Deduped — re-adding an
    * existing member is a no-op (their current role is kept, so a bulk
    * re-assign can't silently demote a manager).
    */
@@ -212,9 +247,10 @@ export class TeamsService {
     teamId: string,
     userIds: string[],
     role: TeamRole = 'member',
+    actorRole?: OrgRole,
   ): Promise<Team> {
     const team = await this.getOrThrow(teamId);
-    await this.assertAdminOrManager(actorId, team);
+    await this.assertStaffOrManager(actorId, team, actorRole);
 
     const existing = new Set(team.members.map((m) => m.userId));
     const freshIds = [...new Set(userIds)].filter((id) => !existing.has(id));
@@ -227,7 +263,7 @@ export class TeamsService {
   }
 
   /**
-   * Invite someone by email INTO a team (admin or that team's manager) — the
+   * Invite someone by email INTO a team (org staff or that team's manager) — the
    * only invite surface; there is no bare org-level invite flow. A new address
    * becomes an `invited` user (domain allowlist applies, via
    * UsersService.inviteUser); an existing user is simply added. Either way
@@ -238,9 +274,10 @@ export class TeamsService {
     teamId: string,
     email: string,
     name?: string,
+    actorRole?: OrgRole,
   ): Promise<{ team: Team; user: User }> {
     const team = await this.getOrThrow(teamId);
-    await this.assertAdminOrManager(actorId, team);
+    await this.assertStaffOrManager(actorId, team, actorRole);
 
     const normalized = email.trim().toLowerCase();
     let user = await this.users.findByEmail(normalized);
@@ -263,10 +300,15 @@ export class TeamsService {
     return { team: updated, user };
   }
 
-  /** Remove a member (admin or team manager). */
-  async removeMember(actorId: string, teamId: string, userId: string): Promise<Team> {
+  /** Remove a member (org staff or team manager). */
+  async removeMember(
+    actorId: string,
+    teamId: string,
+    userId: string,
+    actorRole?: OrgRole,
+  ): Promise<Team> {
     const team = await this.getOrThrow(teamId);
-    await this.assertAdminOrManager(actorId, team);
+    await this.assertStaffOrManager(actorId, team, actorRole);
 
     if (!this.isMemberOf(team, userId)) {
       throw new NotFoundException(`User ${userId} is not on this team`);
@@ -279,18 +321,19 @@ export class TeamsService {
   }
 
   /**
-   * Change a member's per-team role (admin or team manager). Guard: a manager
-   * cannot demote the team's LAST manager (locking everyone out of managing
-   * the team) — an admin can, since admins always retain control.
+   * Change a member's per-team role (org staff or team manager). Guard: a
+   * manager cannot demote the team's LAST manager (locking everyone out of
+   * managing the team) — org staff can, since they always retain control.
    */
   async setMemberRole(
     actorId: string,
     teamId: string,
     userId: string,
     role: TeamRole,
+    actorRole?: OrgRole,
   ): Promise<Team> {
     const team = await this.getOrThrow(teamId);
-    const actor = await this.assertAdminOrManager(actorId, team);
+    await this.assertStaffOrManager(actorId, team, actorRole);
 
     const membership = team.members.find((m) => m.userId === userId);
     if (!membership) throw new NotFoundException(`User ${userId} is not on this team`);
@@ -298,7 +341,7 @@ export class TeamsService {
 
     if (
       role === 'member' &&
-      actor.role !== 'admin' &&
+      !callerIsOrgStaff(actorRole) &&
       team.members.filter((m) => m.role === 'manager').length <= 1
     ) {
       throw new ConflictException(

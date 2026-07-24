@@ -1,9 +1,10 @@
 import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { v4 as uuidv4 } from 'uuid';
+import type { OrgRole } from '../orgs/orgs.types.js';
+import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { UsersService } from '../users/users.service.js';
-import type { User } from '../users/users.types.js';
 import { TASK_EVENTS, type TaskEventPayload } from './tasks.events.js';
 import { TasksRepository, type TaskQuery } from './tasks.repository.js';
 import {
@@ -41,17 +42,22 @@ export interface UpdateTaskInput {
  * Tasks with partnership-board's rules, adapted to Lead's admin/manager/member
  * model:
  *
- * - **Visibility**: admins see everything; managers see their own tasks plus
+ * - **Visibility**: org staff see everything; managers see their own tasks plus
  *   every task owned by members of teams they manage; members see tasks they
  *   own or created.
  * - **Assignment**: anyone can create a task for themselves; assigning to
- *   someone ELSE requires being an admin or a manager of one of the owner's
+ *   someone ELSE requires being org staff or a manager of one of the owner's
  *   teams.
  * - **Status**: the assignee can move a task up to `submitted` (their claim of
- *   delivery) but only the assigner — or an admin — flips it to `done`, so no
+ *   delivery) but only the assigner — or org staff — flips it to `done`, so no
  *   one closes out their own assigned work. Self-assigned tasks go straight
  *   to `done`.
- * - **Delete**: soft delete, by the creator or an admin.
+ * - **Delete**: soft delete, by the creator or org staff.
+ *
+ * "Org staff" means `owner`/`admin` on the caller's OrgMembership FOR THE ORG
+ * THIS REQUEST IS IN, threaded down from the controller as `actorRole`. It used
+ * to be the global `User.role`, which answers the wrong question the moment one
+ * person is an admin in one tenant and a member in another.
  */
 @Injectable()
 export class TasksService {
@@ -75,10 +81,14 @@ export class TasksService {
 
   // ── helpers ─────────────────────────────────────────────────────────────
 
-  private async loadActor(actorId: string): Promise<User> {
+  /**
+   * Existence check only. It deliberately no longer returns the User row: the
+   * only thing this method used to be read for was `actor.role`, and that field
+   * is the legacy GLOBAL role, not the caller's role in this org.
+   */
+  private async assertKnownActor(actorId: string): Promise<void> {
     const actor = await this.users.findByIdOrNull(actorId);
     if (!actor) throw new ForbiddenException('Unknown acting user');
-    return actor;
   }
 
   private async getOrThrow(id: string): Promise<Task> {
@@ -87,7 +97,14 @@ export class TasksService {
     return task;
   }
 
-  /** User ids the actor manages (members of teams where actor is a manager). */
+  /**
+   * User ids the actor manages (members of teams where actor is a manager).
+   *
+   * Called only on the non-staff branches, so the actor's org role is
+   * deliberately NOT forwarded to `listForActor` — a staff caller would get
+   * every team back and "manages everyone" is already handled by the staff
+   * branch that skipped this call.
+   */
   private async managedUserIds(actorId: string): Promise<Set<string>> {
     const teams = await this.teams.listForActor(actorId);
     const managed = new Set<string>();
@@ -109,10 +126,10 @@ export class TasksService {
   // ── reads ───────────────────────────────────────────────────────────────
 
   /** Role-scoped listing (see class doc). Filters compose with the scope. */
-  async listForActor(actorId: string, q: TaskQuery = {}): Promise<Task[]> {
-    const actor = await this.loadActor(actorId);
+  async listForActor(actorId: string, q: TaskQuery = {}, actorRole?: OrgRole): Promise<Task[]> {
     const rows = await this.repo.list(q);
-    if (actor.role === 'admin') return rows;
+    if (callerIsOrgStaff(actorRole)) return rows;
+    await this.assertKnownActor(actorId);
 
     const managed = await this.managedUserIds(actorId);
     return rows.filter(
@@ -120,10 +137,10 @@ export class TasksService {
     );
   }
 
-  async getTask(actorId: string, id: string): Promise<Task> {
+  async getTask(actorId: string, id: string, actorRole?: OrgRole): Promise<Task> {
     const task = await this.getOrThrow(id);
-    const actor = await this.loadActor(actorId);
-    if (actor.role === 'admin') return task;
+    if (callerIsOrgStaff(actorRole)) return task;
+    await this.assertKnownActor(actorId);
     if (task.ownerId === actorId || task.createdById === actorId) return task;
     const managed = await this.managedUserIds(actorId);
     if (managed.has(task.ownerId)) return task;
@@ -132,11 +149,11 @@ export class TasksService {
 
   // ── mutations ───────────────────────────────────────────────────────────
 
-  async createTask(actorId: string, input: CreateTaskInput): Promise<Task> {
-    const actor = await this.loadActor(actorId);
+  async createTask(actorId: string, input: CreateTaskInput, actorRole?: OrgRole): Promise<Task> {
+    await this.assertKnownActor(actorId);
     const ownerId = input.ownerId ?? actorId;
 
-    if (ownerId !== actorId && actor.role !== 'admin') {
+    if (ownerId !== actorId && !callerIsOrgStaff(actorRole)) {
       const managed = await this.managedUserIds(actorId);
       if (!managed.has(ownerId)) {
         throw new ForbiddenException(
@@ -171,13 +188,17 @@ export class TasksService {
     return task;
   }
 
-  async updateTask(actorId: string, id: string, dto: UpdateTaskInput): Promise<Task> {
-    const task = await this.getTask(actorId, id); // also enforces visibility
-    const actor = await this.loadActor(actorId);
+  async updateTask(
+    actorId: string,
+    id: string,
+    dto: UpdateTaskInput,
+    actorRole?: OrgRole,
+  ): Promise<Task> {
+    const task = await this.getTask(actorId, id, actorRole); // also enforces visibility
 
     const isOwner = task.ownerId === actorId;
     const isCreator = task.createdById === actorId;
-    const isAdmin = actor.role === 'admin';
+    const isAdmin = callerIsOrgStaff(actorRole);
     if (!isOwner && !isCreator && !isAdmin) {
       const managed = await this.managedUserIds(actorId);
       if (!managed.has(task.ownerId)) {
@@ -262,11 +283,10 @@ export class TasksService {
     return updated;
   }
 
-  /** Soft delete — creator or admin. */
-  async deleteTask(actorId: string, id: string): Promise<void> {
-    const task = await this.getTask(actorId, id);
-    const actor = await this.loadActor(actorId);
-    if (task.createdById !== actorId && actor.role !== 'admin') {
+  /** Soft delete — creator or org staff. */
+  async deleteTask(actorId: string, id: string, actorRole?: OrgRole): Promise<void> {
+    const task = await this.getTask(actorId, id, actorRole);
+    if (task.createdById !== actorId && !callerIsOrgStaff(actorRole)) {
       throw new ForbiddenException('Only the assigner or an admin can delete a task');
     }
     await this.repo.softDelete(id, new Date().toISOString());

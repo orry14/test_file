@@ -8,8 +8,10 @@ import {
 } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
 import { AppConfigService } from '../config/config.service.js';
+import type { OrgRole } from '../orgs/orgs.types.js';
 import { BlobService } from '../storage/blob.service.js';
 import { TasksService } from '../tasks/tasks.service.js';
+import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { UsersService } from '../users/users.service.js';
 import { OmniagentClient } from './omniagent.client.js';
@@ -79,7 +81,12 @@ export class TwinService {
   }
 
   /**
-   * Provision (or re-affirm) the leader twin on Omniagent (admin only).
+   * Provision (or re-affirm) the leader twin on Omniagent.
+   *
+   * Staff-only, enforced by `@Roles('owner','admin')` on the route: the whole
+   * endpoint is privileged, so the rule reads off the controller instead of
+   * being buried here behind a `User.role` lookup that is no longer the
+   * per-org answer.
    *
    * Adopt-only, and **self-healing across environments**: it always re-checks
    * the CURRENT platform's agent list, so a stored agent id from a different
@@ -90,10 +97,6 @@ export class TwinService {
    * dashboard" message rather than minting a faceless one.
    */
   async provision(actorId: string): Promise<Twin> {
-    const actor = await this.users.findByIdOrNull(actorId);
-    if (actor?.role !== 'admin')
-      throw new ForbiddenException('Only an admin can provision the twin');
-
     const existing = await this.repo.getTwin(LEADER_TWIN_ID);
     const now = new Date().toISOString();
 
