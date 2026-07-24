@@ -1,0 +1,408 @@
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
+import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
+import { Public } from '../../common/decorators/public.decorator.js';
+import type { AuthenticatedUser } from '../../common/types/auth.types.js';
+import { DeviceSignatureGuard } from './device-signature.guard.js';
+import { EnrollDto } from './dto/enroll.dto.js';
+import { IssueEnrollTokenDto } from './dto/issue-enroll-token.dto.js';
+import { ReprovisionDto } from './dto/reprovision.dto.js';
+import { RevokeDeviceDto } from './dto/revoke-device.dto.js';
+import { RotateKeyDto } from './dto/rotate-key.dto.js';
+import { StoryRequestDto } from './dto/story-request.dto.js';
+import { SyncEnvelopeDto } from './dto/sync-envelope.dto.js';
+import { RopeSync } from './rope-sync.decorator.js';
+import type { RopeSyncContext } from './device-signature.guard.js';
+import { NapsterKbSyncService } from './napster-kb-sync.service.js';
+import { NapsterProvisioningService } from './napster-provisioning.service.js';
+import { RopeteamService } from './ropeteam.service.js';
+import { StoryService } from './story.service.js';
+import { KB_DOC_TYPES, type KbDocType } from './ropeteam.types.js';
+import { ToolKeyGuard } from './tool-key.guard.js';
+
+/**
+ * Rope Team — ingestion from the Ropeteam desktop app (device-signed, see
+ * DeviceSignatureGuard) plus the JWT-authenticated reads that back the
+ * manager Overview page. See ropeteam.types.ts for the data contract.
+ */
+@ApiTags('ropeteam')
+@Controller('ropeteam')
+export class RopeteamController {
+  constructor(
+    private readonly ropeteam: RopeteamService,
+    private readonly napsterProvisioning: NapsterProvisioningService,
+    private readonly kbSync: NapsterKbSyncService,
+    private readonly story: StoryService,
+  ) {}
+
+  // ── enrollment ──────────────────────────────────────────────────────────
+
+  @Post('enroll-tokens')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Mint a one-time enrollment token to paste into the desktop app. Self-service by ' +
+      'default; an admin may pass `userId` to mint one for someone else.',
+  })
+  issueEnrollToken(@CurrentUser() user: AuthenticatedUser, @Body() dto: IssueEnrollTokenDto) {
+    return this.ropeteam.issueEnrollToken(user.id, dto.userId);
+  }
+
+  @Post('enroll')
+  @Public()
+  @ApiOperation({
+    summary:
+      'Redeem a one-time enrollment token and bind a new device public key. No signature ' +
+      'yet — the token itself is the bootstrap credential.',
+  })
+  enroll(@Body() dto: EnrollDto) {
+    return this.ropeteam.enroll(dto);
+  }
+
+  @Post('keys/rotate')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: "Rotate a device's key — signed by the CURRENT key." })
+  rotateKey(@RopeSync() ctx: RopeSyncContext, @Body() dto: RotateKeyDto) {
+    return this.ropeteam.rotateKey(ctx, dto.body.newPublicKey);
+  }
+
+  @Post('admin/revoke')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Revoke a device immediately (admin only) — e.g. a lost laptop.' })
+  revoke(@CurrentUser() user: AuthenticatedUser, @Body() dto: RevokeDeviceDto) {
+    return this.ropeteam.revokeDevice(user.id, dto.memberId, dto.deviceId);
+  }
+
+  @Post('admin/reprovision')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      "Forget a member's Napster agent profile so their next call provisions a fresh agent " +
+      'with the current tools/config (admin only).',
+  })
+  reprovision(@CurrentUser() user: AuthenticatedUser, @Body() dto: ReprovisionDto) {
+    return this.napsterProvisioning.reprovision(user.id, dto.memberId);
+  }
+
+  @Get('devices')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Every enrolled device, every member (admin only) — backs the enrollment admin page.',
+  })
+  listDevices(@CurrentUser() user: AuthenticatedUser) {
+    return this.ropeteam.listAllDevices(user.id);
+  }
+
+  // ── ingestion ───────────────────────────────────────────────────────────
+
+  @Post('sync')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Accept a signed Tier-1 sync envelope: session_summaries | checkins | signals | ' +
+      'heartbeat | profile (avatar). Never raw transcripts or prompt text.',
+  })
+  sync(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.acceptSync(ctx, dto);
+  }
+
+  // ── reads ───────────────────────────────────────────────────────────────
+
+  @Get('snapshot')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'The team snapshot the manager Overview page polls. Admin/team-manager only.',
+  })
+  snapshot(@CurrentUser() user: AuthenticatedUser) {
+    return this.ropeteam.getTeamSnapshot(user.id);
+  }
+
+  @Get('members/:userId')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "One member's snapshot — admin/manager, or the member themself." })
+  member(@CurrentUser() user: AuthenticatedUser, @Param('userId') userId: string) {
+    return this.ropeteam.getMemberSnapshot(user.id, userId);
+  }
+
+  @Get('digest/me')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Exactly the Tier-2 digest text the twin sees about you (auditability).',
+  })
+  myDigest(@CurrentUser() user: AuthenticatedUser) {
+    return this.ropeteam.getMyDigest(user.id);
+  }
+
+  @Post('story')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Generate (or return the cached) Individual Progress Story for a member over a time ' +
+      'window — a manager-facing narrative. Admin/manager, or the member themself. The AI key ' +
+      'stays server-side; only the narrative is returned. Pass `refresh` to regenerate.',
+  })
+  generateStory(@CurrentUser() user: AuthenticatedUser, @Body() dto: StoryRequestDto) {
+    return this.story.generate(
+      user.id,
+      dto.memberId,
+      { from: dto.from, to: dto.to, label: dto.window },
+      { refresh: dto.refresh },
+    );
+  }
+
+  // ── device-authenticated reads ─────────────────────────────────────────
+  // The Electron app has no JWT/login of its own — only its device signature
+  // — so these reuse the same signed envelope + DeviceSignatureGuard as
+  // ingestion, with payloadType 'query', instead of a second auth mechanism.
+
+  @Post('me/role')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary: "The calling device's manager status (role === 'admin'). Gates the app's Team tab.",
+  })
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
+  myRole(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.getMyRole(ctx);
+  }
+
+  @Post('team-snapshot')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary: "Full team snapshot for a device whose account is an admin — the app's Team tab.",
+  })
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
+  teamSnapshotForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.getTeamSnapshotForDevice(ctx);
+  }
+
+  @Post('my-teams')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Teams visible to the calling device's member (admins: all; others: their own) — backs " +
+      "the desktop Team tab's team switcher.",
+  })
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
+  myTeams(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.getTeamsForDevice(ctx);
+  }
+
+  @Post('set-manager')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Set (or clear, with managerId: null) a member's manager from the desktop app's " +
+      "Overview tab — admin-only, same validation as the web's PATCH /users/:id/manager.",
+  })
+  setManager(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.setManagerForDevice(ctx, dto.body);
+  }
+
+  @Post('companion-config')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Shared Napster companion config (API key, companion id, voice) for the desktop check-in ' +
+      'call — served centrally so members never paste their own keys.',
+  })
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
+  companionConfig(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.getCompanionConfig(ctx);
+  }
+
+  @Post('my-checkins')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "The calling device's own recent check-ins — how the desktop confirms the save_checkin " +
+      'tool landed after a call before falling back to recap parsing.',
+  })
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
+  myCheckins(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.getMyCheckins(ctx);
+  }
+
+  @Post('story-for-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Individual Progress Story for the desktop Team tab — the same generation as POST /story, ' +
+      'reached via the calling device signature. Target member + window params ride in the ' +
+      "signed envelope's body (memberId, from, to, window, refresh).",
+  })
+  storyForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const memberId =
+      typeof b.memberId === 'string' && b.memberId ? b.memberId : ctx.device.memberId;
+    return this.story.generate(
+      ctx.device.memberId,
+      memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      { refresh: b.refresh === true },
+    );
+  }
+
+  @Post('story-cached')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Return the CACHED progress story for a member+window WITHOUT generating one — the ' +
+      'manager read path. No shared key involved; the story is whatever that member’s own ' +
+      'device last generated + pushed (null if none yet). Same admin/manager/self scope as the ' +
+      'member drill-down. Target member + window ride in the signed envelope body.',
+  })
+  storyCachedForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const memberId =
+      typeof b.memberId === 'string' && b.memberId ? b.memberId : ctx.device.memberId;
+    return this.story.getCached(
+      ctx.device.memberId,
+      memberId,
+      typeof b.from === 'string' ? b.from : undefined,
+    );
+  }
+
+  @Post('story-evidence')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Prepare the calling member's OWN progress story for on-device generation — returns the " +
+      'EXACT prompt to run on their Claude Code CLI (same format as the server path), or a skip ' +
+      "verdict (up_to_date / insufficient). No shared key is used; the member's own Claude " +
+      "generates it. Window params ride in the signed envelope's body (from, to, window).",
+  })
+  storyEvidenceForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    // Self-only: a device prepares/generates a story only about its OWN member.
+    return this.story.prepareForPush(ctx.device.memberId, ctx.device.memberId, {
+      from: typeof b.from === 'string' ? b.from : undefined,
+      to: typeof b.to === 'string' ? b.to : undefined,
+      label: typeof b.window === 'string' ? b.window : undefined,
+    });
+  }
+
+  @Post('story-push')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Store a progress story the calling member's device generated on its own Claude (see " +
+      "story-evidence). A device may push only its OWN member's story. Narrative + window + " +
+      "evidence counts ride in the signed envelope's body (narrative, from, to, window, counts, model).",
+  })
+  storyPushForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const counts =
+      b.counts && typeof b.counts === 'object'
+        ? (b.counts as Partial<{ sessions: number; checkins: number; checkinCalls: number }>)
+        : undefined;
+    return this.story.savePushed(
+      ctx.device.memberId,
+      ctx.device.memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      typeof b.narrative === 'string' ? b.narrative : '',
+      counts,
+      typeof b.model === 'string' ? b.model : undefined,
+    );
+  }
+
+  @Post('call-session')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Mint a WebRTC token for the calling member's own omniagent (lazily provisioning the " +
+      'agent + knowledge base on first use). The Napster API key never leaves this server. ' +
+      "Optional per-call instructions ride in the signed envelope's body.instructions.",
+  })
+  callSession(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.napsterProvisioning.createCallSession(ctx, dto.body ?? {});
+  }
+
+  // ── omniagent tool webhooks ─────────────────────────────────────────────
+  // Called by the Napster platform (explicit-flow tools) mid-conversation.
+  // Authenticated by the static x-rope-tool-key header configured on the tool,
+  // not by device signature. Bodies are lenient (wire shape not fully pinned
+  // down), so they take a raw object rather than a closed-shape DTO.
+
+  @Post('tools/context')
+  @Public()
+  @UseGuards(ToolKeyGuard)
+  @ApiOperation({
+    summary:
+      "Tool webhook: get_member_context — the member's live brief (recent check-ins, open " +
+      'blockers, current work) Edo pulls at the start of a check-in call.',
+  })
+  toolContext(@Body() body: Record<string, unknown>) {
+    return this.ropeteam.toolMemberContext(body ?? {});
+  }
+
+  @Post('tools/save-checkin')
+  @Public()
+  @UseGuards(ToolKeyGuard)
+  @ApiOperation({
+    summary:
+      'Tool webhook: save_checkin — Edo writes the structured check-in (done/today/blockers/' +
+      'wins) directly at the end of the call.',
+  })
+  toolSaveCheckin(@Body() body: Record<string, unknown>) {
+    return this.ropeteam.toolSaveCheckin(body ?? {});
+  }
+
+  // ── knowledge-base file serving ─────────────────────────────────────────
+
+  @Get('kb-files/:memberId/:file')
+  @Public()
+  @ApiOperation({
+    summary:
+      "One member's knowledge digest (profile / activity / checkin-history), regenerated " +
+      'from the snapshot at fetch time. Fetched by the Napster platform during KB ingestion; ' +
+      'authenticated by a short-lived HMAC capability URL, not a session.',
+  })
+  async kbFile(
+    @Param('memberId') memberId: string,
+    @Param('file') file: string,
+    @Query('exp') exp: string,
+    @Query('sig') sig: string,
+    @Res() res: Response, // raw response — markdown must not be JSON-wrapped
+  ): Promise<void> {
+    const docType = file.replace(/\.md$/, '') as KbDocType;
+    if (!KB_DOC_TYPES.includes(docType)) throw new NotFoundException('Unknown digest type');
+    if (!this.kbSync.verifySignature(memberId, docType, Number(exp), sig ?? '')) {
+      throw new ForbiddenException('Bad or expired signature');
+    }
+    const md = await this.kbSync.renderDoc(memberId, docType);
+    res.type('text/markdown; charset=utf-8').send(md);
+  }
+}

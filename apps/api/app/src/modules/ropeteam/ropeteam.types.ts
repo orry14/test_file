@@ -1,0 +1,457 @@
+/**
+ * Rope Team domain — ingests the Ropeteam desktop app's Tier-1 sync payloads
+ * (session summaries, check-ins, heartbeats) and serves the materialized
+ * TeamSnapshot the manager dashboard reads. Mirrors the wire contract in
+ * Ropeteam's `docs/SYNC-PROTOCOL.md` and the read-shape in its `web/src/types/models.ts`
+ * prototype — this is the real backend those documents were written against.
+ *
+ * `memberId` is always an existing team-management-api `User.id` — there is no
+ * separate identity namespace. Judgment signals (promptMix, closureRate,
+ * climbStage, divergenceFlag, anchorAdoption) are computed CLIENT-SIDE and
+ * synced as-is; this backend never derives them from summaries.
+ */
+
+// ── device identity / enrollment ──────────────────────────────────────────
+
+export type RopeDeviceStatus = 'active' | 'revoked';
+
+/** An Ed25519 public key bound to a member's laptop. pk = memberId. */
+export interface RopeDevice {
+  id: string; // = deviceId
+  memberId: string;
+  deviceId: string;
+  /** Raw 32-byte Ed25519 public key, base64. */
+  publicKeyBase64: string;
+  status: RopeDeviceStatus;
+  enrolledAt: string;
+  revokedAt?: string;
+  displayName?: string;
+  deviceInfo?: { hostname?: string; os?: string; appVersion?: string };
+}
+
+/** A one-time token a member redeems (via `/enroll`) to bind a new device. pk = memberId. */
+export interface RopeEnrollToken {
+  id: string; // the token itself doubles as the id (opaque random string)
+  memberId: string;
+  issuedBy: string;
+  issuedAt: string;
+  expiresAt: string;
+  usedAt?: string;
+  ttl?: number;
+}
+
+/**
+ * A member's provisioned Napster resources: their own omniagent (bound to the
+ * shared Edo companion) and their own knowledge collection. One per member,
+ * created lazily on the first check-in call — the isolation boundary that lets
+ * the avatar see only THIS member's knowledge. pk = memberId.
+ */
+export interface RopeNapsterProfile {
+  id: string; // = memberId
+  memberId: string;
+  agentId: string;
+  knowledgeBaseId: string;
+  /** The shared companion (avatar) this agent fronts. */
+  companionId: string;
+  voiceId: string;
+  /** Tool (function) ids attached at agent creation. */
+  functionIds: string[];
+  provider: string;
+  /**
+   * Knowledge files currently in the member's collection, by digest doc type
+   * (`profile` | `activity` | `checkin-history`) — the rolling-replacement
+   * bookkeeping: delete the old id, upload the new, record it here.
+   */
+  kbFiles?: Record<string, string>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Digest doc types the KB sync maintains, one rolling file each. */
+export const KB_DOC_TYPES = ['profile', 'activity', 'checkin-history'] as const;
+export type KbDocType = (typeof KB_DOC_TYPES)[number];
+
+/** Per-device anti-replay high-water mark. pk = memberId. id = `${memberId}:${deviceId}`. */
+export interface RopeSeqCounter {
+  id: string;
+  memberId: string;
+  deviceId: string;
+  lastSeq: number;
+  updatedAt: string;
+}
+
+// ── sync envelope (wire shape, see SYNC-PROTOCOL.md §3) ───────────────────
+
+/**
+ * `'query'` is the odd one out: it never mutates a snapshot. It's the
+ * envelope type for `POST /me/role` and `POST /team-snapshot` — signed,
+ * device-authenticated reads that reuse the same envelope/guard as every
+ * ingestion call rather than inventing a second auth mechanism. `body` is
+ * ignored for it; only the verified device identity matters.
+ */
+export type RopePayloadType =
+  | 'session_summaries'
+  | 'checkins'
+  | 'signals'
+  | 'heartbeat'
+  | 'checkin_calls'
+  | 'progress_story'
+  | 'profile'
+  | 'query';
+
+export interface RopeSyncEnvelope {
+  memberId: string;
+  deviceId: string;
+  seq: number;
+  issuedAt: string;
+  payloadType: RopePayloadType;
+  body: Record<string, unknown>;
+  contentHash: string;
+}
+
+/** One accepted envelope, kept for audit + future digest sourcing. pk = memberId. TTL ~90d. */
+export interface RopeEvent {
+  id: string; // `${memberId}:${deviceId}:${seq}`
+  memberId: string;
+  deviceId: string;
+  seq: number;
+  issuedAt: string;
+  payloadType: RopePayloadType;
+  body: Record<string, unknown>;
+  contentHash: string;
+  receivedAt: string;
+  ttl?: number;
+}
+
+// ── read model — TeamSnapshot / DevSnapshot (matches the prototype's contract) ──
+
+export type DevStatus = 'active' | 'idle' | 'away';
+export type ClimbStage = 'asking' | 'delegating' | 'orchestrating' | 'verifying';
+export type CheckinType = 'doing' | 'blocker' | 'win' | 'note';
+
+/** Cost/tokens/requests split by project, per window — same shape as
+ *  `ModelUsage` (below) plus the token-type breakdown, since a project's
+ *  mix of input/output/cache tokens is exactly what the "Top projects"
+ *  view wants and a model rollup doesn't need. */
+export interface ProjectUsage {
+  name: string;
+  cost: number;
+  tokens: number;
+  requests: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheWriteTokens?: number;
+  cacheReadTokens?: number;
+}
+
+export interface UsageWindow {
+  cost: number;
+  tokens: number;
+  requests: number;
+  words: number;
+  prompts: number;
+  /** Token-type breakdown — present once the desktop app syncs it (older
+   *  clients won't send these yet). */
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheWriteTokens?: number;
+  cacheReadTokens?: number;
+  /** Per-model/per-project rollup scoped to THIS window — lets "Cost by
+   *  model"/"Top projects" respect whichever window is selected, instead of
+   *  always showing an unwindowed all-time figure. Present once the desktop
+   *  app syncs the windowed form (older clients only sent the flat,
+   *  unwindowed `DevSnapshot.models`). */
+  models?: ModelUsage[];
+  projects?: ProjectUsage[];
+}
+
+export interface Windows {
+  today: UsageWindow;
+  yesterday: UsageWindow;
+  week: UsageWindow;
+  month: UsageWindow;
+  /** Present once the desktop app syncs them — older clients only ever sent
+   *  the four windows above. */
+  quarter?: UsageWindow;
+  year?: UsageWindow;
+  all?: UsageWindow;
+  /** Calendar-aligned twins of `week`/`month` (Monday 00:00 and the 1st),
+   *  as opposed to the rolling 7/30-day spans those two cover. Optional for
+   *  the same reason as the three above: clients that predate them send
+   *  nothing, and a consumer must fall back to the rolling window rather
+   *  than read a zero as "no spend this week". */
+  weekCalendar?: UsageWindow;
+  monthCalendar?: UsageWindow;
+}
+
+export interface TrailPoint {
+  t: string;
+  tok: number;
+  label?: string;
+  /** Per-bucket cost (USD) and words typed — present once the desktop app
+   *  syncs them (older clients only ever sent `tok`). Drive the manager UI's
+   *  "Cost over time" / "Your input over time" charts. */
+  cost?: number;
+  words?: number;
+}
+
+export interface LiveSitting {
+  project: string;
+  sessionId: string;
+  text: string;
+  trail?: string[];
+  startTs?: string;
+  endTs?: string;
+  tokens?: number;
+  cost?: number;
+}
+
+export interface Checkin {
+  ts: string;
+  type: CheckinType;
+  text: string;
+}
+
+/** One turn of a recorded daily check-in call. */
+export interface CheckinTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+/**
+ * A full recorded daily check-in call — the verbatim transcript plus Edo's
+ * spoken recap as the summary. NOTE: unlike the rest of the Tier-1 sync
+ * contract, this deliberately carries raw conversation content. It is the
+ * member's own standup, recorded intentionally, so the manager dashboard can
+ * replay it — not Claude Code coding-session prompt text.
+ */
+export interface CheckinCall {
+  id: string;
+  ts: string;
+  summary: string;
+  transcript: CheckinTurn[];
+}
+
+export interface SubTask {
+  summary: string;
+  costUsd: number;
+  /** Whether the sub-task thread terminated resolved vs. circled — client-computed. */
+  resolved?: boolean;
+}
+
+export interface SessionSummary {
+  sessionId: string;
+  title?: string;
+  description?: string;
+  project?: string;
+  startedAt?: string;
+  endedAt?: string;
+  tokens?: { total: number };
+  costUsd: number;
+  private: boolean;
+  subTasks?: SubTask[];
+}
+
+export interface PromptMix {
+  framing: number;
+  spec: number;
+  verification: number;
+  retry: number;
+}
+
+export interface AnchorForBlocker {
+  devId: string;
+  reason: string;
+}
+
+/** Ropeteam computes these client-side and sends the verdict only — never raw prompt data. */
+export interface JudgmentSignals {
+  promptMix?: PromptMix;
+  leverageRatio?: number;
+  closureRate?: number;
+  anchorAdoption?: number;
+  climbStage?: ClimbStage;
+  divergenceFlag?: boolean;
+  anchorForBlocker?: AnchorForBlocker;
+}
+
+export interface LastShot {
+  ts: string;
+  sessionId?: string;
+  caption?: string;
+  dataUrl?: string | null;
+}
+
+/**
+ * Per-model usage aggregate — Tier-1 safe: a model name plus numbers, never any
+ * prompt or transcript content. The desktop app already prices each record by
+ * model locally; this is just the rolled-up total it ships.
+ */
+export interface ModelUsage {
+  name: string;
+  cost: number;
+  tokens: number;
+  requests: number;
+}
+
+/** The materialized per-member snapshot. pk = memberId, id = memberId. */
+export interface DevSnapshot {
+  id: string;
+  name: string;
+  /** Roster email — refreshed (with name) from the User record at read time. */
+  email?: string;
+  /**
+   * Reporting line — refreshed from the User record at read time, same as
+   * name/email. Null/absent = no manager set (shows up as "unassigned" on
+   * the org-tree view). Purely a display field for drawing who reports to
+   * whom — access control is separate and already happened before this
+   * snapshot was built (see getTeamSnapshot's admin/manager/self filter).
+   */
+  managerId?: string | null;
+  role: string;
+  initials: string;
+  /** Profile photo (base64 data URL), refreshed from the User record at read
+   *  time like name/email — so the manager UI's member cards show the same
+   *  avatar as the rest of the app. Absent = fall back to initials. */
+  avatarDataUrl?: string;
+  status: DevStatus;
+  lastActivity: string | null;
+  windows: Windows;
+  live: LiveSitting | null;
+  trail: TrailPoint[];
+  /** Daily-bucketed twin of `trail`, covering the member's full local history
+   *  (not just the ~83 days the hourly trail's point cap reaches) — drives
+   *  the Quarter/Year/All-Time charts. Present once the desktop app syncs it. */
+  dailyTrail?: TrailPoint[];
+  /** Story-generator health reported by the member's app on its heartbeat, so a
+   *  manager can see whether their machine is generating stories (and why not).
+   *  Present once a heartbeat from the new desktop build arrives. */
+  storyGen?: {
+    /** Whether a Claude binary was located on the member's machine. */
+    binary: 'found' | 'missing';
+    /** Epoch ms of the last proactive step (0 = never run). */
+    lastAt: number;
+    /** The window that step targeted. */
+    lastWindow: string;
+    /** Its outcome: 'ok' | a skip reason | 'err:<reason>'. */
+    lastOutcome: string;
+  };
+  lastShot: LastShot | null;
+  sessions: SessionSummary[];
+  checkins: Checkin[];
+  /** Recorded daily check-in calls (transcript + recap), newest first. */
+  checkinCalls?: CheckinCall[];
+  signals: JudgmentSignals;
+  /** Cost/tokens split by Claude model — populated from the session_summaries payload. */
+  models?: ModelUsage[];
+  privateSessionCount?: number;
+  privateTotalCostUsd?: number;
+}
+
+/**
+ * A generated Individual Progress Story — a manager-facing narrative summary of
+ * one member over a chosen time window. Generated server-side (the AI key never
+ * leaves the server) and cached so re-views don't re-bill. pk = memberId.
+ */
+export interface ProgressStory {
+  id: string;
+  memberId: string;
+  /** The user (manager/admin) whose request generated this story. */
+  generatedByUserId: string;
+  /** Inclusive window start (ISO) the evidence was filtered to. */
+  windowFrom: string;
+  /** Window end (ISO) — the generation time when open-ended. */
+  windowTo: string;
+  /** Human label for the window shown in the UI (e.g. "This Week"). */
+  windowLabel?: string;
+  /** The 150–250 word narrative. */
+  narrative: string;
+  /** Model that produced it, for auditability. */
+  model: string;
+  /** Counts of the evidence that fed the prompt (not the evidence itself). */
+  evidence?: { sessions: number; checkins: number; checkinCalls: number };
+  createdAt: string;
+}
+
+export interface Anchor {
+  sessionId: string;
+  devId: string;
+  title: string;
+  project: string;
+  costUsd: number;
+  structure: string;
+  adoptedBy: string[];
+}
+
+export interface Rollup {
+  memberCount: number;
+  activeNow: number;
+  idle: number;
+  away: number;
+  today: { cost: number; tokens: number; requests: number; prompts: number };
+  week: { cost: number; tokens: number };
+}
+
+export interface TeamSnapshot {
+  protocol: string;
+  generatedAt: string;
+  rollup: Rollup;
+  team: Record<string, DevSnapshot>;
+  anchors: Anchor[];
+}
+
+/** How long a device is considered "active" vs "idle" vs "away" since last activity. */
+export const ACTIVE_WINDOW_MS = 10 * 60_000;
+export const IDLE_WINDOW_MS = 2 * 60 * 60_000;
+
+/** Clock-skew / replay window for sync envelopes (SYNC-PROTOCOL.md §4). */
+export const MAX_ISSUED_AT_SKEW_MS = 5 * 60_000;
+
+/** How many recent sessions/checkins/trail points a DevSnapshot keeps inline.
+ *  Sessions raised 20 → 50 → 75 so the Progress Story reaches further back and
+ *  the longer windows (This Month vs Quarter) have a chance to differ instead of
+ *  showing the same slice (avg ~1.3 KB/session ≈ 98 KB in the snapshot doc, well
+ *  under Cosmos's 2 MB).
+ *  Note: this also grows the team-snapshot payload (cap × members). */
+export const MAX_SESSIONS_KEPT = 75;
+export const MAX_CHECKINS_KEPT = 20;
+export const MAX_CHECKIN_CALLS_KEPT = 20;
+/**
+ * Hourly-bucketed token points. 2000 ≈ 83 days of nonstop hourly activity —
+ * in practice (working hours only) months of history from the team-wide
+ * `historyFrom` start date the desktop config sets.
+ */
+export const MAX_TRAIL_POINTS = 2000;
+/** Daily-bucketed points — one per calendar day, so ~5.5 years of coverage,
+ *  the hourly trail's whole reason for existing is that it can't reach that
+ *  far at its own point cap. */
+export const MAX_DAILY_TRAIL_POINTS = 2000;
+
+/** Caps on a single recorded check-in call, so one payload can't bloat a snapshot. */
+export const MAX_CHECKIN_CALL_TURNS = 200;
+export const MAX_CHECKIN_TURN_CHARS = 4000;
+export const MAX_CHECKIN_SUMMARY_CHARS = 4000;
+
+export const emptyUsageWindow = (): UsageWindow => ({
+  cost: 0,
+  tokens: 0,
+  requests: 0,
+  words: 0,
+  prompts: 0,
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheWriteTokens: 0,
+  cacheReadTokens: 0,
+  models: [],
+  projects: [],
+});
+
+export const emptyWindows = (): Windows => ({
+  today: emptyUsageWindow(),
+  yesterday: emptyUsageWindow(),
+  week: emptyUsageWindow(),
+  month: emptyUsageWindow(),
+  quarter: emptyUsageWindow(),
+  year: emptyUsageWindow(),
+  all: emptyUsageWindow(),
+});

@@ -1,0 +1,1158 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { AppConfigService } from '../config/config.service.js';
+import { MailService } from '../mail/mail.service.js';
+import { TeamsService } from '../teams/teams.service.js';
+import { UsersService } from '../users/users.service.js';
+import { AVATAR_DATA_URL, AVATAR_MAX_LENGTH } from '../users/dto/update-me.dto.js';
+import type { RopeSyncContext } from './device-signature.guard.js';
+import { NapsterClient } from './napster-client.js';
+import { NapsterKbSyncService } from './napster-kb-sync.service.js';
+import { importEd25519PublicKey, randomEnrollToken } from './ropeteam-crypto.util.js';
+import { RopeteamRepository } from './ropeteam.repository.js';
+import {
+  ACTIVE_WINDOW_MS,
+  IDLE_WINDOW_MS,
+  MAX_CHECKINS_KEPT,
+  MAX_CHECKIN_CALLS_KEPT,
+  MAX_CHECKIN_CALL_TURNS,
+  MAX_CHECKIN_SUMMARY_CHARS,
+  MAX_CHECKIN_TURN_CHARS,
+  MAX_DAILY_TRAIL_POINTS,
+  MAX_SESSIONS_KEPT,
+  MAX_TRAIL_POINTS,
+  emptyWindows,
+  type Checkin,
+  type CheckinCall,
+  type CheckinTurn,
+  type DevSnapshot,
+  type DevStatus,
+  type JudgmentSignals,
+  type LiveSitting,
+  type ModelUsage,
+  type ProgressStory,
+  type ProjectUsage,
+  type RopeDevice,
+  type RopeEnrollToken,
+  type RopeEvent,
+  type RopePayloadType,
+  type Rollup,
+  type SessionSummary,
+  type TeamSnapshot,
+  type TrailPoint,
+  type UsageWindow,
+} from './ropeteam.types.js';
+
+const ENROLL_TOKEN_TTL_MS = 24 * 60 * 60_000;
+
+/**
+ * Coerce an incoming trail array into TrailPoints, KEEPING the per-bucket
+ * cost/words (and label) the desktop app sends. The old mapping kept only
+ * `{ t, tok }`, so the manager UI's "Cost over time" / "Your input over time"
+ * charts never had per-bucket data and always fell to their empty state even
+ * though the window totals were populated.
+ */
+function toTrailPoints(raw: unknown[]): TrailPoint[] {
+  return (raw as Record<string, unknown>[])
+    .filter((p) => typeof p.t === 'string' && typeof p.tok === 'number')
+    .map((p) => {
+      const point: TrailPoint = { t: p.t as string, tok: p.tok as number };
+      if (typeof p.cost === 'number') point.cost = p.cost;
+      if (typeof p.words === 'number') point.words = p.words;
+      if (typeof p.label === 'string') point.label = p.label;
+      return point;
+    });
+}
+
+/** "Ana R." → "AR"; falls back to the first two letters of a single word. */
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function statusFromLastActivity(lastActivity: string | null): DevStatus {
+  if (!lastActivity) return 'away';
+  const age = Date.now() - new Date(lastActivity).getTime();
+  if (age <= ACTIVE_WINDOW_MS) return 'active';
+  if (age <= IDLE_WINDOW_MS) return 'idle';
+  return 'away';
+}
+
+/**
+ * Leverage ratio = AI tokens produced per word the developer actually typed.
+ * Derived here at read time from the windows the desktop app already syncs
+ * (`tokens`/`words`) — the device never emits this signal, so nothing in the
+ * distributed app has to change. We read the widest window available (`all`
+ * for a stable lifetime figure, falling back for older clients that only send
+ * `month`/`week`) and return undefined when there are no typed words to divide
+ * by, so the UI renders "—" instead of a misleading 0.
+ */
+function deriveLeverageRatio(windows: DevSnapshot['windows']): number | undefined {
+  const w: UsageWindow | undefined = windows.all ?? windows.month ?? windows.week;
+  if (!w || !w.words) return undefined;
+  return Math.round((w.tokens / w.words) * 100) / 100;
+}
+
+/** Return a snapshot with `signals.leverageRatio` filled in (see deriveLeverageRatio).
+ *  Copies `signals` rather than mutating it so the stored repo object is left intact. */
+function withLeverageRatio(snap: DevSnapshot): DevSnapshot {
+  const leverageRatio = deriveLeverageRatio(snap.windows);
+  if (leverageRatio === undefined) return snap;
+  return { ...snap, signals: { ...snap.signals, leverageRatio } };
+}
+
+const isToday = (iso: string, now: Date) => new Date(iso).toDateString() === now.toDateString();
+const isYesterday = (iso: string, now: Date) => {
+  const y = new Date(now);
+  y.setDate(y.getDate() - 1);
+  return new Date(iso).toDateString() === y.toDateString();
+};
+const isWithinDays = (iso: string, now: Date, days: number) =>
+  now.getTime() - new Date(iso).getTime() <= days * 24 * 60 * 60_000;
+
+/**
+ * The windows the desktop app computes for its own usage card: bucketed by the
+ * timestamp of each usage *record*, over its full local history, with `prompts`
+ * and `words` counted from the input log. Tier-1 safe — five numbers per window,
+ * no text. Authoritative whenever it's present.
+ */
+function normalizeWindows(raw: unknown): DevSnapshot['windows'] | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const src = raw as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+  // Distinct from `num()` above: the token-type breakdown is genuinely
+  // optional (older clients never send it), so a missing field must stay
+  // `undefined`, not silently become 0 — otherwise "Output 0" reads as "this
+  // member produced zero output tokens" instead of "not synced yet".
+  const optNum = (v: unknown): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
+  const win = (v: unknown): UsageWindow => {
+    const w = (v ?? {}) as Record<string, unknown>;
+    return {
+      cost: num(w.cost),
+      tokens: num(w.tokens),
+      requests: num(w.requests),
+      words: num(w.words),
+      prompts: num(w.prompts),
+      inputTokens: optNum(w.inputTokens),
+      outputTokens: optNum(w.outputTokens),
+      cacheWriteTokens: optNum(w.cacheWriteTokens),
+      cacheReadTokens: optNum(w.cacheReadTokens),
+      models: Array.isArray(w.models)
+        ? (w.models as Record<string, unknown>[])
+            .map(normalizeModelUsage)
+            .filter((m): m is ModelUsage => m !== null)
+        : undefined,
+      projects: Array.isArray(w.projects)
+        ? (w.projects as Record<string, unknown>[])
+            .map(normalizeProjectUsage)
+            .filter((p): p is ProjectUsage => p !== null)
+        : undefined,
+    };
+  };
+  const keys = ['today', 'yesterday', 'week', 'month'] as const;
+  if (!keys.some((k) => src[k] && typeof src[k] === 'object')) return null;
+  return {
+    today: win(src.today),
+    yesterday: win(src.yesterday),
+    week: win(src.week),
+    month: win(src.month),
+    // Present once the desktop app syncs them — omitted (not zeroed) for
+    // older clients so the UI can tell "no quarter data yet" apart from "$0
+    // spent this quarter".
+    quarter: src.quarter && typeof src.quarter === 'object' ? win(src.quarter) : undefined,
+    year: src.year && typeof src.year === 'object' ? win(src.year) : undefined,
+    all: src.all && typeof src.all === 'object' ? win(src.all) : undefined,
+    // Same optional-not-zeroed treatment: the Analytics view distinguishes
+    // "this client is too old to send a calendar week" (fall back to rolling)
+    // from "the calendar week really is empty".
+    weekCalendar:
+      src.weekCalendar && typeof src.weekCalendar === 'object' ? win(src.weekCalendar) : undefined,
+    monthCalendar:
+      src.monthCalendar && typeof src.monthCalendar === 'object'
+        ? win(src.monthCalendar)
+        : undefined,
+  };
+}
+
+/**
+ * Fallback for app versions that don't send `windows` yet. Approximate on three
+ * counts, all of which the synced windows fix: it buckets a session by `startedAt`,
+ * so a long-running session's work never lands in "today"; it only sees the sessions
+ * still on the snapshot (capped at MAX_SESSIONS_KEPT); and `prompts` is a stand-in
+ * (sub-task count) while `requests`/`words` stay 0 — none of it is on the wire here.
+ */
+function recomputeWindows(sessions: SessionSummary[]): DevSnapshot['windows'] {
+  const now = new Date();
+  const windows = emptyWindows();
+  for (const s of sessions) {
+    if (!s.startedAt) continue;
+    // Narrowed to the four non-optional keys `emptyWindows()` always
+    // populates — quarter/year/all only arrive from the synced windows path.
+    const bucket: ('today' | 'yesterday' | 'week' | 'month')[] = [];
+    if (isToday(s.startedAt, now)) bucket.push('today');
+    if (isYesterday(s.startedAt, now)) bucket.push('yesterday');
+    if (isWithinDays(s.startedAt, now, 7)) bucket.push('week');
+    if (isWithinDays(s.startedAt, now, 30)) bucket.push('month');
+    for (const key of bucket) {
+      windows[key].cost += s.costUsd;
+      windows[key].tokens += s.tokens?.total ?? 0;
+      windows[key].prompts += s.subTasks?.length ?? 0;
+    }
+  }
+  return windows;
+}
+
+/** Accepts either `{total}` or `{input, output}` — normalizes to `{total}`. */
+function normalizeTokens(raw: unknown): { total: number } | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.total === 'number') return { total: r.total };
+  if (typeof r.input === 'number' || typeof r.output === 'number') {
+    return { total: ((r.input as number) ?? 0) + ((r.output as number) ?? 0) };
+  }
+  return undefined;
+}
+
+/** Per-model usage from the payload — names + numbers only, nothing else accepted. */
+function normalizeModelUsage(raw: Record<string, unknown>): ModelUsage | null {
+  if (typeof raw.name !== 'string') return null;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  return {
+    name: raw.name.slice(0, 80),
+    cost: num(raw.cost),
+    tokens: num(raw.tokens),
+    requests: num(raw.requests),
+  };
+}
+
+/** Per-project rollup within a window — names + numbers only, same Tier-1
+ *  bar as `normalizeModelUsage`. */
+function normalizeProjectUsage(raw: Record<string, unknown>): ProjectUsage | null {
+  if (typeof raw.name !== 'string') return null;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  return {
+    name: raw.name.slice(0, 80),
+    cost: num(raw.cost),
+    tokens: num(raw.tokens),
+    requests: num(raw.requests),
+    inputTokens: num(raw.inputTokens),
+    outputTokens: num(raw.outputTokens),
+    cacheWriteTokens: num(raw.cacheWriteTokens),
+    cacheReadTokens: num(raw.cacheReadTokens),
+  };
+}
+
+function normalizeSession(raw: Record<string, unknown>): SessionSummary | null {
+  if (typeof raw.sessionId !== 'string' || typeof raw.costUsd !== 'number') return null;
+  return {
+    sessionId: raw.sessionId,
+    title: typeof raw.title === 'string' ? raw.title : undefined,
+    description: typeof raw.description === 'string' ? raw.description : undefined,
+    project: typeof raw.project === 'string' ? raw.project : undefined,
+    startedAt: typeof raw.startedAt === 'string' ? raw.startedAt : undefined,
+    endedAt: typeof raw.endedAt === 'string' ? raw.endedAt : undefined,
+    tokens: normalizeTokens(raw.tokens),
+    costUsd: raw.costUsd,
+    private: raw.private === true,
+    subTasks: Array.isArray(raw.subTasks)
+      ? (raw.subTasks as Record<string, unknown>[])
+          .filter((t) => typeof t.summary === 'string' && typeof t.costUsd === 'number')
+          .map((t) => ({
+            summary: t.summary as string,
+            costUsd: t.costUsd as number,
+            resolved: typeof t.resolved === 'boolean' ? t.resolved : undefined,
+          }))
+      : undefined,
+  };
+}
+
+function normalizeCheckin(raw: Record<string, unknown>): Checkin | null {
+  const validTypes = ['doing', 'blocker', 'win', 'note'];
+  if (
+    typeof raw.ts !== 'string' ||
+    typeof raw.text !== 'string' ||
+    !validTypes.includes(raw.type as string)
+  ) {
+    return null;
+  }
+  return { ts: raw.ts, type: raw.type as Checkin['type'], text: raw.text };
+}
+
+/**
+ * Merge `incoming` into `existing`, collapsing duplicates by CONTENT WITHIN A
+ * CALENDAR DAY — one row per distinct (day, type, text), keeping the most
+ * recent occurrence — newest first, capped at MAX_CHECKINS_KEPT. Shared by
+ * the `checkins` sync payload and the save_checkin tool.
+ *
+ * Day-scoped, not unbounded: the duplicates worth collapsing all land on the
+ * same day (the save_checkin tool vs the desktop's post-call recap fallback
+ * fire minutes apart for one call, and the desktop resends its whole local
+ * history every sync tick). But the same words on a LATER day are a real new
+ * check-in — "still blocked on X" re-reported tomorrow is information a
+ * manager should see as today's status, not have silently swallowed.
+ */
+function mergeCheckins(existing: Checkin[], incoming: Checkin[]): Checkin[] {
+  const byContent = new Map<string, Checkin>();
+  for (const c of [...existing, ...incoming]) {
+    // Scoped to the calendar day: the tool-write vs recap-fallback race (and
+    // whole-history resends) collapse — they land minutes apart — while the
+    // same words re-reported on a LATER day stay a separate check-in, since
+    // "still blocked on X" today is new information, not a duplicate.
+    const key = `${c.ts.slice(0, 10)}|${c.type}|${c.text}`;
+    const prev = byContent.get(key);
+    if (!prev || c.ts.localeCompare(prev.ts) > 0) byContent.set(key, c);
+  }
+  return [...byContent.values()]
+    .sort((a, b) => b.ts.localeCompare(a.ts))
+    .slice(0, MAX_CHECKINS_KEPT);
+}
+
+/**
+ * A recorded check-in call — verbatim transcript + Edo's spoken recap. Bounded
+ * on every axis (turn count, per-turn length, summary length) so a single
+ * payload can't bloat a snapshot document.
+ */
+function normalizeCheckinCall(raw: Record<string, unknown>): CheckinCall | null {
+  if (typeof raw.id !== 'string' || typeof raw.ts !== 'string') return null;
+  const rawTurns = Array.isArray(raw.transcript)
+    ? (raw.transcript as Record<string, unknown>[])
+    : [];
+  const transcript: CheckinTurn[] = rawTurns
+    .filter((t) => typeof t.text === 'string' && (t.role === 'user' || t.role === 'assistant'))
+    .slice(0, MAX_CHECKIN_CALL_TURNS)
+    .map((t) => ({
+      role: t.role as CheckinTurn['role'],
+      text: (t.text as string).slice(0, MAX_CHECKIN_TURN_CHARS),
+    }));
+  const summary =
+    typeof raw.summary === 'string' ? raw.summary.slice(0, MAX_CHECKIN_SUMMARY_CHARS) : '';
+  // Nothing worth keeping if there's neither a summary nor any turns.
+  if (!summary && transcript.length === 0) return null;
+  return { id: raw.id, ts: raw.ts, summary, transcript };
+}
+
+/**
+ * Rope Team — ingests the Ropeteam desktop app's signed Tier-1 sync payloads
+ * and serves the materialized TeamSnapshot the manager Overview page reads.
+ * See ropeteam.types.ts for the full contract and rationale.
+ */
+@Injectable()
+export class RopeteamService {
+  private readonly logger = new Logger(RopeteamService.name);
+
+  constructor(
+    private readonly repo: RopeteamRepository,
+    private readonly users: UsersService,
+    private readonly teams: TeamsService,
+    private readonly mail: MailService,
+    private readonly kbSync: NapsterKbSyncService,
+    private readonly napster: NapsterClient,
+    private readonly cfg: AppConfigService,
+  ) {}
+
+  // ── enrollment ──────────────────────────────────────────────────────────
+
+  /**
+   * Self-service by default; an admin may mint on behalf of another user —
+   * the path for someone who only ever uses the Ropeteam desktop app and
+   * never logs into this site. Emails the token to the target automatically
+   * (best-effort: a delivery failure doesn't fail the request — the caller
+   * still gets the token back to relay manually, e.g. via Slack).
+   */
+  async issueEnrollToken(
+    actorId: string,
+    targetUserId?: string,
+  ): Promise<{ token: string; expiresAt: string; emailedTo?: string; emailError?: string }> {
+    const actor = await this.users.findById(actorId);
+    const memberId = targetUserId ?? actorId;
+    if (memberId !== actorId && actor.role !== 'admin') {
+      throw new ForbiddenException('Only an admin can issue an enrollment token for someone else');
+    }
+    const target = await this.users.findById(memberId); // 404s if the target doesn't exist
+
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + ENROLL_TOKEN_TTL_MS).toISOString();
+    const token: RopeEnrollToken = {
+      id: randomEnrollToken(),
+      memberId,
+      issuedBy: actorId,
+      issuedAt: now.toISOString(),
+      expiresAt,
+      ttl: Math.floor(ENROLL_TOKEN_TTL_MS / 1000),
+    };
+    await this.repo.createEnrollToken(token);
+    this.logger.log(`Enrollment token issued for ${memberId} by ${actorId}`);
+
+    let emailedTo: string | undefined;
+    let emailError: string | undefined;
+    if (target.email) {
+      try {
+        await this.mail.sendEmail(this.enrollEmail(target.email, target.name, token.id, expiresAt));
+        emailedTo = target.email;
+      } catch (err) {
+        emailError = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`Enrollment email to ${target.email} failed: ${emailError}`);
+      }
+    }
+
+    return { token: token.id, expiresAt, emailedTo, emailError };
+  }
+
+  private enrollEmail(to: string, name: string | undefined, token: string, expiresAt: string) {
+    const expiresLocal = new Date(expiresAt).toLocaleString();
+    const greeting = name ? `Hi ${name.split(' ')[0]},` : 'Hi,';
+    const subject = 'Connect Ropeteam to your account';
+    const textBody =
+      `${greeting}\n\n` +
+      `Open the Ropeteam desktop app and paste this one-time enrollment code:\n\n` +
+      `${token}\n\n` +
+      `It expires ${expiresLocal} and can only be used once. If you weren't expecting this, ` +
+      `you can ignore this email.\n`;
+    const htmlBody =
+      '<!doctype html><html><body style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;color:#111">' +
+      `<p>${greeting}</p>` +
+      '<p>Open the Ropeteam desktop app and paste this one-time enrollment code:</p>' +
+      `<p style="font-size:20px;font-weight:600;letter-spacing:1px;margin:16px 0;font-family:monospace">${token}</p>` +
+      `<p style="color:#666;font-size:14px">It expires ${expiresLocal} and can only be used once. If you weren't expecting this, you can ignore this email.</p>` +
+      '</body></html>';
+    return { to, subject, textBody, htmlBody };
+  }
+
+  /** POST /enroll — no signature yet; the one-time token is the bootstrap credential. */
+  async enroll(input: {
+    enrollToken: string;
+    publicKey: string;
+    displayName?: string;
+    deviceInfo?: RopeDevice['deviceInfo'];
+  }): Promise<{ memberId: string; deviceId: string; name: string; email: string }> {
+    const record = await this.repo.findEnrollToken(input.enrollToken);
+    if (!record) throw new ForbiddenException('Unknown or already-used enrollment token');
+    if (record.usedAt) throw new ForbiddenException('This enrollment token was already used');
+    if (new Date(record.expiresAt).getTime() < Date.now()) {
+      throw new ForbiddenException('This enrollment token has expired');
+    }
+
+    // Validate the key is actually importable before binding it to a device.
+    importEd25519PublicKey(input.publicKey);
+
+    const deviceId = randomEnrollToken();
+    const device: RopeDevice = {
+      id: deviceId,
+      memberId: record.memberId,
+      deviceId,
+      publicKeyBase64: input.publicKey,
+      status: 'active',
+      enrolledAt: new Date().toISOString(),
+      displayName: input.displayName,
+      deviceInfo: input.deviceInfo,
+    };
+    await this.repo.saveDevice(device);
+    await this.repo.markEnrollTokenUsed(input.enrollToken, new Date().toISOString());
+    await this.ensureSnapshot(record.memberId);
+    this.logger.log(`Device ${deviceId} enrolled for member ${record.memberId}`);
+    // Hand the roster identity back so the desktop can default the member's
+    // display name from the server's record instead of asking them to type it.
+    let name = '';
+    let email = '';
+    try {
+      const user = await this.users.findById(record.memberId);
+      name = user.name ?? '';
+      email = user.email;
+    } catch {
+      /* member deleted between mint and redeem — enrollment still stands */
+    }
+    return { memberId: record.memberId, deviceId, name, email };
+  }
+
+  /** POST /keys/rotate — signed by the CURRENT key (verified by DeviceSignatureGuard). */
+  async rotateKey(ctx: RopeSyncContext, newPublicKeyBase64: unknown): Promise<{ ok: true }> {
+    if (typeof newPublicKeyBase64 !== 'string') {
+      throw new ForbiddenException('body.newPublicKey is required');
+    }
+    importEd25519PublicKey(newPublicKeyBase64); // throws if malformed
+    await this.repo.saveDevice({ ...ctx.device, publicKeyBase64: newPublicKeyBase64 });
+    this.logger.log(`Device ${ctx.device.deviceId} rotated its key`);
+    return { ok: true };
+  }
+
+  /** POST /admin/revoke — JWT-authenticated admin action, not device-signed. */
+  async revokeDevice(actorId: string, memberId: string, deviceId: string): Promise<{ ok: true }> {
+    const actor = await this.users.findById(actorId);
+    if (actor.role !== 'admin') throw new ForbiddenException('Only an admin can revoke a device');
+    const device = await this.repo.findDevice(memberId, deviceId);
+    if (!device) throw new NotFoundException('Device not found');
+    await this.repo.saveDevice({
+      ...device,
+      status: 'revoked',
+      revokedAt: new Date().toISOString(),
+    });
+    this.logger.log(`Device ${deviceId} (member ${memberId}) revoked by admin ${actorId}`);
+    return { ok: true };
+  }
+
+  /** GET /devices — admin-only. Backs the device enrollment admin page: who's
+   * enrolled, who isn't, so an admin can mint a token for anyone missing one. */
+  async listAllDevices(actorId: string): Promise<RopeDevice[]> {
+    const actor = await this.users.findById(actorId);
+    if (actor.role !== 'admin') throw new ForbiddenException('Only an admin can list devices');
+    return this.repo.listAllDevices();
+  }
+
+  // ── ingestion ───────────────────────────────────────────────────────────
+
+  /**
+   * POST /sync — signature/seq/skew already verified by DeviceSignatureGuard.
+   * A duplicate retry (same memberId/deviceId/seq/contentHash) short-circuits
+   * to an ack without reprocessing (idempotency, SYNC-PROTOCOL.md §4).
+   */
+  async acceptSync(
+    ctx: RopeSyncContext,
+    envelope: {
+      memberId: string;
+      deviceId: string;
+      seq: number;
+      issuedAt: string;
+      payloadType: RopePayloadType;
+      body: Record<string, unknown>;
+      contentHash: string;
+    },
+  ): Promise<{ accepted: boolean; seq: number }> {
+    if (ctx.duplicateOf) return { accepted: true, seq: ctx.duplicateOf.seq };
+
+    // A profile avatar is a base64 image (tens of KB, up to ~1 MB) — it would
+    // bloat the 90-day audit event and, unlike every other Tier-1 payload, it
+    // isn't telemetry worth replaying. Record only its size in the audit trail;
+    // the image itself lands on the User record via applyProfile below.
+    const auditBody =
+      envelope.payloadType === 'profile'
+        ? {
+            avatarBytes:
+              typeof envelope.body.avatarDataUrl === 'string'
+                ? envelope.body.avatarDataUrl.length
+                : 0,
+          }
+        : envelope.body;
+
+    const event: RopeEvent = {
+      id: `${envelope.memberId}:${envelope.deviceId}:${envelope.seq}`,
+      memberId: envelope.memberId,
+      deviceId: envelope.deviceId,
+      seq: envelope.seq,
+      issuedAt: envelope.issuedAt,
+      payloadType: envelope.payloadType,
+      body: auditBody,
+      contentHash: envelope.contentHash,
+      receivedAt: new Date().toISOString(),
+    };
+    await this.repo.appendEvent(event);
+    await this.repo.setLastSeq(envelope.memberId, envelope.deviceId, envelope.seq);
+    // 'profile' writes the User record (avatar), not the materialized snapshot
+    // the manager dashboard reads — the web app renders the avatar off the User
+    // row (u.avatarDataUrl), so no snapshot mutation is needed.
+    if (envelope.payloadType === 'profile') {
+      await this.applyProfile(envelope.memberId, envelope.body);
+    } else {
+      await this.applyToSnapshot(
+        envelope.memberId,
+        envelope.payloadType,
+        envelope.body,
+        envelope.issuedAt,
+      );
+    }
+    return { accepted: true, seq: envelope.seq };
+  }
+
+  /**
+   * Apply a `profile` sync payload: set (or clear) the member's avatar on their
+   * User record. The device-signed path can't reuse PATCH /me's DTO validation,
+   * so we re-check the same constraints here — an empty string clears the photo,
+   * anything else must be a base64 image data URL under the size cap.
+   */
+  private async applyProfile(memberId: string, body: Record<string, unknown>): Promise<void> {
+    const avatarDataUrl = body.avatarDataUrl;
+    if (typeof avatarDataUrl !== 'string') return; // nothing to change
+    if (
+      avatarDataUrl !== '' &&
+      (avatarDataUrl.length > AVATAR_MAX_LENGTH || !AVATAR_DATA_URL.test(avatarDataUrl))
+    ) {
+      throw new BadRequestException(
+        'avatarDataUrl must be a base64 data URL for a png, jpeg, gif, or webp image under the size limit',
+      );
+    }
+    await this.users.updateProfile(memberId, { avatarDataUrl });
+  }
+
+  private async ensureSnapshot(memberId: string): Promise<DevSnapshot> {
+    const existing = await this.repo.getSnapshot(memberId);
+    if (existing) return existing;
+    const user = await this.users.findById(memberId);
+    const fresh: DevSnapshot = {
+      id: memberId,
+      name: user.name ?? user.email,
+      role: user.role,
+      initials: initialsOf(user.name ?? user.email),
+      status: 'away',
+      lastActivity: null,
+      windows: emptyWindows(),
+      live: null,
+      trail: [],
+      lastShot: null,
+      sessions: [],
+      checkins: [],
+      checkinCalls: [],
+      signals: {},
+    };
+    return this.repo.saveSnapshot(fresh);
+  }
+
+  private async applyToSnapshot(
+    memberId: string,
+    payloadType: RopePayloadType,
+    body: Record<string, unknown>,
+    issuedAt: string,
+  ): Promise<void> {
+    const snapshot = await this.ensureSnapshot(memberId);
+    const next: DevSnapshot = { ...snapshot, lastActivity: issuedAt };
+
+    switch (payloadType) {
+      case 'session_summaries': {
+        const rawSessions = Array.isArray(body.sessions)
+          ? (body.sessions as Record<string, unknown>[])
+          : [];
+        const normalized = rawSessions
+          .map(normalizeSession)
+          .filter((s): s is SessionSummary => s !== null);
+        const byId = new Map(next.sessions.map((s) => [s.sessionId, s]));
+        for (const s of normalized) byId.set(s.sessionId, s);
+        const merged = [...byId.values()].sort((a, b) =>
+          (b.startedAt ?? '').localeCompare(a.startedAt ?? ''),
+        );
+        next.sessions = merged.slice(0, MAX_SESSIONS_KEPT);
+        // Prefer the windows the app sends: it buckets by *record* timestamp over its
+        // full local history, so a long-running session still counts toward today, and
+        // `prompts`/`words` are real counts from the input log. `recomputeWindows` is
+        // the fallback for apps predating the field — see its caveats.
+        next.windows = normalizeWindows(body.windows) ?? recomputeWindows(next.sessions);
+        // Cost/tokens split by Claude model — the desktop app prices each record
+        // locally and ships only the rolled-up totals (no prompt content).
+        if (Array.isArray(body.models)) {
+          next.models = (body.models as Record<string, unknown>[])
+            .map(normalizeModelUsage)
+            .filter((m): m is ModelUsage => m !== null);
+        }
+        if (typeof body.privateSessionCount === 'number')
+          next.privateSessionCount = body.privateSessionCount;
+        if (typeof body.privateTotalCostUsd === 'number')
+          next.privateTotalCostUsd = body.privateTotalCostUsd;
+        break;
+      }
+      case 'checkins': {
+        const rawCheckins = Array.isArray(body.checkins)
+          ? (body.checkins as Record<string, unknown>[])
+          : [];
+        const normalized = rawCheckins
+          .map(normalizeCheckin)
+          .filter((c): c is Checkin => c !== null);
+        // The desktop app resends its whole local check-in history on every
+        // sync tick (by design, for offline resilience), not just what's new
+        // since last time — so the same entries arrive repeatedly. mergeCheckins
+        // dedupes the WHOLE merged set (existing + incoming), both exact matches
+        // and near-duplicates from the save_checkin-tool/recap-fallback race
+        // (see its doc comment) — not just the incoming batch against what's
+        // already stored, so snapshots that already picked up repeats before
+        // this existed also collapse back down.
+        next.checkins = mergeCheckins(next.checkins, normalized);
+        break;
+      }
+      case 'checkin_calls': {
+        const rawCalls = Array.isArray(body.calls) ? (body.calls as Record<string, unknown>[]) : [];
+        const normalized = rawCalls
+          .map(normalizeCheckinCall)
+          .filter((c): c is CheckinCall => c !== null);
+        // Merge by id (idempotent re-sync), newest first, capped.
+        const byId = new Map((next.checkinCalls ?? []).map((c) => [c.id, c]));
+        const prevIds = new Set(byId.keys());
+        for (const c of normalized) byId.set(c.id, c);
+        next.checkinCalls = [...byId.values()]
+          .sort((a, b) => b.ts.localeCompare(a.ts))
+          .slice(0, MAX_CHECKIN_CALLS_KEPT);
+        // A genuinely NEW call (not the throttled batch re-sending known ones)
+        // refreshes the member's knowledge collection — debounced, best-effort.
+        if (normalized.some((c) => !prevIds.has(c.id))) {
+          this.kbSync.scheduleMemberSync(memberId);
+        }
+        break;
+      }
+      case 'progress_story': {
+        // The member's OWN device generated this Individual Progress Story
+        // locally (on the user's own key) and pushed the finished narrative —
+        // the server does NOT run the story LLM for synced stories. Store it in
+        // the story cache keyed by (member, windowFrom); managers read it back
+        // via StoryService. A story push carries no session/check-in data, so
+        // it must NOT touch the member snapshot (in particular lastActivity) —
+        // save the story and return early, skipping saveSnapshot below.
+        const narrative = typeof body.narrative === 'string' ? body.narrative.trim() : '';
+        if (narrative) {
+          const from =
+            typeof body.windowFrom === 'string' && body.windowFrom
+              ? body.windowFrom
+              : '1970-01-01T00:00:00.000Z';
+          const to = typeof body.windowTo === 'string' && body.windowTo ? body.windowTo : issuedAt;
+          const ev = body.evidence as
+            { sessions?: number; checkins?: number; checkinCalls?: number } | undefined;
+          const story: ProgressStory = {
+            id: `${memberId}:${from}`,
+            memberId,
+            generatedByUserId: memberId, // self-generated on the member's device
+            windowFrom: from,
+            windowTo: to,
+            windowLabel: typeof body.windowLabel === 'string' ? body.windowLabel : undefined,
+            narrative: narrative.slice(0, 4000),
+            model: typeof body.model === 'string' ? body.model : 'device',
+            evidence: ev
+              ? {
+                  sessions: Number(ev.sessions) || 0,
+                  checkins: Number(ev.checkins) || 0,
+                  checkinCalls: Number(ev.checkinCalls) || 0,
+                }
+              : undefined,
+            createdAt:
+              typeof body.createdAt === 'string' && body.createdAt
+                ? body.createdAt
+                : new Date().toISOString(),
+          };
+          await this.repo.saveStory(story);
+        }
+        return;
+      }
+      case 'signals': {
+        // Client-computed judgment signals — stored as-is, never derived server-side.
+        next.signals = { ...next.signals, ...(body as JudgmentSignals) };
+        break;
+      }
+      case 'heartbeat': {
+        // A heartbeat is the authoritative "what's live right now" — no live
+        // sitting in it means there ISN'T one, so clear any stale leftover
+        // (previously a finished session lingered as "working on X" forever).
+        next.live = body.live && typeof body.live === 'object' ? (body.live as LiveSitting) : null;
+        if (Array.isArray(body.trail)) {
+          const incoming = toTrailPoints(body.trail);
+          if (body.trailFull === true) {
+            // Complete since-historyFrom series (first heartbeat of a run /
+            // periodic self-heal) — REPLACE, the authoritative correction.
+            next.trail = incoming.slice(-MAX_TRAIL_POINTS);
+          } else {
+            // Steady-state: only recent hourly buckets — MERGE by hour key
+            // (incoming wins), preserving the backfilled history.
+            const byT = new Map(next.trail.map((p) => [p.t, p]));
+            for (const p of incoming) byT.set(p.t, p);
+            next.trail = [...byT.values()]
+              .sort((a, b) => a.t.localeCompare(b.t))
+              .slice(-MAX_TRAIL_POINTS);
+          }
+        } else if (typeof body.tokensSinceLast === 'number') {
+          // Legacy clients: incremental per-heartbeat append.
+          const point: TrailPoint = { t: issuedAt, tok: body.tokensSinceLast as number };
+          next.trail = [...next.trail, point].slice(-MAX_TRAIL_POINTS);
+        }
+        // Daily-bucketed twin — the device always sends its complete daily
+        // series (it's small, at most MAX_DAILY_TRAIL_POINTS days), so this
+        // is always a wholesale REPLACE, same as a full hourly-trail
+        // refresh. Drives the long-range (Quarter/Year/All Time) charts.
+        if (Array.isArray(body.dailyTrail)) {
+          next.dailyTrail = toTrailPoints(body.dailyTrail).slice(-MAX_DAILY_TRAIL_POINTS);
+        }
+        // Story-generator health — tiny, so a manager can see whether this
+        // member's machine is generating stories (and why not: e.g. no Claude
+        // binary) instead of just seeing "not generated yet".
+        if (body.storyGen && typeof body.storyGen === 'object') {
+          const sg = body.storyGen as Record<string, unknown>;
+          next.storyGen = {
+            binary: sg.binary === 'found' ? 'found' : 'missing',
+            lastAt: typeof sg.lastAt === 'number' ? sg.lastAt : 0,
+            lastWindow: typeof sg.lastWindow === 'string' ? sg.lastWindow.slice(0, 40) : '',
+            lastOutcome: typeof sg.lastOutcome === 'string' ? sg.lastOutcome.slice(0, 60) : '',
+          };
+        }
+        break;
+      }
+    }
+
+    next.status = statusFromLastActivity(next.lastActivity);
+    await this.repo.saveSnapshot(next);
+  }
+
+  // ── reads ───────────────────────────────────────────────────────────────
+  // There's no blanket "can view team" gate anymore: the snapshot SCOPING is
+  // the permission (admin = all, manager = managed teams + self, member =
+  // self) — see getTeamSnapshot.
+
+  /**
+   * GET /snapshot — SCOPED server-side to what the actor may see, and open to
+   * any signed-in member (the scope is the permission):
+   *   admin        → everyone using the app (panel-wide role)
+   *   team manager → members of teams they MANAGE, plus themselves
+   *   plain member → just themselves (their own card in any team view)
+   * Team roles are per-team: managing Team A grants nothing in Team B. The
+   * client team switcher only narrows within what's returned here — it never
+   * widens it.
+   */
+  async getTeamSnapshot(actorId: string): Promise<TeamSnapshot> {
+    const actor = await this.users.findById(actorId);
+    let all = await this.repo.listAllSnapshots();
+    if (actor.role !== 'admin') {
+      const managed = await this.teams.listManagedBy(actorId);
+      const visible = new Set(managed.flatMap((t) => t.members.map((m) => m.userId)));
+      visible.add(actorId); // your own card is always yours to see
+      all = all.filter((s) => visible.has(s.id));
+    }
+
+    const team: Record<string, DevSnapshot> = {};
+    const rollup: Rollup = {
+      memberCount: all.length,
+      activeNow: 0,
+      idle: 0,
+      away: 0,
+      today: { cost: 0, tokens: 0, requests: 0, prompts: 0 },
+      week: { cost: 0, tokens: 0 },
+    };
+    for (const raw of all) {
+      // Status is stamped at the member's LAST sync and freezes there — a
+      // laptop that went to sleep at 10 PM would stay "active" forever.
+      // Recompute from lastActivity at read time so the dot is honest.
+      // Name/email are refreshed from the User record too: the snapshot's
+      // name froze at creation, before many members set a display name.
+      const snap: DevSnapshot = withLeverageRatio({
+        ...raw,
+        status: statusFromLastActivity(raw.lastActivity),
+      });
+      try {
+        const user = await this.users.findById(raw.id);
+        // Removed (UsersService.removeUser resets status to 'pending') — skip
+        // them entirely rather than showing a stale snapshot. Read-time only,
+        // nothing stored changes, so this is automatically symmetric: log
+        // back in (status flips to 'active') and the very next read includes
+        // them again, no separate restore step.
+        if (user.status !== 'active') continue;
+        snap.name = user.name ?? user.email;
+        snap.email = user.email;
+        snap.managerId = user.managerId ?? null;
+        snap.avatarDataUrl = user.avatarDataUrl;
+      } catch {
+        /* user deleted — keep the stored name */
+      }
+      team[snap.id] = snap;
+      if (snap.status === 'active') rollup.activeNow++;
+      else if (snap.status === 'idle') rollup.idle++;
+      else rollup.away++;
+      rollup.today.cost += snap.windows.today.cost;
+      rollup.today.tokens += snap.windows.today.tokens;
+      rollup.today.requests += snap.windows.today.requests;
+      rollup.today.prompts += snap.windows.today.prompts;
+      rollup.week.cost += snap.windows.week.cost;
+      rollup.week.tokens += snap.windows.week.tokens;
+    }
+
+    return {
+      protocol: 'rope-team/1',
+      generatedAt: new Date().toISOString(),
+      rollup,
+      team,
+      anchors: [], // anchors ship in a later phase — explicit nomination/adoption tracking
+    };
+  }
+
+  /** GET /members/:userId — single drill-down. Admin/manager, or the member themself. */
+  async getMemberSnapshot(actorId: string, userId: string): Promise<DevSnapshot> {
+    if (actorId !== userId) {
+      // Same scoping as the team snapshot: admins see anyone; a team manager
+      // only members of teams they manage.
+      const actor = await this.users.findById(actorId);
+      if (actor.role !== 'admin') {
+        const managed = await this.teams.listManagedBy(actorId);
+        const canSee = managed.some((t) => t.members.some((m) => m.userId === userId));
+        if (!canSee) {
+          throw new ForbiddenException('Only an admin or this member’s team manager can view this');
+        }
+      }
+    }
+    const snap = await this.ensureSnapshot(userId);
+    // Same read-time status recompute as the team snapshot (see above), plus the
+    // server-derived leverageRatio so the drill-down's Signals panel shows it too.
+    const refreshed = withLeverageRatio({
+      ...snap,
+      status: statusFromLastActivity(snap.lastActivity),
+    });
+    // Refresh the avatar from the User record too, so a direct member fetch
+    // shows the same photo as the team-snapshot cards.
+    try {
+      refreshed.avatarDataUrl = (await this.users.findById(userId)).avatarDataUrl;
+    } catch {
+      /* user deleted — keep whatever the snapshot had */
+    }
+    return refreshed;
+  }
+
+  /**
+   * POST /me/role — the calling DEVICE's manager status. The Electron app has
+   * no JWT/login of its own, only its device signature, so this is how it
+   * asks "does any team manage-view exist for me": platform admin OR a
+   * manager of any team — so a role change made on the web Roles page
+   * reflects in the app on its next poll, with no role logic client-side.
+   * (The Team tab also shows for plain members with assigned teams — they
+   * get their own card per team; see getTeamsForDevice.)
+   *
+   * `isAdmin` is separate from `isManager` — the web's Overview page gates
+   * reporting-line WRITES (Unassigned's dropdown, Direct Reports' remove
+   * button) on admin specifically, not "any manager", same as its
+   * `AdminGuard`-protected PATCH /users/:id/manager. Without this, a plain
+   * team manager (isManager: true, role: not admin) would see an editable
+   * control that then 403s on submit instead of never being offered it.
+   */
+  async getMyRole(ctx: RopeSyncContext): Promise<{ isManager: boolean; isAdmin: boolean }> {
+    const user = await this.users.findById(ctx.device.memberId);
+    const isAdmin = user.role === 'admin';
+    const isManager = isAdmin || (await this.teams.isManagerAnywhere(user.id));
+    return { isManager, isAdmin };
+  }
+
+  /**
+   * POST /set-manager — the device-signed door to the same write the web's
+   * Overview page makes via PATCH /users/:id/manager (JWT-authenticated).
+   * Admin-only, same as that route (@UseGuards(AdminGuard) there; checked
+   * here since a device has no role of its own to guard on). Delegates
+   * straight to UsersService.setManager, so the self-assignment and
+   * reporting-cycle rejections are the exact same check, not a second
+   * implementation that could drift from the first.
+   */
+  async setManagerForDevice(
+    ctx: RopeSyncContext,
+    body: Record<string, unknown>,
+  ): Promise<{ id: string; name: string; managerId: string | null }> {
+    const actor = await this.users.findById(ctx.device.memberId);
+    if (actor.role !== 'admin') {
+      throw new ForbiddenException('Only an admin can set a member’s manager');
+    }
+    const targetUserId = body.targetUserId;
+    if (typeof targetUserId !== 'string' || !targetUserId) {
+      throw new BadRequestException('targetUserId is required');
+    }
+    const managerId = body.managerId;
+    if (managerId !== null && typeof managerId !== 'string') {
+      throw new BadRequestException('managerId must be a string or null');
+    }
+    const updated = await this.users.setManager(targetUserId, managerId);
+    return {
+      id: updated.id,
+      name: updated.name ?? updated.email,
+      managerId: updated.managerId ?? null,
+    };
+  }
+
+  /**
+   * POST /team-snapshot — the same read `getTeamSnapshot` gives a JWT session,
+   * reached instead via the calling device's own signature. Delegates straight
+   * to `getTeamSnapshot`, which scopes by the caller's roles (admin → all,
+   * manager → managed teams + self, member → self) — one implementation,
+   * two doors.
+   */
+  async getTeamSnapshotForDevice(ctx: RopeSyncContext): Promise<TeamSnapshot> {
+    return this.getTeamSnapshot(ctx.device.memberId);
+  }
+
+  /**
+   * POST /my-teams — the teams the calling device's member can SWITCH BETWEEN
+   * on the Team tab, each stamped with the caller's role IN that team:
+   *   admin  → every team (panel-wide role, membership irrelevant), myRole 'admin'
+   *   others → every ASSIGNED team; myRole 'manager' or 'member' per team.
+   * Selecting a team they merely belong to shows only their own card — the
+   * snapshot scoping (see getTeamSnapshot) makes that automatic.
+   */
+  async getTeamsForDevice(ctx: RopeSyncContext): Promise<{
+    teams: {
+      id: string;
+      name: string;
+      memberIds: string[];
+      myRole: 'admin' | 'manager' | 'member';
+    }[];
+  }> {
+    const memberId = ctx.device.memberId;
+    const user = await this.users.findById(memberId);
+    const teams = await this.teams.listForActor(memberId); // admin: all; else: assigned
+    return {
+      teams: teams.map((t) => ({
+        id: t.id,
+        name: t.name,
+        memberIds: t.members.map((m) => m.userId),
+        myRole:
+          user.role === 'admin'
+            ? ('admin' as const)
+            : ((t.members.find((m) => m.userId === memberId)?.role ?? 'member') as
+                'manager' | 'member'),
+      })),
+    };
+  }
+
+  /** GET /digest/me — Tier-2 auditability stub; real digest generation is a later phase. */
+  async getMyDigest(_actorId: string): Promise<{ date: string; text: string | null }> {
+    return { date: new Date().toISOString().slice(0, 10), text: null };
+  }
+
+  // ── omniagent tool webhooks (explicit flow → this server) ───────────────
+  //
+  // The Napster platform POSTs here mid-conversation when Edo invokes a tool.
+  // The exact wire shape isn't pinned down in the docs, so argument extraction
+  // is deliberately lenient: arguments may arrive at the top level, under
+  // `arguments`/`parameters`/`data.arguments`, and possibly JSON-encoded.
+
+  private toolArgs(body: Record<string, unknown>): Record<string, unknown> {
+    const candidates = [
+      (body as { arguments?: unknown }).arguments,
+      (body as { parameters?: unknown }).parameters,
+      (body.data as Record<string, unknown> | undefined)?.arguments,
+      body,
+    ];
+    for (const c of candidates) {
+      if (typeof c === 'string') {
+        try {
+          const parsed = JSON.parse(c) as unknown;
+          if (parsed && typeof parsed === 'object') return parsed as Record<string, unknown>;
+        } catch {
+          /* not JSON — keep looking */
+        }
+      }
+      if (c && typeof c === 'object') return c as Record<string, unknown>;
+    }
+    return {};
+  }
+
+  /**
+   * Tool: get_member_context — the live brief Edo pulls at the start of a
+   * check-in call. Fresh from the snapshot (DB), so it never goes stale the
+   * way instructions or knowledge files can.
+   */
+  async toolMemberContext(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const args = this.toolArgs(body);
+    const memberId = String(args.memberId ?? '').trim();
+    if (!memberId) return { error: 'memberId is required' };
+
+    let name: string;
+    try {
+      const user = await this.users.findById(memberId);
+      name = user.name ?? user.email;
+    } catch {
+      return { error: `Unknown member "${memberId}"` };
+    }
+
+    const snap = await this.ensureSnapshot(memberId);
+    const recentCheckins = snap.checkins.slice(0, 10);
+    const openBlockers = recentCheckins.filter((c) => c.type === 'blocker').map((c) => c.text);
+    const lastCalls = (snap.checkinCalls ?? []).slice(0, 3).map((c) => ({
+      ts: c.ts,
+      summary: c.summary,
+    }));
+
+    return {
+      memberId,
+      name,
+      status: snap.status,
+      lastActivity: snap.lastActivity,
+      workingOnNow: snap.live ? { project: snap.live.project, text: snap.live.text } : null,
+      today: {
+        costUsd: Number(snap.windows.today.cost.toFixed(2)),
+        prompts: snap.windows.today.prompts,
+      },
+      recentProjects: [...new Set(snap.sessions.slice(0, 8).map((s) => s.project))].filter(Boolean),
+      recentCheckins,
+      openBlockers,
+      recentCallSummaries: lastCalls,
+    };
+  }
+
+  /**
+   * Tool: save_checkin — Edo writes the structured check-in directly at the
+   * end of the call, replacing the fragile spoken-recap parsing on the client.
+   * Same merge semantics as the `checkins` sync payload.
+   */
+  async toolSaveCheckin(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const args = this.toolArgs(body);
+    const memberId = String(args.memberId ?? '').trim();
+    if (!memberId) return { error: 'memberId is required' };
+    try {
+      await this.users.findById(memberId);
+    } catch {
+      return { error: `Unknown member "${memberId}"` };
+    }
+
+    const text = (v: unknown) =>
+      String(v ?? '')
+        .trim()
+        .slice(0, 4000);
+    const emptyish = (s: string) => !s || /^(none|nothing|n\/a|no)\b/i.test(s);
+    const ts = new Date().toISOString();
+    const entries: Checkin[] = [];
+    const done = text(args.done);
+    const today = text(args.today);
+    const blockers = text(args.blockers);
+    const wins = text(args.wins);
+    if (!emptyish(done)) entries.push({ ts, type: 'note', text: `Done: ${done}` });
+    if (!emptyish(today)) entries.push({ ts, type: 'doing', text: today });
+    if (!emptyish(blockers)) entries.push({ ts, type: 'blocker', text: blockers });
+    if (!emptyish(wins)) entries.push({ ts, type: 'win', text: wins });
+    if (entries.length === 0) return { saved: 0, note: 'Nothing to save — all fields empty.' };
+
+    const snap = await this.ensureSnapshot(memberId);
+    // Same merge (exact + near-duplicate dedupe) as the `checkins` sync path —
+    // this call and the client's recap-parsing fallback can both fire for the
+    // SAME conversation (see mergeCheckins' doc comment).
+    const merged = mergeCheckins(snap.checkins, entries);
+    await this.repo.saveSnapshot({ ...snap, checkins: merged, lastActivity: ts });
+    this.logger.log(`Tool save_checkin wrote ${entries.length} entries for ${memberId}`);
+    return { saved: entries.length, entries };
+  }
+
+  /**
+   * POST /my-checkins — the calling device's own recent check-ins. Lets the
+   * desktop confirm the save_checkin tool actually landed after a call (and
+   * adopt the server-written entries) before falling back to recap parsing.
+   */
+  async getMyCheckins(ctx: RopeSyncContext): Promise<{ checkins: Checkin[] }> {
+    const snap = await this.ensureSnapshot(ctx.device.memberId);
+    return { checkins: snap.checkins };
+  }
+
+  /**
+   * POST /companion-config — the shared Napster companion settings (API key,
+   * companion/avatar id, voice) the desktop app needs to run the check-in call,
+   * served centrally so team members never paste keys of their own. Any enrolled
+   * device may read it (the signature already proves it's a bound device). The
+   * values come from backend env, so an admin rotates the key in one place.
+   */
+  async getCompanionConfig(_ctx: RopeSyncContext): Promise<{
+    napster: { apiKey: string; companionId: string; voiceId: string };
+    titling: { apiKey: string };
+    sync: { historyFrom: string };
+  }> {
+    // Same resolution the rest of the omniagent flow uses: config.ropeteam
+    // (coder.json / Azure App Configuration) with ROPETEAM_* env overrides.
+    const n = this.napster.env();
+    const c = this.cfg.ropeteam;
+    const e = process.env;
+    return {
+      napster: { apiKey: n.apiKey, companionId: n.companionId, voiceId: n.voiceId },
+      titling: { apiKey: (e.ROPETEAM_TITLING_API_KEY ?? '').trim() || c.titlingApiKey },
+      // Team-wide history start date — served centrally so an admin can move
+      // it without shipping a new desktop build (desktop store.cjs already
+      // prefers the API-fetched value over the bundled config).
+      sync: { historyFrom: (e.ROPETEAM_HISTORY_FROM ?? '').trim() || c.historyFrom },
+    };
+  }
+}

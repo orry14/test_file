@@ -1,0 +1,207 @@
+import { Injectable } from '@nestjs/common';
+import { DOC_TYPE } from '../cosmos/cosmos.types.js';
+import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
+import { RopeteamRepository } from './ropeteam.repository.js';
+import type {
+  DevSnapshot,
+  ProgressStory,
+  RopeDevice,
+  RopeEnrollToken,
+  RopeEvent,
+  RopeNapsterProfile,
+  RopeSeqCounter,
+} from './ropeteam.types.js';
+
+/** Raw Tier-1 events expire after 90 days per SYNC-PROTOCOL.md §6. */
+const EVENT_TTL_SECONDS = 90 * 24 * 60 * 60;
+
+/**
+ * Postgres-backed Rope Team repository.
+ *
+ *   RopeDevice        — id = deviceId,                        pk = memberId
+ *   RopeEnrollToken   — id = the token itself,                pk = memberId
+ *   RopeSeqCounter    — id = `${memberId}:${deviceId}`,       pk = memberId
+ *   RopeEvent         — id = `${memberId}:${deviceId}:${seq}`, pk = memberId, ttl = 90 days
+ *   DevSnapshot       — id = `snapshot:${memberId}`,          pk = memberId
+ *   RopeNapsterProfile— id = `napster:${memberId}`,           pk = memberId
+ *
+ * Snapshot/profile ids are prefixed because a bare (pk=memberId, id=memberId)
+ * would collide with the User row's own coordinate — the base upsert's
+ * type-collision guard would (correctly) refuse it. The domain-facing `id`
+ * stays the bare memberId; only the storage id differs, restored on read.
+ */
+@Injectable()
+export class PostgresRopeteamRepository extends RopeteamRepository {
+  constructor(private readonly base: PostgresBaseRepository) {
+    super();
+  }
+
+  // ── devices ───────────────────────────────────────────────────────────
+  override async findDevice(memberId: string, deviceId: string): Promise<RopeDevice | null> {
+    return this.base.pointRead<RopeDevice>(DOC_TYPE.ROPE_DEVICE, deviceId, memberId);
+  }
+
+  override async listDevicesForMember(memberId: string): Promise<RopeDevice[]> {
+    return this.base.queryDocs<RopeDevice>(`type = $1 AND doc->>'memberId' = $2`, [
+      DOC_TYPE.ROPE_DEVICE,
+      memberId,
+    ]);
+  }
+
+  override async saveDevice(device: RopeDevice): Promise<RopeDevice> {
+    return this.base.upsert(DOC_TYPE.ROPE_DEVICE, device.memberId, device);
+  }
+
+  override async listAllDevices(): Promise<RopeDevice[]> {
+    return this.base.queryDocs<RopeDevice>(`type = $1`, [DOC_TYPE.ROPE_DEVICE]);
+  }
+
+  // ── enroll tokens ─────────────────────────────────────────────────────
+  override async createEnrollToken(token: RopeEnrollToken): Promise<RopeEnrollToken> {
+    return this.base.upsert(DOC_TYPE.ROPE_ENROLL_TOKEN, token.memberId, token);
+  }
+
+  override async findEnrollToken(token: string): Promise<RopeEnrollToken | null> {
+    const rows = await this.base.queryDocs<RopeEnrollToken>(
+      `type = $1 AND id = $2`,
+      [DOC_TYPE.ROPE_ENROLL_TOKEN, token],
+      { limit: 1 },
+    );
+    return rows[0] ?? null;
+  }
+
+  override async markEnrollTokenUsed(token: string, usedAt: string): Promise<void> {
+    const existing = await this.findEnrollToken(token);
+    if (existing)
+      await this.base.upsert(DOC_TYPE.ROPE_ENROLL_TOKEN, existing.memberId, {
+        ...existing,
+        usedAt,
+      });
+  }
+
+  // ── seq (anti-replay) ─────────────────────────────────────────────────
+  override async getLastSeq(memberId: string, deviceId: string): Promise<number> {
+    const row = await this.base.pointRead<RopeSeqCounter>(
+      DOC_TYPE.ROPE_SEQ,
+      `${memberId}:${deviceId}`,
+      memberId,
+    );
+    return row?.lastSeq ?? 0;
+  }
+
+  override async setLastSeq(memberId: string, deviceId: string, seq: number): Promise<void> {
+    const id = `${memberId}:${deviceId}`;
+    await this.base.upsert<RopeSeqCounter>(DOC_TYPE.ROPE_SEQ, memberId, {
+      id,
+      memberId,
+      deviceId,
+      lastSeq: seq,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  // ── events (audit trail) ──────────────────────────────────────────────
+  override async appendEvent(event: RopeEvent): Promise<RopeEvent> {
+    // TTL via expires_at (base.upsert), not a doc field — the row auto-reaps at 90 days.
+    return this.base.upsert(DOC_TYPE.ROPE_EVENT, event.memberId, event, {
+      ttlSeconds: EVENT_TTL_SECONDS,
+    });
+  }
+
+  override async findEvent(
+    memberId: string,
+    deviceId: string,
+    seq: number,
+  ): Promise<RopeEvent | null> {
+    return this.base.pointRead<RopeEvent>(
+      DOC_TYPE.ROPE_EVENT,
+      `${memberId}:${deviceId}:${seq}`,
+      memberId,
+    );
+  }
+
+  // ── snapshots (materialized read model) ──────────────────────────────
+  private snapshotDocId(memberId: string): string {
+    return `snapshot:${memberId}`;
+  }
+
+  override async getSnapshot(memberId: string): Promise<DevSnapshot | null> {
+    const doc = await this.base.pointRead<DevSnapshot>(
+      DOC_TYPE.ROPE_SNAPSHOT,
+      this.snapshotDocId(memberId),
+      memberId,
+    );
+    return doc ? { ...doc, id: memberId } : null;
+  }
+
+  override async saveSnapshot(snapshot: DevSnapshot): Promise<DevSnapshot> {
+    const stored = await this.base.upsert(DOC_TYPE.ROPE_SNAPSHOT, snapshot.id, {
+      ...snapshot,
+      id: this.snapshotDocId(snapshot.id),
+    });
+    return { ...stored, id: snapshot.id };
+  }
+
+  override async listAllSnapshots(): Promise<DevSnapshot[]> {
+    const rows = await this.base.queryDocs<DevSnapshot>(`type = $1`, [DOC_TYPE.ROPE_SNAPSHOT]);
+    return rows.map((r) => ({ ...r, id: r.id.replace(/^snapshot:/, '') }));
+  }
+
+  // ── napster profiles (per-member omniagent + knowledge base) ──────────
+  private napsterDocId(memberId: string): string {
+    return `napster:${memberId}`;
+  }
+
+  override async findNapsterProfile(memberId: string): Promise<RopeNapsterProfile | null> {
+    const doc = await this.base.pointRead<RopeNapsterProfile>(
+      DOC_TYPE.ROPE_NAPSTER_PROFILE,
+      this.napsterDocId(memberId),
+      memberId,
+    );
+    return doc ? { ...doc, id: memberId } : null;
+  }
+
+  override async saveNapsterProfile(profile: RopeNapsterProfile): Promise<RopeNapsterProfile> {
+    const stored = await this.base.upsert(DOC_TYPE.ROPE_NAPSTER_PROFILE, profile.memberId, {
+      ...profile,
+      id: this.napsterDocId(profile.memberId),
+    });
+    return { ...stored, id: profile.memberId };
+  }
+
+  override async listAllNapsterProfiles(): Promise<RopeNapsterProfile[]> {
+    const rows = await this.base.queryDocs<RopeNapsterProfile>(`type = $1`, [
+      DOC_TYPE.ROPE_NAPSTER_PROFILE,
+    ]);
+    return rows.map((r) => ({ ...r, id: r.id.replace(/^napster:/, '') }));
+  }
+
+  override async deleteNapsterProfile(memberId: string): Promise<void> {
+    await this.base.pointDelete(this.napsterDocId(memberId), memberId);
+  }
+
+  // ── progress stories (generated summaries, cached per member+window) ──────
+  // One cached story per (member, window) — the id encodes the window start so
+  // an upsert overwrites the previous generation. Prefixed ("story:…") for the
+  // same collision reason as snapshots. pk = memberId.
+  private storyDocId(memberId: string, windowFrom: string): string {
+    return `story:${memberId}:${windowFrom}`;
+  }
+
+  override async getStory(memberId: string, windowFrom: string): Promise<ProgressStory | null> {
+    const doc = await this.base.pointRead<ProgressStory>(
+      DOC_TYPE.ROPE_STORY,
+      this.storyDocId(memberId, windowFrom),
+      memberId,
+    );
+    return doc ? { ...doc, id: `${memberId}:${windowFrom}` } : null;
+  }
+
+  override async saveStory(story: ProgressStory): Promise<ProgressStory> {
+    const stored = await this.base.upsert(DOC_TYPE.ROPE_STORY, story.memberId, {
+      ...story,
+      id: this.storyDocId(story.memberId, story.windowFrom),
+    });
+    return { ...stored, id: `${story.memberId}:${story.windowFrom}` };
+  }
+}
