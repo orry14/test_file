@@ -1,0 +1,21 @@
+node_modules/
+dist/
+*.tsbuildinfo
+*.local
+.DS_Store
+.claude/
+
+# Local env files. Vite inlines VITE_* values into the bundle, so these hold
+# real API origins (and, when someone inevitably ignores the warning in
+# .env.example, worse). `.env.example` is the checked-in template — the negation
+# is belt-and-braces in case a future `.env*` pattern lands above it.
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Local HTTPS material. @vitejs/plugin-basic-ssl caches its self-signed cert
+# under node_modules, but hand-rolled certs and any downloaded service-account
+# key land at the project root.
+*.pem
+*.key

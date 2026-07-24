@@ -1,0 +1,871 @@
+// Thin fetch wrapper around team-management-api. Resolves the base URL by
+// hostname (see config.ts), attaches the stored JWT, and unwraps the API's
+// `{ success, data }` envelope — throwing the server's error message on failure.
+import { config } from '../config';
+import { loadStoredToken } from './authStorage';
+import type { AuthUser } from '@appTypes/models';
+
+/** The user shape returned by the API (see users.types.ts on the backend). */
+export interface ApiUser {
+  id: string;
+  email: string;
+  role: 'admin' | 'member';
+  status: 'pending' | 'active' | 'invited' | 'deactivated';
+  createdAt: string;
+  lastLoginAt?: string;
+  name?: string;
+  avatarDataUrl?: string;
+  /** Unset/null → the onboarding wizard should show on next sign-in. */
+  onboardingCompletedAt?: string | null;
+  tutorialCompletedAt?: string | null;
+  /**
+   * Who they report to. The org view is built from this and nothing else —
+   * null/absent means "not known yet" and renders as Unassigned, never as a
+   * guessed parent. Not inferred from `role` (admins aren't a rung) or from the
+   * `-int` intern tag (an employment type, not a reporting line).
+   */
+  managerId?: string | null;
+}
+
+/** Per-team role (platform `admin` is separate and outranks both). */
+export type ApiTeamRole = 'manager' | 'member';
+
+export interface ApiTeamMembership {
+  userId: string;
+  role: ApiTeamRole;
+  addedAt: string;
+}
+
+/** The team shape returned by the API (see teams.types.ts on the backend). */
+export interface ApiTeam {
+  id: string;
+  name: string;
+  description?: string;
+  color?: string;
+  members: ApiTeamMembership[];
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface VerifyOtpResponse {
+  accessToken: string;
+  tokenType: 'Bearer';
+  user: ApiUser;
+}
+
+export interface OtpRequestResponse {
+  message: string;
+  expiresInSeconds: number;
+}
+
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  body?: unknown;
+  /** Skip attaching the Authorization header (public auth endpoints). */
+  noAuth?: boolean;
+}
+
+/** Error carrying the HTTP status so callers can branch (e.g. 401 → sign out). */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (!opts.noAuth) {
+    const token = loadStoredToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(`${config.apiBaseUrl}${path}`, {
+    method: opts.method ?? (opts.body ? 'POST' : 'GET'),
+    headers,
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  });
+
+  let payload: unknown = null;
+  try {
+    payload = await res.json();
+  } catch {
+    /* empty / non-JSON body */
+  }
+
+  const body = payload as { success?: boolean; data?: T; error?: string } | null;
+  if (!res.ok || body?.success === false) {
+    const message = body?.error || `Request failed (${res.status})`;
+    throw new ApiError(message, res.status);
+  }
+  // Envelope: { success: true, data }. Fall back to the raw payload if a route
+  // ever returns unwrapped.
+  return (body?.data ?? (payload as T)) as T;
+}
+
+/** Public runtime metadata from GET /api/meta (see api meta.controller.ts). */
+export interface ApiMeta {
+  env: string;
+  dataMode: 'real' | 'demo';
+  dataContainer: string;
+}
+
+export const metaApi = {
+  /** Runtime metadata — notably `dataMode` (real|demo). Public, no auth. */
+  get: () => request<ApiMeta>('/api/meta', { method: 'GET', noAuth: true }),
+};
+
+export const authApi = {
+  /** Sign up / start login — whitelisted domains only. Triggers an OTP email. */
+  signup: (email: string) =>
+    request<OtpRequestResponse>('/api/auth/signup', { body: { email }, noAuth: true }),
+  /** Resend an OTP for an existing email. */
+  requestOtp: (email: string) =>
+    request<OtpRequestResponse>('/api/auth/request-otp', { body: { email }, noAuth: true }),
+  /** Verify an OTP and receive a JWT + the user profile. */
+  verifyOtp: (email: string, otp: string) =>
+    request<VerifyOtpResponse>('/api/auth/verify-otp', { body: { email, otp }, noAuth: true }),
+};
+
+export const usersApi = {
+  /** Current user — validates the token on app boot. */
+  me: () => request<ApiUser>('/api/me'),
+  /** Assignable roster (active + invited) — team pickers, any signed-in role. */
+  list: () => request<ApiUser[]>('/api/users'),
+  /** Full roster including deactivated — admin-only (roles management). */
+  listAll: () => request<ApiUser[]>('/api/users/all'),
+  /** Invite a teammate by email (admin-only). Returns the created `invited` user. */
+  invite: (email: string, name?: string) =>
+    request<ApiUser>('/api/users/invite', { body: { email, ...(name ? { name } : {}) } }),
+  /**
+   * Set who someone reports to (admin-only). `null` clears the line and returns
+   * them to Unassigned. The API rejects self-management and reporting cycles.
+   */
+  setManager: (id: string, managerId: string | null) =>
+    request<ApiUser>(`/api/users/${id}/manager`, { method: 'PATCH', body: { managerId } }),
+  /**
+   * Change someone's PLATFORM role (admin ⇄ member) — admin-only, never your
+   * own. DB-authoritative; the bootstrap allowlist only elevates.
+   */
+  setRole: (id: string, role: 'admin' | 'member') =>
+    request<ApiUser>(`/api/users/${id}/role`, { method: 'PATCH', body: { role } }),
+  /**
+   * Remove a user from the roster — NOT destructive. Resets them to 'pending'
+   * (drops off every roster page); their data is untouched, and logging back
+   * in restores them automatically. Admin-only, never your own.
+   */
+  remove: (id: string) => request<ApiUser>(`/api/users/${id}/remove`, { method: 'POST' }),
+  /** Mark onboarding done for the current user (idempotent). */
+  completeOnboarding: () => request<ApiUser>('/api/me/onboarding/complete', { method: 'POST' }),
+
+  /**
+   * Bulk-import a roster from a filled-in CSV (admin-only) — the batch version
+   * of {@link usersApi.invite}. Returns a per-row summary (created / skipped /
+   * errors). Uploaded as multipart, mirroring twinApi.createFor.
+   */
+  importRoster: async (file: File): Promise<RosterImportResult> => {
+    const token = loadStoredToken();
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(`${config.apiBaseUrl}/api/users/import`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    const body = (await res.json().catch(() => null)) as
+      | { success?: boolean; data?: RosterImportResult; error?: string }
+      | null;
+    if (!res.ok || body?.success === false) {
+      throw new ApiError(body?.error || `Import failed (${res.status})`, res.status);
+    }
+    return body?.data as RosterImportResult;
+  },
+
+  /**
+   * Download the roster CSV template (admin-only). The endpoint requires an
+   * auth header, so we fetch it as a blob and trigger a browser download rather
+   * than linking to it directly.
+   */
+  downloadImportTemplate: async (): Promise<void> => {
+    const token = loadStoredToken();
+    const res = await fetch(`${config.apiBaseUrl}/api/users/import/template`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new ApiError(`Could not download template (${res.status})`, res.status);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'roster-template.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+};
+
+/** One row's outcome from a bulk roster import (see api users.service.ts). */
+export interface RosterImportResult {
+  totalRows: number;
+  created: string[];
+  skipped: { email: string; reason: string }[];
+  errors: { row: number; email?: string; reason: string }[];
+}
+
+/* ---------------------------------------------------------------- tasks ---- */
+
+export const TASK_STATUSES = ['not_started', 'in_progress', 'blocked', 'submitted', 'done'] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+export const TASK_PRIORITIES = ['P1', 'P2', 'P3', 'P4'] as const;
+export type TaskPriority = (typeof TASK_PRIORITIES)[number];
+export const TASK_SOURCES = ['email', 'jira', 'checkin', 'chat', 'direct'] as const;
+export type TaskSource = (typeof TASK_SOURCES)[number];
+
+export interface ApiTaskHistoryEvent {
+  kind: 'created' | 'status' | 'priority' | 'assign' | 'deadline' | 'edit' | 'delete';
+  by: string;
+  at: string;
+  note?: string;
+}
+
+/** The task shape returned by the API (see tasks.types.ts on the backend). */
+export interface ApiTask {
+  id: string;
+  title: string;
+  notes: string;
+  source: TaskSource;
+  sourceLink?: string;
+  ownerId: string;
+  createdById: string;
+  teamId?: string;
+  priority: TaskPriority;
+  deadline?: string;
+  status: TaskStatus;
+  completedAt?: string | null;
+  confidence?: number | null;
+  createdAt: string;
+  lastUpdate: string;
+  history: ApiTaskHistoryEvent[];
+}
+
+export interface TaskListQuery {
+  ownerId?: string;
+  teamId?: string;
+  status?: TaskStatus;
+  source?: TaskSource;
+}
+
+export const tasksApi = {
+  /** Role-scoped listing — admins all, managers their teams’, members their own. */
+  list: (q: TaskListQuery = {}) => {
+    const params = new URLSearchParams(
+      Object.entries(q).filter(([, v]) => v !== undefined) as [string, string][],
+    ).toString();
+    return request<ApiTask[]>(`/api/tasks${params ? `?${params}` : ''}`);
+  },
+  create: (body: {
+    title: string;
+    notes?: string;
+    source?: TaskSource;
+    sourceLink?: string;
+    ownerId?: string;
+    teamId?: string;
+    priority?: TaskPriority;
+    deadline?: string;
+  }) => request<ApiTask>('/api/tasks', { body }),
+  update: (
+    id: string,
+    body: Partial<{
+      title: string;
+      notes: string;
+      ownerId: string;
+      teamId: string;
+      priority: TaskPriority;
+      deadline: string | null;
+      status: TaskStatus;
+    }>,
+  ) => request<ApiTask>(`/api/tasks/${id}`, { method: 'PATCH', body }),
+  remove: (id: string) => request<void>(`/api/tasks/${id}`, { method: 'DELETE' }),
+};
+
+/* -------------------------------------------------------- notifications ---- */
+
+/** Visual accent — mirrors the backend NotificationTone. */
+export type ApiNotificationTone = 'primary' | 'warning' | 'success' | 'info';
+
+/**
+ * What the notification is about. v1 emits only the four task-driven kinds;
+ * the rest are declared (so the UI icon map is exhaustive) and light up as
+ * their backend producers land. Keep in sync with notifications.types.ts.
+ */
+export type ApiNotificationKind =
+  | 'task_assigned'
+  | 'task_blocked'
+  | 'task_submitted'
+  | 'task_done'
+  | 'task_deadline'
+  | 'mention'
+  | 'twin_nudge'
+  | 'checkin_recorded'
+  | 'added_to_team'
+  | 'integration_status'
+  | 'member_joined'
+  | 'join_request'
+  | 'checkins_summary';
+
+/** The notification shape returned by the API (see notifications.types.ts). */
+export interface ApiNotification {
+  id: string;
+  recipientId: string;
+  kind: ApiNotificationKind;
+  tone: ApiNotificationTone;
+  title: string;
+  body: string;
+  /** Deep link to the origin (e.g. `/tasks/:id`). */
+  link?: string;
+  actorId?: string;
+  entityType?: 'task' | 'team' | 'checkin' | 'chat' | 'user' | 'integration';
+  entityId?: string;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface NotificationListQuery {
+  unreadOnly?: boolean;
+  before?: string;
+  limit?: number;
+}
+
+export const notificationsApi = {
+  /** My notifications, newest first (server scopes to the caller). */
+  list: (q: NotificationListQuery = {}) => {
+    const params = new URLSearchParams(
+      Object.entries(q)
+        .filter(([, v]) => v !== undefined)
+        .map(([k, v]) => [k, String(v)]),
+    ).toString();
+    return request<ApiNotification[]>(`/api/notifications${params ? `?${params}` : ''}`);
+  },
+  /** Cheap badge poll — my unread count. */
+  unreadCount: () => request<{ count: number }>('/api/notifications/unread-count'),
+  markRead: (id: string) =>
+    request<ApiNotification | null>(`/api/notifications/${id}/read`, { method: 'PATCH' }),
+  markAllRead: () =>
+    request<{ updated: number }>('/api/notifications/read-all', { method: 'POST' }),
+};
+
+/* ----------------------------------------------------------------- twin ---- */
+
+export interface ApiTwin {
+  id: string;
+  ownerUserId: string;
+  agentId?: string;
+  status: 'none' | 'ready' | 'failed';
+  createdAt: string;
+  readyAt?: string;
+  failureReason?: string;
+}
+
+export interface ApiTwinMessage {
+  id: string;
+  twinId: string;
+  memberId: string;
+  role: 'user' | 'twin';
+  text: string;
+  via: 'chat' | 'voice';
+  kind: 'checkin' | 'free';
+  createdAt: string;
+}
+
+export interface ApiCheckin {
+  id: string;
+  memberId: string;
+  date: string;
+  status: 'in_progress' | 'completed';
+  summary?: string;
+  blockers: { text: string; detectedAt: string }[];
+  completedVia?: 'chat' | 'voice';
+  startedAt: string;
+  completedAt?: string;
+}
+
+/** One member's line in the admin check-in digest (GET /api/twin/checkins/digest). */
+export interface ApiCheckinDigestEntry {
+  memberId: string;
+  name: string;
+  checkedIn: boolean;
+  status: 'blocked' | 'done' | 'in_progress' | 'not_checked_in';
+  summary: string | null;
+  blockers: { text: string; detectedAt: string }[];
+}
+
+/** The Edo digest for a day — coverage stats + escalations + every member's line. */
+export interface ApiCheckinDigest {
+  date: string;
+  stats: { total: number; checkedIn: number; blocked: number; notCheckedIn: number };
+  escalations: ApiCheckinDigestEntry[];
+  entries: ApiCheckinDigestEntry[];
+}
+
+export interface ApiTaskSuggestion {
+  id: string;
+  memberId: string;
+  contentHash: string;
+  title: string;
+  notes?: string;
+  state: 'pending' | 'added' | 'dismissed';
+  taskId?: string;
+  createdAt: string;
+  resolvedAt?: string;
+}
+
+/** A person's twin: callable (has avatar) vs chat-only. */
+export interface ApiTwinStatus {
+  userId: string;
+  configured: boolean;
+  hasAvatar: boolean;
+  previewUrl?: string;
+  agentId?: string;
+  companionId?: string;
+}
+
+/** An Omniagent agent offered in the twin picker. */
+export interface ApiAgentOption {
+  id: string;
+  name?: string;
+  companionId?: string;
+  previewUrl?: string;
+}
+
+export const twinApi = {
+  /** Leader twin status — null until an admin provisions it. */
+  get: () => request<ApiTwin | null>('/api/twin'),
+  /** Agents to choose from when setting up a twin. */
+  agents: () => request<ApiAgentOption[]>('/api/twin/agents'),
+  /** A person's twin status (call/chat gating). */
+  statusFor: (userId: string) => request<ApiTwinStatus>(`/api/twin/for/${userId}`),
+  /** Assign an agent as a person's twin (self, or admin for anyone). */
+  setFor: (userId: string, agentId: string) =>
+    request<ApiTwinStatus>(`/api/twin/for/${userId}`, { body: { agentId } }),
+  /** Clear a person's twin. */
+  unsetFor: (userId: string) =>
+    request<ApiTwinStatus>(`/api/twin/for/${userId}`, { method: 'DELETE' }),
+  /**
+   * Create a NEW twin from a photo (+ optional voice) and assign it. Multipart
+   * upload — goes through a bespoke fetch (the JSON `request` helper can't send
+   * FormData). Returns the resulting twin status.
+   */
+  createFor: async (userId: string, form: FormData): Promise<ApiTwinStatus> => {
+    const token = loadStoredToken();
+    const res = await fetch(`${config.apiBaseUrl}/api/twin/for/${userId}/create`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    const body = (await res.json().catch(() => null)) as
+      | { success?: boolean; data?: ApiTwinStatus; error?: string }
+      | null;
+    if (!res.ok || body?.success === false) {
+      throw new ApiError(body?.error || `Request failed (${res.status})`, res.status);
+    }
+    return (body?.data ?? body) as ApiTwinStatus;
+  },
+  /** Mint a call connection to a specific person's twin (503 if chat-only). */
+  connectionTo: (userId: string) =>
+    request<unknown>(`/api/twin/for/${userId}/connections`, { method: 'POST' }),
+  /** Create the twin on the Omniagent platform (admin; needs the API key). */
+  provision: () => request<ApiTwin>('/api/twin/provision', { method: 'POST' }),
+  /** Mint a voice/video connection payload (503 until platform configured). */
+  connection: () => request<unknown>('/api/twin/connections', { method: 'POST' }),
+  messages: (after?: string) =>
+    request<ApiTwinMessage[]>(
+      `/api/twin/messages${after ? `?after=${encodeURIComponent(after)}` : ''}`,
+    ),
+  send: (text: string) =>
+    request<{ message: ApiTwinMessage; reply: ApiTwinMessage | null }>('/api/twin/messages', {
+      body: { text },
+    }),
+  /** Today's check-in (server decides what "today" is — team timezone). */
+  checkinToday: () => request<ApiCheckin | null>('/api/twin/checkins/today'),
+  startCheckin: () => request<ApiCheckin>('/api/twin/checkins/start', { method: 'POST' }),
+  completeCheckin: (summary: string) =>
+    request<ApiCheckin>('/api/twin/checkins/complete', { body: { summary } }),
+  checkins: (q: { memberId?: string; date?: string } = {}) => {
+    const params = new URLSearchParams(
+      Object.entries(q).filter(([, v]) => v !== undefined) as [string, string][],
+    ).toString();
+    return request<ApiCheckin[]>(`/api/twin/checkins${params ? `?${params}` : ''}`);
+  },
+  /** Admin (Edo) check-in digest for a day — per-member status + escalations. */
+  digest: (date?: string) =>
+    request<ApiCheckinDigest>(
+      `/api/twin/checkins/digest${date ? `?date=${encodeURIComponent(date)}` : ''}`,
+    ),
+  suggestions: () => request<ApiTaskSuggestion[]>('/api/twin/suggestions'),
+  acceptSuggestion: (id: string) =>
+    request<ApiTaskSuggestion>(`/api/twin/suggestions/${id}/accept`, { method: 'POST' }),
+  dismissSuggestion: (id: string) =>
+    request<ApiTaskSuggestion>(`/api/twin/suggestions/${id}/dismiss`, { method: 'POST' }),
+};
+
+/* ------------------------------------------------------------- ropeteam ---- */
+// The Ropeteam desktop app syncs each member's work + recorded daily check-in
+// calls to the backend `ropeteam` module. Here we only read what we render: a
+// member's recorded check-in calls (transcript + Edo's recap). The snapshot
+// carries much more (sessions, windows, signals) — typed loosely as we grow into it.
+
+export interface ApiCheckinTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export interface ApiCheckinCall {
+  id: string;
+  ts: string;
+  summary: string;
+  transcript: ApiCheckinTurn[];
+}
+
+/* ----------------------------------------------------------------- chat ---- */
+
+export interface ApiChatMessage {
+  id: string;
+  threadKey: string;
+  fromId: string;
+  toId: string;
+  text: string;
+  createdAt: string;
+  readAt?: string | null;
+  /** Set once the message has been promoted to a task. */
+  taskId?: string | null;
+}
+
+export interface ApiChatThread {
+  threadKey: string;
+  peerId: string;
+  lastMessage: ApiChatMessage;
+  unread: number;
+}
+
+export const chatApi = {
+  /** My conversations — one row per peer, with unread counts. */
+  threads: () => request<ApiChatThread[]>('/api/chat/threads'),
+  /** Messages with one person (oldest → newest). `after` polls just the new ones. */
+  messages: (peerId: string, after?: string) =>
+    request<ApiChatMessage[]>(
+      `/api/chat/with/${peerId}${after ? `?after=${encodeURIComponent(after)}` : ''}`,
+    ),
+  send: (peerId: string, text: string) =>
+    request<ApiChatMessage>(`/api/chat/with/${peerId}`, { body: { text } }),
+  markRead: (peerId: string) =>
+    request<{ marked: number }>(`/api/chat/with/${peerId}/read`, { method: 'POST' }),
+  /** Promote a message into a task (source `chat`). Idempotent. */
+  toTask: (messageId: string, body: { ownerId?: string; title?: string; teamId?: string } = {}) =>
+    request<{ message: ApiChatMessage; taskId: string }>(
+      `/api/chat/messages/${messageId}/task`,
+      { body },
+    ),
+};
+
+/** Per-user integration connection flags (see integrations-status.controller.ts). */
+export interface ApiUserIntegrationStatus {
+  userId: string;
+  gmail: boolean;
+  jira: boolean;
+}
+
+export const integrationsApi = {
+  /** Connection flags for every roster user — admins and team managers only. */
+  status: () => request<ApiUserIntegrationStatus[]>('/api/integrations/status'),
+};
+
+/** Per-member "today's work" counts (see activity.service.ts). */
+export interface ApiMemberActivityToday {
+  userId: string;
+  tasks: number;
+  jira: number;
+  commits: number;
+}
+
+export const activityApi = {
+  /** Today's activity board — admins and team managers only; server-cached ~5 min. */
+  today: () => request<ApiMemberActivityToday[]>('/api/activity/today'),
+};
+
+/* -------------------------------------------------------------- ropeteam --- */
+// Mirrors ropeteam.types.ts on the backend. `signals` is client-computed by the
+// Ropeteam desktop app and may be legitimately empty for anyone whose laptop
+// hasn't started syncing judgment signals yet — never treat absence as "fine".
+
+export type RopeDevStatus = 'active' | 'idle' | 'away';
+export type RopeClimbStage = 'asking' | 'delegating' | 'orchestrating' | 'verifying';
+export type RopeCheckinType = 'doing' | 'blocker' | 'win' | 'note';
+
+/** Cost/tokens/requests split by project, per window — the same idea as
+ *  `ApiRopeModelUsage` plus the token-type breakdown a project view wants. */
+export interface ApiRopeProjectUsage {
+  name: string;
+  cost: number;
+  tokens: number;
+  requests: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheWriteTokens?: number;
+  cacheReadTokens?: number;
+}
+
+export interface ApiRopeUsageWindow {
+  cost: number;
+  tokens: number;
+  requests: number;
+  words: number;
+  prompts: number;
+  /** Token-type breakdown — present once the desktop app syncs it. */
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheWriteTokens?: number;
+  cacheReadTokens?: number;
+  /** Per-model/per-project rollup scoped to THIS window — present once the
+   *  desktop app syncs the windowed form (older clients only ever sent the
+   *  flat, unwindowed `ApiDevSnapshot.models`). */
+  models?: ApiRopeModelUsage[];
+  projects?: ApiRopeProjectUsage[];
+}
+
+export interface ApiRopeWindows {
+  today: ApiRopeUsageWindow;
+  yesterday: ApiRopeUsageWindow;
+  week: ApiRopeUsageWindow;
+  month: ApiRopeUsageWindow;
+  /** Present once the desktop app syncs them. */
+  quarter?: ApiRopeUsageWindow;
+  year?: ApiRopeUsageWindow;
+  all?: ApiRopeUsageWindow;
+  /** Calendar-aligned twins of `week`/`month` — Monday 00:00 and the 1st,
+   *  where `week`/`month` are rolling 7/30 days. Absent on older clients,
+   *  so callers fall back to the rolling window rather than showing zero. */
+  weekCalendar?: ApiRopeUsageWindow;
+  monthCalendar?: ApiRopeUsageWindow;
+}
+
+export interface ApiRopeTrailPoint {
+  t: string;
+  tok: number;
+  label?: string;
+  /** Cost/words for this bucket — present once the desktop app syncs them. */
+  cost?: number;
+  words?: number;
+}
+
+export interface ApiRopeLiveSitting {
+  project: string;
+  sessionId: string;
+  text: string;
+  trail?: string[];
+  startTs?: string;
+  endTs?: string;
+  tokens?: number;
+  cost?: number;
+}
+
+export interface ApiRopeCheckin {
+  ts: string;
+  type: RopeCheckinType;
+  text: string;
+}
+
+export interface ApiRopeSubTask {
+  summary: string;
+  costUsd: number;
+  resolved?: boolean;
+}
+
+export interface ApiRopeSessionSummary {
+  sessionId: string;
+  title?: string;
+  description?: string;
+  project?: string;
+  startedAt?: string;
+  endedAt?: string;
+  tokens?: { total: number };
+  costUsd: number;
+  private: boolean;
+  subTasks?: ApiRopeSubTask[];
+}
+
+/** Cost/tokens split by Claude model — Tier-1 aggregate (names + numbers only). */
+export interface ApiRopeModelUsage {
+  name: string;
+  cost: number;
+  tokens: number;
+  requests: number;
+}
+
+export interface ApiRopeJudgmentSignals {
+  promptMix?: { framing: number; spec: number; verification: number; retry: number };
+  leverageRatio?: number;
+  /**
+   * Fraction in 0–1, NOT a percentage — 0.88 means 88%. The desktop client
+   * computes it this way and the API passes the number through untouched.
+   * Read it through `closurePct()` rather than rendering it directly; every
+   * view that interpolated it straight into a `%` printed "0.88%".
+   */
+  closureRate?: number;
+  /** A count of anchors adopted (0, 1, 2…) — not a rate and not a percentage. */
+  anchorAdoption?: number;
+  climbStage?: RopeClimbStage;
+  divergenceFlag?: boolean;
+  anchorForBlocker?: { devId: string; reason: string };
+}
+
+export interface ApiDevSnapshot {
+  id: string;
+  name: string;
+  role: string;
+  initials: string;
+  /** Profile photo (base64 data URL), refreshed from the User record server-side.
+   *  Absent = fall back to initials. */
+  avatarDataUrl?: string;
+  status: RopeDevStatus;
+  lastActivity: string | null;
+  windows: ApiRopeWindows;
+  live: ApiRopeLiveSitting | null;
+  trail: ApiRopeTrailPoint[];
+  /** Daily-bucketed twin of `trail`, covering the member's full local history
+   *  (not just the ~83 days the hourly trail's point cap reaches) — real data
+   *  for Quarter/Year/All-Time charts instead of a silently-truncated hourly
+   *  view. Present once the desktop app syncs it. */
+  dailyTrail?: ApiRopeTrailPoint[];
+  sessions: ApiRopeSessionSummary[];
+  checkins: ApiRopeCheckin[];
+  signals: ApiRopeJudgmentSignals;
+  /** Cost/tokens by Claude model — present once the desktop app syncs it. */
+  models?: ApiRopeModelUsage[];
+  privateSessionCount?: number;
+  privateTotalCostUsd?: number;
+  /** Recorded daily check-in calls (Edo/Sami), verbatim transcript + recap. */
+  checkinCalls?: ApiCheckinCall[];
+}
+
+export interface ApiRopeAnchor {
+  sessionId: string;
+  devId: string;
+  title: string;
+  project: string;
+  costUsd: number;
+  structure: string;
+  adoptedBy: string[];
+}
+
+export interface ApiRopeRollup {
+  memberCount: number;
+  activeNow: number;
+  idle: number;
+  away: number;
+  today: { cost: number; tokens: number; requests: number; prompts: number };
+  week: { cost: number; tokens: number };
+}
+
+export interface ApiTeamSnapshot {
+  protocol: string;
+  generatedAt: string;
+  rollup: ApiRopeRollup;
+  team: Record<string, ApiDevSnapshot>;
+  anchors: ApiRopeAnchor[];
+}
+
+export type ApiRopeDeviceStatus = 'active' | 'revoked';
+
+/** An Ed25519 device bound to a member — one row per enrolled Ropeteam install. */
+export interface ApiRopeDevice {
+  id: string;
+  memberId: string;
+  deviceId: string;
+  status: ApiRopeDeviceStatus;
+  enrolledAt: string;
+  revokedAt?: string;
+  displayName?: string;
+  deviceInfo?: { hostname?: string; os?: string; appVersion?: string };
+}
+
+export const ropeteamApi = {
+  /** The manager Overview page's read — admins and team managers only. */
+  snapshot: () => request<ApiTeamSnapshot>('/api/ropeteam/snapshot'),
+  /** One member's snapshot — admin/manager, or the member themself. */
+  member: (userId: string) => request<ApiDevSnapshot>(`/api/ropeteam/members/${userId}`),
+  /** Mint a one-time enrollment token to paste into the Ropeteam desktop app. Self-service by
+   * default; an admin may pass `userId` to mint one on behalf of someone who never logs
+   * into this site themselves — that's the enrollment page's whole reason to exist. The
+   * backend also emails it to the target automatically (best-effort — `emailedTo` is set on
+   * success, `emailError` on failure; the token comes back either way so it can be copied). */
+  issueEnrollToken: (userId?: string) =>
+    request<{ token: string; expiresAt: string; emailedTo?: string; emailError?: string }>(
+      '/api/ropeteam/enroll-tokens',
+      { body: userId ? { userId } : {} },
+    ),
+  /** Every enrolled device, every member (admin-only) — who's connected, who isn't. */
+  listDevices: () => request<ApiRopeDevice[]>('/api/ropeteam/devices'),
+  /** Revoke a device immediately — e.g. a lost laptop (admin-only). */
+  revokeDevice: (memberId: string, deviceId: string) =>
+    request<{ ok: true }>('/api/ropeteam/admin/revoke', { body: { memberId, deviceId } }),
+};
+
+export const teamsApi = {
+  /** Teams visible to the caller — all teams for admins, own teams otherwise. */
+  list: () => request<ApiTeam[]>('/api/teams'),
+  get: (id: string) => request<ApiTeam>(`/api/teams/${id}`),
+  /** Create a team (admin-only). Members can be seeded in the same call. */
+  create: (body: { name: string; description?: string; color?: string; memberIds?: string[] }) =>
+    request<ApiTeam>('/api/teams', { body }),
+  /** Rename / edit description or colour (admin or team manager). */
+  update: (id: string, body: { name?: string; description?: string; color?: string }) =>
+    request<ApiTeam>(`/api/teams/${id}`, { method: 'PATCH', body }),
+  /** Delete a team (admin-only). */
+  remove: (id: string) => request<void>(`/api/teams/${id}`, { method: 'DELETE' }),
+  /** Assign users (admin or team manager). Re-adding an existing member is a no-op. */
+  addMembers: (id: string, userIds: string[], role?: ApiTeamRole) =>
+    request<ApiTeam>(`/api/teams/${id}/members`, { body: { userIds, ...(role ? { role } : {}) } }),
+  /**
+   * Invite by email straight into the team (admin or team manager) — the only
+   * invite surface. New addresses become `invited` users; existing ones are
+   * just added.
+   */
+  invite: (id: string, email: string, name?: string) =>
+    request<{ team: ApiTeam; user: ApiUser }>(`/api/teams/${id}/invite`, {
+      body: { email, ...(name ? { name } : {}) },
+    }),
+  removeMember: (id: string, userId: string) =>
+    request<ApiTeam>(`/api/teams/${id}/members/${userId}`, { method: 'DELETE' }),
+  /** Change a member's per-team role (admin or team manager). */
+  setMemberRole: (id: string, userId: string, role: ApiTeamRole) =>
+    request<ApiTeam>(`/api/teams/${id}/members/${userId}`, { method: 'PATCH', body: { role } }),
+};
+
+// Signup only collects email (no name field), so most accounts have none —
+// derive something nicer than the raw address for greetings/avatars. Uses ALL
+// name segments ("rajeesh.kr" → "Rajeesh Kr"), dropping the "-int" employment
+// tag, so initials chips get a proper two letters (RK, not just R). Exported
+// so authStorage can re-derive names for sessions persisted before this existed.
+export const nameFromEmail = (email: string): string => {
+  const local = (email.split('@')[0] ?? email).replace(/-int$/, '');
+  return local
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+};
+
+/** Map the API's user shape onto the UI's {@link AuthUser}. */
+export const toAuthUser = (u: ApiUser): AuthUser => ({
+  id: u.id,
+  name: u.name?.trim() || nameFromEmail(u.email),
+  email: u.email,
+  role: u.role,
+  avatarUrl: u.avatarDataUrl ?? '',
+  // null (not undefined) when pending, so the onboarding gate can tell
+  // "hasn't onboarded" apart from "old stored session without the field".
+  onboardingCompletedAt: u.onboardingCompletedAt ?? null,
+});

@@ -1,0 +1,1356 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { getAnalyticsMember } from '@data/analyticsMembers';
+import { closurePct, isResolvedBlocker } from '@data/ropeteamDerive';
+import { fmtTokens, fmtLeverage } from '@data/format';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { ChevronLeft, Radio, RefreshCw } from 'lucide-react';
+import {
+  ropeteamApi,
+  type ApiDevSnapshot,
+  type ApiRopeUsageWindow,
+  type ApiRopeWindows,
+} from '@services/api';
+import { useAppSelector } from '@store/store';
+import { selectIsDemo } from '@store/slices/appMetaSlice';
+import { CheckinTypeBadge } from '@components/Dashboard';
+import { LoadingState } from '@components/Feedback/LoadingState';
+
+/**
+ * One member's analytics — the Ropeteam desktop app's "Analytics" view, rebuilt
+ * against the SYNCED snapshot (GET /api/ropeteam/members/:userId) and themed
+ * natively. Real data only: if a person's app hasn't synced, we say "no signal
+ * yet" rather than inventing numbers.
+ *
+ * (The desktop app's per-model cost breakdown isn't in the sync payload — it's
+ * computed locally from transcripts — so that one chart is deliberately absent.)
+ */
+
+/** Reads a theme CSS var at runtime — Recharts props (`fill`, `stroke`,
+ *  `stopColor`, tick `fill`, …) are plain JS values and can't reference
+ *  Tailwind utility classes, so this is how the palette stays token-backed. */
+const cssVar = (name: string, fallback: string): string =>
+  (typeof document !== 'undefined'
+    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+    : '') || fallback;
+
+// Real napster-theme-6 tokens only (no chart-*/coral — those aren't part of
+// the canonical palette, see Foundation_Napster/napster-theme 6/references).
+const PINK = cssVar('--color-primary', '#dd52cb');
+const BLUE = cssVar('--color-info', '#3b82f6');
+const CYAN = cssVar('--color-accent-indigo', '#6366f1');
+const GREEN = cssVar('--color-success', '#10b981');
+const AMBER = cssVar('--color-accent-amber', '#f59e0b');
+const CORAL = cssVar('--color-error', '#ef4444');
+const AXIS = cssVar('--color-text-secondary', '#a0a0a0');
+
+const fmtUsd = (n: number) => `$${n.toFixed(2)}`;
+const fmtInt = (n: number) => Math.round(n).toLocaleString();
+
+/* ------------------------------------------------------------------ sample --
+ * Demo mode only. Until a member's desktop app syncs, the page shows sample
+ * data so the shape is illustrative rather than a dead-ending empty page —
+ * deterministic per member id, badged "Sample data" so nobody mistakes it for
+ * the real feed. In real mode this fallback never fires: someone who hasn't
+ * synced yet gets an honest "hasn't synced" state instead of fabricated
+ * numbers (same principle the /ropeteam raw feed already follows).
+ * ---------------------------------------------------------------------------- */
+
+/** Deterministic pseudo-random in [0,1) from an id + salt — stable across reloads. */
+const rnd = (seed: string, i: number) => {
+  const s = `${seed}:${i}`;
+  let h = 2166136261;
+  for (let k = 0; k < s.length; k++) {
+    h ^= s.charCodeAt(k);
+    h = Math.imul(h, 16777619);
+  }
+  const x = Math.sin(h) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+const SAMPLE_PROJECTS = ['lead_new', 'napster-theme', 'connect', 'twin-service', 'ropeteam'];
+const SAMPLE_TASKS = [
+  'Fix OTP rate limiter',
+  'Digest endpoint tests',
+  'Onboarding wizard copy',
+  'Roster table pagination',
+  'Cosmos query tuning',
+  'Design tokens pass',
+  'Webhook flakiness on staging',
+  'Twin voice-call overlay',
+  'Auth guard hardening',
+  'Search-bar wiring',
+];
+const SAMPLE_STAGES = ['asking', 'delegating', 'orchestrating', 'verifying'] as const;
+/** Display names the desktop app's pricing table uses. */
+const SAMPLE_MODELS = ['Opus 4.8', 'Sonnet 5', 'Haiku 4.5'];
+
+const sampleSnapshot = (id: string, name: string): ApiDevSnapshot => {
+  const r = (i: number) => rnd(id, i);
+  const scale = 0.55 + r(1) * 1.5;
+  const now = Date.now();
+
+  const win = (mult: number, i: number): ApiRopeUsageWindow => {
+    const cost = Math.round(mult * (5 + r(i) * 20) * scale * 100) / 100;
+    const tokens = Math.round(cost * (850_000 + r(i + 50) * 500_000));
+    const prompts = Math.round(mult * (7 + r(i + 90) * 16));
+    // Roughly matches real-world proportions (mostly output + cache read).
+    const inputTokens = Math.round(tokens * 0.18);
+    const outputTokens = Math.round(tokens * 0.52);
+    const cacheWriteTokens = Math.round(tokens * 0.1);
+    const cacheReadTokens = Math.max(0, tokens - inputTokens - outputTokens - cacheWriteTokens);
+    const models = SAMPLE_MODELS.map((name, mi) => {
+      const mCost = Math.round(cost * (0.15 + r(i * 30 + mi) * 0.55) * 100) / 100;
+      return {
+        name,
+        cost: mCost,
+        tokens: Math.round(mCost * (700_000 + r(950 + i * 10 + mi) * 700_000)),
+        requests: Math.round(2 + r(970 + i * 10 + mi) * 10 * mult),
+      };
+    }).sort((a, b) => b.cost - a.cost);
+    const projects = SAMPLE_PROJECTS.map((name, pi) => {
+      const pCost = Math.round(cost * (0.1 + r(i * 40 + pi) * 0.4) * 100) / 100;
+      const pTokens = Math.round(pCost * (700_000 + r(i * 40 + pi + 5) * 500_000));
+      return {
+        name,
+        cost: pCost,
+        tokens: pTokens,
+        requests: Math.round(1 + r(i * 40 + pi + 9) * 8 * mult),
+        inputTokens: Math.round(pTokens * 0.18),
+        outputTokens: Math.round(pTokens * 0.52),
+        cacheWriteTokens: Math.round(pTokens * 0.1),
+        cacheReadTokens: Math.round(pTokens * 0.2),
+      };
+    }).sort((a, b) => b.cost - a.cost);
+    return {
+      cost,
+      tokens,
+      prompts,
+      requests: Math.round(prompts * (1.2 + r(i + 120) * 0.9)),
+      words: Math.round(tokens / 1.35),
+      inputTokens,
+      outputTokens,
+      cacheWriteTokens,
+      cacheReadTokens,
+      models,
+      projects,
+    };
+  };
+
+  const sessions = Array.from({ length: 5 }, (_, i) => {
+    const project = SAMPLE_PROJECTS[Math.floor(r(300 + i) * SAMPLE_PROJECTS.length)];
+    const subTasks = Array.from({ length: 2 + Math.floor(r(400 + i) * 3) }, (_, j) => ({
+      summary: SAMPLE_TASKS[Math.floor(r(500 + i * 7 + j) * SAMPLE_TASKS.length)],
+      costUsd: Math.round((2 + r(600 + i * 7 + j) * 25) * scale * 100) / 100,
+      resolved: r(700 + i * 7 + j) < 0.65,
+    }));
+    const costUsd = Math.round(subTasks.reduce((s, t) => s + t.costUsd, 0) * 100) / 100;
+    const done = subTasks.filter((t) => t.resolved).length;
+    return {
+      sessionId: `${id}-s${i}`,
+      title: subTasks[0]?.summary,
+      description: `Worked in ${project} — ${done}/${subTasks.length} sub-tasks closed, ${
+        done === subTasks.length ? 'landed cleanly' : 'still circling on one'
+      }.`,
+      project,
+      startedAt: new Date(now - (i + 1) * 86_400_000).toISOString(),
+      tokens: { total: Math.round(costUsd * 1_000_000) },
+      costUsd,
+      private: false,
+      subTasks,
+    };
+  });
+
+  const mixRaw = [1, 2, 3, 4].map((k) => 10 + r(800 + k) * 40);
+  const mixTotal = mixRaw.reduce((a, b) => a + b, 0);
+  const mix = mixRaw.map((v) => Math.round((v / mixTotal) * 100));
+
+  // Cost/tokens by Claude model — mirrors what the desktop app prices locally.
+  const models = SAMPLE_MODELS.map((name, i) => {
+    const cost = Math.round((3 + r(900 + i) * 30) * scale * 100) / 100;
+    return {
+      name,
+      cost,
+      tokens: Math.round(cost * (700_000 + r(950 + i) * 700_000)),
+      requests: Math.round(10 + r(970 + i) * 60),
+    };
+  }).sort((a, b) => b.cost - a.cost);
+
+  return {
+    id,
+    name,
+    role: 'engineer',
+    initials:
+      name
+        .split(/\s+/)
+        .map((p) => p[0])
+        .slice(0, 2)
+        .join('')
+        .toUpperCase() || 'M',
+    status: r(9) < 0.75 ? 'active' : 'idle',
+    lastActivity: new Date(now - Math.round(r(10) * 5 * 3_600_000)).toISOString(),
+    windows: {
+      today: win(1, 2),
+      yesterday: win(1.15, 3),
+      week: win(5.5, 4),
+      month: win(21, 5),
+      // Calendar twins run smaller than the rolling spans they mirror: a
+      // Monday-to-now week covers less ground than a trailing 7 days, and the
+      // gap is widest early in the week. Deliberately distinct values so demo
+      // mode would surface a regression that read the wrong key.
+      weekCalendar: win(2.4, 11),
+      monthCalendar: win(12, 12),
+      quarter: win(58, 6),
+      year: win(230, 7),
+      all: win(340, 8),
+    },
+    live: null,
+    trail: Array.from({ length: 14 }, (_, i) => {
+      const tok = Math.round((1.8 + r(200 + i) * 8) * 1e6 * scale);
+      return {
+        t: new Date(now - (13 - i) * 86_400_000).toISOString(),
+        tok,
+        cost: Math.round((tok / 900_000) * 100) / 100,
+        words: Math.round(tok / 1.35),
+      };
+    }),
+    // Reaches back ~14 months so the Quarter/Year/All-Time charts have
+    // something real (bounded) to show, same as the daily trail would.
+    dailyTrail: Array.from({ length: 420 }, (_, i) => {
+      const tok = Math.round((0.6 + r(600 + i) * 4) * 1e6 * scale);
+      return {
+        t: new Date(now - (419 - i) * 86_400_000).toISOString(),
+        tok,
+        cost: Math.round((tok / 900_000) * 100) / 100,
+        words: Math.round(tok / 1.35),
+      };
+    }),
+    sessions,
+    models,
+    checkins: [],
+    signals: {
+      promptMix: { framing: mix[0], spec: mix[1], verification: mix[2], retry: mix[3] },
+      leverageRatio: Math.round((1.4 + r(11) * 4) * 100) / 100,
+      closureRate: Math.round((0.42 + r(12) * 0.5) * 100) / 100,
+      anchorAdoption: Math.round((0.2 + r(13) * 0.6) * 100) / 100,
+      climbStage: SAMPLE_STAGES[Math.floor(r(14) * SAMPLE_STAGES.length)],
+    },
+  } as ApiDevSnapshot;
+};
+
+// Matches the desktop app's own Analytics window switcher exactly (6 options;
+// it has no "Yesterday" tab — that window still exists in the synced data
+// for other views like the Teams drawer, it's just not offered as a tab here).
+type WindowKey = 'today' | 'week' | 'month' | 'quarter' | 'year' | 'all';
+const WINDOWS: { k: WindowKey; label: string }[] = [
+  { k: 'today', label: 'Today' },
+  { k: 'week', label: 'This Week' },
+  { k: 'month', label: 'This Month' },
+  { k: 'quarter', label: 'Quarter' },
+  { k: 'year', label: 'Year' },
+  { k: 'all', label: 'All Time' },
+];
+
+const DAY_MS = 86_400_000;
+
+/**
+ * The synced window backing a tab. Every window here is calendar-aligned, so
+ * `week`/`month` read the `*Calendar` twins rather than the rolling 7/30-day
+ * `week`/`month` the device also sends (those stay put for the Overview graph
+ * and the consumption leaderboard, which are on their own basis).
+ *
+ * The fallback is the point: a desktop app too old to send `weekCalendar` has
+ * only the rolling figure, and showing 0 there would read as "no spend this
+ * week" instead of "not synced yet". `rangeFor` below keys off the exact same
+ * condition, so the tiles and the lists under them never end up on opposite
+ * bases for the same tab.
+ */
+const usesCalendarTwin = (ws: ApiRopeWindows | undefined, k: WindowKey): boolean =>
+  (k === 'week' && Boolean(ws?.weekCalendar)) || (k === 'month' && Boolean(ws?.monthCalendar));
+
+const windowFor = (
+  ws: ApiRopeWindows | undefined,
+  k: WindowKey,
+): ApiRopeUsageWindow | undefined => {
+  if (!ws) return undefined;
+  if (k === 'week') return ws.weekCalendar ?? ws.week;
+  if (k === 'month') return ws.monthCalendar ?? ws.month;
+  return ws[k];
+};
+
+/**
+ * The window as an actual time range, so the whole page can answer to it and
+ * not just the usage tiles. Everything below the tiles is timestamped already
+ * (`session.startedAt`, `trail.t`) — it was simply never filtered, which is why
+ * clicking "Today" used to move the numbers and nothing else.
+ *
+ * Every window is calendar-aligned, matching the desktop app's own
+ * `windowStart()` (src/lib/aggregate.js): `today` from local midnight, `week`
+ * from Monday 00:00, `month` from the 1st, and quarter/year from their period
+ * start. `week`/`month` fall back to the rolling 7/30-day span only when the
+ * device is too old to have sent the calendar twin — the same condition the
+ * tiles use, so both halves of the page always agree.
+ */
+const rangeFor = (k: WindowKey, ws?: ApiRopeWindows): { from: number; to: number } => {
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  switch (k) {
+    case 'today':
+      return { from: startOfToday, to: Infinity };
+    case 'week': {
+      if (!usesCalendarTwin(ws, 'week')) return { from: now.getTime() - 7 * DAY_MS, to: Infinity };
+      const monday = new Date(startOfToday);
+      monday.setDate(monday.getDate() - ((now.getDay() + 6) % 7)); // Monday = 0
+      return { from: monday.getTime(), to: Infinity };
+    }
+    case 'month':
+      return usesCalendarTwin(ws, 'month')
+        ? { from: new Date(now.getFullYear(), now.getMonth(), 1).getTime(), to: Infinity }
+        : { from: now.getTime() - 30 * DAY_MS, to: Infinity };
+    case 'quarter': {
+      const q = Math.floor(now.getMonth() / 3);
+      return { from: new Date(now.getFullYear(), q * 3, 1).getTime(), to: Infinity };
+    }
+    case 'year':
+      return { from: new Date(now.getFullYear(), 0, 1).getTime(), to: Infinity };
+    case 'all':
+      return { from: 0, to: Infinity };
+  }
+};
+
+/**
+ * What the API keeps. The snapshot is a rolling buffer, not history: each sync
+ * drops everything past these caps (see MAX_SESSIONS_KEPT / MAX_TRAIL_POINTS on
+ * the server). So a wide range can be *retention-limited* rather than genuinely
+ * quiet, and the page has to say which — showing a truncated buffer under a
+ * "This month" heading would be a number that looks complete and isn't.
+ */
+const SESSION_CAP = 20;
+
+/**
+ * How many rows the Sessions and Check-ins feeds show before collapsing the
+ * rest behind a "Show more" toggle — keeps a long history from running the
+ * page off the bottom of the screen while still letting it all be seen.
+ */
+const FEED_LIMIT = 10;
+
+/** Dark glass tooltip — matches the dashboard, not recharts' default. */
+const ChartTip: React.FC<{
+  active?: boolean;
+  payload?: { name?: string; value?: number; color?: string }[];
+  label?: string | number;
+  unit?: 'tok' | 'usd';
+}> = ({ active, payload, label, unit }) => {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="glass-dropdown rounded-xl px-3 py-2">
+      {label !== undefined && (
+        <p className="n-label-regular text-text-muted">{String(label)}</p>
+      )}
+      {payload.map((p, i) => (
+        <p key={i} className="n-label-medium" style={{ color: p.color ?? '#fff' }}>
+          {p.name ? `${p.name}: ` : ''}
+          {unit === 'usd'
+            ? fmtUsd(Number(p.value ?? 0))
+            : unit === 'tok'
+              ? `${fmtTokens(Number(p.value ?? 0))} tokens`
+              : fmtInt(Number(p.value ?? 0))}
+        </p>
+      ))}
+    </div>
+  );
+};
+
+/** Matches the desktop app's own CostTooltip — bucket label, cost, tokens.
+ *  No per-bucket request count is synced, so that line is omitted rather
+ *  than shown as a fabricated number. */
+const CostTrailTooltip: React.FC<{
+  active?: boolean;
+  payload?: { payload: { t: string; tok: number; cost?: number } }[];
+}> = ({ active, payload }) => {
+  if (!active || !payload?.length) return null;
+  const p = payload[0].payload;
+  return (
+    <div className="glass-dropdown rounded-xl px-3 py-2">
+      <p className="n-label-regular text-text-muted">{p.t}</p>
+      <p className="n-label-medium text-text-primary">Cost: {fmtUsd(p.cost ?? 0)}</p>
+      <p className="n-label-medium text-text-primary">Tokens: {fmtTokens(p.tok)}</p>
+    </div>
+  );
+};
+
+/** Matches the desktop app's own input-over-time tooltip — words typed and AI
+ *  tokens for the bucket. No per-bucket prompt count is synced, so that line
+ *  is omitted rather than shown as a fabricated number. */
+const InputTrailTooltip: React.FC<{
+  active?: boolean;
+  payload?: { payload: { t: string; tok: number; words?: number } }[];
+}> = ({ active, payload }) => {
+  if (!active || !payload?.length) return null;
+  const p = payload[0].payload;
+  return (
+    <div className="glass-dropdown rounded-xl px-3 py-2">
+      <p className="n-label-regular text-text-muted">{p.t}</p>
+      <p className="n-label-medium text-text-primary">Words typed: {fmtInt(p.words ?? 0)}</p>
+      <p className="n-label-medium text-text-primary">AI tokens: {fmtTokens(p.tok)}</p>
+    </div>
+  );
+};
+
+const StatTile: React.FC<{
+  label: string;
+  value: string;
+  color?: string;
+  sub?: string;
+  /** 'lg' matches the desktop app's own KPI card value size (30px/700) — used
+   *  for the headline KPI row; the narrower Signals tiles stay at the
+   *  original size so four values don't crowd a half-width column. */
+  size?: 'md' | 'lg';
+}> = ({ label, value, color, sub, size = 'md' }) => (
+  <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3">
+    <p className="n-label-regular text-text-muted">{label}</p>
+    <p className={`mt-1 ${size === 'lg' ? 'n-h1' : 'n-h3'}`} style={{ color: color ?? undefined }}>
+      {value}
+    </p>
+    {sub && <p className="mt-0.5 n-label-regular text-text-dim">{sub}</p>}
+  </div>
+);
+
+const Panel: React.FC<{
+  title: React.ReactNode;
+  sub?: React.ReactNode;
+  /** e.g. a chart-local toggle, like desktop's per-panel window switcher on
+   *  "Cost over time" — sits opposite the title, same row. */
+  headerRight?: React.ReactNode;
+  children: React.ReactNode;
+}> = ({ title, sub, headerRight, children }) => (
+  <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-5 md:p-6">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 className="n-h4 text-text-primary">{title}</h2>
+        {sub && <p className="mt-0.5 n-label-regular text-text-muted">{sub}</p>}
+      </div>
+      {headerRight}
+    </div>
+    {children}
+  </div>
+);
+
+export const MemberAnalytics: React.FC = () => {
+  // Route is /analytics/:memberId (the Analytics card grid links here). Ids join
+  // the org hierarchy, so `getAnalyticsMember` gives the name; a real (synced)
+  // member id won't be in that sample org, so router state is the fallback.
+  const { memberId = '' } = useParams<{ memberId: string }>();
+  const userId = memberId;
+  const navigate = useNavigate();
+  const location = useLocation();
+  const orgMember = getAnalyticsMember(memberId);
+  const passedName =
+    orgMember?.name ?? (location.state as { name?: string } | null)?.name ?? undefined;
+  const isDemo = useAppSelector(selectIsDemo);
+  const [snap, setSnap] = useState<ApiDevSnapshot | null>(null);
+  const [isSample, setIsSample] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [win, setWin] = useState<WindowKey>('week');
+  // "Live · {time}" + a manual refresh, matching the desktop app's own header.
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<number | null>(null);
+  // Feeds start collapsed to the most recent FEED_LIMIT rows; these expand them.
+  const [showAllSessions, setShowAllSessions] = useState(false);
+  const [showAllCheckins, setShowAllCheckins] = useState(false);
+  const cancelledRef = useRef(false);
+
+  const loadSnapshot = useCallback(() => {
+    setLoading(true);
+    const fallback = () => {
+      if (cancelledRef.current) return;
+      if (isDemo) {
+        setSnap(sampleSnapshot(userId, passedName ?? 'Member'));
+        setIsSample(true);
+      } else {
+        // Real mode: no fabricated numbers — an honest "hasn't synced" state.
+        setSnap(null);
+        setIsSample(false);
+      }
+    };
+
+    ropeteamApi
+      .member(userId)
+      .then((s) => {
+        if (cancelledRef.current) return;
+        // Real numbers only when their app has actually synced something.
+        const synced = Boolean(s && ((s.trail?.length ?? 0) > 0 || (s.sessions?.length ?? 0) > 0));
+        if (synced) {
+          setSnap(s);
+          setIsSample(false);
+        } else {
+          fallback();
+        }
+      })
+      .catch(fallback)
+      .finally(() => {
+        if (cancelledRef.current) return;
+        setLoading(false);
+        setLastRefreshedAt(Date.now());
+      });
+  }, [userId, passedName, isDemo]);
+
+  useEffect(() => {
+    cancelledRef.current = false;
+    loadSnapshot();
+    return () => {
+      cancelledRef.current = true;
+    };
+  }, [loadSnapshot]);
+
+  const range = useMemo(() => rangeFor(win, snap?.windows), [win, snap?.windows]);
+  const inRange = useCallback(
+    (iso: string | undefined): boolean => {
+      if (!iso) return false;
+      const t = Date.parse(iso);
+      return Number.isFinite(t) && t >= range.from && t < range.to;
+    },
+    [range],
+  );
+
+  /**
+   * Sessions inside the selected window. Sessions with no `startedAt` are left
+   * out rather than shown in every window — an undated row can't honestly claim
+   * to belong to "Yesterday". `undated` counts them so the page can say so.
+   */
+  const { sessions, undated } = useMemo(() => {
+    const all = snap?.sessions ?? [];
+    return {
+      sessions: all.filter((s) => inRange(s.startedAt)),
+      undated: all.filter((s) => !s.startedAt).length,
+    };
+  }, [snap, inRange]);
+
+  // Collapsed to the most recent FEED_LIMIT until the user expands the feed.
+  const visibleSessions = showAllSessions ? sessions : sessions.slice(0, FEED_LIMIT);
+
+  /**
+   * True when the buffer is full AND its oldest retained row starts after the
+   * window opens — i.e. there was activity in this range that the server has
+   * already dropped. An empty list then means "not kept", not "didn't happen".
+   */
+  const truncated = useMemo(() => {
+    const all = snap?.sessions ?? [];
+    if (all.length < SESSION_CAP) return false;
+    const oldest = Math.min(
+      ...all.map((s) => (s.startedAt ? Date.parse(s.startedAt) : Infinity)).filter(Number.isFinite),
+    );
+    return Number.isFinite(oldest) && oldest > range.from;
+  }, [snap, range]);
+
+  // Cost/input-over-time source. The hourly trail only spans the last ~7 days
+  // by default (Ropeteam's TRAIL_DAYS, unless a team history-start widens it),
+  // so any window ≥ a month would just re-show that same 7-day slice — which is
+  // why "This Month" looked identical to "This Week". Month/Quarter/Year/All
+  // therefore read from the daily-bucketed twin, which reaches back years over
+  // the member's full local history; Today/Week keep the finer hourly series.
+  // cost/words on either series are only present once the desktop app syncs
+  // them (older clients only ever sent tok).
+  const usesDailyTrail =
+    win === 'month' || win === 'quarter' || win === 'year' || win === 'all';
+  const trail = useMemo(
+    () =>
+      (usesDailyTrail ? (snap?.dailyTrail ?? []) : (snap?.trail ?? []))
+        .filter((p) => inRange(p.t))
+        .map((p) => ({
+          t: new Date(p.t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+          tok: p.tok,
+          cost: p.cost,
+          words: p.words,
+        })),
+    [snap, inRange, usesDailyTrail],
+  );
+
+  // The trail only carries cost/words once the desktop app syncs them — hide
+  // the Cost toggle and the input-over-time panel entirely rather than show a
+  // chart that's silently all zeroes for members on an older app version.
+  const trailHasCost = trail.some((p) => typeof p.cost === 'number');
+  const trailHasWords = trail.some((p) => typeof p.words === 'number');
+
+  // Top projects — grouped from the sessions in this window: Sessions/Tokens/
+  // Cost only, a fallback for clients that predate the windowed, per-project
+  // token-type rollup below.
+  const fallbackProjects = useMemo(() => {
+    const by = new Map<string, { cost: number; tokens: number; sessions: number }>();
+    sessions.forEach((s) => {
+      const name = s.project || 'Unknown';
+      const cur = by.get(name) ?? { cost: 0, tokens: 0, sessions: 0 };
+      cur.cost += s.costUsd ?? 0;
+      cur.tokens += s.tokens?.total ?? 0;
+      cur.sessions += 1;
+      by.set(name, cur);
+    });
+    return [...by.entries()]
+      .map(([name, v]) => ({
+        name,
+        cost: Math.round(v.cost * 100) / 100,
+        tokens: v.tokens,
+        sessions: v.sessions,
+      }))
+      .sort((a, b) => b.cost - a.cost)
+      .slice(0, 12);
+  }, [sessions]);
+
+  // Sub-task costs, flattened across the window's sessions.
+  const subTasks = useMemo(
+    () =>
+      sessions
+        .flatMap((s) => s.subTasks ?? [])
+        .sort((a, b) => b.costUsd - a.costUsd)
+        .slice(0, 8),
+    [sessions],
+  );
+
+  // Their own real check-ins, straight off the synced snapshot — same source
+  // and order (newest first) as the Ropeteam page and the Teams drawer.
+  const checkins = snap?.checkins ?? [];
+
+  // Collapsed to the most recent FEED_LIMIT until the user expands the feed.
+  const visibleCheckins = showAllCheckins ? checkins : checkins.slice(0, FEED_LIMIT);
+
+  // Grouped by calendar day (Today / Yesterday / a short date) so a run of
+  // check-ins from the same sitting reads as one cluster instead of blending
+  // into one continuous list — entries stay newest-first within each group.
+  const checkinGroups = useMemo(() => {
+    const dayLabel = (iso: string) => {
+      const d = new Date(iso);
+      const today = new Date();
+      const yesterday = new Date(today);
+      yesterday.setDate(yesterday.getDate() - 1);
+      if (d.toDateString() === today.toDateString()) return 'Today';
+      if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
+      return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    };
+    const groups: { label: string; entries: typeof checkins }[] = [];
+    for (const c of visibleCheckins) {
+      const label = dayLabel(c.ts);
+      const last = groups[groups.length - 1];
+      if (last?.label === label) last.entries.push(c);
+      else groups.push({ label, entries: [c] });
+    }
+    return groups;
+  }, [visibleCheckins]);
+
+  if (loading) {
+    return <LoadingState label="Loading their analytics…" />;
+  }
+
+  const w: ApiRopeUsageWindow | undefined = windowFor(snap?.windows, win);
+  const winLabel = WINDOWS.find((o) => o.k === win)?.label ?? '';
+  const chartBucketLabel = usesDailyTrail ? 'bucketed daily' : 'bucketed hourly';
+
+  // Real per-project Requests/Input/Output/Cache-read/Cost, windowed the same
+  // as the KPI tiles — matches the desktop app's own Top-projects table
+  // exactly. Present once the desktop app syncs it; older clients fall back
+  // to the session-grouped Sessions/Tokens/Cost table (`fallbackProjects`).
+  const richProjects = w?.projects;
+  const hasRichProjects = Boolean(richProjects && richProjects.length > 0);
+
+  // Real per-model rollup windowed the same way, replacing the flat,
+  // unwindowed `snap.models` once the desktop app syncs it — so "Cost by
+  // model"/"Model breakdown" respect whichever window is selected, matching
+  // the desktop app (older clients fall back to the flat field).
+  const richModels = w?.models && w.models.length > 0 ? w.models : snap?.models;
+
+  // Tokens by type — only present once the desktop app syncs the breakdown
+  // (older clients only ever sent the total), matching the desktop app's own
+  // "Tokens by type" chart for the same selected window.
+  const tokenTypeData = [
+    { name: 'Input', value: w?.inputTokens, color: PINK },
+    { name: 'Output', value: w?.outputTokens, color: BLUE },
+    { name: 'Cache write', value: w?.cacheWriteTokens, color: AMBER },
+    { name: 'Cache read', value: w?.cacheReadTokens, color: GREEN },
+  ].filter((d): d is { name: string; value: number; color: string } => (d.value ?? 0) > 0);
+
+  return (
+    <div className="flex flex-col gap-6">
+      {/* Header */}
+      <div className="flex flex-col gap-3">
+        {/* Came from a card on the Analytics grid, or from a graph/drawer button */}
+        {orgMember ? (
+          <Link
+            to="/analytics"
+            className="flex w-fit items-center gap-1.5 n-label-medium text-text-secondary transition-colors hover:text-text-primary"
+          >
+            <ChevronLeft size={14} /> Back to Analytics
+          </Link>
+        ) : (
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            className="flex w-fit items-center gap-1.5 n-label-medium text-text-secondary transition-colors hover:text-text-primary"
+          >
+            <ChevronLeft size={14} /> Back
+          </button>
+        )}
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 n-h4 text-text-primary">
+            {snap?.initials ?? '—'}
+          </span>
+          <div>
+            <p className="eyebrow">Analytics</p>
+            <h1 className="h-title text-text-primary">
+              {snap?.name ?? 'Member'}
+              {snap?.role ? <span className="n-p2 text-text-muted"> · {snap.role}</span> : null}
+            </h1>
+            <p className="n-p3 mt-0.5 text-text-secondary">
+              Human input &amp; AI output, over time — from their Ropeteam data.
+            </p>
+          </div>
+
+          {/* Honest provenance: real once their device syncs, sample only in demo mode */}
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 n-label-medium"
+              style={
+                isSample
+                  ? { borderColor: 'rgba(229,164,75,.4)', background: 'rgba(229,164,75,.12)', color: AMBER }
+                  : snap
+                    ? { borderColor: 'rgba(67,197,158,.4)', background: 'rgba(67,197,158,.12)', color: GREEN }
+                    : { borderColor: 'rgba(255,255,255,.15)', background: 'rgba(255,255,255,.05)', color: '#9aa4b2' }
+              }
+            >
+              <Radio size={12} />
+              {isSample ? 'Sample data' : snap ? 'Live' : 'Not synced yet'}
+              {lastRefreshedAt && ` · ${new Date(lastRefreshedAt).toLocaleTimeString()}`}
+            </span>
+            <button
+              type="button"
+              onClick={loadSnapshot}
+              disabled={loading}
+              title="Refresh now"
+              aria-label="Refresh now"
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-text-secondary transition-colors hover:text-text-primary disabled:opacity-50"
+            >
+              <RefreshCw size={13} className={loading ? 'animate-spin' : undefined} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {!snap ? (
+        <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
+          <p className="n-p2 text-text-secondary">Hasn't synced yet.</p>
+          <p className="mt-1.5 n-p3 text-text-muted">
+            Once their Ropeteam app is enrolled and syncing, real analytics will show here — no
+            fabricated numbers in the meantime.
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* Window switch + stat tiles */}
+          <div className="flex flex-col gap-3">
+            <div className="inline-flex w-fit rounded-full border border-white/10 bg-white/5 p-0.5">
+              {WINDOWS.map((o) => (
+                <button
+                  key={o.k}
+                  type="button"
+                  onClick={() => setWin(o.k)}
+                  className={
+                    'rounded-full px-3.5 py-1.5 n-label-medium transition-colors ' +
+                    (win === o.k
+                      ? 'bg-white/10 text-text-primary'
+                      : 'text-text-secondary hover:text-text-primary')
+                  }
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+            {/* quarter/year/all only exist once the desktop app syncs them —
+                an honest message rather than tiles quietly reading "$0". */}
+            {!w ? (
+              <p className="n-p3 text-text-muted">
+                Not synced yet for this range — their app hasn't sent {winLabel.toLowerCase()} totals.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <StatTile
+                  size="lg"
+                  label="Total cost"
+                  value={fmtUsd(w.cost)}
+                  color={GREEN}
+                  sub={`${fmtInt(w.requests)} requests`}
+                />
+                <StatTile
+                  size="lg"
+                  label="AI tokens out"
+                  value={fmtTokens(w.tokens)}
+                  color={PINK}
+                  sub={
+                    typeof w.outputTokens === 'number' ? `Output ${fmtTokens(w.outputTokens)}` : undefined
+                  }
+                />
+                <StatTile
+                  size="lg"
+                  label="Words typed"
+                  value={fmtInt(w.words)}
+                  color={AMBER}
+                  sub={`${fmtInt(w.prompts)} prompts`}
+                />
+                <StatTile
+                  size="lg"
+                  label="Leverage"
+                  value={w.words ? fmtLeverage(w.tokens / w.words) : '—'}
+                  color={AXIS}
+                  sub="AI tokens per word typed"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Cost over time / Your input over time — side by side, matching
+              the desktop app's own layout. Both follow the page's single
+              period switcher above, so choosing a window moves the KPI tiles
+              and these trend charts together. Quarter/Year/All Time switch to
+              the daily-bucketed trail so the chart has real data that far back
+              — the hourly trail's ~83-day point cap can't reach those ranges. */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <Panel
+              title="Cost over time"
+              sub={`${winLabel} · ${chartBucketLabel} · ${fmtUsd(w?.cost ?? 0)} total`}
+            >
+              {!trailHasCost ? (
+                <p className="n-p3 text-text-muted">No cost data synced yet for this range.</p>
+              ) : (
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={trail} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="ma_cost" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor={GREEN} stopOpacity={0.4} />
+                          <stop offset="100%" stopColor={GREEN} stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
+                      <XAxis
+                        dataKey="t"
+                        tick={{ fill: AXIS, fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tickFormatter={(v: number) => fmtUsd(v)}
+                        tick={{ fill: AXIS, fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                        width={56}
+                      />
+                      <Tooltip content={<CostTrailTooltip />} cursor={{ stroke: 'rgba(255,255,255,.2)' }} />
+                      <Area
+                        type="monotone"
+                        dataKey="cost"
+                        name="Cost"
+                        stroke={GREEN}
+                        strokeWidth={2.4}
+                        fill="url(#ma_cost)"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </Panel>
+
+            {/* Your input over time — matches the desktop app's own panel.
+                Always renders its shell (same as "Cost over time" alongside
+                it) so a member without word data yet reads as "not synced",
+                not as a panel that silently vanished. */}
+            <Panel
+              title={
+                <>
+                  Your input over time · <span style={{ color: AMBER }}>words you typed</span>
+                </>
+              }
+              sub={`${winLabel} · ${chartBucketLabel} · ${fmtInt(
+                w?.words ?? 0,
+              )} words · ${fmtInt(w?.prompts ?? 0)} prompts`}
+            >
+              {!trailHasWords ? (
+                <p className="n-p3 text-text-muted">No word data synced yet for this range.</p>
+              ) : (
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={trail} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
+                      <XAxis
+                        dataKey="t"
+                        tick={{ fill: AXIS, fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tickFormatter={(v: number) => fmtInt(v)}
+                        tick={{ fill: AXIS, fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                        width={44}
+                      />
+                      <Tooltip content={<InputTrailTooltip />} cursor={{ fill: 'rgba(255,255,255,.04)' }} />
+                      <Bar dataKey="words" name="Words" fill={AMBER} radius={[3, 3, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </Panel>
+          </div>
+
+          {/* Top projects — Requests/Input/Output/Cache-read/Cost, matching
+              the desktop app's own project table exactly, once the desktop
+              app syncs the per-project breakdown. Older clients fall back to
+              a Sessions/Tokens/Cost table grouped from the session list. */}
+          <Panel title="Top projects" sub={`Where the tokens went · ${winLabel}`}>
+            {hasRichProjects && richProjects ? (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-white/10">
+                      <th className="py-2 pr-3 n-label-semibold uppercase tracking-wide text-text-muted">
+                        Project
+                      </th>
+                      <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Requests
+                      </th>
+                      <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Input
+                      </th>
+                      <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Output
+                      </th>
+                      <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Cache read
+                      </th>
+                      <th className="py-2 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Cost
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {richProjects.map((p) => (
+                      <tr key={p.name} className="border-b border-white/[0.05] last:border-0">
+                        <td
+                          className="max-w-[160px] truncate py-2 pr-3 n-p3 text-text-secondary"
+                          title={p.name}
+                        >
+                          {p.name}
+                        </td>
+                        <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
+                          {fmtInt(p.requests)}
+                        </td>
+                        <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
+                          {fmtTokens(p.inputTokens ?? 0)}
+                        </td>
+                        <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
+                          {fmtTokens(p.outputTokens ?? 0)}
+                        </td>
+                        <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
+                          {fmtTokens(p.cacheReadTokens ?? 0)}
+                        </td>
+                        <td className="py-2 text-right n-label-medium" style={{ color: GREEN }}>
+                          {fmtUsd(p.cost)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : fallbackProjects.length === 0 ? (
+              <p className="n-p3 text-text-muted">No project data yet.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-white/10">
+                      <th className="py-2 pr-3 n-label-semibold uppercase tracking-wide text-text-muted">
+                        Project
+                      </th>
+                      <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Sessions
+                      </th>
+                      <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Tokens
+                      </th>
+                      <th className="py-2 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Cost
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {fallbackProjects.map((p) => (
+                      <tr key={p.name} className="border-b border-white/[0.05] last:border-0">
+                        <td
+                          className="max-w-[160px] truncate py-2 pr-3 n-p3 text-text-secondary"
+                          title={p.name}
+                        >
+                          {p.name}
+                        </td>
+                        <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
+                          {fmtInt(p.sessions)}
+                        </td>
+                        <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
+                          {fmtTokens(p.tokens)}
+                        </td>
+                        <td className="py-2 text-right n-label-medium" style={{ color: GREEN }}>
+                          {fmtUsd(p.cost)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Panel>
+
+          {/* Cost by model — donut + simple legend, matching the desktop
+              app's own "Cost by model" card exactly (name + cost only; the
+              requests/tokens breakdown lives in the separate Model breakdown
+              table below, same as the desktop app's own layout). Reads the
+              windowed rollup once the desktop app syncs it, so this respects
+              the selected window like desktop does — falls back to the flat,
+              unwindowed snapshot field for older clients. */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {(richModels ?? []).length > 0 && (
+            <Panel title="Cost by model" sub={`Share of spend · ${winLabel}`}>
+              <div className="flex items-center gap-4">
+                <div className="h-48 w-1/2 min-w-[180px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={richModels ?? []}
+                        dataKey="cost"
+                        nameKey="name"
+                        innerRadius={52}
+                        outerRadius={82}
+                        paddingAngle={2}
+                        stroke="none"
+                      >
+                        {(richModels ?? []).map((m, i) => (
+                          <Cell key={m.name} fill={[PINK, CYAN, GREEN, AMBER, BLUE][i % 5]} />
+                        ))}
+                      </Pie>
+                      <Tooltip content={<ChartTip unit="usd" />} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="flex flex-1 flex-col gap-2">
+                  {(richModels ?? []).map((m, i) => (
+                    <div key={m.name} className="flex items-center justify-between gap-3">
+                      <span className="inline-flex min-w-0 items-center gap-2 truncate n-p3 text-text-secondary">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                          style={{ background: [PINK, CYAN, GREEN, AMBER, BLUE][i % 5] }}
+                        />
+                        {m.name}
+                      </span>
+                      <span className="n-label-medium text-text-primary">{fmtUsd(m.cost)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </Panel>
+          )}
+
+          {/* Model breakdown — Model/Requests/Tokens/Cost, matching the
+              desktop app's own separate breakdown table. Same windowed
+              rollup, same fallback, as "Cost by model" above. */}
+          {(richModels ?? []).length > 0 && (
+            <Panel title="Model breakdown" sub={`Cost, requests, and tokens per model · ${winLabel}`}>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className="border-b border-white/10">
+                      <th className="py-2 pr-3 n-label-semibold uppercase tracking-wide text-text-muted">
+                        Model
+                      </th>
+                      <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Requests
+                      </th>
+                      <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Tokens
+                      </th>
+                      <th className="py-2 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Cost
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(richModels ?? []).map((m, i) => (
+                      <tr key={m.name} className="border-b border-white/[0.05] last:border-0">
+                        <td className="py-2 pr-3 n-p3 text-text-secondary">
+                          <span className="inline-flex min-w-0 items-center gap-2 truncate">
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                              style={{ background: [PINK, CYAN, GREEN, AMBER, BLUE][i % 5] }}
+                            />
+                            {m.name}
+                          </span>
+                        </td>
+                        <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
+                          {fmtInt(m.requests)}
+                        </td>
+                        <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
+                          {fmtTokens(m.tokens)}
+                        </td>
+                        <td className="py-2 text-right n-label-medium" style={{ color: GREEN }}>
+                          {fmtUsd(m.cost)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Panel>
+          )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {/* Tokens by type — matches the desktop app's own chart, only once
+              the token-type breakdown is actually synced. */}
+          {tokenTypeData.length > 0 && (
+            <Panel title="Tokens by type" sub="Input · output · cache write · cache read">
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={tokenTypeData} layout="vertical" margin={{ left: 8, right: 20 }}>
+                    <CartesianGrid stroke="rgba(255,255,255,0.07)" horizontal={false} />
+                    <XAxis
+                      type="number"
+                      tickFormatter={(v: number) => fmtTokens(v)}
+                      tick={{ fill: AXIS, fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      type="category"
+                      dataKey="name"
+                      tick={{ fill: AXIS, fontSize: 12 }}
+                      axisLine={false}
+                      tickLine={false}
+                      width={90}
+                    />
+                    <Tooltip content={<ChartTip unit="tok" />} cursor={{ fill: 'rgba(255,255,255,.04)' }} />
+                    <Bar dataKey="value" name="Tokens" radius={[0, 5, 5, 0]}>
+                      {tokenTypeData.map((d) => (
+                        <Cell key={d.name} fill={d.color} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Panel>
+          )}
+
+          {/* Judgment signals */}
+          <Panel title="Signals" sub="Computed on their machine — states, never a score to chase">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <StatTile
+                label="Climb stage"
+                value={snap?.signals?.climbStage ?? '—'}
+                color={AMBER}
+              />
+              <StatTile
+                label="Closure rate"
+                // No device enrolled means no closure rate — "—", not "0%".
+                value={
+                  typeof snap?.signals?.closureRate === 'number' ? `${closurePct(snap)}%` : '—'
+                }
+                color={GREEN}
+              />
+              <StatTile
+                label="Leverage ratio"
+                value={
+                  typeof snap?.signals?.leverageRatio === 'number'
+                    ? fmtLeverage(snap.signals.leverageRatio)
+                    : '—'
+                }
+                color={CYAN}
+              />
+              <StatTile
+                label="Anchors adopted"
+                // A count of anchors teammates reused — not a rate. Rendering it
+                // as a percentage ranked 1 anchor (100%) above 4 (4%).
+                value={
+                  typeof snap?.signals?.anchorAdoption === 'number'
+                    ? String(snap.signals.anchorAdoption)
+                    : '—'
+                }
+                color={PINK}
+              />
+            </div>
+          </Panel>
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {/* Session feed — titles + descriptions DO sync (Tier-1); raw prompts never do */}
+          {(snap?.sessions ?? []).length > 0 && (
+            <Panel
+              title="Sessions"
+              sub={`What they worked on in this window — summaries only, never prompts or transcripts${
+                undated ? ` · ${undated} undated session${undated === 1 ? '' : 's'} not shown` : ''
+              }`}
+            >
+              {sessions.length === 0 && (
+                <p className="n-p3 text-text-muted">
+                  {truncated
+                    ? 'Nothing kept for this range — the snapshot only retains the most recent sessions, so older activity has already been dropped.'
+                    : 'No sessions in this window.'}
+                </p>
+              )}
+              {truncated && sessions.length > 0 && (
+                <p className="mb-2 n-label-regular text-text-muted">
+                  Retention-limited: only the last {SESSION_CAP} sessions are kept, so this range
+                  may be missing earlier activity.
+                </p>
+              )}
+              <div className="flex flex-col gap-2">
+                {visibleSessions.map((s) => (
+                  <div
+                    key={s.sessionId}
+                    className="flex flex-col gap-1.5 rounded-xl border border-white/[0.07] bg-white/[0.03] p-3.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="truncate n-p3-medium text-text-primary">
+                          {s.title ?? 'Untitled session'}
+                        </span>
+                        {s.project && (
+                          <span
+                            className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium leading-none"
+                            style={{ background: `${BLUE}22`, color: BLUE }}
+                          >
+                            {s.project}
+                          </span>
+                        )}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-3 n-label-regular text-text-muted">
+                        {s.tokens?.total ? <span>{fmtTokens(s.tokens.total)} tok</span> : null}
+                        <span className="n-label-medium" style={{ color: GREEN }}>
+                          {fmtUsd(s.costUsd)}
+                        </span>
+                      </span>
+                    </div>
+                    {s.description && (
+                      <p className="n-p3 text-text-secondary">{s.description}</p>
+                    )}
+                    {s.startedAt && (
+                      <p className="n-label-regular text-text-dim">
+                        {new Date(s.startedAt).toLocaleString('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                        {s.subTasks?.length ? ` · ${s.subTasks.length} sub-tasks` : ''}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+              {sessions.length > FEED_LIMIT && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllSessions((v) => !v)}
+                  className="mt-3 n-label-medium text-text-muted transition-colors hover:text-text-primary"
+                >
+                  {showAllSessions
+                    ? 'Show less'
+                    : `Show ${sessions.length - FEED_LIMIT} more`}
+                </button>
+              )}
+            </Panel>
+          )}
+
+          {/* Check-ins — their own real Doing/Blocker/Win/Note entries, not a score.
+              Grouped by day (Today / Yesterday / date) so a run from the same
+              sitting reads as one cluster; each row is a tight, left-aligned
+              line — badge + time-of-day right together, then the text — rather
+              than stretched edge-to-edge with the time pinned to the far side. */}
+          <Panel title="Check-ins" sub="What they've logged, straight from their synced device">
+            {checkins.length === 0 ? (
+              <p className="n-label-regular text-text-dim">No check-ins yet.</p>
+            ) : (
+              <div className="flex flex-col gap-4">
+                {checkinGroups.map((group) => (
+                  <div key={group.label} className="flex flex-col gap-1.5">
+                    <p className="n-label-semibold uppercase tracking-wide text-text-muted">
+                      {group.label}
+                    </p>
+                    {group.entries.map((c, i) => (
+                      <div
+                        key={i}
+                        className="flex items-center gap-2 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2"
+                      >
+                        <CheckinTypeBadge type={c.type} resolved={isResolvedBlocker(snap, c)} />
+                        <span className="shrink-0 n-label-regular text-text-dim">
+                          {new Date(c.ts).toLocaleTimeString(undefined, {
+                            hour: 'numeric',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                        <span className="n-p3 text-text-secondary">{c.text}</span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
+            {checkins.length > FEED_LIMIT && (
+              <button
+                type="button"
+                onClick={() => setShowAllCheckins((v) => !v)}
+                className="mt-3 n-label-medium text-text-muted transition-colors hover:text-text-primary"
+              >
+                {showAllCheckins
+                  ? 'Show less'
+                  : `Show ${checkins.length - FEED_LIMIT} more`}
+              </button>
+            )}
+          </Panel>
+          </div>
+
+          {/* Sub-task costs */}
+          {subTasks.length > 0 && (
+            <Panel title="Costliest sub-tasks" sub="Per-task spend — resolved vs still circling">
+              <div className="flex flex-col gap-1.5">
+                {subTasks.map((t, i) => (
+                  <div
+                    key={i}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2"
+                  >
+                    <span className="flex min-w-0 items-center gap-2 truncate n-p3 text-text-secondary">
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ background: t.resolved ? GREEN : CORAL }}
+                      />
+                      <span className="truncate">{t.summary}</span>
+                    </span>
+                    <span className="shrink-0 n-label-medium text-text-primary">
+                      {fmtUsd(t.costUsd)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+          )}
+        </>
+      )}
+    </div>
+  );
+};
+
+export default MemberAnalytics;

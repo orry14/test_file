@@ -1,0 +1,28 @@
+import React from 'react';
+import { Outlet } from 'react-router-dom';
+import { Sidebar } from './Sidebar';
+import { TopBar } from './TopBar';
+import { TwinCallOverlay } from '../Call/TwinCallOverlay';
+
+/** App shell: fixed left icon rail + sticky top bar + routed content on the plum backdrop. */
+export const MainLayout: React.FC = () => {
+  return (
+    <div className="napster-bg min-h-screen">
+      <Sidebar />
+      {/* No left offset below `sm` — the rail is hidden there in favor of the
+          bottom tab bar, so reserving its 76px would just leave a dead gap.
+          `pb-20` on mobile clears that fixed bottom bar instead. */}
+      <div className="sm:pl-[76px]">
+        <TopBar />
+        <main className="mx-auto max-w-[1500px] px-4 pb-20 pt-6 sm:px-5 sm:pb-16 md:px-8">
+          <Outlet />
+        </main>
+      </div>
+      {/* Fixed bottom-right, OUTSIDE the router outlet so an active twin call
+          survives page navigation. (ManagerHelpWidget — the floating chat
+          bubble — is intentionally unmounted for now; restore it here when
+          the help chat comes back.) */}
+      <TwinCallOverlay />
+    </div>
+  );
+};

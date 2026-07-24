@@ -1,0 +1,571 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Area, AreaChart, ResponsiveContainer } from 'recharts';
+import { BarChart3, RefreshCw, Search } from 'lucide-react';
+import {
+  ropeteamApi,
+  teamsApi,
+  type ApiTeam,
+  type ApiTeamSnapshot,
+  type ApiDevSnapshot,
+  type ApiRopeUsageWindow,
+} from '@services/api';
+import { fmtTokens } from '@data/format';
+import { ProfileModal } from './ProfileModal';
+
+/**
+ * "Team analytics" — the manager's card wall: one card per person who has the
+ * Ropeteam desktop app connected (the snapshot endpoint only returns synced
+ * members, so the roster's un-enrolled majority never appears here). It's the
+ * dashboard-native twin of the desktop app's own Team view — same shape (live
+ * line, today's trail, the four usage windows), rendered in the Napster theme.
+ *
+ * Read is admin/team-manager only, enforced server-side by GET /ropeteam/snapshot;
+ * a non-manager simply gets their own card back.
+ */
+
+const fmtUsd = (n: number) => `$${n.toFixed(2)}`;
+
+const PRESENCE_DOT: Record<'active' | 'idle' | 'away', string> = {
+  active: '#22c55e',
+  idle: '#f59e0b',
+  away: '#5b5563',
+};
+
+const timeAgo = (iso: string | null): string => {
+  if (!iso) return 'never';
+  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.round(hrs / 24)}d ago`;
+};
+
+const clock = (iso?: string | null): string =>
+  iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+
+const initials = (name: string): string => {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+};
+
+/** Live-session duration, e.g. "1h 27m" — mirrors the desktop card's line. */
+const sessionDuration = (dev: ApiDevSnapshot): string | null => {
+  const start = dev.live?.startTs;
+  if (!start) return null;
+  const end = dev.live?.endTs ? new Date(dev.live.endTs).getTime() : Date.now();
+  const mins = Math.max(0, Math.round((end - new Date(start).getTime()) / 60_000));
+  const h = Math.floor(mins / 60);
+  return h > 0 ? `${h}h ${mins % 60}m` : `${mins}m`;
+};
+
+const WindowTile: React.FC<{ label: string; win: ApiRopeUsageWindow }> = ({ label, win }) => (
+  <div className="flex flex-col gap-0.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2.5 py-2">
+    <span className="n-p3-medium tabular-nums text-text-primary">{fmtUsd(win.cost)}</span>
+    <span className="n-label-regular tabular-nums text-text-dim">{fmtTokens(win.tokens)} tok</span>
+    <span className="n-label-regular tabular-nums text-text-dim">↳ {win.prompts}</span>
+    <span className="mt-0.5 n-label-regular uppercase tracking-wide text-text-muted">{label}</span>
+  </div>
+);
+
+/** Local calendar-day key, e.g. "2026-07-15" — buckets trail points per day. */
+const dayKeyOf = (d: string | number | Date) => new Date(d).toLocaleDateString('en-CA');
+
+/**
+ * Per-day token trail as a filled area — mirrors the desktop app's Team card:
+ * a day dropdown (Today default, then every synced day, newest first) scopes
+ * the chart. The trail carries hourly buckets back to the team-wide
+ * historyFrom date, so managers can flip through past days. Sparse days
+ * render a padded flat segment with dots instead of nothing.
+ */
+const Trail: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
+  const todayKey = dayKeyOf(new Date());
+  const [day, setDay] = useState(todayKey);
+
+  const days = useMemo(() => {
+    const keys = new Set((dev.trail ?? []).map((p) => dayKeyOf(p.t)));
+    keys.add(todayKey); // today is always offered, even before any data
+    return [...keys].sort().reverse().slice(0, 31);
+  }, [dev.trail, todayKey]);
+
+  const dayLabel = (k: string) => {
+    if (k === todayKey) return 'Today';
+    if (k === dayKeyOf(Date.now() - 24 * 3600e3)) return 'Yesterday';
+    return new Date(`${k}T12:00:00`).toLocaleDateString([], {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+  };
+
+  const data = useMemo(() => {
+    const points = (dev.trail ?? [])
+      .filter((p) => dayKeyOf(p.t) === day)
+      .map((p) => ({ t: p.t, tok: p.tok }));
+    // A single hourly bucket can't draw an area — pad a flat hour so early-
+    // morning (or one-burst) days are visible rather than blank.
+    if (points.length === 1) {
+      points.push({
+        t: new Date(new Date(points[0].t).getTime() + 3600e3).toISOString(),
+        tok: points[0].tok,
+      });
+    }
+    return points;
+  }, [dev.trail, day]);
+
+  const picker = (
+    <div
+      className="flex items-center justify-between px-1 pb-1.5"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <span className="n-label-regular uppercase tracking-wide text-text-muted">Activity</span>
+      <select
+        value={day}
+        onChange={(e) => setDay(e.target.value)}
+        aria-label="Graph day"
+        className="rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 n-label-regular text-text-dim outline-none focus:border-primary-border"
+      >
+        {days.map((k) => (
+          <option key={k} value={k}>{dayLabel(k)}</option>
+        ))}
+      </select>
+    </div>
+  );
+
+  if (data.length === 0) {
+    return (
+      <div className="rounded-lg border border-white/[0.05] bg-white/[0.02] p-2">
+        {picker}
+        <div className="grid h-20 place-items-center">
+          <span className="n-label-regular text-text-dim">
+            {day === todayKey ? 'No activity yet today' : 'No recorded activity on this day'}
+          </span>
+        </div>
+      </div>
+    );
+  }
+  const first = clock(data[0].t);
+  const last = clock(data[data.length - 1].t);
+  return (
+    <div className="rounded-lg border border-white/[0.05] bg-white/[0.02] p-2">
+      {picker}
+      <div className="h-20">
+        <ResponsiveContainer width="100%" height="100%">
+          <AreaChart data={data} margin={{ top: 4, right: 2, bottom: 0, left: 2 }}>
+            <defs>
+              <linearGradient id="ta-trail" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#6f9bf5" stopOpacity={0.35} />
+                <stop offset="100%" stopColor="#6f9bf5" stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <Area
+              type="monotone"
+              dataKey="tok"
+              stroke="#6f9bf5"
+              strokeWidth={1.5}
+              fill="url(#ta-trail)"
+              isAnimationActive={false}
+              // Sparse days: visible dots so one or two buckets read as activity.
+              dot={data.length <= 4 ? { r: 2.5, fill: '#6f9bf5', strokeWidth: 0 } : false}
+            />
+          </AreaChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="flex justify-between px-1 pt-1 n-label-regular tabular-nums text-text-dim">
+        <span>{first}</span>
+        <span>{last}</span>
+      </div>
+    </div>
+  );
+};
+
+const DevCard: React.FC<{ dev: ApiDevSnapshot; onOpen: (dev: ApiDevSnapshot) => void }> = ({
+  dev,
+  onOpen,
+}) => {
+  const navigate = useNavigate();
+  const presence = (['active', 'idle', 'away'] as const).includes(
+    dev.status as 'active' | 'idle' | 'away',
+  )
+    ? (dev.status as 'active' | 'idle' | 'away')
+    : 'away';
+  const liveText =
+    dev.live?.text || (presence === 'active' ? 'Working…' : 'No active session right now.');
+  const dur = sessionDuration(dev);
+  const w = dev.windows;
+
+  // The whole card expands into the member drawer — the same "click a card, see
+  // their snapshot" gesture Ropeteam's own app uses. Nested controls (the day
+  // picker, the Full-analytics button) stop propagation so they don't also open it.
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(dev)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpen(dev);
+        }
+      }}
+      aria-label={`Open ${dev.name}'s snapshot`}
+      className="glass-dropdown flex cursor-pointer flex-col gap-3 rounded-2xl p-4 outline-none transition-colors hover:border-primary-border focus-visible:border-primary-border"
+    >
+      {/* Header */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-3">
+          {dev.avatarDataUrl ? (
+            <img
+              src={dev.avatarDataUrl}
+              alt=""
+              className="h-10 w-10 shrink-0 rounded-full border border-white/10 object-cover"
+            />
+          ) : (
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 n-p3-medium text-text-primary">
+              {initials(dev.name)}
+            </span>
+          )}
+          <div className="flex min-w-0 flex-col">
+            <span className="truncate n-p3-medium text-text-primary">{dev.name}</span>
+            <span className="truncate n-label-regular text-text-muted">
+              {dev.live?.project ? (
+                <>
+                  working in <span className="text-text-secondary">{dev.live.project}</span> ·{' '}
+                </>
+              ) : null}
+              updated {timeAgo(dev.lastActivity)}
+            </span>
+          </div>
+        </div>
+        <span
+          className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
+          style={{ background: PRESENCE_DOT[presence] }}
+          title={presence}
+        />
+      </div>
+
+      {/* Live line */}
+      <p className="line-clamp-3 n-p3 text-text-secondary">{liveText}</p>
+
+      {/* session meta */}
+      <div className="flex flex-wrap items-center gap-x-2 n-label-regular tabular-nums text-text-dim">
+        {dur && <span>session {dur}</span>}
+        {dur && <span>·</span>}
+        <span>{fmtTokens(w.today.tokens)} tok today</span>
+        <span>·</span>
+        <span>{w.today.prompts} prompts</span>
+        {w.today.words > 0 && (
+          <>
+            <span>·</span>
+            <span>{w.today.words.toLocaleString()} words</span>
+          </>
+        )}
+      </div>
+
+      {/* Trail */}
+      <Trail dev={dev} />
+
+      {/* Four windows */}
+      <div className="grid grid-cols-4 gap-1.5">
+        <WindowTile label="Today" win={w.today} />
+        <WindowTile label="Yest" win={w.yesterday} />
+        <WindowTile label="7 days" win={w.week} />
+        <WindowTile label="30 days" win={w.month} />
+      </div>
+
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          navigate(`/analytics/${dev.id}`, { state: { name: dev.name } });
+        }}
+        className="n-btn n-btn-secondary n-btn-sm w-full"
+      >
+        <BarChart3 size={13} className="mr-1.5" />
+        Full analytics
+      </button>
+    </div>
+  );
+};
+
+const Stat: React.FC<{ label: string; value: string; tone?: 'success' }> = ({
+  label,
+  value,
+  tone,
+}) => (
+  <div className="flex flex-col gap-0.5">
+    <span className={`n-h2 tabular-nums ${tone === 'success' ? 'text-success' : 'text-text-primary'}`}>
+      {value}
+    </span>
+    <span className="n-label-regular uppercase tracking-wide text-text-muted">{label}</span>
+  </div>
+);
+
+// Mirrors the desktop app's Team-tab controls so the two read the same.
+const STATUS_FILTERS = [
+  { key: 'all', label: 'All' },
+  { key: 'active', label: 'Active' },
+  { key: 'idle', label: 'Idle' },
+  { key: 'away', label: 'Away' },
+] as const;
+type StatusFilter = (typeof STATUS_FILTERS)[number]['key'];
+
+const SORTS = [
+  { key: 'spend', label: 'Spend today (high→low)' },
+  { key: 'name', label: 'Name (A→Z)' },
+  { key: 'recent', label: 'Recently active' },
+] as const;
+type SortKey = (typeof SORTS)[number]['key'];
+
+export const TeamAnalytics: React.FC = () => {
+  const [snapshot, setSnapshot] = useState<ApiTeamSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [sortKey, setSortKey] = useState<SortKey>('spend');
+  const [query, setQuery] = useState('');
+  const [selectedDev, setSelectedDev] = useState<ApiDevSnapshot | null>(null);
+
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+
+  const load = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const snap = await ropeteamApi.snapshot();
+      setSnapshot(snap);
+      setError(null);
+      setLastUpdated(new Date());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load the team snapshot.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Team switcher — admins can pick any team (membership irrelevant, "All" =
+  // everyone using the app); everyone else sees their ASSIGNED teams. The
+  // snapshot itself is scoped server-side (manager → managed teams' members;
+  // plain member → own card only), so selecting a team you merely belong to
+  // shows just yourself — team roles are per-team, only platform admins are
+  // global.
+  const [teams, setTeams] = useState<ApiTeam[]>([]);
+  const [teamFilter, setTeamFilter] = useState('all');
+  useEffect(() => {
+    let cancelled = false;
+    teamsApi.list() // role-scoped: admins all, others their assigned teams
+      .then((t) => { if (!cancelled) setTeams(t); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  // Auto-refresh: the desktop apps heartbeat every ~45s and batch every ~3min,
+  // so a 60s poll keeps this page current without hammering the API. Paused
+  // while the tab is hidden; refreshes immediately when it becomes visible.
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') void load();
+    }, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [load]);
+
+  // Ticks every 10s so the "Updated Xs ago" label stays honest between polls.
+  const [agoTick, setAgoTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setAgoTick((t) => t + 1), 10_000);
+    return () => clearInterval(id);
+  }, []);
+  const agoLabel = useMemo(() => {
+    if (!lastUpdated) return '';
+    const s = Math.max(0, Math.round((Date.now() - lastUpdated.getTime()) / 1000));
+    if (s < 10) return 'just now';
+    if (s < 60) return `${s}s ago`;
+    return `${Math.round(s / 60)}m ago`;
+  }, [lastUpdated, agoTick]); // eslint-disable-line react-hooks/exhaustive-deps -- agoTick drives re-eval
+
+  const allMembers = useMemo(() => {
+    let all = Object.values(snapshot?.team ?? {});
+    if (teamFilter !== 'all') {
+      const t = teams.find((x) => x.id === teamFilter);
+      if (t) {
+        const ids = new Set(t.members.map((m) => m.userId));
+        all = all.filter((d) => ids.has(d.id));
+      }
+    }
+    return all;
+  }, [snapshot, teamFilter, teams]);
+
+  // Filter (status + name search) then sort — the same order the app applies.
+  const members = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    let base = allMembers;
+    if (statusFilter !== 'all') base = base.filter((d) => d.status === statusFilter);
+    if (q) base = base.filter((d) => (d.name ?? '').toLowerCase().includes(q));
+    const activeFirst = (a: ApiDevSnapshot, b: ApiDevSnapshot) =>
+      (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1);
+    return [...base].sort((a, b) => {
+      if (sortKey === 'name') return (a.name ?? '').localeCompare(b.name ?? '');
+      if (sortKey === 'recent') return (b.lastActivity ?? '').localeCompare(a.lastActivity ?? '');
+      // 'spend' — busiest first, active people ahead of idle/away on ties.
+      return activeFirst(a, b) || (b.windows.today.cost ?? 0) - (a.windows.today.cost ?? 0);
+    });
+  }, [allMembers, statusFilter, sortKey, query]);
+
+  return (
+    <div className="flex flex-col gap-6 px-6 py-6 lg:px-10">
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <p className="eyebrow">Ropeteam · manager view</p>
+          <h1 className="h-title text-text-primary">
+            Team <span className="gradient-word">analytics</span>.
+          </h1>
+          <p className="n-p2 mt-1 text-text-secondary">
+            One card per person with the Ropeteam app connected — live session, today&apos;s trail,
+            and their usage windows. Titles and numbers only; check-in calls are the one
+            exception, recorded in full.
+          </p>
+        </div>
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-error-border bg-error-bg px-4 py-3 n-p3 text-error">
+          {error}
+        </div>
+      )}
+
+      {/* Freshness — auto-refreshes every 60s (paused when the tab is hidden);
+          the compact control replaces the old full-height header button. */}
+      <div className="-mt-3 flex items-center justify-end gap-2 n-label-regular text-text-dim">
+        <span aria-live="polite">
+          {loading ? 'Refreshing…' : agoLabel ? `Updated ${agoLabel} · auto-refresh 60s` : ''}
+        </span>
+        <button
+          type="button"
+          onClick={() => void load()}
+          disabled={loading}
+          aria-label="Refresh now"
+          title="Refresh now"
+          className="grid h-8 w-8 place-items-center rounded-full border border-white/10 bg-white/5 text-text-muted transition-colors hover:text-text-primary"
+        >
+          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+        </button>
+      </div>
+
+      {/* Rollup */}
+      {snapshot && (
+        <div className="glass-dropdown grid grid-cols-2 gap-4 rounded-2xl px-5 py-4 sm:grid-cols-4">
+          <Stat label="Connected" value={String(allMembers.length)} />
+          <Stat label="Active now" value={String(snapshot.rollup.activeNow)} tone="success" />
+          <Stat label="Spend today" value={fmtUsd(snapshot.rollup.today.cost)} />
+          <Stat label="Tokens today" value={fmtTokens(snapshot.rollup.today.tokens)} />
+        </div>
+      )}
+
+      {/* Controls — team switcher · status filter · sort · search (mirrors the desktop Team tab) */}
+      {snapshot && (
+        <div className="flex flex-wrap items-center gap-3">
+          {teams.length > 0 && (
+            <select
+              value={teamFilter}
+              onChange={(e) => setTeamFilter(e.target.value)}
+              aria-label="Filter by team"
+              className="glass-dropdown rounded-full border border-white/10 bg-white/5 px-3 py-1.5 n-label-regular text-text-secondary"
+            >
+              <option value="all">All teams</option>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+          )}
+          <div className="flex items-center gap-1.5">
+            {STATUS_FILTERS.map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => setStatusFilter(f.key)}
+                className={
+                  statusFilter === f.key
+                    ? 'rounded-full border border-primary-border bg-primary-bg px-3 py-1.5 n-label-medium text-primary-light'
+                    : 'rounded-full border border-white/10 bg-white/5 px-3 py-1.5 n-label-regular text-text-muted transition-colors hover:text-text-primary'
+                }
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          <select
+            value={sortKey}
+            onChange={(e) => setSortKey(e.target.value as SortKey)}
+            aria-label="Sort members by"
+            className="glass-dropdown rounded-full border border-white/10 bg-white/5 px-3 py-1.5 n-label-regular text-text-secondary"
+          >
+            {SORTS.map((s) => (
+              <option key={s.key} value={s.key}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+
+          <div className="relative ml-auto">
+            <Search
+              size={14}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted"
+            />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search name…"
+              className="w-56 rounded-full border border-white/10 bg-white/5 py-1.5 pl-9 pr-3 n-label-regular text-text-primary placeholder:text-text-dim focus:border-primary-border focus:outline-none"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Cards */}
+      {loading && !snapshot ? (
+        <p className="n-p3 text-text-muted">Loading the team…</p>
+      ) : allMembers.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-10 text-center">
+          <p className="n-p2 text-text-secondary">No one has connected the Ropeteam app yet.</p>
+          <p className="mt-1 n-p3 text-text-muted">
+            Cards appear here as members enroll their device and their first sync lands.
+          </p>
+        </div>
+      ) : members.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-10 text-center">
+          <p className="n-p2 text-text-secondary">No one matches these filters.</p>
+          <p className="mt-1 n-p3 text-text-muted">
+            {statusFilter !== 'all' ? `No ${statusFilter} members` : 'No name matches'}
+            {query ? ` for “${query}”.` : '.'}
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {members.map((dev) => (
+            <DevCard key={dev.id} dev={dev} onOpen={setSelectedDev} />
+          ))}
+        </div>
+      )}
+
+      <ProfileModal dev={selectedDev} onClose={() => setSelectedDev(null)} />
+    </div>
+  );
+};
+
+export default TeamAnalytics;
