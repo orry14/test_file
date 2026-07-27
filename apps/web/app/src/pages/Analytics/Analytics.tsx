@@ -133,9 +133,7 @@ export const Analytics: React.FC = () => {
       {/* Page header */}
       <div className="flex flex-col gap-1">
         <p className="eyebrow">Analytics</p>
-        <h1 className="h-title text-text-primary">
-          Read the <span className="gradient-word">room</span>.
-        </h1>
+        <h1 className="h-title text-text-primary">Read the room.</h1>
         <p className="n-p2 mt-1 text-text-secondary">
           Every member, how their day is actually going — filter down to who could use a hand.{' '}
           <span className="text-text-muted">
@@ -159,7 +157,7 @@ export const Analytics: React.FC = () => {
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search name, email, or current work…"
             aria-label="Search members"
-            className="w-full rounded-xl border border-white/10 bg-white/5 py-2.5 pl-10 pr-9 n-p3 text-text-primary placeholder:text-text-muted transition-all hover:bg-white/[0.08] focus:border-primary-border focus:outline-none"
+            className="w-full rounded-xl border border-white/10 bg-white/5 py-2.5 pl-10 pr-9 text-sm text-text-primary placeholder:text-text-muted transition-all hover:bg-white/[0.08] focus:border-primary-border focus:outline-none"
           />
           {query && (
             <button
@@ -190,7 +188,7 @@ export const Analytics: React.FC = () => {
           onClick={() => setBlockedOnly((b) => !b)}
           aria-pressed={blockedOnly}
           className={clsx(
-            'inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3.5 py-2.5 n-label-medium transition-colors',
+            'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2.5 text-xs font-medium transition-colors',
             blockedOnly
               ? 'border-error-border bg-error-bg text-error'
               : 'border-white/10 bg-white/5 text-text-secondary hover:bg-white/[0.08] hover:text-text-primary',
@@ -204,7 +202,7 @@ export const Analytics: React.FC = () => {
           <button
             type="button"
             onClick={clearFilters}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2.5 n-label-medium text-text-muted transition-colors hover:text-text-primary"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2.5 text-xs font-medium text-text-muted transition-colors hover:text-text-primary"
           >
             <X size={14} />
             Clear
@@ -219,7 +217,7 @@ export const Analytics: React.FC = () => {
           <button
             type="button"
             onClick={clearFilters}
-            className="n-btn n-btn-text n-btn-secondary mt-4"
+            className="mt-4 inline-flex h-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-white/10"
           >
             Clear filters
           </button>
@@ -232,7 +230,7 @@ export const Analytics: React.FC = () => {
         </div>
       )}
 
-      <p className="n-label-regular text-text-muted">
+      <p className="text-xs text-text-muted">
         Process and team health — never individual productivity scores. Sample data while the live
         feed is wired.
       </p>
@@ -270,22 +268,22 @@ const MemberCard: React.FC<{ member: AnalyticsMember }> = ({ member }) => {
           <UserAvatar name={name} size={44} ringColor={meta.color} />
           <div className="min-w-0">
             <h2 className="n-h4 truncate text-text-primary">{name}</h2>
-            <p className="n-label-regular truncate text-text-muted">{email}</p>
+            <p className="truncate text-xs text-text-muted">{email}</p>
             <div className="mt-1 flex items-center gap-1.5">
               <span
-                className="rounded-full border px-2 py-0.5 n-label-medium"
+                className="rounded-full border px-2 py-0.5 text-xs font-medium"
                 style={{ backgroundColor: `${accent}14`, borderColor: `${accent}2b`, color: accent }}
               >
                 {team}
               </span>
-              <span className="n-label-regular text-text-secondary">{role}</span>
+              <span className="text-xs text-text-secondary">{role}</span>
             </div>
           </div>
         </div>
 
         {/* Check-in status */}
         <span
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 n-label-medium"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium"
           style={{
             backgroundColor: `${meta.color}14`,
             borderColor: `${meta.color}2b`,
@@ -302,7 +300,7 @@ const MemberCard: React.FC<{ member: AnalyticsMember }> = ({ member }) => {
       {blocked && blockedReason && (
         <div className="flex items-start gap-2 rounded-xl border border-error-border bg-error-bg px-3 py-2">
           <AlertTriangle size={14} className="mt-0.5 shrink-0 text-error" />
-          <p className="n-label-medium text-error">
+          <p className="text-xs font-medium text-error">
             {blockedReason}
             {blockedForDays != null && (
               <span className="text-text-secondary"> · {blockedForDays}d stuck</span>
@@ -313,8 +311,8 @@ const MemberCard: React.FC<{ member: AnalyticsMember }> = ({ member }) => {
 
       {/* Working on */}
       <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] px-3 py-2">
-        <p className="n-label-regular text-text-muted">Working on</p>
-        <p className="mt-0.5 truncate n-p3 text-text-primary">{currentTask}</p>
+        <p className="text-xs text-text-muted">Working on</p>
+        <p className="mt-0.5 truncate text-sm text-text-primary">{currentTask}</p>
       </div>
 
       {/* Metrics */}
@@ -324,7 +322,7 @@ const MemberCard: React.FC<{ member: AnalyticsMember }> = ({ member }) => {
         <Metric icon={Zap} label="Tokens" value={fmtTokens(tokens)} />
       </div>
 
-      <p className="n-label-regular text-text-muted">
+      <p className="text-xs text-text-muted">
         {lastCheckIn ? `Last check-in ${timeAgo(lastCheckIn)}` : 'No check-ins yet'}
       </p>
     </Link>
@@ -337,11 +335,11 @@ const Metric: React.FC<{ icon: LucideIcon; label: string; value: string }> = ({
   value,
 }) => (
   <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] px-2.5 py-2">
-    <p className="flex items-center gap-1 n-label-regular text-text-muted">
+    <p className="flex items-center gap-1 text-xs text-text-muted">
       <Icon size={11} />
       {label}
     </p>
-    <p className="mt-0.5 n-p3-medium text-text-primary">{value}</p>
+    <p className="mt-0.5 text-sm font-medium text-text-primary">{value}</p>
   </div>
 );
 

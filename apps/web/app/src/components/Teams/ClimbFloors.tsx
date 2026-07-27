@@ -103,10 +103,10 @@ const CHECKIN_TEMPLATES: { type: string; text: string }[] = [
 // Repos this org actually has — kept in sync with the projects list so the
 // drawer's "working on" chip points somewhere real.
 const PROJECTS: { name: string; repository: string }[] = [
-  { name: 'lead_new', repository: 'touchcastllc/team-management-ui' },
-  { name: 'napster-theme', repository: 'touchcastllc/napster-theme' },
-  { name: 'connect', repository: 'touchcastllc/connect' },
-  { name: 'twin-service', repository: 'touchcastllc/twin-service' },
+  { name: 'web-app', repository: 'example/web-app' },
+  { name: 'design-tokens', repository: 'example/design-tokens' },
+  { name: 'connect', repository: 'example/connect' },
+  { name: 'agent-service', repository: 'example/agent-service' },
 ];
 const round2 = (n: number) => Math.round(n * 100) / 100;
 

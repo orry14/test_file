@@ -28,7 +28,7 @@ const initials = (name: string) => {
   return (parts.length >= 2 ? parts[0][0] + parts[1][0] : name.slice(0, 2)).toUpperCase();
 };
 
-/** Lightweight themed modal — dimmed backdrop + glass card, same pattern used elsewhere. */
+/** Lightweight themed modal — dimmed backdrop + token surface card, same pattern used elsewhere. */
 const Modal: React.FC<{ title: string; onClose: () => void; children: React.ReactNode }> = ({
   title,
   onClose,
@@ -40,7 +40,7 @@ const Modal: React.FC<{ title: string; onClose: () => void; children: React.Reac
     role="presentation"
   >
     <div
-      className="glass-dropdown flex w-full max-w-md flex-col rounded-2xl p-6"
+      className="flex w-full max-w-md flex-col rounded-2xl border border-white/10 bg-card-elevated p-6 shadow-[0_24px_60px_rgba(0,0,0,0.55)]"
       onClick={(e) => e.stopPropagation()}
       role="dialog"
       aria-modal="true"
@@ -176,9 +176,7 @@ export const DeviceEnrollment: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
           <p className="eyebrow">Ropeteam · admin</p>
-          <h1 className="h-title text-text-primary">
-            Device <span className="gradient-word">enrollment</span>.
-          </h1>
+          <h1 className="h-title text-text-primary">Device enrollment.</h1>
           <p className="n-p2 mt-1 text-text-secondary">
             Connect a member who only uses the Ropeteam desktop app — mint a one-time token, and
             it's emailed to them automatically. They paste it in once, and never need this site
@@ -188,7 +186,7 @@ export const DeviceEnrollment: React.FC = () => {
         <button
           type="button"
           onClick={load}
-          className="n-btn n-btn-text n-btn-secondary shrink-0"
+          className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60"
           disabled={loading}
         >
           <RefreshCw size={15} className={`mr-2 ${loading ? 'animate-spin' : ''}`} />
@@ -197,7 +195,7 @@ export const DeviceEnrollment: React.FC = () => {
       </div>
 
       {error && (
-        <div className="rounded-xl border border-error-border bg-error-bg px-4 py-3 n-p3 text-error">
+        <div className="rounded-xl border border-error-border bg-error-bg px-4 py-3 text-sm text-error">
           {error}
         </div>
       )}
@@ -206,16 +204,16 @@ export const DeviceEnrollment: React.FC = () => {
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="border-b border-white/10 bg-white/[0.04]">
-              <th className="px-4 py-2.5 n-label-semibold uppercase tracking-wide text-text-muted">
+              <th className="px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-text-muted">
                 Member
               </th>
-              <th className="px-4 py-2.5 n-label-semibold uppercase tracking-wide text-text-muted">
+              <th className="px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-text-muted">
                 Status
               </th>
-              <th className="px-4 py-2.5 n-label-semibold uppercase tracking-wide text-text-muted">
+              <th className="px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-text-muted">
                 Devices
               </th>
-              <th className="px-4 py-2.5 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+              <th className="px-4 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-text-muted">
                 Action
               </th>
             </tr>
@@ -232,26 +230,23 @@ export const DeviceEnrollment: React.FC = () => {
                 >
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2.5">
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 n-label-medium text-text-primary">
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-xs font-medium text-text-primary">
                         {initials(label)}
                       </span>
                       <div className="flex min-w-0 flex-col">
-                        <span className="truncate n-p3-medium text-text-primary">{label}</span>
-                        <span className="truncate n-label-regular text-text-muted">{u.email}</span>
+                        <span className="truncate text-sm font-medium text-text-primary">{label}</span>
+                        <span className="truncate text-xs text-text-muted">{u.email}</span>
                       </div>
                     </div>
                   </td>
                   <td className="px-4 py-3">
                     {active.length > 0 ? (
-                      <span
-                        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 n-label-medium"
-                        style={{ background: 'rgba(67,197,158,0.12)', color: '#43c59e' }}
-                      >
-                        <span className="h-1.5 w-1.5 rounded-full" style={{ background: '#43c59e' }} />
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-success-border bg-success-bg px-2.5 py-1 text-xs font-medium text-success">
+                        <span className="h-1.5 w-1.5 rounded-full bg-success" />
                         Connected
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-2.5 py-1 n-label-medium text-text-muted">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-2.5 py-1 text-xs font-medium text-text-muted">
                         <span className="h-1.5 w-1.5 rounded-full bg-white/20" />
                         Not connected
                       </span>
@@ -259,7 +254,7 @@ export const DeviceEnrollment: React.FC = () => {
                   </td>
                   <td className="px-4 py-3">
                     {userDevices.length === 0 ? (
-                      <span className="n-label-regular text-text-dim">—</span>
+                      <span className="text-xs text-text-dim">—</span>
                     ) : (
                       <div className="flex flex-col gap-1.5">
                         {(expandedUsers.has(u.id)
@@ -268,16 +263,16 @@ export const DeviceEnrollment: React.FC = () => {
                         ).map((d) => (
                           <div key={d.id} className="flex items-center gap-2">
                             <Laptop size={13} className="shrink-0 text-text-muted" />
-                            <span className="truncate n-label-regular text-text-secondary">
+                            <span className="truncate text-xs text-text-secondary">
                               {d.displayName ?? d.deviceInfo?.hostname ?? `device ${d.deviceId.slice(0, 8)}`}
                             </span>
                             {d.status === 'revoked' ? (
-                              <span className="n-label-regular text-text-dim">revoked</span>
+                              <span className="text-xs text-text-dim">revoked</span>
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => setRevokeTarget({ user: u, device: d })}
-                                className="n-label-medium text-error transition-colors hover:underline"
+                                className="text-xs font-medium text-error transition-colors hover:underline"
                               >
                                 Revoke
                               </button>
@@ -288,7 +283,7 @@ export const DeviceEnrollment: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => toggleExpanded(u.id)}
-                            className="self-start n-label-medium text-text-muted transition-colors hover:text-text-primary"
+                            className="self-start text-xs font-medium text-text-muted transition-colors hover:text-text-primary"
                           >
                             {expandedUsers.has(u.id)
                               ? 'Show less'
@@ -303,8 +298,7 @@ export const DeviceEnrollment: React.FC = () => {
                       type="button"
                       onClick={() => mint(u)}
                       disabled={mintingId === u.id}
-                      className="n-btn n-btn-secondary n-btn-sm px-2 n-label-medium"
-                      style={{ height: 26, lineHeight: '26px' }}
+                      className="inline-flex h-7 items-center rounded-lg border border-white/10 bg-white/5 px-2 text-xs font-medium text-text-primary transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {mintingId === u.id ? (
                         <Loader2 size={12} className="mr-1 animate-spin" />
@@ -319,7 +313,7 @@ export const DeviceEnrollment: React.FC = () => {
             })}
             {!loading && users.length === 0 && (
               <tr>
-                <td colSpan={4} className="px-4 py-8 text-center n-p3 text-text-muted">
+                <td colSpan={4} className="px-4 py-8 text-center text-sm text-text-muted">
                   No members to enroll.
                 </td>
               </tr>
@@ -335,32 +329,32 @@ export const DeviceEnrollment: React.FC = () => {
             {tokenResult.emailedTo ? (
               <div className="flex items-start gap-2.5 rounded-xl border border-success-border bg-success-bg px-3 py-2.5">
                 <Mail size={15} className="mt-0.5 shrink-0 text-success" />
-                <p className="n-p3 text-text-secondary">
+                <p className="text-sm text-text-secondary">
                   Emailed to{' '}
-                  <span className="n-p3-medium text-text-primary">{tokenResult.emailedTo}</span> —
+                  <span className="font-medium text-text-primary">{tokenResult.emailedTo}</span> —
                   it's also below to copy as a backup (Slack, in person, whatever's faster).
                 </p>
               </div>
             ) : (
               <div className="flex items-start gap-2.5 rounded-xl border border-error-border bg-error-bg px-3 py-2.5">
                 <AlertTriangle size={15} className="mt-0.5 shrink-0 text-error" />
-                <p className="n-p3 text-text-secondary">
+                <p className="text-sm text-text-secondary">
                   Couldn't email this automatically
                   {tokenResult.emailError ? ` (${tokenResult.emailError})` : ''} — copy it below and
                   send it to{' '}
-                  <span className="n-p3-medium text-text-primary">
+                  <span className="font-medium text-text-primary">
                     {tokenResult.user.name ?? tokenResult.user.email}
                   </span>{' '}
                   yourself.
                 </p>
               </div>
             )}
-            <p className="n-p3 text-text-secondary">
+            <p className="text-sm text-text-secondary">
               One-time use for their Ropeteam desktop app's enrollment screen — expires{' '}
               {new Date(tokenResult.expiresAt).toLocaleString()}.
             </p>
             <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
-              <code className="flex-1 truncate n-p3 text-text-primary">{tokenResult.token}</code>
+              <code className="flex-1 truncate text-sm text-text-primary">{tokenResult.token}</code>
               <button
                 type="button"
                 onClick={copyToken}
@@ -374,7 +368,7 @@ export const DeviceEnrollment: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setTokenResult(null)}
-                className="n-btn n-btn-secondary n-btn-text"
+                className="inline-flex h-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-white/10"
               >
                 Done
               </button>
@@ -391,13 +385,13 @@ export const DeviceEnrollment: React.FC = () => {
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-error-border bg-error-bg text-error">
                 <AlertTriangle size={18} />
               </span>
-              <p className="n-p3 text-text-secondary">
+              <p className="text-sm text-text-secondary">
                 Revoke{' '}
-                <span className="n-p3-medium text-text-primary">
+                <span className="font-medium text-text-primary">
                   {revokeTarget.device.displayName ?? 'this device'}
                 </span>{' '}
                 for{' '}
-                <span className="n-p3-medium text-text-primary">
+                <span className="font-medium text-text-primary">
                   {revokeTarget.user.name ?? revokeTarget.user.email}
                 </span>
                 ? It'll stop syncing immediately — e.g. a lost or replaced laptop. They'll need a
@@ -408,7 +402,7 @@ export const DeviceEnrollment: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setRevokeTarget(null)}
-                className="n-btn n-btn-secondary n-btn-text"
+                className="inline-flex h-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60"
                 disabled={revoking}
               >
                 Cancel
@@ -417,7 +411,7 @@ export const DeviceEnrollment: React.FC = () => {
                 type="button"
                 onClick={confirmRevoke}
                 disabled={revoking}
-                className="n-btn n-btn-danger n-btn-text"
+                className="inline-flex h-10 items-center justify-center rounded-xl bg-error px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {revoking && <Loader2 size={15} className="mr-2 animate-spin" />}
                 {revoking ? 'Revoking…' : 'Revoke device'}

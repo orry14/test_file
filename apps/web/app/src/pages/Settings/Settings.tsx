@@ -90,7 +90,7 @@ const INITIAL_INTEGRATIONS: Integration[] = [
     name: 'Gmail',
     description: 'Surface follow-ups and action items from your inbox — no manual triage.',
     icon: Mail,
-    accent: cssVar('--color-accent-amber', '#f59e0b'), // same color Email/Gmail activity uses everywhere else
+    accent: '#E0A83E', // same color Email/Gmail activity uses everywhere else
     status: 'disconnected',
     extractSource: 'Gmail',
   },
@@ -99,7 +99,7 @@ const INITIAL_INTEGRATIONS: Integration[] = [
     name: 'Jira',
     description: 'Pull your issues and sprint work into your day, without status updates.',
     icon: SquareKanban,
-    accent: cssVar('--color-accent-indigo', '#6366f1'), // same color Jira activity uses everywhere else
+    accent: cssVar('--accent', '#4E6BFF'), // same color Jira activity uses everywhere else
     status: 'disconnected',
     extractSource: 'Jira',
   },
@@ -108,7 +108,7 @@ const INITIAL_INTEGRATIONS: Integration[] = [
     name: 'Bitbucket',
     description: 'Track your pull requests and commits as part of your current work.',
     icon: GitBranch,
-    accent: cssVar('--color-tag-blue', '#5da2ff'), // same color Bitbucket activity uses everywhere else
+    accent: '#A87BE8', // same color Bitbucket activity uses everywhere else
     status: 'disconnected',
     extractSource: 'Bitbucket',
   },
@@ -119,7 +119,7 @@ export const Settings: React.FC = () => {
   const toast = useToast();
   const user = useAppSelector(selectCurrentUser);
   const isDemo = useAppSelector(selectIsDemo);
-  const email = user?.email ?? 'you@napster.com';
+  const email = user?.email ?? 'you@example.com';
   const [integrations, setIntegrations] = useState<Integration[]>(INITIAL_INTEGRATIONS);
 
   const patch = (id: string, next: Partial<Integration>) =>
@@ -212,9 +212,7 @@ export const Settings: React.FC = () => {
       {/* Page header */}
       <div className="flex flex-col gap-1">
         <p className="eyebrow">Settings</p>
-        <h1 className="h-title text-text-primary">
-          Connect your <span className="gradient-word">tools</span>.
-        </h1>
+        <h1 className="h-title text-text-primary">Connect your tools.</h1>
         <p className="n-p2 mt-1 text-text-secondary">
           Link a source and your day fills itself in — pulled from your work, never a form.{' '}
           <span className="text-text-muted">
@@ -241,7 +239,7 @@ export const Settings: React.FC = () => {
       </div>
 
       {/* Framing note — consistent with the rest of the product */}
-      <p className="n-label-regular text-text-muted">
+      <p className="text-xs text-text-muted">
         Scaffolding for your work — connected sources feed process and team health, never
         individual productivity scores.
       </p>
@@ -282,17 +280,17 @@ const IntegrationCard: React.FC<IntegrationCardProps> = ({
 
         {/* Status badge */}
         {isConnected ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-success-border bg-success-bg px-2.5 py-1 n-label-medium text-success">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-success-border bg-success-bg px-2.5 py-1 text-xs font-medium text-success">
             <Check size={12} strokeWidth={2.5} />
             Connected
           </span>
         ) : isConnecting ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-border bg-primary-bg px-2.5 py-1 n-label-medium text-primary-light">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary-border bg-primary-bg px-2.5 py-1 text-xs font-medium text-primary-light">
             <Loader2 size={12} className="animate-spin" />
             Connecting…
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 n-label-medium text-text-muted">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-medium text-text-muted">
             <span className="h-1.5 w-1.5 rounded-full bg-text-muted" aria-hidden />
             Not connected
           </span>
@@ -301,17 +299,17 @@ const IntegrationCard: React.FC<IntegrationCardProps> = ({
 
       <div className="flex flex-col gap-1">
         <h2 className="n-h4 text-text-primary">{name}</h2>
-        <p className="n-p3 text-text-secondary">{description}</p>
+        <p className="text-sm text-text-secondary">{description}</p>
       </div>
 
       {/* Connected detail — who + last sync */}
       {isConnected && (
         <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] px-3 py-2">
-          <p className="n-label-medium text-text-secondary">
+          <p className="text-xs font-medium text-text-secondary">
             Connected as <span className="text-text-primary">{email}</span>
           </p>
           {lastSyncedAt && (
-            <p className="mt-0.5 n-label-regular text-text-muted">Last synced {timeAgo(lastSyncedAt)}</p>
+            <p className="mt-0.5 text-xs text-text-muted">Last synced {timeAgo(lastSyncedAt)}</p>
           )}
         </div>
       )}
@@ -323,7 +321,7 @@ const IntegrationCard: React.FC<IntegrationCardProps> = ({
             type="button"
             onClick={onExtract}
             disabled={isExtracting}
-            className="n-btn n-btn-text n-btn-primary flex-1 whitespace-nowrap disabled:opacity-70"
+            className="inline-flex h-11 flex-1 items-center justify-center whitespace-nowrap rounded-xl bg-primary px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70"
           >
             {isExtracting ? (
               <>
@@ -341,7 +339,7 @@ const IntegrationCard: React.FC<IntegrationCardProps> = ({
             type="button"
             onClick={onDisconnect}
             disabled={isExtracting}
-            className="n-btn n-btn-text n-btn-secondary whitespace-nowrap disabled:opacity-70"
+            className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-70"
           >
             <RefreshCw size={15} className="mr-2" />
             Disconnect
@@ -352,7 +350,7 @@ const IntegrationCard: React.FC<IntegrationCardProps> = ({
           type="button"
           onClick={onConnect}
           disabled={isConnecting}
-          className="n-btn n-btn-text n-btn-primary mt-auto w-full disabled:opacity-70"
+          className="mt-auto inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70"
         >
           {isConnecting ? (
             <>

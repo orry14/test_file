@@ -32,7 +32,7 @@ import {
  * scoped by "view as": an engineer sees only their own node, a lead their
  * cluster subtree, a director their division subtree, the manager the full tree.
  *
- * Sample org for now (Napster-shaped, ~20 people) while the live reporting graph
+ * Sample org for now (~20 people) while the live reporting graph
  * is wired — the shape and interactions are real.
  */
 
@@ -79,8 +79,7 @@ const ROLE_COLOR: Record<Role, string> = {
 };
 /* Readable colour for the vertical rail labels (the border ramp is too faint to
  * read as text), still pink for the manager row. */
-// Real napster-theme-6 tokens only (no chart-*/coral/role-*, which aren't
-// part of the canonical palette — see Foundation_Napster/napster-theme 6).
+// Canonical theme tokens only (no chart-*/coral/role-* one-offs).
 const ROLE_LABEL_COLOR: Record<Role, string> = {
   manager: cssVar('--color-primary', '#4E6BFF'),
   director: cssVar('--color-text-primary', '#ffffff'),

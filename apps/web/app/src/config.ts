@@ -3,25 +3,18 @@
  * inlines at BUILD time. Vercel supplies it per environment (Production /
  * Preview / Development), so a change to it only takes effect on a new build.
  *
- * This file used to derive the API host from `window.location.hostname` so one
- * bundle could serve every environment. That trick did not survive the spin-out
- * from Napster: the mapping hard-coded *.napster.ai / *.napsteraistage.com, and
- * its `default` branch sent EVERY other host — app.ropeteam.ai included — to
- * `team-management-api.napsterai.dev`. A Ropeteam deploy would have quietly
- * talked to another company's dev backend, with nothing on screen to say so.
- * Guessing the backend from the URL bar is the whole class of bug; an explicit
- * build input removes it.
+ * Guessing the backend from the URL bar is a whole class of bug — a deploy on
+ * an unrecognised host would quietly talk to the wrong API with nothing on
+ * screen to say so. An explicit build input removes it.
  *
- * The one host mapping that stays is localhost, because there the *absence* of
- * an origin is the feature: '' makes calls same-origin so Vite's `/api` proxy
- * (dev server and preview server both — see vite.config.ts) forwards them to a
+ * The one host mapping is localhost, because there the *absence* of an origin
+ * is the feature: '' makes calls same-origin so Vite's `/api` proxy (dev
+ * server and preview server both — see vite.config.ts) forwards them to a
  * locally-running API. An explicit `VITE_API_BASE_URL` still wins there, which
  * is how you point a local UI at a deployed API.
  *
- * `window.__TCENV__` is gone. It existed to force the host→environment mapping
- * off its default on preview/one-off hosts; with the mapping deleted it no
- * longer selects anything. The build-time `VITE_TCENV` replaces it — the label
- * belongs to the build now, not to whoever can set a global on the page.
+ * The environment label is the build-time `VITE_TCENV` — it belongs to the
+ * build, not to anything readable off the page at runtime.
  */
 
 export type Environment = 'dev' | 'stage' | 'production';

@@ -51,14 +51,14 @@ const cssVar = (name: string, fallback: string): string =>
 
 const STATUS_META: Record<TaskStatus, { label: string; color: string }> = {
   not_started: { label: 'Not started', color: cssVar('--color-text-secondary', '#a0a0a0') },
-  in_progress: { label: 'In progress', color: cssVar('--color-info', '#3b82f6') },
-  blocked: { label: 'Blocked', color: cssVar('--color-error', '#ef4444') },
+  in_progress: { label: 'In progress', color: cssVar('--accent', '#4E6BFF') },
+  blocked: { label: 'Blocked', color: cssVar('--belay', '#FF6B6B') },
   submitted: { label: 'Submitted', color: cssVar('--color-accent-amber', '#f59e0b') },
-  done: { label: 'Done', color: cssVar('--color-success', '#10b981') },
+  done: { label: 'Done', color: cssVar('--success', '#7FD1AE') },
 };
 
 const PRIORITY_COLOR: Record<TaskPriority, string> = {
-  P1: cssVar('--color-error', '#ef4444'),
+  P1: cssVar('--belay', '#FF6B6B'),
   P2: cssVar('--color-accent-amber', '#f59e0b'),
   P3: cssVar('--color-info', '#3b82f6'),
   P4: cssVar('--color-text-secondary', '#a0a0a0'),
@@ -147,15 +147,13 @@ export const Tasks: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =>
           action stays — it's the only way to create a task. */}
       <div className="flex items-end justify-between gap-4">
         {embedded ? (
-          <p className="n-p3 text-text-secondary">
+          <p className="text-sm text-text-secondary">
             Assignees submit; assigners confirm done.
           </p>
         ) : (
           <div className="flex flex-col gap-1">
             <p className="eyebrow">Tasks</p>
-            <h1 className="h-title text-text-primary">
-              Work, <span className="gradient-word">tracked</span>.
-            </h1>
+            <h1 className="h-title text-text-primary">Work, tracked.</h1>
             <p className="n-p2 mt-1 text-text-secondary">
               From Gmail, Jira, check-ins, and chats — {openCount} open. Assignees submit;
               assigners confirm done.
@@ -165,7 +163,7 @@ export const Tasks: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =>
         <button
           type="button"
           onClick={() => setShowCreate(true)}
-          className="n-btn n-btn-primary n-btn-text shrink-0"
+          className="inline-flex h-11 shrink-0 items-center justify-center rounded-xl bg-primary px-5 text-sm font-semibold text-white transition-[filter] hover:brightness-110"
         >
           <Plus size={16} className="mr-2" />
           New task
@@ -175,7 +173,7 @@ export const Tasks: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =>
       {/* Error banner */}
       {error && (
         <div className="flex items-center justify-between rounded-xl border border-error-border bg-error-bg px-4 py-3">
-          <span className="flex items-center gap-2 n-p3 text-error">
+          <span className="flex items-center gap-2 text-sm text-error">
             <AlertTriangle size={15} />
             {error}
           </span>
@@ -202,7 +200,7 @@ export const Tasks: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =>
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search tasks…"
             aria-label="Search tasks"
-            className="w-full rounded-xl border border-white/10 bg-white/5 py-2.5 pl-9 pr-3 n-p3 text-text-primary placeholder-text-dim transition-all focus:border-primary-border focus:outline-none"
+            className="w-full rounded-xl border border-white/10 bg-white/5 py-2.5 pl-9 pr-3 text-sm text-text-primary placeholder-text-dim transition-all focus:border-primary-border focus:outline-none"
           />
         </div>
         <FilterSelect
@@ -241,7 +239,7 @@ export const Tasks: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =>
       {/* List */}
       {status === 'loading' && tasks.length === 0 ? (
         <div className="grid place-items-center rounded-2xl border border-dashed border-white/10 bg-white/[0.02] py-16">
-          <p className="n-p3 text-text-secondary">Loading tasks…</p>
+          <p className="text-sm text-text-secondary">Loading tasks…</p>
         </div>
       ) : visible.length > 0 ? (
         <ul className="flex flex-col gap-2">
@@ -264,7 +262,7 @@ export const Tasks: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =>
             <p className="n-p2 text-text-primary">
               {tasks.length === 0 ? 'No tasks yet.' : 'Nothing matches these filters.'}
             </p>
-            <p className="n-p3 mt-1 text-text-secondary">
+            <p className="mt-1 text-sm text-text-secondary">
               {tasks.length === 0
                 ? 'Create one — or they’ll arrive from Gmail, Jira, and check-ins as sources connect.'
                 : 'Loosen the filters above.'}
@@ -295,7 +293,7 @@ export const Tasks: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =>
           title="Delete task"
           message={
             <>
-              Delete <span className="n-p3-medium text-text-primary">{pendingDelete.title}</span>?
+              Delete <span className="text-sm font-medium text-text-primary">{pendingDelete.title}</span>?
               This can’t be undone.
             </>
           }
@@ -345,8 +343,8 @@ const TaskRow: React.FC<{
       {/* Status dot + title block */}
       <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: meta.color }} />
       <div className="min-w-0 flex-1">
-        <p className="truncate n-p3-medium text-text-primary">{task.title}</p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 n-label-regular text-text-muted">
+        <p className="truncate text-sm font-medium text-text-primary">{task.title}</p>
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
           <span>{SOURCE_LABEL[task.source]}</span>
           <span>·</span>
           <span>{owner ? owner.name : 'Unknown'}</span>
@@ -411,7 +409,7 @@ const InlineSelect: React.FC<{
     onChange={onChange}
     options={options}
     ariaLabel={label}
-    triggerClassName="rounded-full border py-1.5 pl-3 pr-7 n-label-medium"
+    triggerClassName="rounded-full border py-1.5 pl-3 pr-7 text-xs font-medium"
     triggerStyle={{ backgroundColor: `${color}1f`, borderColor: `${color}33`, color }}
     accentStyle={{ color }}
   />
@@ -468,7 +466,7 @@ const CreateTaskModal: React.FC<{
   };
 
   const field =
-    'w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 n-p3 text-text-primary placeholder-text-dim transition-all focus:border-primary-border focus:bg-white/[0.08] focus:outline-none';
+    'w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-text-primary placeholder-text-dim transition-all focus:border-primary-border focus:bg-white/[0.08] focus:outline-none';
 
   return (
     <div
@@ -477,7 +475,7 @@ const CreateTaskModal: React.FC<{
       role="presentation"
     >
       <div
-        className="glass-dropdown flex max-h-[88vh] w-full max-w-md flex-col overflow-y-auto rounded-2xl p-6"
+        className="flex max-h-[88vh] w-full max-w-md flex-col overflow-y-auto rounded-2xl border border-white/10 bg-card-elevated p-6 shadow-[0_24px_60px_rgba(0,0,0,0.55)]"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -497,7 +495,7 @@ const CreateTaskModal: React.FC<{
 
         <form onSubmit={submit} className="flex flex-col gap-4">
           <div>
-            <label htmlFor="task-title" className="n-label mb-2 block text-text-dim">
+            <label htmlFor="task-title" className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
               Title
             </label>
             <input
@@ -510,7 +508,7 @@ const CreateTaskModal: React.FC<{
             />
           </div>
           <div>
-            <label htmlFor="task-notes" className="n-label mb-2 block text-text-dim">
+            <label htmlFor="task-notes" className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
               Notes <span className="text-text-muted">(optional)</span>
             </label>
             <textarea
@@ -525,7 +523,7 @@ const CreateTaskModal: React.FC<{
 
           {isStaff && (
             <div>
-              <label className="n-label mb-2 block text-text-dim">
+              <label className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
                 Assignee
               </label>
               <Select
@@ -542,7 +540,7 @@ const CreateTaskModal: React.FC<{
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="n-label mb-2 block text-text-dim">
+              <label className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
                 Team <span className="text-text-muted">(optional)</span>
               </label>
               <Select
@@ -554,7 +552,7 @@ const CreateTaskModal: React.FC<{
               />
             </div>
             <div>
-              <label className="n-label mb-2 block text-text-dim">
+              <label className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
                 Priority
               </label>
               <Select
@@ -568,7 +566,7 @@ const CreateTaskModal: React.FC<{
           </div>
 
           <div>
-            <label htmlFor="task-deadline" className="n-label mb-2 block text-text-dim">
+            <label htmlFor="task-deadline" className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
               Deadline <span className="text-text-muted">(optional)</span>
             </label>
             <input
@@ -581,10 +579,18 @@ const CreateTaskModal: React.FC<{
           </div>
 
           <div className="mt-1 flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="n-btn n-btn-secondary n-btn-text">
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex h-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-white/10"
+            >
               Cancel
             </button>
-            <button type="submit" disabled={!title.trim() || busy} className="n-btn n-btn-primary n-btn-text">
+            <button
+              type="submit"
+              disabled={!title.trim() || busy}
+              className="inline-flex h-10 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+            >
               Create task
             </button>
           </div>

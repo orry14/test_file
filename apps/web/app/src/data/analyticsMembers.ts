@@ -68,9 +68,9 @@ const rand = (i: number) => {
   return x - Math.floor(x);
 };
 
-/** "Maya P." → maya.p@napster.com */
+/** "Maya P." → maya.p@example.com */
 const emailOf = (name: string) =>
-  `${name.toLowerCase().replace(/\./g, '').trim().split(/\s+/).join('.')}@napster.com`;
+  `${name.toLowerCase().replace(/\./g, '').trim().split(/\s+/).join('.')}@example.com`;
 
 /** The blocked six carry a `reason` on the shared roster but no current task —
  *  this is what each is stuck *on*, plus how long. Days are pinned rather than

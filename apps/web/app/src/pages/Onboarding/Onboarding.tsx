@@ -120,28 +120,41 @@ export const Onboarding: React.FC = () => {
 
   return (
     <div className="app-bg grid min-h-screen place-items-center px-4 py-10">
-      <div className="w-full max-w-xl">
-        {/* Sign out — no TopBar on this page to host the usual button, but
-            someone stuck here (e.g. signed in as the wrong account) still
-            needs a way out without closing the tab. */}
-        <div className="mb-2 flex justify-end">
+      <div className="flex w-full max-w-xl flex-col gap-6">
+        {/* Brand + sign out — no TopBar on this page, but someone stuck here
+            (e.g. signed in as the wrong account) still needs a way out. */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <img
+              src="/appicon.png"
+              alt="Ropeteam"
+              width={34}
+              height={34}
+              className="block rounded-[9px]"
+            />
+            <span className="text-[19px] font-semibold tracking-[-0.02em] text-text-primary">
+              ropeteam
+            </span>
+          </div>
           <button
             type="button"
             onClick={() => setConfirmSignOut(true)}
-            className="flex items-center gap-1.5 n-p3 text-text-muted transition-colors hover:text-text-primary"
+            className="flex items-center gap-1.5 text-sm text-text-muted transition-colors hover:text-text-primary"
           >
             <LogOut size={14} />
             Sign out
           </button>
         </div>
 
+        {/* Card — same surface as the auth screens */}
+        <div className="rounded-[15px] border border-white/10 bg-white/[0.03] p-8 shadow-[0_24px_60px_rgba(0,0,0,0.45)]">
         {/* Header */}
-        <div className="mb-8 text-center">
-          <p className="eyebrow">Welcome to Lead</p>
-          <h1 className="h-title mt-1 text-text-primary">
-            Hey <span className="gradient-word">{firstName}</span>
+        <div className="mb-6">
+          <p className="eyebrow">Welcome to Ropeteam</p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-text-primary">
+            Hey {firstName}.
           </h1>
-          <p className="n-p2 mt-2 text-text-secondary">
+          <p className="mt-2 text-sm leading-normal text-text-secondary">
             One quick thing and your twin can start working for you.
           </p>
         </div>
@@ -158,7 +171,7 @@ export const Onboarding: React.FC = () => {
                   type="button"
                   onClick={() => openTool('/teams')}
                   disabled={completing || teamsLoading}
-                  className="n-btn n-btn-secondary n-btn-sm shrink-0"
+                  className="inline-flex h-9 shrink-0 items-center justify-center rounded-[10px] border border-white/10 bg-white/5 px-3.5 text-[13px] font-semibold text-text-primary transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   Open Teams
                   <ArrowRight size={14} className="ml-1.5" />
@@ -182,24 +195,24 @@ export const Onboarding: React.FC = () => {
                 <div className="min-w-0 flex-1">
                   <h2 className="n-p2 font-medium text-text-primary">Your team</h2>
                   {teamsLoading ? (
-                    <p className="mt-1 flex items-center gap-2 n-p3 text-text-secondary">
+                    <p className="mt-1 flex items-center gap-2 text-sm text-text-secondary">
                       <Loader2 size={14} className="animate-spin" />
                       Checking your team assignment…
                     </p>
                   ) : teamsFailed ? (
-                    <p className="mt-1 flex flex-wrap items-center gap-2 n-p3 text-error">
+                    <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-error">
                       Couldn’t check your team assignment{teamsError ? ` — ${teamsError}` : ''}.
                       <button
                         type="button"
                         onClick={() => dispatch(fetchTeams())}
-                        className="n-p3-medium text-primary-light hover:underline"
+                        className="text-sm font-medium text-primary-light hover:underline"
                       >
                         Retry
                       </button>
                     </p>
                   ) : myTeams.length > 0 ? (
                     <>
-                      <p className="mt-1 n-p3 text-text-secondary">
+                      <p className="mt-1 text-sm text-text-secondary">
                         You've been added to {myTeams.length === 1 ? 'this team' : 'these teams'} — switch scope anytime from the top bar.
                       </p>
                       <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -208,7 +221,7 @@ export const Onboarding: React.FC = () => {
                           return (
                             <span
                               key={t.id}
-                              className="rounded-full border border-primary-border bg-primary-bg px-2.5 py-1 n-label-medium text-primary-light"
+                              className="rounded-full border border-primary-border bg-primary-bg px-2.5 py-1 text-xs font-medium text-primary-light"
                             >
                               {t.name}
                               {isManager && ' · manager'}
@@ -218,7 +231,7 @@ export const Onboarding: React.FC = () => {
                       </div>
                     </>
                   ) : (
-                    <p className="mt-1 n-p3 text-text-secondary">
+                    <p className="mt-1 text-sm text-text-secondary">
                       No team assigned yet — please contact your manager to add you to a team.
                       You'll see it here the next time you sign in.
                     </p>
@@ -229,7 +242,7 @@ export const Onboarding: React.FC = () => {
           )}
 
           {error && (
-            <p className="rounded-xl border border-error-border bg-error-bg px-4 py-3 n-p3 text-error">
+            <p className="rounded-xl border border-error-border bg-error-bg px-4 py-3 text-sm text-error">
               {error}
             </p>
           )}
@@ -244,7 +257,7 @@ export const Onboarding: React.FC = () => {
                 type="button"
                 onClick={finish}
                 disabled={completing || teamsLoading}
-                className="n-btn n-btn-primary n-btn-text w-full justify-center"
+                className="flex w-full items-center justify-center rounded-xl bg-primary py-[13px] text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {completing ? (
                   <Loader2 size={16} className="mr-2 animate-spin" />
@@ -257,7 +270,7 @@ export const Onboarding: React.FC = () => {
                 type="button"
                 onClick={finish}
                 disabled={completing || teamsLoading}
-                className="n-p3 text-text-muted transition-colors hover:text-text-primary"
+                className="text-sm text-text-muted transition-colors hover:text-text-primary"
               >
                 Skip for now
               </button>
@@ -267,11 +280,12 @@ export const Onboarding: React.FC = () => {
               type="button"
               onClick={skipForNow}
               disabled={teamsLoading}
-              className="n-btn n-btn-secondary n-btn-text mt-2 w-full justify-center"
+              className="mt-2 flex w-full items-center justify-center rounded-xl border border-white/10 bg-white/5 py-[13px] text-sm font-semibold text-text-primary transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60"
             >
               Skip for now
             </button>
           )}
+        </div>
         </div>
       </div>
 
@@ -307,7 +321,7 @@ const StepCard: React.FC<StepCardProps> = ({ icon: Icon, title, body, action }) 
         </span>
         <div className="min-w-0">
           <h2 className="n-p2 font-medium text-text-primary">{title}</h2>
-          <p className="mt-1 n-p3 text-text-secondary">{body}</p>
+          <p className="mt-1 text-sm text-text-secondary">{body}</p>
         </div>
       </div>
       {action}

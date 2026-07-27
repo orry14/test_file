@@ -84,9 +84,7 @@ export const Inbox: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =>
       {!embedded && (
         <div className="flex flex-col gap-1">
           <p className="eyebrow">Inbox</p>
-          <h1 className="h-title text-text-primary">
-            Everything <span className="gradient-word">extracted</span> from your work.
-          </h1>
+          <h1 className="h-title text-text-primary">Everything extracted from your work.</h1>
           <p className="n-p2 mt-1 text-text-secondary">
             Tasks, commits, and tickets — pulled from your connected sources, nothing typed in by
             hand.
@@ -97,8 +95,8 @@ export const Inbox: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =>
       <ActionItemList items={tasks} onToggle={toggleTask} title="Tasks" icon={ListChecks} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <FeedSection title="Bitbucket commits" icon={GitCommit} accent={cssVar('--color-tag-blue', '#5da2ff')} rows={commits} emptyLabel="No commit activity yet" />
-        <FeedSection title="Jira tickets" icon={Ticket} accent={cssVar('--color-accent-indigo', '#6366f1')} rows={tickets} emptyLabel="No ticket activity yet" />
+        <FeedSection title="Bitbucket commits" icon={GitCommit} accent="#A87BE8" rows={commits} emptyLabel="No commit activity yet" />
+        <FeedSection title="Jira tickets" icon={Ticket} accent={cssVar('--accent', '#4E6BFF')} rows={tickets} emptyLabel="No ticket activity yet" />
       </div>
     </div>
   );
@@ -120,7 +118,7 @@ const FeedSection: React.FC<FeedSectionProps> = ({ title, icon: Icon, accent, ro
     </div>
 
     {rows.length === 0 ? (
-      <p className="n-p3 text-text-muted">{emptyLabel}</p>
+      <p className="text-sm text-text-muted">{emptyLabel}</p>
     ) : (
       <ul className="space-y-2">
         {rows.map((row) => (
@@ -129,11 +127,11 @@ const FeedSection: React.FC<FeedSectionProps> = ({ title, icon: Icon, accent, ro
             className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-white/[0.03] p-3"
           >
             <div className="min-w-0">
-              <p className="n-p3 truncate text-text-primary">{row.detail}</p>
-              <p className="n-label-regular text-text-muted">{dayLabel(row.date)}</p>
+              <p className="truncate text-sm text-text-primary">{row.detail}</p>
+              <p className="text-xs text-text-muted">{dayLabel(row.date)}</p>
             </div>
             <span
-              className="shrink-0 rounded-full px-2.5 py-1 n-label-medium"
+              className="shrink-0 rounded-full px-2.5 py-1 text-xs font-medium"
               style={{ backgroundColor: `${accent}1a`, color: accent }}
             >
               {row.count} {row.unit}

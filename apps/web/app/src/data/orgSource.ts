@@ -122,7 +122,7 @@ const initialsOf = (name: string): string =>
     .map((w) => w[0]?.toUpperCase() ?? '')
     .join('') || '?';
 
-/** "renisha.gillus-int@napster.com" → "Renisha Gillus". `-int` is an employment
+/** "jordan.lee-int@example.com" → "Jordan Lee". `-int` is an employment
  *  tag (intern), not part of anyone's name — same rule the API seeder uses. */
 const nameFromEmail = (email: string): string =>
   (email.split('@')[0] ?? email)

@@ -65,9 +65,7 @@ export const Work: React.FC = () => {
       {/* Page header — the one title for both tabs */}
       <div className="flex flex-col gap-1">
         <p className="eyebrow">Work</p>
-        <h1 className="h-title text-text-primary">
-          Everything on your <span className="gradient-word">plate</span>.
-        </h1>
+        <h1 className="h-title text-text-primary">Everything on your plate.</h1>
         <p className="n-p2 mt-1 text-text-secondary">
           <span className="text-text-primary">Inbox</span> is what your connected sources pulled
           in. <span className="text-text-primary">Tasks</span> is what you've committed to and are
@@ -79,7 +77,7 @@ export const Work: React.FC = () => {
       <div
         role="tablist"
         aria-label="Work"
-        className="flex w-fit items-center gap-1 rounded-2xl border border-white/10 bg-white/5 p-1"
+        className="flex w-fit items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] p-1"
       >
         {TABS.map(({ key, label, icon: Icon }) => {
           const count = countFor(key);
@@ -90,9 +88,9 @@ export const Work: React.FC = () => {
               role="tab"
               aria-selected={active === key}
               className={clsx(
-                'inline-flex items-center gap-2 rounded-xl px-4 py-2 n-p3-medium transition-colors',
+                'inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors',
                 active === key
-                  ? 'bg-primary-bg text-primary-light'
+                  ? 'bg-primary-bg text-primary'
                   : 'text-text-secondary hover:bg-white/5 hover:text-text-primary',
               )}
             >
@@ -101,9 +99,9 @@ export const Work: React.FC = () => {
               {count > 0 && (
                 <span
                   className={clsx(
-                    'grid h-5 min-w-5 place-items-center rounded-full px-1.5 n-label-medium',
+                    'grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-xs font-medium',
                     active === key
-                      ? 'bg-primary-light/20 text-primary-light'
+                      ? 'bg-primary-bg text-primary'
                       : 'bg-white/10 text-text-muted',
                   )}
                 >

@@ -165,17 +165,13 @@ export const TwinSetup: React.FC = () => {
       {error && <p className="n-label-medium text-error">{error}</p>}
 
       {/*
-        The "create a new twin from a photo" wizard lived here, rendered by
-        @napster/digital-twin-sdk. That package was a private, vendored
-        experiment (never published; its author confirmed it was a prototype)
-        and it shipped Napster tenant ids and back-end hosts inside a
-        standalone Ropeteam bundle, so it was removed with the spin-out.
-
-        Assigning an existing agent — the block below — is unaffected and is
-        how a twin gets attached today. The API still exposes an SDK-free
-        creation path (`POST /api/twin/for/:userId/create`, already wrapped by
-        `twinApi.createFor`), so replacing the wizard is a photo-upload form
-        against that endpoint, not new back-end work.
+        A "create a new twin from a photo" wizard used to render here, built on
+        a private vendored SDK that embedded another tenant's ids and back-end
+        hosts, so it was removed. Assigning an existing agent — the block
+        below — is how a twin gets attached today. The API still exposes an
+        SDK-free creation path (`POST /api/twin/for/:userId/create`, already
+        wrapped by `twinApi.createFor`), so replacing the wizard is a
+        photo-upload form against that endpoint, not new back-end work.
       */}
 
       {/* Choose an existing agent */}

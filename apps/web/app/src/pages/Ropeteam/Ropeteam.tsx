@@ -43,8 +43,7 @@ const cssVar = (name: string, fallback: string): string =>
     : '') || fallback;
 
 const STATUS_DOT: Record<RopeDevStatus, string> = {
-  // Distinct enough from --color-success (#10b981) that the audit left it as-is.
-  active: '#22c55e',
+  active: cssVar('--success', '#7FD1AE'),
   idle: cssVar('--color-accent-amber', '#f59e0b'),
   away: cssVar('--color-text-muted', '#666666'),
 };
@@ -83,11 +82,11 @@ const ClimbCurve: React.FC<{ current?: RopeClimbStage }> = ({ current }) => (
             style={{
               height: CLIMB_HEIGHTS[stage],
               background: on ? cssVar('--color-primary', '#4E6BFF') : 'rgba(255,255,255,0.12)',
-              boxShadow: on ? '0 0 12px rgba(221,82,203,0.45)' : 'none',
+              boxShadow: on ? '0 0 12px rgba(78,107,255,0.45)' : 'none',
             }}
           />
           <span
-            className={`n-label-regular ${on ? 'font-semibold text-text-primary' : 'text-text-muted'}`}
+            className={`text-xs ${on ? 'font-semibold text-text-primary' : 'text-text-muted'}`}
             style={on ? { color: cssVar('--color-primary', '#4E6BFF') } : undefined}
           >
             {stage}
@@ -103,9 +102,9 @@ const WindowStat: React.FC<{ label: string; win: ApiDevSnapshot['windows']['toda
   win,
 }) => (
   <div className="flex flex-col gap-0.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2">
-    <span className="n-label-regular text-text-muted">{label}</span>
-    <span className="n-p3-medium text-text-primary">{fmtUsd(win.cost)}</span>
-    <span className="n-label-regular text-text-dim">{fmtTokens(win.tokens)} tok · {win.prompts} prompts</span>
+    <span className="text-xs text-text-muted">{label}</span>
+    <span className="text-sm font-medium text-text-primary">{fmtUsd(win.cost)}</span>
+    <span className="text-xs text-text-dim">{fmtTokens(win.tokens)} tok · {win.prompts} prompts</span>
   </div>
 );
 
@@ -128,11 +127,11 @@ const MemberCard: React.FC<{ dev: ApiDevSnapshot; onOpenDrawer: (dev: ApiDevSnap
           onClick={() => onOpenDrawer(dev)}
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
         >
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 n-p3-medium text-text-primary">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-sm font-medium text-text-primary">
             {dev.initials}
           </span>
           <div className="flex flex-col">
-            <span className="flex items-center gap-2 n-p3-medium text-text-primary">
+            <span className="flex items-center gap-2 text-sm font-medium text-text-primary">
               {dev.name}
               <span
                 className="h-2 w-2 rounded-full"
@@ -143,7 +142,7 @@ const MemberCard: React.FC<{ dev: ApiDevSnapshot; onOpenDrawer: (dev: ApiDevSnap
                 <AlertTriangle size={13} className="text-error" />
               )}
             </span>
-            <span className="n-label-regular text-text-muted">
+            <span className="text-xs text-text-muted">
               {dev.role} · {dev.status} · last active {timeAgo(dev.lastActivity)}
             </span>
           </div>
@@ -165,8 +164,8 @@ const MemberCard: React.FC<{ dev: ApiDevSnapshot; onOpenDrawer: (dev: ApiDevSnap
             <div className="flex items-start gap-2 rounded-xl border border-primary-border bg-primary-bg px-3 py-2.5">
               <Radio size={14} className="mt-0.5 shrink-0 text-primary-light" />
               <div className="flex flex-col gap-0.5">
-                <span className="n-label-medium text-primary-light">Live · {dev.live.project}</span>
-                <span className="n-p3 text-text-secondary">{dev.live.text}</span>
+                <span className="text-xs font-medium text-primary-light">Live · {dev.live.project}</span>
+                <span className="text-sm text-text-secondary">{dev.live.text}</span>
               </div>
             </div>
           )}
@@ -181,9 +180,9 @@ const MemberCard: React.FC<{ dev: ApiDevSnapshot; onOpenDrawer: (dev: ApiDevSnap
 
           {/* Signals */}
           <div className="flex flex-col gap-2">
-            <h4 className="n-label-semibold uppercase tracking-wide text-text-muted">Signals</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-text-muted">Signals</h4>
             {!hasSignal ? (
-              <p className="n-label-regular text-text-dim">
+              <p className="text-xs text-text-dim">
                 No signal yet — computed on the member's own laptop, not synced yet.
               </p>
             ) : (
@@ -191,22 +190,22 @@ const MemberCard: React.FC<{ dev: ApiDevSnapshot; onOpenDrawer: (dev: ApiDevSnap
                 {dev.signals.climbStage && <ClimbCurve current={dev.signals.climbStage} />}
                 <div className="flex flex-wrap gap-2">
                 {typeof dev.signals.closureRate === 'number' && (
-                  <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 n-label-regular text-text-secondary">
+                  <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-text-secondary">
                     closure: {closurePct(dev)}%
                   </span>
                 )}
                 {typeof dev.signals.leverageRatio === 'number' && (
-                  <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 n-label-regular text-text-secondary">
+                  <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-text-secondary">
                     leverage: {fmtLeverage(dev.signals.leverageRatio)}
                   </span>
                 )}
                 {typeof dev.signals.anchorAdoption === 'number' && (
-                  <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 n-label-regular text-text-secondary">
+                  <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-text-secondary">
                     anchor adoption: {dev.signals.anchorAdoption}
                   </span>
                 )}
                 {dev.signals.divergenceFlag && (
-                  <span className="rounded-full border border-error-border bg-error-bg px-2.5 py-1 n-label-regular text-error">
+                  <span className="rounded-full border border-error-border bg-error-bg px-2.5 py-1 text-xs text-error">
                     stuck flag
                   </span>
                 )}
@@ -217,15 +216,15 @@ const MemberCard: React.FC<{ dev: ApiDevSnapshot; onOpenDrawer: (dev: ApiDevSnap
 
           {/* Check-ins */}
           <div className="flex flex-col gap-2">
-            <h4 className="n-label-semibold uppercase tracking-wide text-text-muted">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-text-muted">
               Check-ins ({dev.checkins.length})
             </h4>
             {dev.checkins.length === 0 ? (
-              <p className="n-label-regular text-text-dim">No check-ins yet.</p>
+              <p className="text-xs text-text-dim">No check-ins yet.</p>
             ) : (
               <div className="flex flex-col gap-1.5">
                 {dev.checkins.map((c, i) => (
-                  <div key={i} className="flex items-center gap-2 n-p3 text-text-secondary">
+                  <div key={i} className="flex items-center gap-2 text-sm text-text-secondary">
                     <CheckinTypeBadge type={c.type} resolved={isResolvedBlocker(dev, c)} />
                     <span className="truncate">{c.text}</span>
                   </div>
@@ -281,16 +280,14 @@ export const RopeteamFeed: React.FC<{ embedded?: boolean }> = ({ embedded = fals
         {/* Copy follows develop's: sessions are no longer displayed here
             (feature/ropeteam-hide-sessions), so it no longer claims they are. */}
         {embedded ? (
-          <p className="n-p3 text-text-secondary">
+          <p className="text-sm text-text-secondary">
             Every check-in and signal your team's devices have reported — exactly as
             sent, never filtered. Raw transcripts and prompt text never leave a member's machine.
           </p>
         ) : (
           <div className="flex flex-col gap-1">
             <p className="eyebrow">Ropeteam · raw feed</p>
-            <h1 className="h-title text-text-primary">
-              The <span className="gradient-word">real</span> data.
-            </h1>
+            <h1 className="h-title text-text-primary">The real data.</h1>
             <p className="n-p2 mt-1 text-text-secondary">
               Every check-in and signal your team's devices have reported — exactly as
               sent, never filtered. Titles and summaries only, never raw prompt text — check-in
@@ -301,7 +298,7 @@ export const RopeteamFeed: React.FC<{ embedded?: boolean }> = ({ embedded = fals
         <button
           type="button"
           onClick={load}
-          className="n-btn n-btn-text n-btn-secondary shrink-0"
+          className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60"
           disabled={loading}
         >
           <RefreshCw size={15} className={`mr-2 ${loading ? 'animate-spin' : ''}`} />
@@ -310,7 +307,7 @@ export const RopeteamFeed: React.FC<{ embedded?: boolean }> = ({ embedded = fals
       </div>
 
       {error && (
-        <div className="rounded-xl border border-error-border bg-error-bg px-4 py-3 n-p3 text-error">
+        <div className="rounded-xl border border-error-border bg-error-bg px-4 py-3 text-sm text-error">
           {error}
         </div>
       )}
@@ -327,7 +324,7 @@ export const RopeteamFeed: React.FC<{ embedded?: boolean }> = ({ embedded = fals
         </div>
       )}
       {snapshot && (
-        <p className="n-label-regular text-text-dim">
+        <p className="font-mono text-xs text-text-dim">
           protocol {snapshot.protocol} · generated {new Date(snapshot.generatedAt).toLocaleString()}
         </p>
       )}
@@ -346,7 +343,7 @@ export const RopeteamFeed: React.FC<{ embedded?: boolean }> = ({ embedded = fals
       <div className="flex flex-col gap-2">
         <h2 className="n-h4 text-text-primary">Anchors ({snapshot?.anchors.length ?? 0})</h2>
         {!snapshot || snapshot.anchors.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-4 n-p3 text-text-muted">
+          <p className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-4 text-sm text-text-muted">
             No anchors nominated yet.
           </p>
         ) : (
@@ -354,11 +351,11 @@ export const RopeteamFeed: React.FC<{ embedded?: boolean }> = ({ embedded = fals
             {snapshot.anchors.map((a) => (
               <div key={a.sessionId} className="rounded-xl border border-white/10 bg-white/5 p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="n-p3-medium text-text-primary">{a.title}</span>
-                  <span className="n-label-regular text-text-muted">{fmtUsd(a.costUsd)}</span>
+                  <span className="text-sm font-medium text-text-primary">{a.title}</span>
+                  <span className="text-xs text-text-muted">{fmtUsd(a.costUsd)}</span>
                 </div>
-                <p className="mt-1 n-p3 text-text-secondary">{a.structure}</p>
-                <p className="mt-1 n-label-regular text-text-dim">
+                <p className="mt-1 text-sm text-text-secondary">{a.structure}</p>
+                <p className="mt-1 text-xs text-text-dim">
                   {a.project} · adopted by {a.adoptedBy.length}
                 </p>
               </div>
@@ -371,9 +368,9 @@ export const RopeteamFeed: React.FC<{ embedded?: boolean }> = ({ embedded = fals
       <div className="flex flex-col gap-2">
         <h2 className="n-h4 text-text-primary">Members ({members.length})</h2>
         {loading && !snapshot ? (
-          <p className="n-p3 text-text-muted">Loading…</p>
+          <p className="text-sm text-text-muted">Loading…</p>
         ) : members.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-8 text-center n-p3 text-text-muted">
+          <p className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-8 text-center text-sm text-text-muted">
             Nobody's laptop has synced to Ropeteam yet.
           </p>
         ) : (
@@ -404,7 +401,7 @@ const Stat: React.FC<{ label: string; value: string; tone?: 'success' | 'error' 
     >
       {value}
     </span>
-    <span className="n-label-medium text-text-muted">{label}</span>
+    <span className="text-xs font-medium text-text-muted">{label}</span>
   </div>
 );
 
@@ -416,24 +413,21 @@ const BelayAlertCard: React.FC<{ alert: BelayAlert }> = ({ alert }) => {
   const { dev, blocker, anchor } = alert;
   const first = (n: string) => n.split(' ')[0];
   return (
-    <div
-      className="rounded-2xl border p-5 md:p-6"
-      style={{ background: 'rgba(236,107,78,0.08)', borderColor: 'rgba(236,107,78,0.3)' }}
-    >
-      <div className="flex items-center gap-2.5 n-p3-medium text-error">
+    <div className="rounded-2xl border border-error-border bg-error-bg p-5 md:p-6">
+      <div className="flex items-center gap-2.5 text-sm font-medium text-error">
         <AlertTriangle size={16} />
         Belay · {dev.name} {blocker ? 'flagged a blocker' : 'is diverging'}
       </div>
-      <p className="mt-2 n-p3 text-text-secondary">
+      <p className="mt-2 text-sm text-text-secondary">
         {blocker ? blocker.text : 'Tokens climbing while closure stays flat.'}
       </p>
       {anchor ? (
-        <p className="mt-2 flex items-center gap-1.5 n-p3-medium text-text-primary">
+        <p className="mt-2 flex items-center gap-1.5 text-sm font-medium text-text-primary">
           <ArrowRight size={14} className="text-primary-light" />
           {first(anchor.helper.name)} may be able to help — {anchor.reason}
         </p>
       ) : (
-        <p className="mt-2 n-label-regular text-text-muted">
+        <p className="mt-2 text-xs text-text-muted">
           No matching anchor yet — reach out privately, never public.
         </p>
       )}
@@ -471,9 +465,7 @@ export const Ropeteam: React.FC = () => {
       <div className="flex flex-col gap-6">
         <div className="flex flex-col gap-1">
           <p className="eyebrow">Ropeteam · raw feed</p>
-          <h1 className="h-title text-text-primary">
-            The <span className="gradient-word">real</span> data.
-          </h1>
+          <h1 className="h-title text-text-primary">The real data.</h1>
         </div>
         <RopeteamFeed embedded />
       </div>
@@ -494,9 +486,7 @@ export const Ropeteam: React.FC = () => {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
         <p className="eyebrow">Ropeteam</p>
-        <h1 className="h-title text-text-primary">
-          What the team <span className="gradient-word">said</span>.
-        </h1>
+        <h1 className="h-title text-text-primary">What the team said.</h1>
         <p className="n-p2 mt-1 text-text-secondary">
           <span className="text-text-primary">Digest</span> is today's check-ins, summarized with
           blockers surfaced. <span className="text-text-primary">Raw feed</span> is everything the
@@ -508,7 +498,7 @@ export const Ropeteam: React.FC = () => {
       <div
         role="tablist"
         aria-label="Ropeteam"
-        className="flex w-fit items-center gap-1 rounded-2xl border border-white/10 bg-white/5 p-1"
+        className="flex w-fit items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] p-1"
       >
         {TABS.map(({ key, label, icon: Icon }) => (
           <NavLink
@@ -517,9 +507,9 @@ export const Ropeteam: React.FC = () => {
             role="tab"
             aria-selected={active === key}
             className={clsx(
-              'inline-flex items-center gap-2 rounded-xl px-4 py-2 n-p3-medium transition-colors',
+              'inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors',
               active === key
-                ? 'bg-primary-bg text-primary-light'
+                ? 'bg-primary-bg text-primary'
                 : 'text-text-secondary hover:bg-white/5 hover:text-text-primary',
             )}
           >

@@ -2,7 +2,7 @@
  * Single seam between the org-hierarchy UI (dashboard drill-down, reporting
  * tree) and its data source. Nodes are a flat adjacency list (`parentId`),
  * so arbitrary depth/reorgs need no layout changes — see OrgTree for the
- * tidy-tree rendering. Sample org for now (Napster-shaped, ~55 people,
+ * tidy-tree rendering. Sample org for now (~55 invented people,
  * matches the Overview bar graph's roster) while the live reporting graph
  * is wired — swapping this file for an API-backed source is the only change
  * needed to go live; every consumer only ever calls the functions below.

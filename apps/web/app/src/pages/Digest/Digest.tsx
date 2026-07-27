@@ -39,7 +39,7 @@ const StatusChip: React.FC<{ status: Status }> = ({ status }) => {
   const { label, cls, Icon } = STATUS_CHIP[status];
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 n-label-medium ${cls}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${cls}`}
     >
       <Icon size={12} strokeWidth={2.5} />
       {label}
@@ -76,16 +76,14 @@ export const Digest: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         {embedded ? (
-          <p className="n-p3 text-text-secondary">
+          <p className="text-sm text-text-secondary">
             What the team said — summarized, with blockers surfaced.{' '}
             <span className="text-text-muted">No scores. Just what needs you.</span>
           </p>
         ) : (
           <div className="flex flex-col gap-1">
             <p className="eyebrow">Team digest</p>
-            <h1 className="h-title text-text-primary">
-              Today’s <span className="gradient-word">check-ins</span>.
-            </h1>
+            <h1 className="h-title text-text-primary">Today’s check-ins.</h1>
             <p className="n-p2 mt-1 text-text-secondary">
               What the team said — summarized, with blockers surfaced.{' '}
               <span className="text-text-muted">No scores. Just what needs you.</span>
@@ -95,7 +93,7 @@ export const Digest: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =
         <button
           type="button"
           onClick={load}
-          className="n-btn n-btn-text n-btn-secondary shrink-0"
+          className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60"
           disabled={loading}
         >
           <RefreshCw size={15} className={`mr-2 ${loading ? 'animate-spin' : ''}`} />
@@ -104,7 +102,7 @@ export const Digest: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =
       </div>
 
       {error && (
-        <div className="rounded-xl border border-error-border bg-error-bg px-4 py-3 n-p3 text-error">
+        <div className="rounded-xl border border-error-border bg-error-bg px-4 py-3 text-sm text-error">
           {error}
         </div>
       )}
@@ -127,7 +125,7 @@ export const Digest: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =
             <h2 className="n-h4 text-text-primary">Needs your attention ({digest.escalations.length})</h2>
           </div>
           {digest.escalations.length === 0 ? (
-            <p className="n-p3 text-text-secondary">Nobody’s blocked right now.</p>
+            <p className="text-sm text-text-secondary">Nobody’s blocked right now.</p>
           ) : (
             <ul className="flex flex-col gap-2">
               {digest.escalations.map((e) => (
@@ -136,15 +134,15 @@ export const Digest: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =
                   className="flex flex-col gap-1 rounded-xl border border-white/[0.06] bg-white/[0.03] p-3"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="n-p3-medium text-text-primary">{e.name}</span>
+                    <span className="text-sm font-medium text-text-primary">{e.name}</span>
                     <StatusChip status={e.status} />
                   </div>
                   {e.blockers.map((b, i) => (
-                    <p key={i} className="n-label-medium text-error">
+                    <p key={i} className="text-xs font-medium text-error">
                       {b.text}
                     </p>
                   ))}
-                  {e.summary && <p className="n-label-regular text-text-muted">{e.summary}</p>}
+                  {e.summary && <p className="text-xs text-text-muted">{e.summary}</p>}
                 </li>
               ))}
             </ul>
@@ -163,10 +161,10 @@ export const Digest: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =
                 className="flex flex-col gap-2 rounded-2xl border border-white/10 bg-white/5 p-4"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="n-p3-medium text-text-primary">{e.name}</span>
+                  <span className="text-sm font-medium text-text-primary">{e.name}</span>
                   <StatusChip status={e.status} />
                 </div>
-                {e.summary && <p className="n-p3 text-text-secondary">{e.summary}</p>}
+                {e.summary && <p className="text-sm text-text-secondary">{e.summary}</p>}
               </div>
             ))}
           </div>
@@ -176,10 +174,10 @@ export const Digest: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =
       {/* Not checked in — muted roll-up */}
       {digest && notCheckedIn.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h2 className="n-label-semibold uppercase tracking-wide text-text-muted">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-text-muted">
             Not checked in yet ({notCheckedIn.length})
           </h2>
-          <p className="n-label-regular text-text-muted">
+          <p className="text-xs text-text-muted">
             {notCheckedIn.map((e) => e.name).join(' · ')}
           </p>
         </section>
@@ -187,7 +185,7 @@ export const Digest: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =
 
       {loading && !digest && <LoadingState label="Loading the digest…" />}
 
-      <p className="n-label-regular text-text-muted">
+      <p className="text-xs text-text-muted">
         Built from each member’s own check-in — a summary of what’s happening and what’s blocked,
         never a ranking or productivity score.
       </p>
@@ -208,7 +206,7 @@ const Stat: React.FC<{ label: string; value: number; tone: keyof typeof TONE }> 
 }) => (
   <div className="flex flex-col gap-1 rounded-2xl border border-white/10 bg-white/5 p-4">
     <span className={`n-h2 ${TONE[tone]}`}>{value}</span>
-    <span className="n-label-medium text-text-muted">{label}</span>
+    <span className="text-xs font-medium text-text-muted">{label}</span>
   </div>
 );
 

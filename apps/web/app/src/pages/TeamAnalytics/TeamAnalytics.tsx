@@ -18,7 +18,7 @@ import { ProfileModal } from './ProfileModal';
  * Ropeteam desktop app connected (the snapshot endpoint only returns synced
  * members, so the roster's un-enrolled majority never appears here). It's the
  * dashboard-native twin of the desktop app's own Team view — same shape (live
- * line, today's trail, the four usage windows), rendered in the Napster theme.
+ * line, today's trail, the four usage windows), rendered in the app theme.
  *
  * Read is admin/team-manager only, enforced server-side by GET /ropeteam/snapshot;
  * a non-manager simply gets their own card back.
@@ -26,10 +26,17 @@ import { ProfileModal } from './ProfileModal';
 
 const fmtUsd = (n: number) => `$${n.toFixed(2)}`;
 
+/** Reads a theme CSS var at runtime — chart strokes and inline styles need a
+ *  resolved value, not a `var()` reference. */
+const cssVar = (name: string, fallback: string): string =>
+  (typeof document !== 'undefined'
+    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+    : '') || fallback;
+
 const PRESENCE_DOT: Record<'active' | 'idle' | 'away', string> = {
-  active: '#22c55e',
-  idle: '#f59e0b',
-  away: '#5b5563',
+  active: cssVar('--success', '#7FD1AE'),
+  idle: cssVar('--color-accent-amber', '#f59e0b'),
+  away: cssVar('--color-text-muted', '#5e657e'),
 };
 
 const timeAgo = (iso: string | null): string => {
@@ -64,10 +71,10 @@ const sessionDuration = (dev: ApiDevSnapshot): string | null => {
 
 const WindowTile: React.FC<{ label: string; win: ApiRopeUsageWindow }> = ({ label, win }) => (
   <div className="flex flex-col gap-0.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2.5 py-2">
-    <span className="n-p3-medium tabular-nums text-text-primary">{fmtUsd(win.cost)}</span>
-    <span className="n-label-regular tabular-nums text-text-dim">{fmtTokens(win.tokens)} tok</span>
-    <span className="n-label-regular tabular-nums text-text-dim">↳ {win.prompts}</span>
-    <span className="mt-0.5 n-label-regular uppercase tracking-wide text-text-muted">{label}</span>
+    <span className="text-sm font-medium tabular-nums text-text-primary">{fmtUsd(win.cost)}</span>
+    <span className="text-xs tabular-nums text-text-dim">{fmtTokens(win.tokens)} tok</span>
+    <span className="text-xs tabular-nums text-text-dim">↳ {win.prompts}</span>
+    <span className="mt-0.5 text-xs uppercase tracking-wide text-text-muted">{label}</span>
   </div>
 );
 
@@ -121,12 +128,12 @@ const Trail: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
       className="flex items-center justify-between px-1 pb-1.5"
       onClick={(e) => e.stopPropagation()}
     >
-      <span className="n-label-regular uppercase tracking-wide text-text-muted">Activity</span>
+      <span className="text-xs uppercase tracking-wide text-text-muted">Activity</span>
       <select
         value={day}
         onChange={(e) => setDay(e.target.value)}
         aria-label="Graph day"
-        className="rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 n-label-regular text-text-dim outline-none focus:border-primary-border"
+        className="rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-xs text-text-dim outline-none focus:border-primary-border"
       >
         {days.map((k) => (
           <option key={k} value={k}>{dayLabel(k)}</option>
@@ -140,7 +147,7 @@ const Trail: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
       <div className="rounded-lg border border-white/[0.05] bg-white/[0.02] p-2">
         {picker}
         <div className="grid h-20 place-items-center">
-          <span className="n-label-regular text-text-dim">
+          <span className="text-xs text-text-dim">
             {day === todayKey ? 'No activity yet today' : 'No recorded activity on this day'}
           </span>
         </div>
@@ -149,6 +156,7 @@ const Trail: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
   }
   const first = clock(data[0].t);
   const last = clock(data[data.length - 1].t);
+  const accent = cssVar('--accent', '#4E6BFF');
   return (
     <div className="rounded-lg border border-white/[0.05] bg-white/[0.02] p-2">
       {picker}
@@ -157,24 +165,24 @@ const Trail: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
           <AreaChart data={data} margin={{ top: 4, right: 2, bottom: 0, left: 2 }}>
             <defs>
               <linearGradient id="ta-trail" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#6f9bf5" stopOpacity={0.35} />
-                <stop offset="100%" stopColor="#6f9bf5" stopOpacity={0} />
+                <stop offset="0%" stopColor={accent} stopOpacity={0.35} />
+                <stop offset="100%" stopColor={accent} stopOpacity={0} />
               </linearGradient>
             </defs>
             <Area
               type="monotone"
               dataKey="tok"
-              stroke="#6f9bf5"
+              stroke={accent}
               strokeWidth={1.5}
               fill="url(#ta-trail)"
               isAnimationActive={false}
               // Sparse days: visible dots so one or two buckets read as activity.
-              dot={data.length <= 4 ? { r: 2.5, fill: '#6f9bf5', strokeWidth: 0 } : false}
+              dot={data.length <= 4 ? { r: 2.5, fill: accent, strokeWidth: 0 } : false}
             />
           </AreaChart>
         </ResponsiveContainer>
       </div>
-      <div className="flex justify-between px-1 pt-1 n-label-regular tabular-nums text-text-dim">
+      <div className="flex justify-between px-1 pt-1 text-xs tabular-nums text-text-dim">
         <span>{first}</span>
         <span>{last}</span>
       </div>
@@ -212,7 +220,7 @@ const DevCard: React.FC<{ dev: ApiDevSnapshot; onOpen: (dev: ApiDevSnapshot) => 
         }
       }}
       aria-label={`Open ${dev.name}'s snapshot`}
-      className="glass-dropdown flex cursor-pointer flex-col gap-3 rounded-2xl p-4 outline-none transition-colors hover:border-primary-border focus-visible:border-primary-border"
+      className="flex cursor-pointer flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 outline-none transition-colors hover:border-primary-border focus-visible:border-primary-border"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-2">
@@ -224,13 +232,13 @@ const DevCard: React.FC<{ dev: ApiDevSnapshot; onOpen: (dev: ApiDevSnapshot) => 
               className="h-10 w-10 shrink-0 rounded-full border border-white/10 object-cover"
             />
           ) : (
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 n-p3-medium text-text-primary">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-sm font-medium text-text-primary">
               {initials(dev.name)}
             </span>
           )}
           <div className="flex min-w-0 flex-col">
-            <span className="truncate n-p3-medium text-text-primary">{dev.name}</span>
-            <span className="truncate n-label-regular text-text-muted">
+            <span className="truncate text-sm font-medium text-text-primary">{dev.name}</span>
+            <span className="truncate text-xs text-text-muted">
               {dev.live?.project ? (
                 <>
                   working in <span className="text-text-secondary">{dev.live.project}</span> ·{' '}
@@ -248,10 +256,10 @@ const DevCard: React.FC<{ dev: ApiDevSnapshot; onOpen: (dev: ApiDevSnapshot) => 
       </div>
 
       {/* Live line */}
-      <p className="line-clamp-3 n-p3 text-text-secondary">{liveText}</p>
+      <p className="line-clamp-3 text-sm text-text-secondary">{liveText}</p>
 
       {/* session meta */}
-      <div className="flex flex-wrap items-center gap-x-2 n-label-regular tabular-nums text-text-dim">
+      <div className="flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-text-dim">
         {dur && <span>session {dur}</span>}
         {dur && <span>·</span>}
         <span>{fmtTokens(w.today.tokens)} tok today</span>
@@ -282,7 +290,7 @@ const DevCard: React.FC<{ dev: ApiDevSnapshot; onOpen: (dev: ApiDevSnapshot) => 
           e.stopPropagation();
           navigate(`/analytics/${dev.id}`, { state: { name: dev.name } });
         }}
-        className="n-btn n-btn-secondary n-btn-sm w-full"
+        className="inline-flex h-8 w-full items-center justify-center rounded-[10px] border border-white/10 bg-white/5 text-xs font-semibold text-text-primary transition-colors hover:bg-white/10"
       >
         <BarChart3 size={13} className="mr-1.5" />
         Full analytics
@@ -300,7 +308,7 @@ const Stat: React.FC<{ label: string; value: string; tone?: 'success' }> = ({
     <span className={`n-h2 tabular-nums ${tone === 'success' ? 'text-success' : 'text-text-primary'}`}>
       {value}
     </span>
-    <span className="n-label-regular uppercase tracking-wide text-text-muted">{label}</span>
+    <span className="text-xs uppercase tracking-wide text-text-muted">{label}</span>
   </div>
 );
 
@@ -430,9 +438,7 @@ export const TeamAnalytics: React.FC = () => {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
           <p className="eyebrow">Ropeteam · manager view</p>
-          <h1 className="h-title text-text-primary">
-            Team <span className="gradient-word">analytics</span>.
-          </h1>
+          <h1 className="h-title text-text-primary">Team analytics.</h1>
           <p className="n-p2 mt-1 text-text-secondary">
             One card per person with the Ropeteam app connected — live session, today&apos;s trail,
             and their usage windows. Titles and numbers only; check-in calls are the one
@@ -442,14 +448,14 @@ export const TeamAnalytics: React.FC = () => {
       </div>
 
       {error && (
-        <div className="rounded-xl border border-error-border bg-error-bg px-4 py-3 n-p3 text-error">
+        <div className="rounded-xl border border-error-border bg-error-bg px-4 py-3 text-sm text-error">
           {error}
         </div>
       )}
 
       {/* Freshness — auto-refreshes every 60s (paused when the tab is hidden);
           the compact control replaces the old full-height header button. */}
-      <div className="-mt-3 flex items-center justify-end gap-2 n-label-regular text-text-dim">
+      <div className="-mt-3 flex items-center justify-end gap-2 text-xs text-text-dim">
         <span aria-live="polite">
           {loading ? 'Refreshing…' : agoLabel ? `Updated ${agoLabel} · auto-refresh 60s` : ''}
         </span>
@@ -467,7 +473,7 @@ export const TeamAnalytics: React.FC = () => {
 
       {/* Rollup */}
       {snapshot && (
-        <div className="glass-dropdown grid grid-cols-2 gap-4 rounded-2xl px-5 py-4 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 rounded-2xl border border-white/10 bg-white/[0.03] px-5 py-4 sm:grid-cols-4">
           <Stat label="Connected" value={String(allMembers.length)} />
           <Stat label="Active now" value={String(snapshot.rollup.activeNow)} tone="success" />
           <Stat label="Spend today" value={fmtUsd(snapshot.rollup.today.cost)} />
@@ -483,7 +489,7 @@ export const TeamAnalytics: React.FC = () => {
               value={teamFilter}
               onChange={(e) => setTeamFilter(e.target.value)}
               aria-label="Filter by team"
-              className="glass-dropdown rounded-full border border-white/10 bg-white/5 px-3 py-1.5 n-label-regular text-text-secondary"
+              className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-text-secondary"
             >
               <option value="all">All teams</option>
               {teams.map((t) => (
@@ -499,8 +505,8 @@ export const TeamAnalytics: React.FC = () => {
                 onClick={() => setStatusFilter(f.key)}
                 className={
                   statusFilter === f.key
-                    ? 'rounded-full border border-primary-border bg-primary-bg px-3 py-1.5 n-label-medium text-primary-light'
-                    : 'rounded-full border border-white/10 bg-white/5 px-3 py-1.5 n-label-regular text-text-muted transition-colors hover:text-text-primary'
+                    ? 'rounded-full bg-primary-bg px-3 py-1.5 text-xs font-medium text-primary'
+                    : 'rounded-full px-3 py-1.5 text-xs text-text-secondary transition-colors hover:bg-white/5 hover:text-text-primary'
                 }
               >
                 {f.label}
@@ -512,7 +518,7 @@ export const TeamAnalytics: React.FC = () => {
             value={sortKey}
             onChange={(e) => setSortKey(e.target.value as SortKey)}
             aria-label="Sort members by"
-            className="glass-dropdown rounded-full border border-white/10 bg-white/5 px-3 py-1.5 n-label-regular text-text-secondary"
+            className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-text-secondary"
           >
             {SORTS.map((s) => (
               <option key={s.key} value={s.key}>
@@ -531,7 +537,7 @@ export const TeamAnalytics: React.FC = () => {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search name…"
-              className="w-56 rounded-full border border-white/10 bg-white/5 py-1.5 pl-9 pr-3 n-label-regular text-text-primary placeholder:text-text-dim focus:border-primary-border focus:outline-none"
+              className="w-56 rounded-full border border-white/10 bg-white/5 py-1.5 pl-9 pr-3 text-xs text-text-primary placeholder:text-text-dim focus:border-primary-border focus:outline-none"
             />
           </div>
         </div>
@@ -539,18 +545,18 @@ export const TeamAnalytics: React.FC = () => {
 
       {/* Cards */}
       {loading && !snapshot ? (
-        <p className="n-p3 text-text-muted">Loading the team…</p>
+        <p className="text-sm text-text-muted">Loading the team…</p>
       ) : allMembers.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-10 text-center">
           <p className="n-p2 text-text-secondary">No one has connected the Ropeteam app yet.</p>
-          <p className="mt-1 n-p3 text-text-muted">
+          <p className="mt-1 text-sm text-text-muted">
             Cards appear here as members enroll their device and their first sync lands.
           </p>
         </div>
       ) : members.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-10 text-center">
           <p className="n-p2 text-text-secondary">No one matches these filters.</p>
-          <p className="mt-1 n-p3 text-text-muted">
+          <p className="mt-1 text-sm text-text-muted">
             {statusFilter !== 'all' ? `No ${statusFilter} members` : 'No name matches'}
             {query ? ` for “${query}”.` : '.'}
           </p>

@@ -175,9 +175,7 @@ export const Roles: React.FC = () => {
           the ambient top-bar switcher, so they describe what's actually shown. */}
       <div className="flex flex-col gap-1">
         <p className="eyebrow">Roles{scope === 'team' && team ? ` · ${team.name}` : ''}</p>
-        <h1 className="h-title text-text-primary">
-          Who runs <span className="gradient-word">what</span>.
-        </h1>
+        <h1 className="h-title text-text-primary">Who runs what.</h1>
         <p className="n-p2 mt-1 text-text-secondary">
           {scope === 'team' && team ? (
             <>
@@ -194,20 +192,20 @@ export const Roles: React.FC = () => {
       </div>
 
       {roleError && (
-        <p className="rounded-xl border border-error-border bg-error-bg px-4 py-3 n-p3 text-error">
+        <p className="rounded-xl border border-error-border bg-error-bg px-4 py-3 text-sm text-error">
           {roleError}
         </p>
       )}
 
       {removeError && (
-        <p className="rounded-xl border border-error-border bg-error-bg px-4 py-3 n-p3 text-error">
+        <p className="rounded-xl border border-error-border bg-error-bg px-4 py-3 text-sm text-error">
           {removeError}
         </p>
       )}
 
       {error && (
         <div className="flex items-center justify-between rounded-xl border border-error-border bg-error-bg px-4 py-3">
-          <span className="flex items-center gap-2 n-p3 text-error">
+          <span className="flex items-center gap-2 text-sm text-error">
             <AlertTriangle size={15} />
             {error}
           </span>
@@ -227,7 +225,7 @@ export const Roles: React.FC = () => {
           <div>
             <ShieldCheck className="mx-auto mb-3 text-text-muted" size={26} />
             <p className="n-p2 text-text-primary">No team selected.</p>
-            <p className="n-p3 mt-1 text-text-secondary">
+            <p className="mt-1 text-sm text-text-secondary">
               Pick a team in the top bar to manage its roles. The list below still shows everyone.
             </p>
           </div>
@@ -238,10 +236,10 @@ export const Roles: React.FC = () => {
       <div className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/5 p-5 md:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="n-h4 text-text-primary">
-            People <span className="n-label-regular text-text-muted">· {roster.length} in the org</span>
+            People <span className="text-xs text-text-muted">· {roster.length} in the org</span>
           </h2>
           {team && (
-            <span className="n-label-regular text-text-muted">
+            <span className="text-xs text-text-muted">
               {managerCount} {managerCount === 1 ? 'manager' : 'managers'} · {onTeam.length} on{' '}
               {team.name}
             </span>
@@ -260,7 +258,7 @@ export const Roles: React.FC = () => {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search people…"
               aria-label="Search people"
-              className="w-full rounded-xl border border-white/10 bg-white/5 py-2.5 pl-9 pr-3 n-p3 text-text-primary placeholder-text-dim transition-all focus:border-primary-border focus:outline-none"
+              className="w-full rounded-xl border border-white/10 bg-white/5 py-2.5 pl-9 pr-3 text-sm text-text-primary placeholder-text-dim transition-all focus:border-primary-border focus:outline-none"
             />
           </div>
           <Select
@@ -288,21 +286,21 @@ export const Roles: React.FC = () => {
                   <UserAvatar name={person.name} avatarUrl={person.avatarUrl} size={36} />
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <span className="flex items-center gap-2">
-                      <span className="truncate n-p3-medium text-text-primary">{person.name}</span>
+                      <span className="truncate text-sm font-medium text-text-primary">{person.name}</span>
                       {person.role === 'Admin' && (
-                        <span className="flex items-center gap-1 rounded-full border border-primary-border bg-primary-bg px-1.5 py-0.5 n-label-regular text-primary-light">
+                        <span className="flex items-center gap-1 rounded-full border border-primary-border bg-primary-bg px-1.5 py-0.5 text-xs text-primary-light">
                           <ShieldCheck size={11} />
                           Admin
                         </span>
                       )}
                       {person.invited && (
-                        <span className="rounded-full border border-white/10 bg-white/5 px-1.5 py-0.5 n-label-regular text-text-muted">
+                        <span className="rounded-full border border-white/10 bg-white/5 px-1.5 py-0.5 text-xs text-text-muted">
                           Not signed in
                         </span>
                       )}
-                      {isSelf && <span className="n-label-regular text-text-dim">(you)</span>}
+                      {isSelf && <span className="text-xs text-text-dim">(you)</span>}
                     </span>
-                    <span className="truncate n-label-regular text-text-muted">{person.email}</span>
+                    <span className="truncate text-xs text-text-muted">{person.email}</span>
                   </div>
                 </div>
 
@@ -314,7 +312,7 @@ export const Roles: React.FC = () => {
                   <div className="flex shrink-0 items-center gap-3">
                     {team && teamRole && (
                       <span
-                        className="flex items-center gap-1 rounded-full border px-1.5 py-0.5 n-label-regular"
+                        className="flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-xs"
                         style={{
                           borderColor: `${ROLE_META[teamRole].color}55`,
                           background: `${ROLE_META[teamRole].color}1e`,
@@ -339,11 +337,11 @@ export const Roles: React.FC = () => {
                             { value: 'member', label: 'Member' },
                             { value: 'admin', label: 'Admin' },
                           ]}
-                          triggerClassName="rounded-full border border-white/10 bg-white/5 py-1.5 pl-3 pr-8 n-label-medium text-text-secondary"
+                          triggerClassName="rounded-full border border-white/10 bg-white/5 py-1.5 pl-3 pr-8 text-xs font-medium text-text-secondary"
                         />
                       </div>
                     ) : (
-                      <span className="flex items-center gap-1.5 n-label-medium text-text-secondary">
+                      <span className="flex items-center gap-1.5 text-xs font-medium text-text-secondary">
                         <ShieldCheck size={13} className="text-text-dim" />
                         {person.role === 'Admin' ? 'Admin' : 'Member'}
                       </span>
@@ -368,7 +366,7 @@ export const Roles: React.FC = () => {
           })}
 
           {rows.length === 0 && (
-            <li className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] py-8 text-center n-p3 text-text-secondary">
+            <li className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] py-8 text-center text-sm text-text-secondary">
               {query || scope !== 'all' ? (
                 <>
                   No one matches these filters.{' '}

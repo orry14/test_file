@@ -47,8 +47,7 @@ const cssVar = (name: string, fallback: string): string =>
     ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
     : '') || fallback;
 
-// Real napster-theme-6 tokens only (no chart-*/coral — those aren't part of
-// the canonical palette, see Foundation_Napster/napster-theme 6/references).
+// Canonical theme tokens only (no chart-*/coral one-offs).
 const ACCENT = cssVar('--color-primary', '#4E6BFF');
 const BLUE = cssVar('--color-info', '#3b82f6');
 const CYAN = cssVar('--color-accent-indigo', '#6366f1');
@@ -81,7 +80,7 @@ const rnd = (seed: string, i: number) => {
   return x - Math.floor(x);
 };
 
-const SAMPLE_PROJECTS = ['lead_new', 'napster-theme', 'connect', 'twin-service', 'ropeteam'];
+const SAMPLE_PROJECTS = ['web-app', 'design-tokens', 'connect', 'agent-service', 'ropeteam'];
 const SAMPLE_TASKS = [
   'Fix OTP rate limiter',
   'Digest endpoint tests',
