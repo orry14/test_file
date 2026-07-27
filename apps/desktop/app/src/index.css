@@ -647,30 +647,54 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
  * Replaces the old one-BrowserWindow-per-view setup: Activity, Analytics,
  * Feed, Team, Settings, and About now all render inside `.app-content`,
  * switched by the nav rail rather than by opening a new OS window. */
-.app-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+.app-shell { display: flex; height: 100vh; overflow: hidden; }
 
-/* Top-right icon nav. The bar spans the width and is the window's drag handle
- * (traffic lights sit at the left); the icon cluster is pinned right and opts
- * out of dragging so the buttons stay clickable. */
-.top-bar {
-  display: flex; align-items: center; flex: 0 0 auto; height: 58px;
-  background: var(--bg-elev); border-bottom: 1px solid var(--border);
-  padding: 0 12px 0 88px; -webkit-app-region: drag;
+/* Left icon rail — the web app's Sidebar, matched: 76px, brand mark on top,
+ * a 44px icon tile per page with its label underneath. The 38px top padding
+ * is where the traffic lights sit (titleBarStyle 'hiddenInset'), so the mark
+ * clears them. The rail drags the window; the buttons opt out. */
+.side-rail {
+  display: flex; flex-direction: column; align-items: center; flex: 0 0 auto;
+  width: 76px; padding: 38px 0 14px;
+  background: var(--bg-elev); border-right: 1px solid var(--border);
+  -webkit-app-region: drag;
 }
-.top-bar-drag { flex: 1 1 auto; height: 100%; -webkit-app-region: drag; }
-.top-nav { display: flex; align-items: stretch; gap: 4px; -webkit-app-region: no-drag; }
-.top-nav-item {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  min-width: 52px; padding: 5px 8px 4px; border-radius: 9px;
-  background: transparent; border: 1px solid transparent; color: var(--text-dim); cursor: pointer;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
+.side-rail-mark {
+  width: 38px; height: 38px; border-radius: 10px; flex-shrink: 0; margin-bottom: 18px;
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.08), 0 3px 10px rgba(78,107,255,0.35);
 }
-.top-nav-item:hover { background: var(--bg-elev2); color: var(--text); }
-.top-nav-item.active { background: var(--bg-elev2); border-color: var(--border); color: var(--accent); }
-.top-nav-label { font-size: 9.5px; font-weight: 550; letter-spacing: 0.02em; line-height: 1; }
+/* Scrolls once the item list outgrows the viewport — min-height:0 is what
+ * lets a flex child actually shrink instead of overflowing, which is the
+ * difference between the last tabs being reachable and being clipped. */
+.side-nav {
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+  width: 100%; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  -webkit-app-region: no-drag;
+}
+.side-nav::-webkit-scrollbar { width: 0; }
+.side-nav-item {
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  width: 100%; padding: 0; background: none; border: none; cursor: pointer;
+  color: var(--text-dim); transition: color 0.15s;
+}
+.side-nav-icon {
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px;
+  transition: background 0.15s, color 0.15s;
+}
+.side-nav-item:hover { color: var(--text); }
+.side-nav-item:hover .side-nav-icon { background: var(--bg-elev2); }
+.side-nav-item.active { color: var(--accent); }
+.side-nav-item.active .side-nav-icon { background: var(--accent-soft); }
+.side-nav-label {
+  font-size: 10px; font-weight: 600; letter-spacing: 0.03em; line-height: 1.1;
+  text-transform: uppercase; text-align: center; max-width: 72px;
+}
 
-/* The global top bar now provides the drag region, so the old per-view
- * fixed drag strip (About view) is no longer needed. */
+/* Each view's own header doubles as the drag handle for the content half of
+ * the window, so the rail isn't the only place you can grab. Activity has no
+ * .win-header — its .sp-head title row stands in. */
+.win-header, .activity-window .sp-head { -webkit-app-region: drag; }
+.win-header button, .win-header a { -webkit-app-region: no-drag; }
 .win-dragbar { display: none; }
 
 .app-content { flex: 1 1 0; min-height: 0; min-width: 0; overflow: hidden; }
@@ -1657,3 +1681,48 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .oo-list { margin: 6px 0 0; padding-left: 17px; font-size: 12.5px; line-height: 1.55; color: var(--text-dim); }
 .oo-list li { margin-bottom: 4px; }
 .oo-foot { margin: 0; font-size: 9.5px; color: var(--text-faint); }
+
+/* ---- Member analytics (manager view of one member) ----
+ * Panel-for-panel with the web's /analytics/:id page; these are the bits that
+ * had no desktop equivalent yet — Recent, Signals, sub-task costs, and the
+ * Activities dialog. */
+.ma-empty-page { text-align: center; padding: 56px 24px; border: 1px dashed var(--border); border-radius: 14px; }
+.ma-empty-page p { margin: 0; font-size: 13.5px; color: var(--text-dim); }
+.ma-empty-page .ma-empty-sub { margin-top: 6px; font-size: 12px; color: var(--text-faint); max-width: 460px; margin-left: auto; margin-right: auto; line-height: 1.55; }
+.ma-dim { font-size: 11.5px; color: var(--text-faint); line-height: 1.5; }
+
+.ma-status { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; flex-wrap: wrap; }
+.ma-status-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.ma-status-label { font-size: 13px; font-weight: 600; }
+.ma-status-when { font-size: 11.5px; color: var(--text-faint); }
+.ma-status-line { margin: 0 0 4px; font-size: 12.5px; color: var(--text-dim); }
+
+.ma-recent-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 26px; margin-top: 14px; }
+@media (max-width: 900px) { .ma-recent-cols { grid-template-columns: 1fr; } }
+
+.ma-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.ma-tile { border: 1px solid rgba(255,255,255,0.06); border-radius: 10px; padding: 10px 12px; background: var(--bg-elev); }
+.ma-tile-k { font-size: 10.5px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.5px; }
+.ma-tile-v { font-size: 19px; font-weight: 700; margin-top: 5px; letter-spacing: -0.3px; }
+
+.ma-checkin-group { margin-bottom: 12px; }
+.ma-checkin-group:last-child { margin-bottom: 0; }
+.ma-more { background: none; border: none; color: var(--text-dim); font-size: 11.5px; font-weight: 550; cursor: pointer; padding: 8px 0 0; }
+.ma-more:hover { color: var(--text); }
+
+.ma-subtask { display: flex; align-items: center; gap: 9px; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.ma-subtask:last-child { border-bottom: none; }
+.ma-subtask-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+.ma-subtask-text { flex: 1; min-width: 0; font-size: 12.5px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ma-subtask-cost { font-family: var(--mono); font-size: 12px; font-weight: 650; flex-shrink: 0; }
+
+.ma-modal { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 24px; background: rgba(6,7,15,0.6); }
+.ma-modal-card { width: 100%; max-width: 640px; max-height: 80vh; display: flex; flex-direction: column; border-radius: 16px; }
+.ma-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 18px 20px; border-bottom: 1px solid var(--border); }
+.ma-modal-body { padding: 6px 20px 18px; overflow-y: auto; }
+.ma-session { padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.ma-session:last-child { border-bottom: none; }
+.ma-session-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ma-session-title { font-size: 13px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ma-session-meta { display: flex; align-items: center; gap: 10px; margin-top: 6px; flex-wrap: wrap; font-size: 10.5px; color: var(--text-faint); font-family: var(--mono); }
+.ma-session-desc { margin: 7px 0 0; font-size: 12px; color: var(--text-dim); line-height: 1.5; }

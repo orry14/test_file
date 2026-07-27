@@ -143,7 +143,7 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
           <h1>See what your AI is <em>really</em> doing.</h1>
           <p>Every Claude Code session leaves a token trail. Ropeteam turns that invisible current into a story you can read — and a rope your whole team can climb.</p>
           <div className="th-cta">
-            <button className="hh-btn primary" onClick={() => window.tokenAPI.openWindow('dashboard')}>Open Analytics</button>
+            <button className="hh-btn primary" onClick={() => window.tokenAPI.openWindow('dashboard')}>Open my usage</button>
             <button className="hh-btn" onClick={() => window.tokenAPI.openWindow('feed')}>Browse the Feed</button>
           </div>
         </div>

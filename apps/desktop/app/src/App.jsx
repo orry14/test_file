@@ -4,6 +4,8 @@ import {
   PieChart, Pie, Cell, BarChart, Bar,
 } from 'recharts';
 import { WINDOWS, windowStart, aggregate, aggregateTrail, bucketLabel, fmtUSD, fmtTokens, fmtInt, fmtDuration } from './lib/aggregate.js';
+import { REFRESH_MS, useTeamSnapshot } from './lib/use-team-snapshot.js';
+import { displayIdentity, toDevCardShape, devClock, devWhen, belayStatus, closurePct } from './lib/devshape.js';
 import appIcon from './assets/landing/appicon.png';
 import Feed from './components/Feed.jsx';
 import SidePanel, { useTypedText } from './components/SidePanel.jsx';
@@ -16,15 +18,13 @@ import BrainView from './components/BrainView.jsx';
 import TeamStory from './components/TeamStory.jsx';
 import WorkReport from './components/WorkReport.jsx';
 import OneOnOne from './components/OneOnOne.jsx';
+import MemberAnalytics from './components/MemberAnalytics.jsx';
+import { WinHeader, KPICard, CostTooltip, MODEL_COLORS, TOKEN_COLORS } from './components/WinChrome.jsx';
 import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
   Settings as SettingsIcon, Info, LayoutDashboard, ChevronRight, UserMinus,
   Brain as BrainIcon,
 } from 'lucide-react';
-
-const REFRESH_MS = 30000;
-const MODEL_COLORS = ['#4E6BFF', '#7C90FF', '#6FB5D8', '#7FD1AE', '#D9B96C', '#9D8CFF', '#FF6B6B'];
-const TOKEN_COLORS = { input: '#4E6BFF', output: '#7C90FF', cacheWrite: '#6FB5D8', cacheRead: '#3E4666' };
 
 // Accounts that own/operate the check-in companion — the floating check-in bot
 // is hidden for them (they don't check in against their own avatar). Named
@@ -57,49 +57,6 @@ function useUsage() {
   return { payload, err, loading, reload: load };
 }
 
-function CostTooltip({ active, payload }) {
-  if (!active || !payload || !payload.length) return null;
-  const p = payload[0].payload;
-  return (
-    <div className="tooltip">
-      <div className="tt-b">{p.bucket}</div>
-      <div className="tt-row">Cost: {fmtUSD(p.cost)}</div>
-      <div className="tt-row">Tokens: {fmtTokens(p.tokens)}</div>
-      <div className="tt-row">Requests: {fmtInt(p.requests)}</div>
-    </div>
-  );
-}
-
-function KPICard({ label, value, sub, color, flash }) {
-  return (
-    <div className={'card kpi' + (flash ? ' flash' : '')}>
-      <div className="k-label">{color && <span className="k-badge" style={{ background: color }} />}{label}</div>
-      <div className="k-value">{value}</div>
-      {sub && <div className="k-sub">{sub}</div>}
-    </div>
-  );
-}
-
-// Header shared by the secondary (Analytics / Feed / Settings) windows.
-function WinHeader({ title, subtitle, updatedStr, onRefresh }) {
-  return (
-    <header className="win-header">
-      <div className="wh-title">
-        <div className="wh-titlerow">
-          <img className="win-mark" src={appIcon} alt="" />
-          <h1>{title}</h1>
-        </div>
-        {subtitle && <p>{subtitle}</p>}
-      </div>
-      <div className="status">
-        <span className="live-dot" />
-        Live · {updatedStr}
-        {onRefresh && <button className="refresh-btn" onClick={onRefresh}>Refresh now</button>}
-      </div>
-    </header>
-  );
-}
-
 // ---------- Analytics window ----------
 function AnalyticsWindow({ payload, reload }) {
   const records = payload?.records || [];
@@ -121,7 +78,7 @@ function AnalyticsWindow({ payload, reload }) {
 
   return (
     <div className="single-col">
-      <WinHeader title="Analytics" subtitle="Human input & AI output, over time" updatedStr={updatedStr} onRefresh={reload} />
+      <WinHeader title="My usage" subtitle="Human input & AI output, over time — on this machine" updatedStr={updatedStr} onRefresh={reload} />
       <nav className="tabs">
         {WINDOWS.map((w) => (
           <button key={w.key} className={'tab' + (w.key === win ? ' active' : '')} onClick={() => setWin(w.key)}>{w.label}</button>
@@ -299,225 +256,6 @@ function AnalyticsWindow({ payload, reload }) {
   );
 }
 
-// ---------- Member analytics window (manager view of a report's usage) ----------
-// Reuses AnalyticsWindow's exact layout/JSX wherever the synced DevSnapshot has
-// an honest equivalent to the self-view's raw records. Two sections don't and
-// are adapted rather than faked:
-//  - "Cost by model" is all-time only, not windowed — DevSnapshot.models is a
-//    flat lifetime rollup for other members (see ropeteam.types.ts's comment
-//    on Windows.models: the desktop app doesn't sync the per-window form yet).
-//  - "Tokens by type" (input/output/cache write/cache read) doesn't exist here
-//    at all — no per-type breakdown is ever synced for another member.
-//  - "Top projects" reads dev.sessions (session count/tokens/cost per
-//    project) instead of self-view's per-token-type project rollup — the only
-//    per-project signal that IS synced — so it's a different table, not a
-//    smaller version of the same one.
-// See aggregateTrail() in lib/aggregate.js for how trail/dailyTrail (already
-// bucketed, unlike raw records) get reshaped into the same chart-ready shape.
-function MemberAnalyticsWindow({ memberId, goto }) {
-  const { team, loading, error } = useTeamSnapshot();
-  const raw = team[memberId];
-  const dev = useMemo(() => (raw ? toDevCardShape(raw) : null), [raw]);
-  const name = dev ? displayIdentity(dev).name : '';
-
-  const [win, setWin] = useState('today');
-  const [chartWin, setChartWin] = useState('week');
-  const agg = useMemo(() => aggregateTrail(dev?.trail, dev?.dailyTrail, win), [dev, win]);
-  const chartAgg = useMemo(() => aggregateTrail(dev?.trail, dev?.dailyTrail, chartWin), [dev, chartWin]);
-  const t = agg.totals;
-  const inp = agg.input;
-  const leverage = inp.words > 0 ? Math.round(t.totalTokens / inp.words) : 0;
-  const models = dev?.models || [];
-
-  const projects = useMemo(() => {
-    const by = {};
-    for (const s of dev?.sessions || []) {
-      const key = s.project || 'Unknown';
-      (by[key] ||= { name: key, sessions: 0, tokens: 0, cost: 0 });
-      by[key].sessions += 1;
-      by[key].tokens += s.tokens?.total || 0;
-      by[key].cost += s.costUsd || 0;
-    }
-    return Object.values(by).sort((a, b) => b.cost - a.cost);
-  }, [dev]);
-
-  const updatedStr = dev?.updatedAt ? new Date(dev.updatedAt).toLocaleTimeString() : '—';
-
-  if (!dev) {
-    return (
-      <div className="single-col">
-        <WinHeader title="Analytics" subtitle="Manager view" updatedStr={loading ? 'loading…' : error ? 'error' : 'synced'} />
-        <main className="content">
-          <div className="empty">{loading ? 'Loading…' : error || 'This member isn’t in your synced team yet.'}</div>
-        </main>
-      </div>
-    );
-  }
-
-  return (
-    <div className="single-col">
-      <WinHeader title={`Analytics · ${name}`} subtitle="Manager view · this member's usage" updatedStr={updatedStr} />
-      <nav className="tabs">
-        {/* No router in Ropeteam (single nav-tab shell, same reason Direct
-            Reports is flat) — a tab back to Overview stands in for the web's
-            breadcrumb link. */}
-        <button className="tab" onClick={() => goto('overview')}>← Overview</button>
-        {WINDOWS.map((w) => (
-          <button key={w.key} className={'tab' + (w.key === win ? ' active' : '')} onClick={() => setWin(w.key)}>{w.label}</button>
-        ))}
-      </nav>
-      <main className="content">
-        {/* Progress story ABOVE the numbers — the manager-facing summary is the
-            headline; the KPIs are the supporting detail. Driven by THIS view's
-            time filter (win). */}
-        {/* Report first, narrative second — same ordering as the web: what was
-            produced and what is stuck, then the prose that supports it. */}
-        <div style={{ marginBottom: 14 }}>
-          <WorkReport
-            memberId={memberId}
-            from={windowStart(win).toISOString()}
-            windowLabel={WINDOWS.find((w) => w.key === win)?.label || win}
-            canAdjust
-          />
-        </div>
-
-        <div style={{ marginBottom: 14 }}>
-          <ProgressStory
-            dev={dev}
-            hostWindow={{ from: windowStart(win).toISOString(), label: WINDOWS.find((w) => w.key === win)?.label || win }}
-          />
-        </div>
-
-        <div style={{ marginBottom: 14 }}>
-          <OneOnOne
-            memberId={memberId}
-            memberName={dev && dev.displayName}
-            from={windowStart(win).toISOString()}
-            windowLabel={WINDOWS.find((w) => w.key === win)?.label || win}
-          />
-        </div>
-
-        <section className="kpis">
-          <KPICard label="Total cost" value={fmtUSD(t.cost)} color="var(--green)" />
-          <KPICard label="AI tokens" value={fmtTokens(t.totalTokens)} color="var(--accent)" />
-          <KPICard label="Words typed" value={fmtInt(inp.words)} color="#7FD1AE" />
-          <KPICard label="Leverage" value={leverage ? `${fmtInt(leverage)}×` : '—'} sub="AI tokens per word typed" color="var(--accent2)" />
-        </section>
-
-        <section className="panels">
-          <div className="card">
-            <div className="panel-head">
-              <p className="panel-title">Cost over time</p>
-              <div className="chart-tabs">
-                {WINDOWS.map((w) => (
-                  <button key={w.key} className={'chart-tab' + (w.key === chartWin ? ' active' : '')} onClick={() => setChartWin(w.key)}>{w.label}</button>
-                ))}
-              </div>
-            </div>
-            <p className="panel-sub">{WINDOWS.find((w) => w.key === chartWin)?.label} · bucketed by {chartAgg.gran} · {fmtUSD(chartAgg.totals.cost)} total</p>
-            {chartAgg.series.length === 0 ? <div className="empty">No usage in this range.</div> : (
-              <ResponsiveContainer width="100%" height={260}>
-                <AreaChart data={chartAgg.series} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="gCostM" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#4E6BFF" stopOpacity={0.55} />
-                      <stop offset="100%" stopColor="#4E6BFF" stopOpacity={0.03} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
-                  <XAxis
-                    dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
-                    tickFormatter={(v) => bucketLabel(v, chartWin)}
-                    tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.10)' }} minTickGap={42}
-                  />
-                  <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={false} width={52} />
-                  <Tooltip content={<CostTooltip />} />
-                  <Area type="monotone" dataKey="cost" stroke="#4E6BFF" strokeWidth={1.6} dot={false} fill="url(#gCostM)" />
-                </AreaChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-
-          <div className="card">
-            <p className="panel-title">Input over time <span style={{ color: '#7FD1AE', fontWeight: 400 }}>· words typed</span></p>
-            <p className="panel-sub">{WINDOWS.find((w) => w.key === chartWin)?.label} · bucketed by {chartAgg.gran} · {fmtInt(chartAgg.input.words)} words</p>
-            {chartAgg.input.words === 0 ? <div className="empty">No typed input in this range.</div> : (
-              <ResponsiveContainer width="100%" height={200}>
-                <BarChart data={chartAgg.series} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
-                  <XAxis
-                    dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
-                    tickFormatter={(v) => bucketLabel(v, chartWin)}
-                    tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.10)' }} minTickGap={42}
-                  />
-                  <YAxis tickFormatter={(v) => fmtInt(v)} tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
-                  <Tooltip content={({ active, payload }) => {
-                    if (!active || !payload?.length) return null;
-                    const p = payload[0].payload;
-                    return (
-                      <div className="tooltip">
-                        <div className="tt-b">{p.bucket}</div>
-                        <div className="tt-row">Words typed: {fmtInt(p.words)}</div>
-                        <div className="tt-row">AI tokens: {fmtTokens(p.tokens)}</div>
-                      </div>
-                    );
-                  }} />
-                  <Bar dataKey="words" fill="#7FD1AE" radius={[2, 2, 0, 0]} maxBarSize={22} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-
-          <div className="card">
-            <p className="panel-title">Cost by model <span style={{ color: 'var(--text-dim)', fontWeight: 400, fontSize: 11 }}>· all-time</span></p>
-            <p className="panel-sub">Not windowed — only a lifetime model rollup syncs for other members.</p>
-            {models.length === 0 ? <div className="empty">No usage yet.</div> : (
-              <>
-                <ResponsiveContainer width="100%" height={190}>
-                  <PieChart>
-                    <Pie data={models} dataKey="cost" nameKey="name" cx="50%" cy="50%" innerRadius={52} outerRadius={82} paddingAngle={2} stroke="none">
-                      {models.map((m, i) => <Cell key={m.name} fill={MODEL_COLORS[i % MODEL_COLORS.length]} />)}
-                    </Pie>
-                    <Tooltip formatter={(v, n) => [fmtUSD(v), n]} contentStyle={{ background: '#13151F', border: '1px solid rgba(255,255,255,0.10)', borderRadius: 10 }} />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="legend">
-                  {models.map((m, i) => (
-                    <div className="legend-row" key={m.name}>
-                      <span className="dot" style={{ background: MODEL_COLORS[i % MODEL_COLORS.length] }} />
-                      <span className="lg-name">{m.name}</span>
-                      <span className="lg-val">{fmtUSD(m.cost)}</span>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        </section>
-
-        <section className="card">
-          <p className="panel-title">Top projects</p>
-          <p className="panel-sub">Approximated from synced sessions · {name} keeps the full per-token breakdown local.</p>
-          <table>
-            <thead><tr><th>Project</th><th className="num">Sessions</th><th className="num">Tokens</th><th className="num">Cost</th></tr></thead>
-            <tbody>
-              {projects.length === 0 && <tr><td colSpan={4} className="empty">No sessions synced yet.</td></tr>}
-              {projects.slice(0, 12).map((p) => (
-                <tr key={p.name}>
-                  <td className="mono">{p.name}</td>
-                  <td className="num">{fmtInt(p.sessions)}</td>
-                  <td className="num">{fmtTokens(p.tokens)}</td>
-                  <td className="num cost-strong">{fmtUSD(p.cost)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      </main>
-    </div>
-  );
-}
-
 // ---------- Feed window ----------
 function FeedWindow({ payload, reload, initialSession }) {
   const sessions = payload?.sessions || [];
@@ -581,63 +319,6 @@ function useTeamSocket() {
   return { team, liveText, connected };
 }
 
-// Real team data, over the backend — replaces the WebSocket hub above for
-// the actual Team tab. Polls the same way every other window here does
-// (REFRESH_MS); `syncTeamSnapshot` itself no-ops to `{skipped: ...}` when
-// sync's off, not enrolled, or (server-checked) the account isn't an admin.
-function useTeamSnapshot() {
-  const [team, setTeam] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    const poll = async () => {
-      try {
-        const snap = await window.tokenAPI.syncTeamSnapshot();
-        if (cancelled) return;
-        if (snap && snap.team) {
-          setTeam(snap.team);
-          setError(null);
-        } else {
-          setError((snap && (snap.error || snap.skipped)) || 'No team data yet');
-        }
-      } catch (e) {
-        if (!cancelled) setError(String(e.message || e));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-    poll();
-    const id = setInterval(poll, REFRESH_MS);
-    return () => { cancelled = true; clearInterval(id); };
-  }, []);
-
-  return { team, loading, error };
-}
-
-// `DevCard` grew up around the local hub's shape (`updatedAt`, per-window
-// `sessions`, string-array `live.trail`). The real `DevSnapshot` the backend
-// sends is close but not identical — map the couple of fields that differ
-// rather than reshape DevCard, so both sources can still feed it.
-const EMPTY_WIN = { cost: 0, tokens: 0, requests: 0, words: 0, prompts: 0 };
-
-// Members who never set a display name sync their email AS the name — split
-// that into a readable name (big) + the email (small): "rajeesh.kr@…" →
-// "Rajeesh Kr". A real name from the roster is used as-is.
-const looksLikeEmail = (s) => /\S+@\S+\.\S+/.test(String(s || ''));
-const nameFromEmail = (email) =>
-  String(email).split('@')[0].split(/[._-]+/).filter(Boolean)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-
-function displayIdentity(dev) {
-  const email = dev.email || (looksLikeEmail(dev.name) ? dev.name : '');
-  const name = dev.name && !looksLikeEmail(dev.name)
-    ? dev.name
-    : (email ? nameFromEmail(email) : dev.name || '?');
-  return { name, email };
-}
-
 // The one member avatar for every card / check-in / analytics surface: the
 // member's synced profile photo when there is one, otherwise the initials chip
 // we've always shown. `avatarDataUrl` rides along on every team-snapshot dev
@@ -655,61 +336,14 @@ function DevAvatar({ dev, className = 'dev-avatar', style }) {
   );
 }
 
-// The today/yesterday windows are computed on the MEMBER's machine at their
-// last sync and frozen until they sync again. If the day rolled over since,
-// their synced "today" is actually an older day's numbers — shift them so the
-// viewer never sees yesterday's work labeled TODAY (the confusion this fixes:
-// a card "updated 10:04 PM" yesterday showing $160 under TODAY at 1 AM).
-function toDevCardShape(dev) {
-  const shaped = { ...dev, updatedAt: dev.lastActivity };
-  const last = dev.lastActivity ? new Date(dev.lastActivity) : null;
-  // Status is stamped server-side at the member's LAST sync and freezes there
-  // — recompute from lastActivity so a laptop that slept at 10 PM yesterday
-  // doesn't show a green "online" dot (same thresholds as the backend:
-  // 10 min active, 2 h idle).
-  const ageMs = last ? Date.now() - last.getTime() : Infinity;
-  shaped.status = ageMs <= 10 * 60e3 ? 'active' : ageMs <= 2 * 3600e3 ? 'idle' : 'away';
-  if (last && dev.windows) {
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    if (last < startOfToday) {
-      const startOfYesterday = new Date(startOfToday);
-      startOfYesterday.setDate(startOfYesterday.getDate() - 1);
-      shaped.windows = {
-        ...dev.windows,
-        today: { ...EMPTY_WIN },
-        yesterday: last >= startOfYesterday ? dev.windows.today : { ...EMPTY_WIN },
-      };
-    }
-  }
-  return shaped;
-}
-
-const devClock = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-
-// "Updated" label that stays honest across midnight: time alone only when it
-// actually happened today, else "yesterday 10:04 PM" / "Jul 14, 10:04 PM".
-const devWhen = (iso) => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  if (d >= startOfToday) return time;
-  const startOfYesterday = new Date(startOfToday);
-  startOfYesterday.setDate(startOfYesterday.getDate() - 1);
-  if (d >= startOfYesterday) return `yesterday ${time}`;
-  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`;
-};
-
 /** Local calendar-day key, e.g. "2026-07-15" — buckets trail points per day. */
 const dayKeyOf = (d) => new Date(d).toLocaleDateString('en-CA');
 
 // Uniform summary card: header, narrative (clamped), live meta, input row,
 // activity chart (fixed slot — placeholder until enough trail accumulates),
 // window tiles. Everything variable-height (live crumbs, session list,
-// screenshot) lives in the click-through MemberDetail overlay instead, so
-// every card in the grid is the same size.
+// screenshot) lives on the member's analytics page the card clicks through
+// to, so every card in the grid is the same size.
 function DevCard({ dev, liveText, onSelect }) {
   // A stale live sitting (member's app stopped syncing mid-session) must not
   // read as "working on X" with a blinking cursor a day later.
@@ -764,7 +398,7 @@ function DevCard({ dev, liveText, onSelect }) {
       className={'dev-card ' + dev.status + (onSelect ? ' clickable' : '')}
       onClick={onSelect}
       role={onSelect ? 'button' : undefined}
-      title={onSelect ? 'Click for sessions, projects, and activity' : undefined}
+      title={onSelect ? 'Open this member’s analytics — report, story, sessions' : undefined}
     >
       <div className="dev-head">
         <DevAvatar dev={dev} />
@@ -861,11 +495,6 @@ function DevCard({ dev, liveText, onSelect }) {
 // onto Ropeteam's synced fields. Used exclusively by OverviewWindow's
 // leaf/personal-snapshot cards — landing there already *is* the destination,
 // so there's no backdrop and no close button.
-//
-// Deliberately NOT shared with the Team tab's MemberDetail overlay: that one
-// keeps its own original, pre-existing layout (see MemberDetailContent below)
-// rather than being pulled into this web-parity rework — the two surfaces are
-// allowed to look different, they're not both standing in for the web's page.
 function OverviewMemberContent({ dev, goto }) {
   const [showUsage, setShowUsage] = useState(true);
   const belay = belayStatus(dev);
@@ -963,10 +592,8 @@ function OverviewMemberContent({ dev, goto }) {
         </div>
       )}
 
-      {/* Progress story — Overview's personal-snapshot/leaf placement only
-          (this component isn't used by the Team tab's modal anymore; see
-          MemberDetailContent below for that). Owns its own timeframe filter
-          here (this view has no time control of its own). */}
+      {/* Progress story — Overview's personal-snapshot/leaf placement. Owns
+          its own timeframe filter here (this view has no time control). */}
       <ProgressStory dev={dev} />
 
       <div className="md-sec-title" style={{ marginTop: 16 }}>Summary</div>
@@ -1066,125 +693,6 @@ function OverviewMemberContent({ dev, goto }) {
   );
 }
 
-// Team tab's own original content — what they worked on (projects + the
-// Tier-1 session summaries the snapshot carries), live progress crumbs,
-// recent check-ins, and the latest build screenshot. Intentionally NOT the
-// web-parity layout above (OverviewMemberContent) — this is Ropeteam's own
-// pre-existing design for the Team tab's click-through drawer, unrelated to
-// the Overview-vs-web comparison, so it keeps its own shape.
-function MemberDetailContent({ dev, onClose }) {
-  const sessions = dev.sessions || [];
-  const projects = [...new Set(sessions.map((s) => s.project).filter(Boolean))];
-  const checkins = (dev.checkins || []).slice(0, 8);
-  const shotSrc = dev.lastShot ? (dev.lastShot.dataUrl || (dev.lastShot.path ? 'file://' + dev.lastShot.path : '')) : '';
-  const when = (iso) => (iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
-  const CHECKIN_LABEL = { doing: 'Working on', blocker: 'Blocker', win: 'Win', note: 'Done' };
-
-  return (
-    <>
-      <header className="md-head">
-        <DevAvatar dev={dev} />
-        <div className="dev-id">
-          <div className="dev-name">
-            {displayIdentity(dev).name}
-            {displayIdentity(dev).email && <span className="dev-mail">{displayIdentity(dev).email}</span>}
-          </div>
-          <div className="dev-sub">
-            {dev.status}{dev.updatedAt ? <> · updated {devWhen(dev.updatedAt)}</> : null}
-          </div>
-        </div>
-        {onClose && <button className="md-x" aria-label="Close" onClick={onClose}>✕</button>}
-      </header>
-
-      <div className="md-body">
-        {dev.live && (
-            <section className="md-sec">
-              <div className="md-sec-title">Right now</div>
-              <p className="md-live-text">{dev.live.text} <span className="ds-proj">({dev.live.project})</span></p>
-              {dev.live.trail?.length > 0 && (
-                <div className="sp-trail" style={{ margin: '6px 0 0' }}>
-                  {dev.live.trail.map((t) => (
-                    <div className="sp-crumb" key={t.at}>
-                      <span className="sp-crumb-time">{devClock(t.at)}</span>
-                      <span className="sp-crumb-text">{t.text}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-
-          {projects.length > 0 && (
-            <section className="md-sec">
-              <div className="md-sec-title">Projects</div>
-              <div className="md-projects">
-                {projects.map((p) => <span className="md-project-pill" key={p}>{p}</span>)}
-              </div>
-            </section>
-          )}
-
-          <section className="md-sec">
-            <div className="md-sec-title">Recent sessions</div>
-            {sessions.length === 0 ? (
-              <div className="empty" style={{ padding: '14px 0' }}>No session summaries synced yet.</div>
-            ) : (
-              sessions.map((s) => (
-                <div className="ds-row" key={s.sessionId || s.title}>
-                  <span className="ds-title" title={s.description || s.title}>{s.title || 'Session'}</span>
-                  {s.source === 'cowork' && <span className="chip chip-cowork">Cowork</span>}
-                  <span className="ds-proj">{s.project}</span>
-                  <span className="md-when">{when(s.startedAt)}</span>
-                  <span className="ds-cost">{fmtUSD(s.costUsd ?? s.cost ?? 0)}</span>
-                </div>
-              ))
-            )}
-          </section>
-
-          {checkins.length > 0 && (
-            <section className="md-sec">
-              <div className="md-sec-title">Recent check-ins</div>
-              {checkins.map((c, i) => (
-                <div className="md-checkin" key={c.ts + i}>
-                  <span className={'md-checkin-type ' + c.type}>{CHECKIN_LABEL[c.type] || c.type}</span>
-                  <span className="md-checkin-text">{c.text}</span>
-                  <span className="md-when">{when(c.ts)}</span>
-                </div>
-              ))}
-            </section>
-          )}
-
-          {shotSrc && (
-            <section className="md-sec">
-              <div className="md-sec-title">Latest build</div>
-              <figure className="dev-shot" title={dev.lastShot.caption}>
-                <img src={shotSrc} alt="latest build" loading="lazy" />
-                <figcaption>{dev.lastShot.caption}</figcaption>
-              </figure>
-            </section>
-          )}
-        </div>
-      </>
-  );
-}
-
-// Click-through drill-down for one member — Team tab's backdrop overlay
-// around MemberDetailContent.
-function MemberDetail({ dev, onClose }) {
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  return (
-    <div className="member-detail-backdrop" onClick={onClose}>
-      <div className="member-detail" role="dialog" aria-label={`${dev.name} — activity`} onClick={(e) => e.stopPropagation()}>
-        <MemberDetailContent dev={dev} onClose={onClose} />
-      </div>
-    </div>
-  );
-}
-
 const TEAM_STATUS_FILTERS = [
   { key: 'all', label: 'All' },
   { key: 'active', label: 'Active' },
@@ -1224,40 +732,6 @@ function useMyTeams() {
     return () => { cancelled = true; };
   }, []);
   return teams;
-}
-
-// ---------- "Needs a belay" — mirrors team-management-ui's ropeteamDerive.ts
-// (the web platform's actual Overview logic), so this app and the web agree
-// on who's stuck. Two independent signals, either is enough:
-// `signals.divergenceFlag` (computed client-side, uploaded on this app's own
-// sync cadence) or a `blocker` check-in FROM THE MOST RECENT CHECK-IN SESSION.
-// Both are already part of the synced DevSnapshot — no backend change needed.
-//
-// Scoped to the latest session, not the whole check-in history: every call
-// re-asks "Blockers?" fresh, so a later check-in that reports none IS the
-// resolution — there's no separate "resolved" event. An earlier version of
-// this (still what ropeteam/web/src/utils/derive.ts has) scanned all of
-// history for any blocker-typed entry ever filed, which made a resolved
-// blocker read as permanently stuck since the original log entry never gets
-// removed. `checkins` syncs newest-first (see mergeCheckins in
-// ropeteam.service.ts), so `checkins[0]` is the latest.
-const LATEST_SESSION_WINDOW_MS = 5 * 60_000;
-function inLatestSession(dev, ts) {
-  const latest = (dev.checkins || [])[0];
-  if (!latest) return false;
-  return Math.abs(new Date(ts).getTime() - new Date(latest.ts).getTime()) <= LATEST_SESSION_WINDOW_MS;
-}
-function belayStatus(dev) {
-  const blocker = (dev.checkins || []).find((c) => c.type === 'blocker' && inLatestSession(dev, c.ts));
-  if (!dev.signals?.divergenceFlag && !blocker) return { blocked: false };
-  return { blocked: true, reason: blocker?.text || 'stuck flag raised', blocker };
-}
-
-// `signals.closureRate` is a 0-1 fraction; every view converts to a 0-100
-// percentage in exactly one place. A member with no signals yet reads as 0,
-// not a guess.
-function closurePct(dev) {
-  return Math.round((dev.signals?.closureRate ?? 0) * 100);
 }
 
 function hasCheckedInToday(dev) {
@@ -2148,7 +1622,7 @@ function TeamWindow({ isManager, mySnapshot, myId, goto }) {
   if (isManager === null || teams === null) {
     return (
       <div className="single-col">
-        <WinHeader title="Team" subtitle="Checking your team access…" updatedStr="connecting…" />
+        <WinHeader title="Team analytics" subtitle="Checking your team access…" updatedStr="connecting…" />
         <main className="content"><div className="empty">Loading your team…</div></main>
       </div>
     );
@@ -2157,35 +1631,35 @@ function TeamWindow({ isManager, mySnapshot, myId, goto }) {
   // A plain member — even one who belongs to teams — has no one to review, so
   // they get their own-card view instead of a one-card "team" listing.
   return isManager
-    ? <ManagerTeamView teams={teams} isManager={isManager} myId={myId} />
-    : <MyTeamCardView snapshot={mySnapshot} />;
+    ? <ManagerTeamView teams={teams} isManager={isManager} myId={myId} goto={goto} />
+    : <MyTeamCardView snapshot={mySnapshot} myId={myId} goto={goto} />;
 }
 
-function MyTeamCardView({ snapshot }) {
-  const [open, setOpen] = useState(false);
+// Your own card goes to your own analytics page, same as a manager's card goes
+// to that member's — one destination for "tell me more about this person",
+// instead of a card that opens a summary overlay and a card that navigates.
+function MyTeamCardView({ snapshot, myId, goto }) {
   return (
     <div className="single-col">
-      <WinHeader title="Team" subtitle="Your snapshot" updatedStr={snapshot ? 'synced' : 'loading…'} />
+      <WinHeader title="Team analytics" subtitle="Your snapshot" updatedStr={snapshot ? 'synced' : 'loading…'} />
       <main className="content">
         {!snapshot ? (
           <div className="empty">Loading your snapshot…</div>
         ) : (
           <div className="team-grid">
-            <DevCard dev={snapshot} onSelect={() => setOpen(true)} />
+            <DevCard dev={snapshot} onSelect={() => goto('dashboard', myId || snapshot.id)} />
           </div>
         )}
       </main>
-      {open && snapshot && <MemberDetail dev={snapshot} onClose={() => setOpen(false)} />}
     </div>
   );
 }
 
-function ManagerTeamView({ teams, isManager, myId }) {
+function ManagerTeamView({ teams, isManager, myId, goto }) {
   const { team, loading, error } = useTeamSnapshot();
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortKey, setSortKey] = useState('spend');
-  const [selected, setSelected] = useState(null); // member id — drill-down overlay
 
   // Team switcher — the same teams managed on the web admin. 'all' = whatever
   // the server let this person see (admin: whole org; manager: their managed
@@ -2228,7 +1702,7 @@ function ManagerTeamView({ teams, isManager, myId }) {
   return (
     <div className="single-col">
       <WinHeader
-        title="Team"
+        title="Team analytics"
         subtitle={(isManager ? 'Manager view · real team data' : 'Your teams · your activity') + (showSelf ? ' · incl. your card' : '')}
         updatedStr={loading ? 'loading…' : error ? 'error' : 'synced'}
       />
@@ -2290,9 +1764,6 @@ function ManagerTeamView({ teams, isManager, myId }) {
         <div className="team-grid">
           {shown.map((d) => <DevCard key={d.id} dev={d} onSelect={() => goto('dashboard', d.id)} />)}
         </div>
-        {selected && team[selected] && (
-          <MemberDetail dev={toDevCardShape(team[selected])} onClose={() => setSelected(null)} />
-        )}
       </main>
     </div>
   );
@@ -2391,11 +1862,15 @@ function ActivityWindow({ payload, reload, err, loading, focusTick }) {
 // destination (a deep-linked #feed hash, the tray's Open Activity / Open Feed,
 // Cmd+Shift+K's activity/checkin goto), exactly how the web keeps its
 // off-the-rail routes reachable by URL.
+// Names match the web's rail wherever the two do the same job. "My usage" is
+// deliberately NOT "Analytics": on the web that word means a member's work
+// page, and this tab is your own token spend. "Team analytics" is the web's
+// name for the same browse-people-then-open-one job this tab does.
 const NAV_ITEMS = [
   { key: 'activity', label: 'Activity', Icon: ActivityIcon },
-  { key: 'dashboard', label: 'Analytics', Icon: BarChart3 },
+  { key: 'dashboard', label: 'My usage', Icon: BarChart3 },
   { key: 'feed', label: 'Feed', Icon: Rss },
-  { key: 'team', label: 'Team', Icon: Users },
+  { key: 'team', label: 'Team analytics', Icon: Users },
   { key: 'overview', label: 'Overview', Icon: LayoutDashboard },
   // The org as a living brain of member nodes — Overview's data, spatial.
   { key: 'brain', label: 'Brain', Icon: BrainIcon },
@@ -2471,28 +1946,32 @@ function useMyRole() {
   return { isManager, isAdmin };
 }
 
-// Top-right icon bar (replaces the old left nav rail). The bar itself is the
-// window drag region; the icon buttons opt out so they stay clickable.
-function TopNav({ active, onSelect, items }) {
+// Left icon rail — the web app's Sidebar, same shape: brand mark on top, then
+// one icon tile per page with its label underneath. The rail is the window's
+// drag region (the traffic lights sit in the padding above the mark) and the
+// buttons opt out so they stay clickable. It scrolls once the list outgrows a
+// short screen, rather than clipping the last items with nothing to hint at
+// them.
+function SideNav({ active, onSelect, items }) {
   return (
-    <header className="top-bar">
-      <div className="top-bar-drag" />
-      <nav className="top-nav">
+    <aside className="side-rail">
+      <img className="side-rail-mark" src={appIcon} alt="Ropeteam" />
+      <nav className="side-nav">
         {items.map(({ key, label, Icon }) => (
           <button
             key={key}
             type="button"
             title={label}
             aria-label={label}
-            className={'top-nav-item' + (key === active ? ' active' : '')}
+            className={'side-nav-item' + (key === active ? ' active' : '')}
             onClick={() => onSelect(key)}
           >
-            <Icon size={17} strokeWidth={1.9} />
-            <span className="top-nav-label">{label}</span>
+            <span className="side-nav-icon"><Icon size={19} strokeWidth={1.9} /></span>
+            <span className="side-nav-label">{label}</span>
           </button>
         ))}
       </nav>
-    </header>
+    </aside>
   );
 }
 
@@ -2587,14 +2066,21 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <TopNav active={nav.mode} onSelect={(mode) => goto(mode)} items={visibleNavItems} />
+      {/* A member's analytics rides the 'dashboard' key with an arg, so it
+          would otherwise light up "My usage" while showing someone else.
+          Point it at the tab you got there from instead. */}
+      <SideNav
+        active={nav.mode === 'dashboard' && nav.arg ? 'team' : nav.mode}
+        onSelect={(mode) => goto(mode)}
+        items={visibleNavItems}
+      />
       <div className="app-content">
         {nav.mode === 'activity' && (
           <ActivityWindow payload={payload} reload={reload} err={err} loading={loading} focusTick={focusTick} />
         )}
         {nav.mode === 'dashboard' && (
           nav.arg
-            ? <MemberAnalyticsWindow memberId={nav.arg} goto={goto} />
+            ? <MemberAnalytics memberId={nav.arg} goto={goto} isAdmin={isAdmin} myId={payload?.memberId} />
             : <AnalyticsWindow payload={payload} reload={reload} />
         )}
         {nav.mode === 'feed' && <FeedWindow payload={payload} reload={reload} initialSession={nav.arg} />}

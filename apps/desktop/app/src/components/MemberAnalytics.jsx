@@ -1,0 +1,689 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
+  PieChart, Pie, Cell, BarChart, Bar,
+} from 'recharts';
+import { ListChecks, X } from 'lucide-react';
+import { WINDOWS, windowStart, bucketLabel, fmtUSD, fmtTokens, fmtInt } from '../lib/aggregate.js';
+import {
+  displayIdentity, toDevCardShape, belayStatus, closurePct, isResolvedBlocker, timeAgo,
+} from '../lib/devshape.js';
+import { useTeamSnapshot } from '../lib/use-team-snapshot.js';
+import { WinHeader, KPICard, CostTooltip, MODEL_COLORS, TOKEN_COLORS } from './WinChrome.jsx';
+import WorkReport from './WorkReport.jsx';
+import ProgressStory from './ProgressStory.jsx';
+import OneOnOne from './OneOnOne.jsx';
+
+// The manager view of one member — the same page the web serves at
+// /analytics/:id, panel for panel, off the synced DevSnapshot the team
+// snapshot already carries. Everything the web reads (windowed models and
+// projects, the token-type split, signals, check-ins, sub-tasks) is in that
+// payload; it just wasn't being drawn here.
+
+// What the API keeps per member: a rolling buffer, not history. A wide range
+// can be retention-limited rather than genuinely empty, so say which.
+const SESSION_CAP = 20;
+// Rows a feed shows before collapsing the rest behind "Show more".
+const FEED_LIMIT = 10;
+const DAY_MS = 86_400_000;
+
+const CHECKIN_LABEL = { doing: 'Working on', blocker: 'Blocker', win: 'Win', note: 'Done' };
+
+const RECENT_META = {
+  blocked: { label: 'Needs a belay', color: 'var(--coral)' },
+  'on-track': { label: 'On track', color: 'var(--green)' },
+  'checked-in': { label: 'Checked in', color: 'var(--accent)' },
+  idle: { label: 'No signal', color: 'var(--text-faint)' },
+};
+
+// week/month read the calendar-aligned twins the device sends. The fallback is
+// the point: an app too old to send them has only the rolling 7/30-day figure,
+// and a 0 there reads as "no spend this week" rather than "not synced yet".
+const usesCalendarTwin = (ws, k) =>
+  (k === 'week' && Boolean(ws?.weekCalendar)) || (k === 'month' && Boolean(ws?.monthCalendar));
+
+const windowFor = (ws, k) => {
+  if (!ws) return undefined;
+  if (k === 'week') return ws.weekCalendar || ws.week;
+  if (k === 'month') return ws.monthCalendar || ws.month;
+  return ws[k];
+};
+
+// The window as a real timestamp so everything under the tiles answers to it
+// too — sessions, trail points and sub-tasks are all stamped, they just were
+// never filtered. Keyed off the same condition as the tiles, so the two halves
+// of the page can't end up on different bases for the same tab.
+const rangeFrom = (k, ws) => {
+  const now = new Date();
+  if (k === 'week' && !usesCalendarTwin(ws, 'week')) return now.getTime() - 7 * DAY_MS;
+  if (k === 'month' && !usesCalendarTwin(ws, 'month')) return now.getTime() - 30 * DAY_MS;
+  return windowStart(k, now).getTime();
+};
+
+const sessionWhen = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+};
+
+function Panel({ title, sub, children }) {
+  return (
+    <div className="card">
+      <p className="panel-title">{title}</p>
+      {sub && <p className="panel-sub">{sub}</p>}
+      {children}
+    </div>
+  );
+}
+
+function StatTile({ label, value, color }) {
+  return (
+    <div className="ma-tile">
+      <div className="ma-tile-k">{label}</div>
+      <div className="ma-tile-v" style={color ? { color } : undefined}>{value}</div>
+    </div>
+  );
+}
+
+export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
+  const { team, loading, error, refreshedAt, reload } = useTeamSnapshot();
+  const raw = team[memberId];
+  const dev = useMemo(() => (raw ? toDevCardShape(raw) : null), [raw]);
+  const name = dev ? displayIdentity(dev).name : '';
+
+  // One timeframe control for the whole page — the report, the story, the
+  // tiles and every chart read it, so there is no second per-panel switcher.
+  const [win, setWin] = useState('week');
+  const [activitiesOpen, setActivitiesOpen] = useState(false);
+  const [showAllCheckins, setShowAllCheckins] = useState(false);
+
+  const winLabel = WINDOWS.find((w) => w.key === win)?.label || win;
+  const from = useMemo(() => rangeFrom(win, dev?.windows), [win, dev?.windows]);
+
+  // Floored to local midnight: the server caches stories per (member, from),
+  // so a start that churns every render would miss the cache every time.
+  const storyFrom = useMemo(() => {
+    if (!from || from <= 0) return undefined;
+    const d = new Date(from);
+    d.setHours(0, 0, 0, 0);
+    return d.toISOString();
+  }, [from]);
+
+  // Sessions with no startedAt are left out rather than shown in every window
+  // — an undated row can't honestly claim to belong to "Yesterday".
+  const { sessions, undated } = useMemo(() => {
+    const all = dev?.sessions || [];
+    const inRange = (iso) => {
+      const t = iso ? Date.parse(iso) : NaN;
+      return Number.isFinite(t) && t >= from;
+    };
+    return {
+      sessions: all.filter((s) => inRange(s.startedAt)),
+      undated: all.filter((s) => !s.startedAt).length,
+    };
+  }, [dev, from]);
+
+  // Buffer full AND its oldest kept row starts after the window opens — so an
+  // empty list here means "not kept", not "didn't happen".
+  const truncated = useMemo(() => {
+    const all = dev?.sessions || [];
+    if (all.length < SESSION_CAP) return false;
+    const stamps = all.map((s) => (s.startedAt ? Date.parse(s.startedAt) : NaN)).filter(Number.isFinite);
+    if (stamps.length === 0) return false;
+    return Math.min(...stamps) > from;
+  }, [dev, from]);
+
+  // The hourly trail only spans the last ~7 days, so any window ≥ a month
+  // would just re-show that same slice — Month and wider read the daily twin,
+  // which reaches back over the member's full local history.
+  const usesDailyTrail = win === 'month' || win === 'quarter' || win === 'year' || win === 'all';
+  const trail = useMemo(() => {
+    const src = usesDailyTrail ? (dev?.dailyTrail || []) : (dev?.trail || []);
+    return src
+      .filter((p) => {
+        const t = p.t ? Date.parse(p.t) : NaN;
+        return Number.isFinite(t) && t >= from;
+      })
+      .map((p) => {
+        const ts = new Date(p.t).getTime();
+        return { ts, bucket: bucketLabel(ts, win), cost: p.cost, tokens: p.tok || 0, words: p.words, requests: 0 };
+      })
+      .sort((a, b) => a.ts - b.ts);
+  }, [dev, from, usesDailyTrail, win]);
+
+  // cost/words only ride the trail once the member's app syncs them — hide the
+  // panel rather than draw a chart that's silently all zeroes on an old build.
+  const trailHasCost = trail.some((p) => typeof p.cost === 'number');
+  const trailHasWords = trail.some((p) => typeof p.words === 'number');
+
+  // Grouped from this window's sessions — the fallback for clients that
+  // predate the windowed per-project rollup below.
+  const fallbackProjects = useMemo(() => {
+    const by = new Map();
+    for (const s of sessions) {
+      const key = s.project || 'Unknown';
+      const cur = by.get(key) || { cost: 0, tokens: 0, sessions: 0 };
+      cur.cost += s.costUsd || 0;
+      cur.tokens += s.tokens?.total || 0;
+      cur.sessions += 1;
+      by.set(key, cur);
+    }
+    return [...by.entries()]
+      .map(([n, v]) => ({ name: n, cost: v.cost, tokens: v.tokens, sessions: v.sessions }))
+      .sort((a, b) => b.cost - a.cost)
+      .slice(0, 12);
+  }, [sessions]);
+
+  const subTasks = useMemo(
+    () => sessions.flatMap((s) => s.subTasks || []).sort((a, b) => (b.costUsd || 0) - (a.costUsd || 0)).slice(0, 8),
+    [sessions],
+  );
+
+  const checkins = dev?.checkins || [];
+  const visibleCheckins = showAllCheckins ? checkins : checkins.slice(0, FEED_LIMIT);
+
+  // Grouped by calendar day so a run from one sitting reads as one cluster
+  // instead of blending into a continuous list.
+  const checkinGroups = useMemo(() => {
+    const dayLabel = (iso) => {
+      const d = new Date(iso);
+      const today = new Date();
+      const yesterday = new Date(today);
+      yesterday.setDate(yesterday.getDate() - 1);
+      if (d.toDateString() === today.toDateString()) return 'Today';
+      if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
+      return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    };
+    const groups = [];
+    for (const c of visibleCheckins) {
+      const label = dayLabel(c.ts);
+      const last = groups[groups.length - 1];
+      if (last?.label === label) last.entries.push(c);
+      else groups.push({ label, entries: [c] });
+    }
+    return groups;
+  }, [visibleCheckins]);
+
+  // ---- "Recent" — who is this, right now. Deliberately unwindowed: recent
+  // means latest known, whatever tab the tiles are on. ----
+  const recentStatus = useMemo(() => {
+    if (!dev) return 'idle';
+    if (belayStatus(dev).blocked) return 'blocked';
+    if (dev.status === 'active') return 'on-track';
+    const today = new Date().toDateString();
+    if ((dev.checkins || []).some((c) => c.ts && new Date(c.ts).toDateString() === today)) return 'checked-in';
+    return 'idle';
+  }, [dev]);
+
+  const recentCheckins = useMemo(
+    () => [...(dev?.checkins || [])].sort((a, b) => (b.ts || '').localeCompare(a.ts || '')).slice(0, 4),
+    [dev],
+  );
+
+  const recentSessions = useMemo(
+    () => [...(dev?.sessions || [])].sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || '')).slice(0, 3),
+    [dev],
+  );
+
+  const recentProjects = useMemo(() => {
+    const set = new Set();
+    if (dev?.live?.project) set.add(dev.live.project);
+    for (const s of dev?.sessions || []) if (s.project) set.add(s.project);
+    return [...set].slice(0, 6);
+  }, [dev]);
+
+  const lastCall = useMemo(
+    () => [...(dev?.checkinCalls || [])].sort((a, b) => (b.ts || '').localeCompare(a.ts || ''))[0],
+    [dev],
+  );
+
+  const refreshedStr = refreshedAt ? new Date(refreshedAt).toLocaleTimeString() : '—';
+
+  if (!dev) {
+    return (
+      <div className="single-col">
+        <WinHeader
+          title="Analytics"
+          subtitle="Manager view"
+          live={false}
+          updatedStr={loading ? 'Loading…' : 'Not synced yet'}
+          onRefresh={reload}
+        />
+        <nav className="tabs">
+          <button className="tab" onClick={() => goto('overview')}>← Overview</button>
+        </nav>
+        <main className="content">
+          <div className="ma-empty-page">
+            <p>{loading ? 'Loading…' : 'Hasn’t synced yet.'}</p>
+            <p className="ma-empty-sub">
+              {error || 'Once their Ropeteam app is enrolled and syncing, real analytics show here — no fabricated numbers in the meantime.'}
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const w = windowFor(dev.windows, win);
+  const todayWin = dev.windows?.today;
+  const todayHasWork = Boolean(todayWin && (todayWin.cost > 0 || todayWin.prompts > 0 || todayWin.tokens > 0));
+  const meta = RECENT_META[recentStatus];
+  const live = dev.status === 'away' ? null : dev.live;
+
+  // Real per-project Requests/Input/Output/Cache-read/Cost, windowed the same
+  // way the tiles are. Older clients fall back to the session-grouped table.
+  const richProjects = w?.projects;
+  const hasRichProjects = Boolean(richProjects && richProjects.length > 0);
+
+  // Windowed model rollup, replacing the flat all-time field once the member's
+  // app syncs it — so this respects the selected tab like everything else.
+  const windowedModels = w?.models && w.models.length > 0;
+  const models = windowedModels ? w.models : (dev.models || []);
+
+  const tokenTypeData = [
+    { name: 'Input', value: w?.inputTokens, key: 'input' },
+    { name: 'Output', value: w?.outputTokens, key: 'output' },
+    { name: 'Cache write', value: w?.cacheWriteTokens, key: 'cacheWrite' },
+    { name: 'Cache read', value: w?.cacheReadTokens, key: 'cacheRead' },
+  ].filter((d) => (d.value ?? 0) > 0);
+
+  const leverage = w?.words ? Math.round(w.tokens / w.words) : 0;
+  const chartBucket = usesDailyTrail ? 'bucketed daily' : 'bucketed hourly';
+
+  return (
+    <div className="single-col">
+      <WinHeader
+        title={`Analytics · ${name}`}
+        subtitle="Manager view · this member's usage"
+        updatedStr={refreshedStr}
+        onRefresh={reload}
+        actions={(dev.sessions?.length || 0) > 0 ? (
+          <button
+            type="button" className="refresh-btn" title="Sessions behind these numbers"
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+            onClick={() => setActivitiesOpen(true)}
+          >
+            <ListChecks size={13} /> Activities
+          </button>
+        ) : null}
+      />
+      <nav className="tabs">
+        {/* No router in Ropeteam (single nav shell) — a tab back to Overview
+            stands in for the web's breadcrumb link. */}
+        <button className="tab" onClick={() => goto('overview')}>← Overview</button>
+        {WINDOWS.map((o) => (
+          <button key={o.key} className={'tab' + (o.key === win ? ' active' : '')} onClick={() => setWin(o.key)}>{o.label}</button>
+        ))}
+      </nav>
+
+      <main className="content">
+        {/* The report leads: what was produced, what is stuck, whether the
+            effort was worth it. The story and the numbers are its evidence. */}
+        <WorkReport
+          memberId={memberId}
+          from={storyFrom}
+          windowLabel={winLabel}
+          canAdjust={!!isAdmin}
+          onOpenSessions={() => setActivitiesOpen(true)}
+        />
+
+        {/* Only for someone else's page — you don't prep a 1:1 with yourself. */}
+        {isAdmin && memberId !== myId && (
+          <OneOnOne memberId={memberId} memberName={dev.displayName} from={storyFrom} windowLabel={winLabel} />
+        )}
+
+        <ProgressStory dev={dev} hostWindow={{ from: storyFrom, label: winLabel }} />
+
+        {!w ? (
+          <p className="panel-sub" style={{ margin: 0 }}>
+            Not synced yet for this range — their app hasn’t sent {winLabel.toLowerCase()} totals.
+          </p>
+        ) : (
+          <section className="kpis">
+            <KPICard label="Total cost" value={fmtUSD(w.cost)} sub={`${fmtInt(w.requests)} requests`} color="var(--green)" />
+            <KPICard
+              label="AI tokens out" value={fmtTokens(w.tokens)} color="var(--accent)"
+              sub={typeof w.outputTokens === 'number' ? `Output ${fmtTokens(w.outputTokens)}` : undefined}
+            />
+            <KPICard label="Words typed" value={fmtInt(w.words)} sub={`${fmtInt(w.prompts)} prompts`} color="#7FD1AE" />
+            <KPICard label="Leverage" value={leverage ? `${fmtInt(leverage)}×` : '—'} sub="AI tokens per word typed" color="var(--accent2)" />
+          </section>
+        )}
+
+        {/* Recent — current status, today's work, latest check-ins and
+            sessions. All off the snapshot already loaded, nothing extra. */}
+        <section className="card">
+          <div className="md-sec-title">Recent</div>
+          <p className="ma-status">
+            <span className="ma-status-dot" style={{ background: meta.color }} />
+            <span className="ma-status-label">{meta.label}</span>
+            <span className="ma-status-when">· last active {timeAgo(dev.lastActivity)}</span>
+          </p>
+          {live ? (
+            <p className="ma-status-line">
+              Right now — {live.text}
+              {live.project && <span style={{ color: 'var(--text-faint)' }}> ({live.project})</span>}
+            </p>
+          ) : todayHasWork ? (
+            <p className="ma-status-line">
+              Today — {fmtUSD(todayWin.cost)} · {fmtInt(todayWin.prompts)} prompts · {fmtTokens(todayWin.tokens)} tokens
+            </p>
+          ) : null}
+
+          <div className="ma-recent-cols">
+            <div>
+              <div className="md-sec-title">Check-ins</div>
+              {recentCheckins.length === 0 ? (
+                <p className="ma-dim">No check-ins yet.</p>
+              ) : recentCheckins.map((c, i) => (
+                <div className="md-checkin" key={c.ts + i}>
+                  <span className={'md-checkin-type ' + c.type}>{CHECKIN_LABEL[c.type] || c.type}</span>
+                  <span className="md-checkin-text">{c.text}</span>
+                  <span className="md-when">{timeAgo(c.ts)}</span>
+                </div>
+              ))}
+              {lastCall && (
+                <p className="ma-dim" style={{ marginTop: 8 }}>
+                  Last check-in call · {timeAgo(lastCall.ts)}{lastCall.summary ? ` — ${lastCall.summary}` : ''}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <div className="md-sec-title">Sessions</div>
+              {recentSessions.length === 0 ? (
+                <p className="ma-dim">No sessions synced yet.</p>
+              ) : recentSessions.map((s) => (
+                <div className="ds-row" key={s.sessionId}>
+                  <span className="ds-title">{s.private ? 'Private session' : (s.title || 'Untitled session')}</span>
+                  {s.project && <span className="ds-proj">{s.project}</span>}
+                  <span className="md-when">{sessionWhen(s.startedAt || s.endedAt)}</span>
+                  <span className="ds-cost">{fmtUSD(s.costUsd || 0)}</span>
+                </div>
+              ))}
+              {recentProjects.length > 0 && (
+                <div className="md-projects" style={{ marginTop: 8 }}>
+                  {recentProjects.map((p) => <span className="md-project-pill" key={p}>{p}</span>)}
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
+        <section className="panels-2">
+          <Panel title="Cost over time" sub={`${winLabel} · ${chartBucket} · ${fmtUSD(w?.cost || 0)} total`}>
+            {!trailHasCost ? <div className="empty">No cost data synced yet for this range.</div> : (
+              <ResponsiveContainer width="100%" height={260}>
+                <AreaChart data={trail} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="gCostM" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#4E6BFF" stopOpacity={0.55} />
+                      <stop offset="100%" stopColor="#4E6BFF" stopOpacity={0.03} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
+                  <XAxis
+                    dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
+                    tickFormatter={(v) => bucketLabel(v, win)}
+                    tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.10)' }} minTickGap={42}
+                  />
+                  <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={false} width={52} />
+                  <Tooltip content={<CostTooltip />} />
+                  <Area type="monotone" dataKey="cost" stroke="#4E6BFF" strokeWidth={1.6} dot={false} fill="url(#gCostM)" />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+          </Panel>
+
+          <Panel
+            title={<>Input over time <span style={{ color: '#7FD1AE', fontWeight: 400 }}>· words typed</span></>}
+            sub={`${winLabel} · ${chartBucket}`}
+          >
+            {!trailHasWords ? <div className="empty">No typed input synced yet for this range.</div> : (
+              <ResponsiveContainer width="100%" height={260}>
+                <BarChart data={trail} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
+                  <XAxis
+                    dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
+                    tickFormatter={(v) => bucketLabel(v, win)}
+                    tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.10)' }} minTickGap={42}
+                  />
+                  <YAxis tickFormatter={(v) => fmtInt(v)} tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
+                  <Tooltip content={({ active, payload }) => {
+                    if (!active || !payload?.length) return null;
+                    const p = payload[0].payload;
+                    return (
+                      <div className="tooltip">
+                        <div className="tt-b">{p.bucket}</div>
+                        <div className="tt-row">Words typed: {fmtInt(p.words)}</div>
+                        <div className="tt-row">AI tokens: {fmtTokens(p.tokens)}</div>
+                      </div>
+                    );
+                  }} />
+                  <Bar dataKey="words" fill="#7FD1AE" radius={[2, 2, 0, 0]} maxBarSize={22} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </Panel>
+        </section>
+
+        <Panel title="Top projects" sub={`Where the tokens went · ${winLabel}`}>
+          {hasRichProjects ? (
+            <table>
+              <thead><tr><th>Project</th><th className="num">Requests</th><th className="num">Input</th><th className="num">Output</th><th className="num">Cache read</th><th className="num">Cost</th></tr></thead>
+              <tbody>
+                {richProjects.slice(0, 12).map((p) => (
+                  <tr key={p.name}>
+                    <td className="mono">{p.name}</td>
+                    <td className="num">{fmtInt(p.requests)}</td>
+                    <td className="num">{fmtTokens(p.inputTokens || 0)}</td>
+                    <td className="num">{fmtTokens(p.outputTokens || 0)}</td>
+                    <td className="num">{fmtTokens(p.cacheReadTokens || 0)}</td>
+                    <td className="num cost-strong">{fmtUSD(p.cost)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : fallbackProjects.length === 0 ? (
+            <div className="empty">No project data yet for this range.</div>
+          ) : (
+            <table>
+              <thead><tr><th>Project</th><th className="num">Sessions</th><th className="num">Tokens</th><th className="num">Cost</th></tr></thead>
+              <tbody>
+                {fallbackProjects.map((p) => (
+                  <tr key={p.name}>
+                    <td className="mono">{p.name}</td>
+                    <td className="num">{fmtInt(p.sessions)}</td>
+                    <td className="num">{fmtTokens(p.tokens)}</td>
+                    <td className="num cost-strong">{fmtUSD(p.cost)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Panel>
+
+        {models.length > 0 && (
+          <section className="panels-2">
+            <Panel
+              title={<>Cost by model{!windowedModels && <span style={{ color: 'var(--text-dim)', fontWeight: 400, fontSize: 11 }}> · all-time</span>}</>}
+              sub={windowedModels ? `Share of spend · ${winLabel}` : 'Not windowed — their app only syncs a lifetime model rollup.'}
+            >
+              <ResponsiveContainer width="100%" height={190}>
+                <PieChart>
+                  <Pie data={models} dataKey="cost" nameKey="name" cx="50%" cy="50%" innerRadius={52} outerRadius={82} paddingAngle={2} stroke="none">
+                    {models.map((m, i) => <Cell key={m.name} fill={MODEL_COLORS[i % MODEL_COLORS.length]} />)}
+                  </Pie>
+                  <Tooltip formatter={(v, n) => [fmtUSD(v), n]} contentStyle={{ background: '#13151F', border: '1px solid rgba(255,255,255,0.10)', borderRadius: 10 }} />
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="legend">
+                {models.map((m, i) => (
+                  <div className="legend-row" key={m.name}>
+                    <span className="dot" style={{ background: MODEL_COLORS[i % MODEL_COLORS.length] }} />
+                    <span className="lg-name">{m.name}</span>
+                    <span className="lg-val">{fmtUSD(m.cost)}</span>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+
+            <Panel title="Model breakdown" sub={`Cost, requests, and tokens per model${windowedModels ? ` · ${winLabel}` : ''}`}>
+              <table>
+                <thead><tr><th>Model</th><th className="num">Requests</th><th className="num">Tokens</th><th className="num">Cost</th></tr></thead>
+                <tbody>
+                  {models.map((m, i) => (
+                    <tr key={m.name}>
+                      <td><span className="model-pill"><span className="dot" style={{ background: MODEL_COLORS[i % MODEL_COLORS.length] }} />{m.name}</span></td>
+                      <td className="num">{fmtInt(m.requests)}</td>
+                      <td className="num">{fmtTokens(m.tokens)}</td>
+                      <td className="num cost-strong">{fmtUSD(m.cost)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Panel>
+          </section>
+        )}
+
+        <section className="panels-2">
+          {tokenTypeData.length > 0 && (
+            <Panel title="Tokens by type" sub="Input · output · cache write · cache read">
+              <ResponsiveContainer width="100%" height={220}>
+                <BarChart data={tokenTypeData} layout="vertical" margin={{ left: 20, right: 20 }}>
+                  <CartesianGrid stroke="rgba(255,255,255,0.07)" horizontal={false} />
+                  <XAxis type="number" tickFormatter={fmtTokens} tick={{ fill: '#9BA2BC', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis type="category" dataKey="name" tick={{ fill: '#C1C7DB', fontSize: 12 }} axisLine={false} tickLine={false} width={90} />
+                  <Tooltip formatter={(v) => fmtInt(v) + ' tokens'} contentStyle={{ background: '#13151F', border: '1px solid rgba(255,255,255,0.10)', borderRadius: 10 }} cursor={{ fill: '#ffffff08' }} />
+                  <Bar dataKey="value" radius={[0, 6, 6, 0]}>
+                    {tokenTypeData.map((d) => <Cell key={d.key} fill={TOKEN_COLORS[d.key]} />)}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </Panel>
+          )}
+
+          <Panel title="Signals" sub="Computed on their machine — states, never a score to chase">
+            <div className="ma-tiles">
+              <StatTile label="Climb stage" value={dev.signals?.climbStage || '—'} color="var(--amber)" />
+              <StatTile
+                label="Closure rate"
+                value={typeof dev.signals?.closureRate === 'number' ? `${closurePct(dev)}%` : '—'}
+                color="var(--green)"
+              />
+              <StatTile
+                label="Leverage ratio"
+                value={typeof dev.signals?.leverageRatio === 'number' ? `${fmtInt(Math.round(dev.signals.leverageRatio))}×` : '—'}
+                color="var(--pink)"
+              />
+              {/* A count of anchors teammates reused — not a rate. As a
+                  percentage it ranked 1 anchor (100%) above 4 (4%). */}
+              <StatTile
+                label="Anchors adopted"
+                value={typeof dev.signals?.anchorAdoption === 'number' ? String(dev.signals.anchorAdoption) : '—'}
+                color="var(--accent)"
+              />
+            </div>
+          </Panel>
+        </section>
+
+        <Panel title="Check-ins" sub="What they’ve logged, straight from their synced device">
+          {checkins.length === 0 ? <div className="empty">No check-ins yet.</div> : (
+            <>
+              {checkinGroups.map((group) => (
+                <div className="ma-checkin-group" key={group.label}>
+                  <div className="md-sec-title">{group.label}</div>
+                  {group.entries.map((c, i) => (
+                    <div className="md-checkin" key={c.ts + i}>
+                      <span className={'md-checkin-type ' + (isResolvedBlocker(dev, c) ? 'note' : c.type)}>
+                        {CHECKIN_LABEL[c.type] || c.type}{isResolvedBlocker(dev, c) ? ' · resolved' : ''}
+                      </span>
+                      <span className="md-checkin-text">{c.text}</span>
+                      <span className="md-when">{new Date(c.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+              {checkins.length > FEED_LIMIT && (
+                <button type="button" className="ma-more" onClick={() => setShowAllCheckins((v) => !v)}>
+                  {showAllCheckins ? 'Show less' : `Show ${checkins.length - FEED_LIMIT} more`}
+                </button>
+              )}
+            </>
+          )}
+        </Panel>
+
+        {subTasks.length > 0 && (
+          <Panel title="Costliest sub-tasks" sub="Per-task spend — resolved vs still circling">
+            {subTasks.map((t, i) => (
+              <div className="ma-subtask" key={i}>
+                <span className="ma-subtask-dot" style={{ background: t.resolved ? 'var(--green)' : 'var(--coral)' }} />
+                <span className="ma-subtask-text">{t.summary}</span>
+                <span className="ma-subtask-cost">{fmtUSD(t.costUsd || 0)}</span>
+              </div>
+            ))}
+          </Panel>
+        )}
+      </main>
+
+      {activitiesOpen && (
+        <ActivitiesDialog
+          name={name}
+          windowLabel={winLabel}
+          sessions={sessions}
+          undated={undated}
+          truncated={truncated}
+          onClose={() => setActivitiesOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+// The sessions feed as a popup — the same rows the Sessions column lists,
+// reachable from the header without scrolling the page.
+function ActivitiesDialog({ name, windowLabel, sessions, undated, truncated, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div className="ma-modal" onClick={onClose} role="presentation">
+      <div className="ma-modal-card glass-overlay" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`${name} activities`}>
+        <div className="ma-modal-head">
+          <div>
+            <div className="md-sec-title" style={{ marginBottom: 4 }}>Activities</div>
+            <p className="ma-dim" style={{ margin: 0 }}>{name} · {windowLabel} · {sessions.length} session{sessions.length === 1 ? '' : 's'}</p>
+          </div>
+          <button type="button" className="sp-icon" onClick={onClose} aria-label="Close"><X size={16} /></button>
+        </div>
+        <div className="ma-modal-body">
+          {sessions.length === 0 ? (
+            <div className="empty">No sessions in this range.</div>
+          ) : sessions.map((s) => (
+            <div className="ma-session" key={s.sessionId}>
+              <div className="ma-session-top">
+                <span className="ma-session-title">{s.private ? 'Private session' : (s.title || 'Untitled session')}</span>
+                <span className="ds-cost">{fmtUSD(s.costUsd || 0)}</span>
+              </div>
+              <div className="ma-session-meta">
+                {s.project && <span className="chip">{s.project}</span>}
+                <span>{sessionWhen(s.startedAt || s.endedAt)}</span>
+                {s.tokens?.total ? <span>{fmtTokens(s.tokens.total)} tok</span> : null}
+              </div>
+              {s.description && <p className="ma-session-desc">{s.description}</p>}
+            </div>
+          ))}
+          {(undated > 0 || truncated) && (
+            <p className="ma-dim" style={{ marginTop: 10 }}>
+              {undated > 0 && `${undated} session${undated === 1 ? '' : 's'} with no start time aren’t placed in any window. `}
+              {truncated && 'Older activity in this range has already aged out of the synced buffer.'}
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

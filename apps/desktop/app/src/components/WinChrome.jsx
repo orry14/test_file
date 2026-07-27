@@ -1,0 +1,53 @@
+import React from 'react';
+import appIcon from '../assets/landing/appicon.png';
+import { fmtUSD, fmtTokens, fmtInt } from '../lib/aggregate.js';
+
+export const MODEL_COLORS = ['#4E6BFF', '#7C90FF', '#6FB5D8', '#7FD1AE', '#D9B96C', '#9D8CFF', '#FF6B6B'];
+export const TOKEN_COLORS = { input: '#4E6BFF', output: '#7C90FF', cacheWrite: '#6FB5D8', cacheRead: '#3E4666' };
+
+export function CostTooltip({ active, payload }) {
+  if (!active || !payload || !payload.length) return null;
+  const p = payload[0].payload;
+  return (
+    <div className="tooltip">
+      <div className="tt-b">{p.bucket}</div>
+      <div className="tt-row">Cost: {fmtUSD(p.cost)}</div>
+      <div className="tt-row">Tokens: {fmtTokens(p.tokens)}</div>
+      <div className="tt-row">Requests: {fmtInt(p.requests)}</div>
+    </div>
+  );
+}
+
+export function KPICard({ label, value, sub, color, flash }) {
+  return (
+    <div className={'card kpi' + (flash ? ' flash' : '')}>
+      <div className="k-label">{color && <span className="k-badge" style={{ background: color }} />}{label}</div>
+      <div className="k-value">{value}</div>
+      {sub && <div className="k-sub">{sub}</div>}
+    </div>
+  );
+}
+
+// Header shared by the secondary (Analytics / Feed / Settings) windows.
+// `live={false}` swaps the pulsing dot for a plain provenance string — a
+// member whose app has never synced isn't live, and saying so beats a green
+// dot next to "—".
+export function WinHeader({ title, subtitle, updatedStr, onRefresh, actions, live = true }) {
+  return (
+    <header className="win-header">
+      <div className="wh-title">
+        <div className="wh-titlerow">
+          <img className="win-mark" src={appIcon} alt="" />
+          <h1>{title}</h1>
+        </div>
+        {subtitle && <p>{subtitle}</p>}
+      </div>
+      <div className="status">
+        {live && <span className="live-dot" />}
+        {live ? `Live · ${updatedStr}` : updatedStr}
+        {actions}
+        {onRefresh && <button className="refresh-btn" onClick={onRefresh}>Refresh now</button>}
+      </div>
+    </header>
+  );
+}
