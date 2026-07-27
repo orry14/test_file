@@ -89,6 +89,14 @@ sessionId, startedAt`. No prompts, no transcript. `description` only ever carrie
 an AI-written summary (`safeDescription` returns `aiSummary` or nothing);
 `safeTitle` refuses the raw-prompt fallback.
 
+**Full-detail sharing** (`ROPETEAM_SHARE_FULL_DETAIL=true`, off by default, served
+centrally per org) additionally shares opening prompts and sub-task labels, run
+through `electron/redact.cjs` first — 19 tests, strips vendor keys, JWTs, bearer
+headers, key=value secrets, URL userinfo, PEM blocks and high-entropy tokens. A
+safety net, not a guarantee, which is why the default is off and why the desktop
+Settings screen states the active mode in plain language. Do not enable it without
+telling the team.
+
 The desktop's own Feed shows the member their full local history including raw
 prompts — that is their own machine and never syncs. **Nothing on screen says so,
 which is the single most important open item.** A member who cannot tell what is
