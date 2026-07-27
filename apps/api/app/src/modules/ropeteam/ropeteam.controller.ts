@@ -415,6 +415,51 @@ export class RopeteamController {
     );
   }
 
+  @Post('prep-evidence')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Prepare ONE member\'s 1:1 card for on-device generation — the server picks whose card is ' +
+      'most out of date, so the device never names a member. Manager/admin devices only.',
+  })
+  prepEvidenceForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.preparePrep(
+      ctx.device.memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      ctx.role,
+    );
+  }
+
+  @Post('prep-push')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Store a 1:1 prep card a manager's device generated (see prep-evidence). The card JSON " +
+      "rides in the signed envelope's body under `prep`, with the target under `memberId`.",
+  })
+  prepPushForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.savePushedPrep(
+      ctx.device.memberId,
+      typeof b.memberId === 'string' ? b.memberId : '',
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      b.prep,
+      typeof b.model === 'string' ? b.model : undefined,
+      ctx.role,
+    );
+  }
+
   @Post('digest-evidence')
   @Public()
   @UseGuards(DeviceSignatureGuard)

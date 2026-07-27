@@ -48,6 +48,23 @@ export type ReportPreparation =
   | { status: 'up_to_date'; report: WorkReport }
   | { status: 'insufficient' };
 
+/**
+ * Same contract for a 1:1 prep card. The server picks WHICH member needs one, so
+ * the device never has to know the roster or who the manager may see.
+ */
+export type PrepPreparation =
+  | {
+      status: 'ok';
+      memberId: string;
+      prompt: string;
+      model: string;
+      from: string;
+      to: string;
+      windowLabel?: string;
+    }
+  | { status: 'up_to_date' }
+  | { status: 'insufficient' };
+
 /** Same contract for the team digest, prepared only for manager/admin devices. */
 export type DigestPreparation =
   | {
@@ -459,6 +476,8 @@ export class ReportService {
     const from = window.from || EPOCH;
     const cached = await this.repo.getPrep(memberId, from);
     if (cached && !hasActivitySince(cached.createdAt, snap)) return cached;
+    // No key: a manager's own device generates this on its next pass, exactly
+    // like the digest. Serve whatever we have rather than nothing.
     if (!this.llm.isConfigured()) return cached;
 
     const name = displayName(snap);
@@ -492,6 +511,91 @@ export class ReportService {
       // A prep card is a convenience — never fail the page over it.
       return cached;
     }
+  }
+
+  /**
+   * Prepare ONE member's 1:1 card for on-device generation, choosing the member
+   * whose card is most out of date. The manager's device generates it on their
+   * own Claude, exactly like the digest — which is what keeps this feature
+   * working with no server key at all.
+   *
+   * The server picks the target rather than the device asking for a specific
+   * person: scoping is a server decision, and a device that names a member is a
+   * device choosing what it may see.
+   */
+  async preparePrep(
+    actorId: string,
+    window: ReportWindow,
+    actorRole?: OrgRole,
+  ): Promise<PrepPreparation> {
+    await this.assertCanReadDigest(actorId, actorRole);
+    const from = window.from || EPOCH;
+    const to = window.to || new Date().toISOString();
+    const visible = await this.visibleMemberIds(actorId, actorRole);
+    const snapshots = (await this.repo.listAllSnapshots()).filter(
+      (s) => !visible || visible.includes(s.id),
+    );
+
+    for (const snap of snapshots) {
+      // A manager does not prep a 1:1 with themselves.
+      if (snap.id === actorId) continue;
+      const cached = await this.repo.getPrep(snap.id, from);
+      if (cached && !hasActivitySince(cached.createdAt, snap)) continue;
+      const name = displayName(snap);
+      const { text, counts } = this.buildReportEvidence(snap, name, from, to);
+      // Prep is built from their own words; with no check-ins there is nothing
+      // to build it from, and inventing one would defeat the point.
+      if (counts.checkins === 0 && counts.checkinCalls === 0) continue;
+      return {
+        status: 'ok',
+        memberId: snap.id,
+        prompt: this.llm.buildPrepPrompt({
+          personName: name,
+          timeframe: window.label ?? `${from.slice(0, 10)} to ${to.slice(0, 10)}`,
+          evidence: text,
+        }),
+        model: this.llm.model,
+        from,
+        to,
+        windowLabel: window.label,
+      };
+    }
+    return { status: 'up_to_date' };
+  }
+
+  /** Store a prep card a manager's device generated. */
+  async savePushedPrep(
+    actorId: string,
+    memberId: string,
+    window: ReportWindow,
+    payload: unknown,
+    model?: string,
+    actorRole?: OrgRole,
+  ): Promise<OneOnOnePrep> {
+    await this.assertCanReadDigest(actorId, actorRole);
+    // Re-check the manager may actually see this member before storing anything
+    // about them — the device supplied the id, so it is not to be trusted.
+    await this.ropeteam.getMemberSnapshot(actorId, memberId);
+    const body = (payload ?? {}) as Record<string, unknown>;
+    const list = (v: unknown): string[] =>
+      Array.isArray(v) ? v.map((x) => str(x, 300)).filter(Boolean).slice(0, 6) : [];
+    const prep: OneOnOnePrep = {
+      id: `${memberId}:${window.from || EPOCH}`,
+      memberId,
+      windowFrom: window.from || EPOCH,
+      windowLabel: window.label,
+      opener: str(body.opener, 400),
+      wins: list(body.wins),
+      blockers: list(body.blockers),
+      questions: list(body.questions),
+      model: str(model, 60) || `${this.llm.model} (manager device)`,
+      source: 'device',
+      createdAt: new Date().toISOString(),
+    };
+    if (!prep.opener && prep.wins.length === 0 && prep.questions.length === 0) {
+      throw new UnprocessableEntityException('Pushed prep card is empty.');
+    }
+    return this.repo.savePrep(prep);
   }
 
   /** The digest as forwardable markdown — the manager's own status report. */
