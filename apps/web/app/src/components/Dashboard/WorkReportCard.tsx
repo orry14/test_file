@@ -9,6 +9,8 @@ interface WorkReportCardProps {
   /** Window start, floored by the caller so the cache key is stable within a day. */
   from?: string;
   windowLabel: string;
+  /** Whether the viewer may correct a score — managers and admins only. */
+  canAdjust?: boolean;
   /** Opens the sessions behind an item — the receipts. */
   onOpenSessions?: (sessionIds: string[]) => void;
 }
@@ -71,12 +73,30 @@ const fmtAge = (iso: string): string => {
  * The rationale sits next to the scores by design — a bare "2/5" on someone's
  * work is an accusation, the same number with its reasoning is coaching context.
  */
-const ItemRow: React.FC<{ item: ApiWorkItem; onOpenSessions?: (ids: string[]) => void }> = ({
-  item,
-  onOpenSessions,
-}) => {
+const ItemRow: React.FC<{
+  item: ApiWorkItem;
+  memberId: string;
+  canAdjust: boolean;
+  onOpenSessions?: (ids: string[]) => void;
+}> = ({ item, memberId, canAdjust, onOpenSessions }) => {
   const status = STATUS_META[item.status];
   const churning = item.rubric.execution <= 2;
+  const [impact, setImpact] = useState(item.rubric.impact);
+  const [saved, setSaved] = useState(false);
+
+  /**
+   * The model is a good first pass at "how important is this"; the manager is the
+   * authority. Corrections persist and feed later scoring, so the rubric learns
+   * this org's idea of important rather than a generic one.
+   */
+  const setImpactScore = (next: number): void => {
+    setImpact(next as ApiWorkItem['rubric']['impact']);
+    setSaved(false);
+    ropeteamApi
+      .adjustItem({ memberId, itemTitle: item.title, impact: next })
+      .then(() => setSaved(true))
+      .catch(() => setImpact(item.rubric.impact));
+  };
   return (
     <div className="grid gap-4 border-t border-white/[0.06] py-4 md:grid-cols-[minmax(0,1fr)_260px]">
       <div>
@@ -137,7 +157,27 @@ const ItemRow: React.FC<{ item: ApiWorkItem; onOpenSessions?: (ids: string[]) =>
         </div>
         <div className="grid grid-cols-[68px_auto] items-center gap-2">
           <span>Impact</span>
-          <DotScale value={item.rubric.impact} />
+          {canAdjust ? (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex gap-[3px]" role="group" aria-label="Set impact">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setImpactScore(n)}
+                    aria-label={`Set impact to ${n}`}
+                    title={`Set impact to ${n}`}
+                    className={`h-2.5 w-2.5 rounded-full transition-colors ${
+                      n <= impact ? 'bg-text-secondary' : 'bg-white/15 hover:bg-white/30'
+                    }`}
+                  />
+                ))}
+              </span>
+              {saved && <span className="text-success">saved</span>}
+            </span>
+          ) : (
+            <DotScale value={impact} />
+          )}
         </div>
         <div className="grid grid-cols-[68px_auto] items-center gap-2">
           <span>Execution</span>
@@ -166,6 +206,7 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
   memberId,
   from,
   windowLabel,
+  canAdjust = false,
   onOpenSessions,
 }) => {
   const [state, setState] = useState<ReportState>('loading');
@@ -282,7 +323,13 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
           {grouped.map(([project, items]) => (
             <div key={project}>
               {items.map((item) => (
-                <ItemRow key={item.id} item={item} onOpenSessions={onOpenSessions} />
+                <ItemRow
+                  key={item.id}
+                  item={item}
+                  memberId={memberId}
+                  canAdjust={canAdjust}
+                  onOpenSessions={onOpenSessions}
+                />
               ))}
             </div>
           ))}

@@ -27,11 +27,13 @@ import {
 } from '@services/api';
 import { useAppSelector } from '@store/store';
 import { selectIsDemo } from '@store/slices/appMetaSlice';
+import { selectCurrentUser, selectIsAdmin } from '@store/slices/userSlice';
 import {
   CHECKIN_TYPE_COLOR,
   CheckinTypeBadge,
   ProgressStoryCard,
   WorkReportCard,
+  OneOnOneCard,
   STATUS_META,
   timeAgo,
 } from '@components/Dashboard';
@@ -481,6 +483,10 @@ export const MemberAnalytics: React.FC = () => {
   // Teams passes the team it navigated from, so the back link can name where it goes.
   const fromTeam = Boolean(navState?.team);
   const isDemo = useAppSelector(selectIsDemo);
+  // Correcting a score and prepping a 1:1 are management actions — a member
+  // viewing their own page gets the report, not the controls.
+  const isAdmin = useAppSelector(selectIsAdmin);
+  const currentUserId = useAppSelector(selectCurrentUser)?.id;
   const [snap, setSnap] = useState<ApiDevSnapshot | null>(null);
   const [isSample, setIsSample] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -888,7 +894,18 @@ export const MemberAnalytics: React.FC = () => {
               memberId={userId}
               from={storyFrom}
               windowLabel={winLabel}
+              canAdjust={isAdmin}
               onOpenSessions={() => setActivitiesOpen(true)}
+            />
+          )}
+
+          {/* Only for someone else's page — you don't prep a 1:1 with yourself. */}
+          {!isSample && isAdmin && userId !== currentUserId && (
+            <OneOnOneCard
+              memberId={userId}
+              memberName={snap?.name}
+              from={storyFrom}
+              windowLabel={winLabel}
             />
           )}
 

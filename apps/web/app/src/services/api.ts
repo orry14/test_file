@@ -986,6 +986,35 @@ export interface ApiTeamDigestItem extends ApiWorkItem {
   memberName: string;
 }
 
+/** A pattern the SERVER found in the reports — arithmetic, not a model judgement. */
+export interface ApiTeamInsight {
+  kind:
+    | 'aging-blocker'
+    | 'quiet-risk'
+    | 'systemic-churn'
+    | 'concentration'
+    | 'model-fit'
+    | 'unacknowledged-win';
+  severity: 'high' | 'medium';
+  title: string;
+  detail: string;
+  action: string;
+  memberIds: string[];
+  ageHours?: number;
+}
+
+export interface ApiOneOnOnePrep {
+  id: string;
+  memberId: string;
+  windowFrom: string;
+  windowLabel?: string;
+  opener: string;
+  wins: string[];
+  blockers: string[];
+  questions: string[];
+  createdAt: string;
+}
+
 /** The org-wide digest: every member's items re-scored by one grader. */
 export interface ApiTeamDigest {
   id: string;
@@ -1008,6 +1037,21 @@ export interface ApiTeamDigest {
   model: string;
   source: 'device' | 'server';
   createdAt: string;
+  /** Computed at read time — always current, never stale with the digest. */
+  insights: ApiTeamInsight[];
+  deltas: {
+    shipped: number;
+    spend: number;
+    blocked: number;
+    churnSpend: number;
+    hasPrevious: boolean;
+    shippedPrev?: number;
+    spendPrev?: number;
+    blockedPrev?: number;
+    churnSpendPrev?: number;
+  };
+  /** Nothing needs the manager — the most useful thing this page can say. */
+  allClear: boolean;
 }
 
 export interface ApiProgressStory {
@@ -1137,6 +1181,21 @@ export const ropeteamApi = {
    */
   teamDigest: (body: { from?: string; to?: string; window?: string } = {}) =>
     request<ApiTeamDigest | null>('/api/ropeteam/team-digest', { body }),
+  /** Correct an item's impact, acknowledge a win, or mark a need handled. */
+  adjustItem: (body: {
+    memberId: string;
+    itemTitle: string;
+    impact?: number;
+    acknowledge?: boolean;
+    handled?: boolean;
+    note?: string;
+  }) => request<{ itemKey: string }>('/api/ropeteam/adjust-item', { body }),
+  /** The digest as forwardable markdown — no model call, no new spend. */
+  onePager: (body: { from?: string; to?: string; window?: string } = {}) =>
+    request<{ markdown: string } | null>('/api/ropeteam/one-pager', { body }),
+  /** A 1:1 prep card built from the member's own words. */
+  oneOnOne: (body: { memberId: string; from?: string; to?: string; window?: string }) =>
+    request<ApiOneOnOnePrep | null>('/api/ropeteam/one-on-one', { body }),
   /** Every enrolled device, every member (admin-only) — who's connected, who isn't. */
   listDevices: () => request<ApiRopeDevice[]>('/api/ropeteam/devices'),
   /** Revoke a device immediately — e.g. a lost laptop (admin-only). */

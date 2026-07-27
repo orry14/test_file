@@ -1,6 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Loader2, Users } from 'lucide-react';
-import { ApiError, ropeteamApi, type ApiTeamDigest, type ApiTeamNeed } from '@services/api';
+import { AlertTriangle, CheckCircle2, Clipboard, Loader2, PartyPopper, Users } from 'lucide-react';
+import {
+  ApiError,
+  ropeteamApi,
+  type ApiTeamDigest,
+  type ApiTeamInsight,
+  type ApiTeamNeed,
+} from '@services/api';
 
 type DigestState = 'loading' | 'done' | 'empty' | 'error';
 
@@ -26,6 +32,39 @@ const NEED_TONE: Record<ApiTeamNeed['kind'], string> = {
   blocker: 'text-error bg-error/10',
   collision: 'text-accent-amber bg-accent-amber/10',
   churn: 'text-accent-amber bg-accent-amber/10',
+};
+
+/**
+ * A number is only useful next to the last one. "3 shipped" decides nothing;
+ * "3 shipped, down from 7" is a conversation.
+ */
+const Delta: React.FC<{ current: number; previous?: number; invert?: boolean; money?: boolean }> = ({
+  current,
+  previous,
+  invert = false,
+  money = false,
+}) => {
+  if (previous === undefined) return null;
+  const diff = current - previous;
+  if (Math.abs(diff) < (money ? 1 : 0.5)) {
+    return <span className="text-text-dim">unchanged</span>;
+  }
+  const better = invert ? diff < 0 : diff > 0;
+  const shown = money ? `$${Math.abs(Math.round(diff))}` : Math.abs(Math.round(diff));
+  return (
+    <span className={better ? 'text-success' : 'text-error'}>
+      {diff > 0 ? '▲' : '▼'} {shown} vs last
+    </span>
+  );
+};
+
+const INSIGHT_TONE: Record<ApiTeamInsight['kind'], string> = {
+  'aging-blocker': 'border-error/30 bg-error/[0.07]',
+  'quiet-risk': 'border-error/25 bg-error/[0.05]',
+  'systemic-churn': 'border-accent-amber/30 bg-accent-amber/[0.07]',
+  concentration: 'border-white/10 bg-white/[0.03]',
+  'model-fit': 'border-white/10 bg-white/[0.03]',
+  'unacknowledged-win': 'border-success/25 bg-success/[0.06]',
 };
 
 /**
@@ -82,7 +121,23 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
   const [state, setState] = useState<DigestState>('loading');
   const [digest, setDigest] = useState<ApiTeamDigest | null>(null);
   const [errorText, setErrorText] = useState('');
+  const [copied, setCopied] = useState(false);
   const runRef = useRef(0);
+
+  /** The manager reports upward too — this is that update, already written. */
+  const copyOnePager = async (): Promise<void> => {
+    const res = await ropeteamApi
+      .onePager({ ...(from ? { from } : {}), window: windowLabel })
+      .catch(() => null);
+    if (!res?.markdown) return;
+    try {
+      await navigator.clipboard.writeText(res.markdown);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      /* clipboard blocked — the button simply does nothing rather than erroring */
+    }
+  };
 
   useEffect(() => {
     const run = ++runRef.current;
@@ -127,7 +182,18 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
     <section className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-5 md:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="eyebrow">Team story</p>
-        <span className="n-label-medium text-text-muted">{windowLabel}</span>
+        <div className="flex items-center gap-3">
+          {state === 'done' && (
+            <button
+              type="button"
+              onClick={copyOnePager}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 n-label-medium text-text-secondary transition-colors hover:bg-white/[0.09] hover:text-text-primary"
+            >
+              <Clipboard size={12} /> {copied ? 'Copied' : 'Copy one-pager'}
+            </button>
+          )}
+          <span className="n-label-medium text-text-muted">{windowLabel}</span>
+        </div>
       </div>
 
       {state === 'loading' && (
@@ -145,9 +211,72 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
             <p className="n-p2 whitespace-pre-line text-text-primary">{digest.headline}</p>
           )}
 
+          {digest.allClear && digest.insights.length === 0 && (
+            <div className="flex items-center gap-2.5 rounded-xl border border-success/25 bg-success/[0.06] px-4 py-3">
+              <CheckCircle2 size={16} className="shrink-0 text-success" />
+              <p className="n-p3 text-text-primary">
+                Nothing needs you today — no aging blockers, nothing stalled, no churn worth a
+                conversation.
+              </p>
+            </div>
+          )}
+
+          {digest.insights.length > 0 && (
+            <div>
+              <p className="n-label-medium mb-2 text-text-secondary">
+                {digest.allClear ? 'Worth a word' : 'Needs you now'}
+              </p>
+              <div className="flex flex-col gap-2">
+                {digest.insights.slice(0, 6).map((ins, i) => (
+                  <div
+                    key={i}
+                    className={`flex flex-wrap items-start gap-3 rounded-xl border px-3.5 py-3 ${INSIGHT_TONE[ins.kind]}`}
+                  >
+                    {ins.kind === 'unacknowledged-win' ? (
+                      <PartyPopper size={14} className="mt-0.5 shrink-0 text-success" />
+                    ) : (
+                      <AlertTriangle
+                        size={14}
+                        className={`mt-0.5 shrink-0 ${ins.severity === 'high' ? 'text-error' : 'text-accent-amber'}`}
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="n-p3 text-text-primary">{ins.title}</p>
+                      {ins.detail && (
+                        <p className="n-label-regular mt-1 text-text-secondary">{ins.detail}</p>
+                      )}
+                    </div>
+                    <span className="shrink-0 n-label-medium text-primary-light">{ins.action}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {digest.deltas.hasPrevious && (
+            <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+              {[
+                { k: 'shipped', label: 'shipped', cur: digest.deltas.shipped, prev: digest.deltas.shippedPrev },
+                { k: 'spend', label: 'spent', cur: digest.deltas.spend, prev: digest.deltas.spendPrev, money: true },
+                { k: 'blocked', label: 'blocked', cur: digest.deltas.blocked, prev: digest.deltas.blockedPrev, invert: true },
+                { k: 'churn', label: 'on churn', cur: digest.deltas.churnSpend, prev: digest.deltas.churnSpendPrev, money: true, invert: true },
+              ].map((d) => (
+                <div key={d.k} className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
+                  <p className="n-h4 text-text-primary">
+                    {d.money ? fmtUsd(d.cur) : d.cur}
+                  </p>
+                  <p className="n-label-regular mt-0.5 text-text-dim">{d.label}</p>
+                  <p className="n-label-regular mt-1">
+                    <Delta current={d.cur} previous={d.prev} invert={d.invert} money={d.money} />
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+
           {digest.needs.length > 0 && (
             <div>
-              <p className="n-label-medium mb-2 text-text-secondary">Needs you now</p>
+              <p className="n-label-medium mb-2 text-text-secondary">From the digest</p>
               <div className="flex flex-col gap-2">
                 {digest.needs.slice(0, 5).map((need, i) => (
                   <div
