@@ -12,6 +12,7 @@ const CreateOrg = React.lazy(() => import('@pages/CreateOrg'));
 const InviteAccept = React.lazy(() => import('@pages/InviteAccept'));
 const Onboarding = React.lazy(() => import('@pages/Onboarding'));
 const Overview = React.lazy(() => import('@pages/Overview'));
+const Brain = React.lazy(() => import('@pages/Brain'));
 const MyDay = React.lazy(() => import('@pages/MyDay'));
 const Work = React.lazy(() => import('@pages/Work'));
 const Twin = React.lazy(() => import('@pages/Twin'));
@@ -77,6 +78,16 @@ export const AppRouter: React.FC = () => (
           element={
             <ProtectedRoute requireStaff>
               <Overview />
+            </ProtectedRoute>
+          }
+        />
+        {/* "Team Brain" — the org as a brain-shaped field of member nodes wired
+            by live activity; same data and audience as Overview */}
+        <Route
+          path="/brain"
+          element={
+            <ProtectedRoute requireStaff>
+              <Brain />
             </ProtectedRoute>
           }
         />

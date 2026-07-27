@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom';
 import clsx from 'clsx';
 import {
   Sun,
+  Brain,
   LayoutDashboard,
   ListChecks,
   MessageSquare,
@@ -46,6 +47,8 @@ export const Sidebar: React.FC = () => {
       ? [
           { icon: BarChart3, label: 'Analytics', to: '/analytics' },
           { icon: LayoutDashboard, label: 'Overview', to: '/overview' },
+          // The org as a living brain of member nodes — Overview's data, spatial.
+          { icon: Brain, label: 'Brain', to: '/brain' },
           // Ropeteam absorbed Digest — check-ins summarized (Digest tab, admins
           // only) and raw (Feed tab). Same subject, two levels of processing.
           { icon: Radio, label: 'Ropeteam', to: '/ropeteam' },
