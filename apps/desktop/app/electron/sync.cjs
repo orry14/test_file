@@ -1040,6 +1040,36 @@ async function pushDigest({ settings, from, to, window, digest, model } = {}) {
   return res && res.data !== undefined ? res.data : res;
 }
 
+async function fetchPrepEvidence({ settings, from, to, window } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { status: 'skipped', reason: 'sync disabled or not enrolled' };
+  }
+  const body = {};
+  if (from) body.from = from;
+  if (to) body.to = to;
+  if (window) body.window = window;
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/prep-evidence', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function pushPrep({ settings, memberId, from, to, window, prep, model } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { skipped: 'sync disabled or not enrolled' };
+  }
+  const body = { prep: prep || {}, memberId: memberId || '' };
+  if (from) body.from = from;
+  if (to) body.to = to;
+  if (window) body.window = window;
+  if (model) body.model = model;
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/prep-push', envelope, header);
+  audit({ event: 'prep-push', seq: envelope.seq, window: window || '' });
+  return res && res.data !== undefined ? res.data : res;
+}
+
 // Push a recorded check-in call to the backend right when the call ends, rather
 // than waiting for the throttled batch — so it shows up on the manager
 // dashboard promptly. Best-effort: no-op when sync is off / not enrolled.
@@ -1143,6 +1173,6 @@ module.exports = {
   buildSessionSummaries, buildCheckins, buildCheckinCalls, buildHeartbeat, buildSignals, makeEnvelope,
   syncOnce, trySync, syncCheckinCallsNow, syncProfileNow, fetchCompanionConfig, createCallSession,
   fetchMyCheckins, fetchMyRole, fetchTeamSnapshot, fetchMyTeams, fetchMemberStory, setManagerForDevice,
-  fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchMemberStoryCached,
+  fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
   readAudit, contentHash, canonical,
 };

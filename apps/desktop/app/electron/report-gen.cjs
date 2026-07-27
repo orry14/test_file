@@ -60,12 +60,16 @@ const ROLE_TTL_MS = 60 * 60 * 1000;
 // The digest covers the team, so it does not need per-window rotation — the
 // week is the window a manager actually reads.
 const DIGEST_GAP_MS = 10 * 60 * 1000;
+// 1:1 cards are small and only wanted occasionally; one member per pass.
+const PREP_GAP_MS = 3 * 60 * 1000;
+const PREP_TIMEOUT_MS = 120 * 1000;
 
 let inFlight = false;
 let windowCursor = 0;
 let lastStepAt = 0;
 let coveredActivityMs = 0;
 let lastDigestAt = 0;
+let lastPrepAt = 0;
 let role = { at: 0, isManager: false, isAdmin: false };
 let lastStatus = { at: 0, window: '', outcome: 'none' };
 
@@ -147,6 +151,33 @@ async function generateDigest({ settings, from, window }) {
 }
 
 /**
+ * One member's 1:1 prep card. The server chooses WHOSE — it knows the roster and
+ * who this manager may see, and a device that named a member would be choosing
+ * its own scope.
+ */
+async function generatePrep({ settings, from, window }) {
+  const prep = await sync.fetchPrepEvidence({ settings, from, window });
+  if (!prep || prep.status !== 'ok') {
+    return { skipped: (prep && (prep.status || prep.reason)) || 'no-evidence' };
+  }
+  const gen = await cli.runJson(prep.prompt, prep.model, PREP_TIMEOUT_MS);
+  if (gen.error) return { error: gen.error };
+  if (!gen.data || typeof gen.data !== 'object') return { error: 'not-an-object' };
+
+  await sync.pushPrep({
+    settings,
+    memberId: prep.memberId,
+    from: prep.from,
+    to: prep.to,
+    window: prep.windowLabel || window,
+    prep: gen.data,
+    model: `${prep.model || 'claude'} (manager CLI)`,
+  });
+  cli.cleanupScratchTranscripts();
+  return { generated: true, memberId: prep.memberId };
+}
+
+/**
  * Proactive entry point, called on each refresh tick.
  *
  * Gates in order: not already running, member is idle, there is new work to
@@ -193,8 +224,27 @@ async function refreshReports({ settings, lastActivityMs } = {}) {
     }
   }
 
-  if (now - lastDigestAt < DIGEST_GAP_MS) return { skipped: 'digest-paced' };
   if (!(await isManagerAccount(settings))) return { skipped: 'not-a-manager' };
+
+  // The digest first — it is what the manager reads. Prep cards fill in after.
+  if (now - lastDigestAt < DIGEST_GAP_MS) {
+    if (now - lastPrepAt < PREP_GAP_MS) return { skipped: 'digest-paced' };
+    inFlight = true;
+    lastStepAt = now;
+    lastPrepAt = now;
+    try {
+      const week = windows[0];
+      const r = await generatePrep({ settings, from: week.from, window: week.label });
+      const outcome = r && r.generated ? 'ok' : r && r.error ? `err:${r.error}` : (r && r.skipped) || 'none';
+      lastStatus = { at: now, window: 'prep', outcome };
+      return { window: 'prep', generated: !!(r && r.generated) };
+    } catch (e) {
+      lastStatus = { at: now, window: 'prep', outcome: `err:${e && e.message ? e.message : e}` };
+      return { skipped: `error:${e && e.message ? e.message : e}` };
+    } finally {
+      inFlight = false;
+    }
+  }
 
   inFlight = true;
   lastStepAt = now;
