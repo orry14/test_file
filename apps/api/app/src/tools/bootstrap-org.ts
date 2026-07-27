@@ -13,7 +13,7 @@
  * Usage (from app/):
  *
  *   pnpm org:bootstrap -- --name "Napster" --slug napster \
- *     --owner edo@napster.com \
+ *     --owner owner@example.com \
  *     --domains napster.com,touchcast.com \
  *     [--csv ~/roster.csv] [--timezone America/New_York]
  *
