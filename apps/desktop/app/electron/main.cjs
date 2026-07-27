@@ -12,6 +12,7 @@ const capture = require('./capture.cjs');
 const teamhub = require('./teamhub.cjs');
 const syncClient = require('./sync.cjs');
 const storyGen = require('./story-gen.cjs');
+const reportGen = require('./report-gen.cjs');
 const claudeCli = require('./claude-cli.cjs');
 const napster = require('./napster.cjs');
 app.setName('Ropeteam');
@@ -103,6 +104,7 @@ async function buildPayload() {
       return Number.isNaN(t) ? mx : Math.max(mx, t);
     }, 0);
     storyGen.refreshStories({ settings: store.getSettings(), lastActivityMs }).catch(() => {});
+    reportGen.refreshReports({ settings: store.getSettings(), lastActivityMs }).catch(() => {});
   }
   // Build-event screenshots: attach existing shots, then look for new ones.
   capture.applyVisuals(sessions);
@@ -612,6 +614,7 @@ app.whenReady().then(() => {
   capture.init(app.getPath('userData'));
   syncClient.init(app.getPath('userData'));
   storyGen.init(app.getPath('userData'));
+  reportGen.init(app.getPath('userData'));
   refreshCompanionConfig(); // pull shared keys from the API (if enrolled)
   teamhub.start(); // Manager Hub (loopback WS) — local test mode of the Rope Team Protocol
   nativeTheme.themeSource = 'dark';

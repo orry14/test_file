@@ -1,0 +1,244 @@
+'use strict';
+
+// Structured work reports + the team digest, generated on THIS machine.
+//
+// Same contract as story-gen.cjs — the server owns the evidence and the prompt,
+// the local `claude` CLI runs it on the member's own subscription, the result is
+// pushed back — with two differences:
+//
+//  1. The model returns JSON, not prose. Items carry a complexity/impact/
+//     execution rubric and the session ids they were derived from, so a manager
+//     can click any claim through to the work behind it.
+//  2. A manager/admin device ALSO generates the team digest: every member's
+//     items re-scored on one scale, plus what needs the manager. The server
+//     decides whether this device is allowed a digest prompt — we ask, and take
+//     'insufficient' for an answer.
+//
+// The digest is why this runs at all on a manager's laptop. The server can
+// generate it too (that is the fallback when nobody's app is open), but doing it
+// here means no shared API key is needed for the common case.
+
+const sync = require('./sync.cjs');
+const cli = require('./claude-cli.cjs');
+
+// Windows the manager UI offers, generated proactively so any filter has
+// something to read. Must match the server's cache keying (windowFrom) and the
+// labels in src/lib/aggregate.js.
+function midnightDate() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+function mondayThisWeekDate() {
+  const d = midnightDate();
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d;
+}
+function reportWindows() {
+  const now = new Date();
+  const q = Math.floor(now.getMonth() / 3);
+  return [
+    { label: 'This Week', from: mondayThisWeekDate().toISOString() },
+    { label: 'Today', from: midnightDate().toISOString() },
+    { label: 'This Month', from: new Date(now.getFullYear(), now.getMonth(), 1).toISOString() },
+    { label: 'Quarter', from: new Date(now.getFullYear(), q * 3, 1).toISOString() },
+    { label: 'Year', from: new Date(now.getFullYear(), 0, 1).toISOString() },
+    { label: 'All Time', from: new Date(0).toISOString() },
+  ];
+}
+
+// Don't compete with the member's real work — sweep only while they're idle.
+const IDLE_GAP_MS = 5 * 60 * 1000;
+// One window per step, spread across ticks rather than fired as a batch.
+const PER_WINDOW_GAP_MS = 30 * 1000;
+// A report is bigger than a story; give it room but still kill a wedged run.
+const RUN_TIMEOUT_MS = 180 * 1000;
+// The digest re-scores the whole team — longer still, and rarer.
+const DIGEST_TIMEOUT_MS = 240 * 1000;
+// Manager role is asked for once and reused; it changes about never.
+const ROLE_TTL_MS = 60 * 60 * 1000;
+// The digest covers the team, so it does not need per-window rotation — the
+// week is the window a manager actually reads.
+const DIGEST_GAP_MS = 10 * 60 * 1000;
+
+let inFlight = false;
+let windowCursor = 0;
+let lastStepAt = 0;
+let coveredActivityMs = 0;
+let lastDigestAt = 0;
+let role = { at: 0, isManager: false, isAdmin: false };
+let lastStatus = { at: 0, window: '', outcome: 'none' };
+
+function init(userDataPath) {
+  cli.init(userDataPath);
+}
+
+/**
+ * Is this account allowed to see the whole team? Cached for an hour — the
+ * server re-checks on every call anyway, so this is purely to avoid asking on
+ * every tick.
+ */
+async function isManagerAccount(settings) {
+  const now = Date.now();
+  if (now - role.at < ROLE_TTL_MS) return role.isManager || role.isAdmin;
+  try {
+    const r = await sync.fetchMyRole({ settings });
+    role = { at: now, isManager: !!(r && r.isManager), isAdmin: !!(r && r.isAdmin) };
+  } catch {
+    role = { at: now, isManager: false, isAdmin: false };
+  }
+  return role.isManager || role.isAdmin;
+}
+
+/**
+ * One window's report: ask the server what to do, run it locally, push it back.
+ * Returns { report } | { skipped } | { error } — never throws for the expected
+ * outcomes, so the proactive loop treats them as quiet skips.
+ */
+async function generateReportForWindow({ settings, from, window }) {
+  const prep = await sync.fetchReportEvidence({ settings, from, window });
+  if (prep && prep.status === 'up_to_date') return { report: prep.report };
+  if (!prep || prep.status !== 'ok') {
+    return { skipped: (prep && (prep.status || prep.reason)) || 'no-evidence' };
+  }
+
+  const gen = await cli.runJson(prep.prompt, prep.model, RUN_TIMEOUT_MS);
+  if (gen.error) return { error: gen.error };
+  if (!gen.data || typeof gen.data !== 'object') return { error: 'not-an-object' };
+
+  const saved = await sync.pushReport({
+    settings,
+    from: prep.from,
+    to: prep.to,
+    window: prep.windowLabel || window,
+    report: gen.data,
+    model: `${prep.model || 'claude'} (member CLI)`,
+  });
+  cli.cleanupScratchTranscripts();
+  return { report: saved && saved.items ? saved : gen.data };
+}
+
+/**
+ * The team digest — manager/admin devices only. The server refuses to assemble
+ * a prompt for anyone else, so an 'insufficient' here is the normal answer for a
+ * plain member and costs nothing.
+ */
+async function generateDigest({ settings, from, window }) {
+  const prep = await sync.fetchDigestEvidence({ settings, from, window });
+  if (prep && prep.status === 'up_to_date') return { skipped: 'up-to-date' };
+  if (!prep || prep.status !== 'ok') {
+    return { skipped: (prep && (prep.status || prep.reason)) || 'no-evidence' };
+  }
+
+  const gen = await cli.runJson(prep.prompt, prep.model, DIGEST_TIMEOUT_MS);
+  if (gen.error) return { error: gen.error };
+  if (!gen.data || typeof gen.data !== 'object') return { error: 'not-an-object' };
+
+  await sync.pushDigest({
+    settings,
+    from: prep.from,
+    to: prep.to,
+    window: prep.windowLabel || window,
+    digest: gen.data,
+    model: `${prep.model || 'claude'} (manager CLI)`,
+  });
+  cli.cleanupScratchTranscripts();
+  return { generated: true, covered: (prep.coveredMemberIds || []).length };
+}
+
+/**
+ * Proactive entry point, called on each refresh tick.
+ *
+ * Gates in order: not already running, member is idle, there is new work to
+ * cover, and enough time has passed since the last step. Then it generates ONE
+ * report window per call, rotating through them — so a sweep is many short
+ * independent steps rather than one long batch that a sleep would kill.
+ *
+ * After the member's own windows, a manager device spends a step on the team
+ * digest. That is deliberately last: a manager's own report is cheap and fast,
+ * the digest is neither.
+ */
+async function refreshReports({ settings, lastActivityMs } = {}) {
+  if (inFlight) return { skipped: 'in-flight' };
+  const now = Date.now();
+  const activity = typeof lastActivityMs === 'number' ? lastActivityMs : 0;
+
+  if (activity && now - activity < IDLE_GAP_MS) return { skipped: 'active' };
+  if (now - lastStepAt < PER_WINDOW_GAP_MS) return { skipped: 'paced' };
+
+  const windows = reportWindows();
+  const sweepDone = activity && activity <= coveredActivityMs;
+
+  // The member's windows come first; once they're all covered for this level of
+  // activity, the remaining ticks go to the digest.
+  if (!sweepDone) {
+    const w = windows[windowCursor];
+    windowCursor += 1;
+    if (windowCursor >= windows.length) {
+      windowCursor = 0;
+      coveredActivityMs = activity;
+    }
+    inFlight = true;
+    lastStepAt = now;
+    try {
+      const r = await generateReportForWindow({ settings, from: w.from, window: w.label });
+      const outcome = r && r.report ? 'ok' : r && r.error ? `err:${r.error}` : (r && r.skipped) || 'none';
+      lastStatus = { at: now, window: w.label, outcome };
+      return { window: w.label, generated: !!(r && r.report) };
+    } catch (e) {
+      lastStatus = { at: now, window: w.label, outcome: `err:${e && e.message ? e.message : e}` };
+      return { skipped: `error:${e && e.message ? e.message : e}` };
+    } finally {
+      inFlight = false;
+    }
+  }
+
+  if (now - lastDigestAt < DIGEST_GAP_MS) return { skipped: 'digest-paced' };
+  if (!(await isManagerAccount(settings))) return { skipped: 'not-a-manager' };
+
+  inFlight = true;
+  lastStepAt = now;
+  lastDigestAt = now;
+  try {
+    const week = windows[0];
+    const r = await generateDigest({ settings, from: week.from, window: week.label });
+    const outcome = r && r.generated ? 'ok' : r && r.error ? `err:${r.error}` : (r && r.skipped) || 'none';
+    lastStatus = { at: now, window: `digest:${week.label}`, outcome };
+    return { window: 'digest', generated: !!(r && r.generated) };
+  } catch (e) {
+    lastStatus = { at: now, window: 'digest', outcome: `err:${e && e.message ? e.message : e}` };
+    return { skipped: `error:${e && e.message ? e.message : e}` };
+  } finally {
+    inFlight = false;
+  }
+}
+
+/**
+ * On-demand generation for the member's own report — no idle gate, because they
+ * asked for it. Shares the in-flight lock with the proactive loop.
+ */
+async function generateNow({ settings, from, window } = {}) {
+  if (inFlight) return { error: 'busy' };
+  inFlight = true;
+  try {
+    return await generateReportForWindow({
+      settings,
+      from: from || mondayThisWeekDate().toISOString(),
+      window: window || 'This Week',
+    });
+  } finally {
+    inFlight = false;
+  }
+}
+
+/** Generator health for the heartbeat — same shape story-gen reports. */
+function getStatus() {
+  return {
+    binary: cli.available() ? 'found' : 'missing',
+    lastAt: lastStatus.at,
+    lastWindow: lastStatus.window,
+    lastOutcome: lastStatus.outcome,
+  };
+}
+
+module.exports = { init, refreshReports, generateNow, getStatus };

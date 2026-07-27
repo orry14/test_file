@@ -964,6 +964,82 @@ async function pushStory({ settings, from, to, window, narrative, counts, model 
   return res && res.data !== undefined ? res.data : res;
 }
 
+// ---- work reports + team digest (structured JSON, generated on-device) ----
+// Same two-step shape as stories — fetch the server-assembled prompt, run it on
+// the local Claude, push the JSON back — with one addition: the TEAM digest.
+// A member device only ever handles its own report; the digest prompt is only
+// assembled for a manager/admin account, and the server enforces that rather
+// than trusting anything the device claims.
+async function fetchReportEvidence({ settings, from, to, window } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { status: 'skipped', reason: 'sync disabled or not enrolled' };
+  }
+  const body = {};
+  if (from) body.from = from;
+  if (to) body.to = to;
+  if (window) body.window = window;
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/report-evidence', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function pushReport({ settings, from, to, window, report, model } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { skipped: 'sync disabled or not enrolled' };
+  }
+  const body = { report: report || {} };
+  if (from) body.from = from;
+  if (to) body.to = to;
+  if (window) body.window = window;
+  if (model) body.model = model;
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/report-push', envelope, header);
+  audit({
+    event: 'report-push',
+    seq: envelope.seq,
+    window: window || '',
+    items: Array.isArray(report && report.items) ? report.items.length : 0,
+  });
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function fetchDigestEvidence({ settings, from, to, window } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { status: 'skipped', reason: 'sync disabled or not enrolled' };
+  }
+  const body = {};
+  if (from) body.from = from;
+  if (to) body.to = to;
+  if (window) body.window = window;
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/digest-evidence', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function pushDigest({ settings, from, to, window, digest, model } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { skipped: 'sync disabled or not enrolled' };
+  }
+  const body = { digest: digest || {} };
+  if (from) body.from = from;
+  if (to) body.to = to;
+  if (window) body.window = window;
+  if (model) body.model = model;
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/digest-push', envelope, header);
+  audit({
+    event: 'digest-push',
+    seq: envelope.seq,
+    window: window || '',
+    items: Array.isArray(digest && digest.items) ? digest.items.length : 0,
+  });
+  return res && res.data !== undefined ? res.data : res;
+}
+
 // Push a recorded check-in call to the backend right when the call ends, rather
 // than waiting for the throttled batch — so it shows up on the manager
 // dashboard promptly. Best-effort: no-op when sync is off / not enrolled.
@@ -1067,6 +1143,6 @@ module.exports = {
   buildSessionSummaries, buildCheckins, buildCheckinCalls, buildHeartbeat, buildSignals, makeEnvelope,
   syncOnce, trySync, syncCheckinCallsNow, syncProfileNow, fetchCompanionConfig, createCallSession,
   fetchMyCheckins, fetchMyRole, fetchTeamSnapshot, fetchMyTeams, fetchMemberStory, setManagerForDevice,
-  fetchStoryEvidence, pushStory, fetchMemberStoryCached,
+  fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchMemberStoryCached,
   readAudit, contentHash, canonical,
 };
