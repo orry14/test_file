@@ -541,6 +541,32 @@ export class RopeteamService {
   }
 
   /**
+   * Team-wide history floor as epoch ms, or null when unset.
+   *
+   * The desktop applies this window to its trails, but session summaries and
+   * check-ins are sent from the member's full local history — so the floor has
+   * to be enforced here too, or activity from before it lands anyway. Enforcing
+   * it server-side also means moving the date takes effect for every already
+   * installed build, with no rebuild.
+   */
+  private historyFloorMs(): number | null {
+    const raw = (process.env.ROPETEAM_HISTORY_FROM ?? '').trim() || this.cfg.ropeteam.historyFrom;
+    if (!raw) return null;
+    const ms = Date.parse(raw);
+    return Number.isNaN(ms) ? null : ms;
+  }
+
+  /** Drop entries dated before the team-wide floor. Undated entries are kept. */
+  private aboveHistoryFloor<T>(items: T[], tsOf: (item: T) => string | undefined): T[] {
+    const floor = this.historyFloorMs();
+    if (floor === null) return items;
+    return items.filter((item) => {
+      const t = Date.parse(tsOf(item) ?? '');
+      return Number.isNaN(t) || t >= floor;
+    });
+  }
+
+  /**
    * Delete synced activity from a member's snapshot — a project, a date range,
    * or both. Admin-only. Used by the hidden purge panel and `pnpm rope:purge`.
    *
@@ -765,9 +791,16 @@ export class RopeteamService {
           : normalized;
         const byId = new Map(next.sessions.map((s) => [s.sessionId, s]));
         for (const s of admitted) byId.set(s.sessionId, s);
-        const merged = [...byId.values()].sort((a, b) =>
-          (b.startedAt ?? '').localeCompare(a.startedAt ?? ''),
-        );
+        // The floor is applied to the merged set, not just the incoming batch, so
+        // moving the date forward also drops sessions stored under the old one.
+        const floor = this.historyFloorMs();
+        const merged = [...byId.values()]
+          .filter((s) => {
+            if (floor === null) return true;
+            const t = Date.parse(s.startedAt ?? s.endedAt ?? '');
+            return Number.isNaN(t) || t >= floor;
+          })
+          .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''));
         next.sessions = merged.slice(0, MAX_SESSIONS_KEPT);
         // Prefer the windows the app sends: it buckets by *record* timestamp over its
         // full local history, so a long-running session still counts toward today, and
@@ -802,7 +835,10 @@ export class RopeteamService {
         // (see its doc comment) — not just the incoming batch against what's
         // already stored, so snapshots that already picked up repeats before
         // this existed also collapse back down.
-        next.checkins = mergeCheckins(next.checkins, normalized);
+        next.checkins = this.aboveHistoryFloor(
+          mergeCheckins(next.checkins, normalized),
+          (c) => c.ts,
+        );
         break;
       }
       case 'checkin_calls': {
@@ -814,7 +850,7 @@ export class RopeteamService {
         const byId = new Map((next.checkinCalls ?? []).map((c) => [c.id, c]));
         const prevIds = new Set(byId.keys());
         for (const c of normalized) byId.set(c.id, c);
-        next.checkinCalls = [...byId.values()]
+        next.checkinCalls = this.aboveHistoryFloor([...byId.values()], (c) => c.ts)
           .sort((a, b) => b.ts.localeCompare(a.ts))
           .slice(0, MAX_CHECKIN_CALLS_KEPT);
         // A genuinely NEW call (not the throttled batch re-sending known ones)

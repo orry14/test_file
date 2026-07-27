@@ -200,6 +200,93 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
     });
   });
 
+  describe('team-wide history floor at ingest', () => {
+    // The desktop clips its own trails to sync.historyFrom, but sends session
+    // summaries and check-ins from full local history — so the floor has to hold
+    // here as well, and it has to apply to what's already stored: an admin who
+    // moves the date forward expects the older activity to go, without waiting
+    // on a new desktop build reaching every member.
+    const FLOOR = '2026-07-23';
+
+    const sendSessions = (seq: number, sessions: unknown[]) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions },
+        contentHash: 'unused-in-these-tests',
+      });
+
+    const session = (id: string, startedAt: string) => ({
+      sessionId: id,
+      title: id,
+      project: 'wordambush',
+      startedAt,
+      endedAt: startedAt,
+      tokens: { total: 10 },
+      costUsd: 0.1,
+    });
+
+    afterEach(() => {
+      delete process.env.ROPETEAM_HISTORY_FROM;
+    });
+
+    it('drops incoming sessions older than the floor and keeps the rest', async () => {
+      process.env.ROPETEAM_HISTORY_FROM = FLOOR;
+      await sendSessions(1, [
+        session('old', '2026-07-19T10:00:00.000Z'),
+        session('kept', '2026-07-24T10:00:00.000Z'),
+      ]);
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions.map((s) => s.sessionId)).toEqual(['kept']);
+    });
+
+    it('prunes already-stored sessions when the floor moves forward', async () => {
+      await sendSessions(1, [
+        session('july19', '2026-07-19T10:00:00.000Z'),
+        session('july24', '2026-07-24T10:00:00.000Z'),
+      ]);
+      expect((await service.getMemberSnapshot('abhi', 'abhi')).sessions).toHaveLength(2);
+
+      // An admin moves the date; the member's next sync carries the same list.
+      process.env.ROPETEAM_HISTORY_FROM = FLOOR;
+      await sendSessions(2, [session('july24', '2026-07-24T10:00:00.000Z')]);
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions.map((s) => s.sessionId)).toEqual(['july24']);
+    });
+
+    it('drops check-ins older than the floor', async () => {
+      process.env.ROPETEAM_HISTORY_FROM = FLOOR;
+      await service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 1,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'checkins',
+        body: {
+          checkins: [
+            { ts: '2026-07-18T09:00:00.000Z', type: 'doing', text: 'before the floor' },
+            { ts: '2026-07-25T09:00:00.000Z', type: 'doing', text: 'after the floor' },
+          ],
+        },
+        contentHash: 'unused-in-these-tests',
+      });
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.checkins.map((c) => c.text)).toEqual(['after the floor']);
+    });
+
+    it('keeps everything when no floor is configured', async () => {
+      await sendSessions(1, [
+        session('ancient', '2020-01-01T00:00:00.000Z'),
+        session('recent', '2026-07-24T10:00:00.000Z'),
+      ]);
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions).toHaveLength(2);
+    });
+  });
+
   describe('check-in merge — exact and near-duplicate collapse', () => {
     const sync = (memberId: string, seq: number, checkins: unknown[]) =>
       service.acceptSync(ctxFor(memberId), {
