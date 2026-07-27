@@ -307,9 +307,12 @@ function buildSessionSummaries(sessions, privateIds = new Set(), records = [], i
   let privateCount = 0;
   let privateCost = 0;
   const floor = historyFromMs(settings);
+  // Keyed on LAST activity, not first: a session that opened weeks ago and is
+  // still being worked in is current work, and dropping it would take all of that
+  // recent work with it. Claude Code sessions routinely span weeks.
   const beforeFloor = (s) => {
     if (floor === null) return false;
-    const t = Date.parse(s.firstTs || s.lastTs || '');
+    const t = Date.parse(s.lastTs || s.firstTs || '');
     return !Number.isNaN(t) && t < floor;
   };
   // Cost/tokens split by Claude model, rolled up across the SHARED sessions only.
