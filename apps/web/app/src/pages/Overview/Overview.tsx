@@ -2,6 +2,7 @@ import React, { useEffect, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   TeamStoryCard,
+  TeamFeed,
   TeamOverviewGraph,
   MemberCheckinTable,
   DirectReportsList,
@@ -191,6 +192,14 @@ export const Overview: React.FC = () => {
           <DirectReportsList solid={directReports} canEdit={isAdmin && org.isReal} />
 
           <MemberCheckinTable key={`checkins-${currentNode.id}`} members={scopedMembers} />
+
+          {/* The team's activity as one stream — the app has had a personal Feed
+              since the start; this is the manager's equivalent for everyone they
+              can see. Built from the snapshot already polled, so it costs nothing. */}
+          <TeamFeed
+            devices={org.devices}
+            memberIds={scopedMembers.map((m) => m.id)}
+          />
         </>
       )}
 

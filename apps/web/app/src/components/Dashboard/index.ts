@@ -34,3 +34,4 @@ export { ProgressStoryCard, type StoryTimeframe } from './ProgressStoryCard';
 export { WorkReportCard } from './WorkReportCard';
 export { TeamStoryCard } from './TeamStoryCard';
 export { OneOnOneCard } from './OneOnOneCard';
+export { TeamFeed } from './TeamFeed';
