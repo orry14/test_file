@@ -447,7 +447,7 @@ export class RopeteamService {
     publicKey: string;
     displayName?: string;
     deviceInfo?: RopeDevice['deviceInfo'];
-  }): Promise<{ memberId: string; deviceId: string; name: string; email: string }> {
+  }): Promise<{ memberId: string; orgId: string; deviceId: string; name: string; email: string }> {
     // The only route in the sync protocol that arrives with no tenant: no
     // device (this creates it), no session, no signature. The org travels in
     // the credential itself (`${orgId}.${secret}` — see formatEnrollToken), so
@@ -461,7 +461,7 @@ export class RopeteamService {
 
     return runInOrg(
       { orgId: parsed.orgId, userId: '', role: 'member' },
-      async (): Promise<{ memberId: string; deviceId: string; name: string; email: string }> => {
+      async (): Promise<{ memberId: string; orgId: string; deviceId: string; name: string; email: string }> => {
         const record = await this.repo.findEnrollToken(input.enrollToken);
         if (!record) throw new ForbiddenException('Unknown or already-used enrollment token');
         if (record.usedAt) throw new ForbiddenException('This enrollment token was already used');
@@ -504,7 +504,7 @@ export class RopeteamService {
         } catch {
           /* member deleted between mint and redeem — enrollment still stands */
         }
-        return { memberId: record.memberId, deviceId, name, email };
+        return { memberId: record.memberId, orgId: record.orgId, deviceId, name, email };
       },
     );
   }
