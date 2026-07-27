@@ -310,7 +310,15 @@ export const TeamFeed: React.FC<{
   /** Restricts the feed to a scope — omit for everyone the caller can see. */
   memberIds?: string[];
   limit?: number;
-}> = ({ devices, memberIds, limit = 40 }) => {
+  /**
+   * What to render when nothing merges into the stream. Omitted, the panel
+   * renders nothing — right for a section sitting among others, wrong for a page
+   * whose whole body is this. Only the caller knows which it is, and only this
+   * component knows whether there are entries, so the decision comes in as a
+   * prop rather than being re-derived outside.
+   */
+  emptyState?: React.ReactNode;
+}> = ({ devices, memberIds, limit = 40, emptyState }) => {
   const [filter, setFilter] = useState<'all' | EntryKind>('all');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
@@ -388,7 +396,7 @@ export const TeamFeed: React.FC<{
 
   const toggle = (key: string) => setExpanded((o) => ({ ...o, [key]: !o[key] }));
 
-  if (entries.length === 0) return null;
+  if (entries.length === 0) return emptyState ? <>{emptyState}</> : null;
 
   return (
     <section className="glass flex flex-col gap-4 rounded-2xl p-5 md:p-6">
