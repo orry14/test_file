@@ -11,7 +11,9 @@ import {
 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@store/store';
 import { Select } from '@components/Select';
-import { selectCurrentUser } from '@store/slices/userSlice';
+import { UnassignedPanel } from '../Overview/UnassignedPanel';
+import { useOrgSource } from '@data/orgSource';
+import { selectCurrentUser, selectIsAdmin } from '@store/slices/userSlice';
 import {
   clearTeamsError,
   fetchRoster,
@@ -95,6 +97,9 @@ const rankOf = (row: Row): number => {
 export const Roles: React.FC = () => {
   const dispatch = useAppDispatch();
   const me = useAppSelector(selectCurrentUser);
+  // Reporting-line editing moved here from Overview; both need the org source.
+  const org = useOrgSource();
+  const isAdmin = useAppSelector(selectIsAdmin);
   const team = useAppSelector(selectSelectedTeam);
   const roster = useAppSelector(selectRoster);
   const error = useAppSelector(selectTeamsError);
@@ -420,6 +425,13 @@ export const Roles: React.FC = () => {
             void dispatch(fetchRoster());
           }}
         />
+      )}
+
+      {/* Reporting lines. These used to sit on Overview, which is the wrong place —
+          that page answers "what is happening"; assigning a manager is a setup task
+          done once, and this is the page already about who runs what. */}
+      {org.isReal && org.unassigned.length > 0 && (
+        <UnassignedPanel people={org.unassigned} nodes={org.nodes} canEdit={isAdmin} />
       )}
 
       {removeTarget && (

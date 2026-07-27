@@ -278,9 +278,7 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
 
       {state === 'empty' && (
         <p className="n-p3 text-text-secondary">
-          No report for this timeframe yet. Reports are written on the member’s own machine, by
-          their own Claude, and pushed here — one appears automatically once their Ropeteam app
-          has produced it.
+          No report for this timeframe yet — one appears once they’ve synced some work.
         </p>
       )}
 
@@ -335,8 +333,7 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
           ))}
 
           <p className="n-label-regular text-text-dim">
-            Scored on {report.source === 'device' ? 'the member’s own machine' : 'the server'} ·{' '}
-            {fmtAge(report.createdAt)} ago · scores describe the work, never the person
+            As of {fmtAge(report.createdAt)} ago · scores describe the work, never the person
           </p>
         </>
       )}

@@ -5,7 +5,6 @@ import {
   TeamFeed,
   TeamOverviewGraph,
   MemberCheckinTable,
-  DirectReportsList,
   OrgBreadcrumb,
   LeafOverviewCard,
   PersonalSnapshotCard,
@@ -182,6 +181,11 @@ export const Overview: React.FC = () => {
             />
           )}
 
+          {/* Activity before structure. This page answers "what is happening and
+              what needs me" — the org chart is a setup task, and editing reporting
+              lines lives on Roles where somebody is already thinking about them. */}
+          <TeamFeed devices={org.devices} memberIds={scopedMembers.map((m) => m.id)} />
+
           <TeamOverviewGraph
             key={currentNode.id}
             members={scopedMembers}
@@ -189,29 +193,10 @@ export const Overview: React.FC = () => {
             teamOptions={isRoot ? undefined : scopedTeams}
           />
 
-          <DirectReportsList solid={directReports} canEdit={isAdmin && org.isReal} />
-
           <MemberCheckinTable key={`checkins-${currentNode.id}`} members={scopedMembers} />
-
-          {/* The team's activity as one stream — the app has had a personal Feed
-              since the start; this is the manager's equivalent for everyone they
-              can see. Built from the snapshot already polled, so it costs nothing. */}
-          <TeamFeed
-            devices={org.devices}
-            memberIds={scopedMembers.map((m) => m.id)}
-          />
         </>
       )}
 
-      {/* Only at the top, and only when there's a gap worth showing: the people
-          nobody has placed. Visible so it gets fixed, rather than a silent hole. */}
-      {isRoot && org.isReal && org.unassigned.length > 0 && (
-        <UnassignedPanel
-          people={org.unassigned}
-          nodes={org.nodes}
-          canEdit={isAdmin}
-        />
-      )}
     </div>
   );
 };

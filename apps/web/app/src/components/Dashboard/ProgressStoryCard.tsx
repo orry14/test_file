@@ -236,9 +236,7 @@ export function ProgressStoryCard<K extends string>({
 
       {state === 'empty' && (
         <p className="n-p3 text-text-muted">
-          No story for this timeframe yet. Stories are written on the member’s own machine, by
-          their own Claude, and pushed here — so one appears automatically once their Ropeteam app
-          has produced it.
+          No story for this timeframe yet — one appears once they’ve synced some work.
         </p>
       )}
 

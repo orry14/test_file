@@ -481,8 +481,7 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
           <p className="flex flex-wrap items-center gap-x-2 n-label-regular text-text-dim">
             <Users size={12} />
             {digest.coveredMemberIds.length} member
-            {digest.coveredMemberIds.length === 1 ? '' : 's'} covered · written on{' '}
-            {digest.source === 'device' ? 'a manager’s machine' : 'the server'} ·{' '}
+            {digest.coveredMemberIds.length === 1 ? '' : 's'} covered · as of{' '}
             {fmtSince(digest.createdAt)}
             {digest.items.some((i) => i.rubric.execution <= 2) && (
               <span className="inline-flex items-center gap-1 text-accent-amber">
