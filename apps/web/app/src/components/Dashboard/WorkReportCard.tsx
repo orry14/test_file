@@ -1,0 +1,300 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, CheckCircle2, CircleDashed, Loader2 } from 'lucide-react';
+import { ApiError, ropeteamApi, type ApiWorkItem, type ApiWorkReport } from '@services/api';
+
+type ReportState = 'loading' | 'done' | 'empty' | 'error';
+
+interface WorkReportCardProps {
+  memberId: string;
+  /** Window start, floored by the caller so the cache key is stable within a day. */
+  from?: string;
+  windowLabel: string;
+  /** Opens the sessions behind an item — the receipts. */
+  onOpenSessions?: (sessionIds: string[]) => void;
+}
+
+const STATUS_META: Record<
+  ApiWorkItem['status'],
+  { label: string; className: string; Icon: typeof CheckCircle2 }
+> = {
+  shipped: {
+    label: 'shipped',
+    className: 'text-success border-success/35 bg-success/10',
+    Icon: CheckCircle2,
+  },
+  in_progress: {
+    label: 'in progress',
+    className: 'text-accent-amber border-accent-amber/35 bg-accent-amber/10',
+    Icon: CircleDashed,
+  },
+  blocked: {
+    label: 'blocked',
+    className: 'text-error border-error/35 bg-error/10',
+    Icon: AlertTriangle,
+  },
+};
+
+/** Five dots, filled to the score — an ordinal scale that never reads as a percentage. */
+const DotScale: React.FC<{ value: number; tone?: 'default' | 'warn' | 'bad' }> = ({
+  value,
+  tone = 'default',
+}) => {
+  const fill =
+    tone === 'bad' ? 'bg-error' : tone === 'warn' ? 'bg-accent-amber' : 'bg-text-secondary';
+  return (
+    <span className="inline-flex gap-[3px]" aria-label={`${value} of 5`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <span
+          key={n}
+          className={`h-1.5 w-1.5 rounded-full ${n <= value ? fill : 'bg-white/15'}`}
+        />
+      ))}
+    </span>
+  );
+};
+
+const fmtUsd = (n: number): string =>
+  n >= 100 ? `$${Math.round(n)}` : `$${n.toFixed(2).replace(/\.00$/, '')}`;
+
+const fmtAge = (iso: string): string => {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return '';
+  const hours = Math.max(0, Math.round((Date.now() - t) / 3600000));
+  if (hours < 1) return 'just now';
+  if (hours < 48) return `${hours}h`;
+  return `${Math.round(hours / 24)}d`;
+};
+
+/**
+ * One work item: what was done, the receipts, and the rubric beside it.
+ *
+ * The rationale sits next to the scores by design — a bare "2/5" on someone's
+ * work is an accusation, the same number with its reasoning is coaching context.
+ */
+const ItemRow: React.FC<{ item: ApiWorkItem; onOpenSessions?: (ids: string[]) => void }> = ({
+  item,
+  onOpenSessions,
+}) => {
+  const status = STATUS_META[item.status];
+  const churning = item.rubric.execution <= 2;
+  return (
+    <div className="grid gap-4 border-t border-white/[0.06] py-4 md:grid-cols-[minmax(0,1fr)_260px]">
+      <div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 n-label-medium text-text-secondary">
+            {item.project}
+          </span>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 n-label-medium ${status.className}`}
+          >
+            <status.Icon size={11} /> {status.label}
+            {item.blocker ? ` · ${fmtAge(item.blocker.since)}` : ''}
+          </span>
+        </div>
+        <h4 className="n-p3-medium mt-2 text-text-primary">{item.title}</h4>
+        {item.bullets.length > 0 && (
+          <ul className="mt-1.5 list-disc space-y-1 pl-4 n-p3 text-text-secondary">
+            {item.bullets.map((b, i) => (
+              <li key={i}>{b}</li>
+            ))}
+          </ul>
+        )}
+        {item.blocker && (
+          <p className="mt-2 rounded-lg border border-error/25 bg-error/[0.07] px-3 py-2 n-label-regular text-text-secondary">
+            <span className="text-error">Blocked:</span> {item.blocker.text}
+            {item.blocker.suggestedAction ? ` — ${item.blocker.suggestedAction}` : ''}
+          </p>
+        )}
+        <p className="mt-2 n-label-regular text-text-dim">
+          {item.evidence.sessionIds.length > 0 && (
+            <>
+              {item.evidence.sessionIds.length} session
+              {item.evidence.sessionIds.length === 1 ? '' : 's'}
+              {' · '}
+            </>
+          )}
+          {item.evidence.files > 0 && `${item.evidence.files} files · `}
+          {fmtUsd(item.evidence.costUsd)}
+          {onOpenSessions && item.evidence.sessionIds.length > 0 && (
+            <>
+              {' · '}
+              <button
+                type="button"
+                onClick={() => onOpenSessions(item.evidence.sessionIds)}
+                className="text-primary-light transition-colors hover:text-text-primary"
+              >
+                view sessions →
+              </button>
+            </>
+          )}
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-1.5 n-label-regular text-text-dim">
+        <div className="grid grid-cols-[68px_auto] items-center gap-2">
+          <span>Complexity</span>
+          <DotScale value={item.rubric.complexity} />
+        </div>
+        <div className="grid grid-cols-[68px_auto] items-center gap-2">
+          <span>Impact</span>
+          <DotScale value={item.rubric.impact} />
+        </div>
+        <div className="grid grid-cols-[68px_auto] items-center gap-2">
+          <span>Execution</span>
+          <DotScale value={item.rubric.execution} tone={churning ? 'warn' : 'default'} />
+        </div>
+        <p className={`mt-0.5 ${churning ? 'text-accent-amber' : 'text-text-muted'}`}>
+          {item.rubric.executionLabel}
+        </p>
+        {item.rubric.rationale && (
+          <p className="text-text-muted">{item.rubric.rationale}</p>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * A member's structured work report — the headline a manager reads first, then
+ * the items with their scores and receipts.
+ *
+ * Never generates: reports are produced on the member's own machine and pushed
+ * here, so an absent report means their app hasn't run yet, and saying so is
+ * more honest than showing an empty shell.
+ */
+export const WorkReportCard: React.FC<WorkReportCardProps> = ({
+  memberId,
+  from,
+  windowLabel,
+  onOpenSessions,
+}) => {
+  const [state, setState] = useState<ReportState>('loading');
+  const [report, setReport] = useState<ApiWorkReport | null>(null);
+  const [errorText, setErrorText] = useState('');
+  // A late response from a superseded run must not overwrite the current one.
+  const runRef = useRef(0);
+
+  useEffect(() => {
+    if (!memberId) return;
+    const run = ++runRef.current;
+    setState('loading');
+    setReport(null);
+    ropeteamApi
+      .report({ memberId, ...(from ? { from } : {}), window: windowLabel })
+      .then((res) => {
+        if (runRef.current !== run) return;
+        if (!res || (!res.headline && res.items.length === 0)) {
+          setState('empty');
+          return;
+        }
+        setReport(res);
+        setState('done');
+      })
+      .catch((e: unknown) => {
+        if (runRef.current !== run) return;
+        const httpStatus = e instanceof ApiError ? e.status : 0;
+        setState('error');
+        setErrorText(
+          httpStatus === 403
+            ? 'You don’t have access to this member’s report.'
+            : 'Couldn’t load the work report.',
+        );
+      });
+  }, [memberId, from, windowLabel]);
+
+  const grouped = useMemo(() => {
+    const by = new Map<string, ApiWorkItem[]>();
+    for (const i of report?.items ?? []) {
+      by.set(i.project, [...(by.get(i.project) ?? []), i]);
+    }
+    // Busiest project first — that is where the week actually went.
+    return [...by.entries()].sort((a, b) => b[1].length - a[1].length);
+  }, [report]);
+
+  const tiles = useMemo(() => {
+    const items = report?.items ?? [];
+    const shipped = items.filter((i) => i.status === 'shipped');
+    const blocked = items.filter((i) => i.status === 'blocked');
+    const cost = items.reduce((s, i) => s + i.evidence.costUsd, 0);
+    const churn = items.filter((i) => i.rubric.execution <= 2);
+    return { shipped, blocked, cost, churn, total: items.length };
+  }, [report]);
+
+  return (
+    <section className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-5 md:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="eyebrow">Work report</p>
+        <span className="n-label-medium text-text-muted">{windowLabel}</span>
+      </div>
+
+      {state === 'loading' && (
+        <p className="flex items-center gap-2 n-p3 text-text-secondary" role="status">
+          <Loader2 size={14} className="animate-spin text-primary-light" /> Loading the report…
+        </p>
+      )}
+
+      {state === 'error' && <p className="n-p3 text-text-secondary">{errorText}</p>}
+
+      {state === 'empty' && (
+        <p className="n-p3 text-text-secondary">
+          No report for this timeframe yet. Reports are written on the member’s own machine, by
+          their own Claude, and pushed here — one appears automatically once their Ropeteam app
+          has produced it.
+        </p>
+      )}
+
+      {state === 'done' && report && (
+        <>
+          {report.headline && (
+            <p className="n-p2 whitespace-pre-line text-text-primary">{report.headline}</p>
+          )}
+
+          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
+              <p className="n-h4 text-text-primary">
+                {tiles.shipped.length}
+                <span className="n-p3 text-text-muted"> / {tiles.total} items</span>
+              </p>
+              <p className="n-label-regular mt-0.5 text-text-dim">shipped</p>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
+              <p className={`n-h4 ${tiles.blocked.length ? 'text-error' : 'text-text-primary'}`}>
+                {tiles.blocked.length}
+              </p>
+              <p className="n-label-regular mt-0.5 text-text-dim">
+                {tiles.blocked.length ? 'needs you' : 'blockers'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
+              <p className="n-h4 text-text-primary">{fmtUsd(tiles.cost)}</p>
+              <p className="n-label-regular mt-0.5 text-text-dim">spend on this work</p>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
+              <p className={`n-h4 ${tiles.churn.length ? 'text-accent-amber' : 'text-text-primary'}`}>
+                {tiles.churn.length}
+              </p>
+              <p className="n-label-regular mt-0.5 text-text-dim">
+                {tiles.churn.length ? 'worth a look' : 'churning'}
+              </p>
+            </div>
+          </div>
+
+          {grouped.map(([project, items]) => (
+            <div key={project}>
+              {items.map((item) => (
+                <ItemRow key={item.id} item={item} onOpenSessions={onOpenSessions} />
+              ))}
+            </div>
+          ))}
+
+          <p className="n-label-regular text-text-dim">
+            Scored on {report.source === 'device' ? 'the member’s own machine' : 'the server'} ·{' '}
+            {fmtAge(report.createdAt)} ago · scores describe the work, never the person
+          </p>
+        </>
+      )}
+    </section>
+  );
+};
+
+export default WorkReportCard;

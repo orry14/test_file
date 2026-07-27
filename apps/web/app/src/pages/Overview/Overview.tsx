@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import {
+  TeamStoryCard,
   TeamOverviewGraph,
   MemberCheckinTable,
   DirectReportsList,
@@ -154,6 +155,11 @@ export const Overview: React.FC = () => {
       {header}
 
       {ancestors.length > 0 && <OrgBreadcrumb chain={ancestors} current={currentNode} />}
+
+      {/* The digest leads the page: what the team produced and what needs the
+          manager today. It renders nothing for anyone who can't read it (a plain
+          member gets a 403, which the card treats as "not yours"). */}
+      {org.isReal && <TeamStoryCard />}
 
       {isLeaf ? (
         <LeafOverviewCard

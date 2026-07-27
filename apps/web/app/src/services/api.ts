@@ -934,6 +934,82 @@ export interface ApiDevSnapshot {
  * A generated Individual Progress Story — the manager-facing narrative for one
  * member over one time window (see ProgressStory in the API's ropeteam.types).
  */
+/** 1-5, low to high. Ordinal — never averaged into one figure. */
+export type ApiRubricScore = 1 | 2 | 3 | 4 | 5;
+
+export type ApiWorkItemStatus = 'shipped' | 'in_progress' | 'blocked';
+
+export interface ApiWorkItem {
+  id: string;
+  title: string;
+  project: string;
+  status: ApiWorkItemStatus;
+  bullets: string[];
+  rubric: {
+    complexity: ApiRubricScore;
+    impact: ApiRubricScore;
+    execution: ApiRubricScore;
+    executionLabel: string;
+    /** Why these scores — always shown beside them, never a bare number. */
+    rationale: string;
+  };
+  /** The receipts a manager clicks through to. */
+  evidence: { sessionIds: string[]; costUsd: number; files: number; commands: number };
+  blocker?: { text: string; since: string; suggestedAction?: string };
+}
+
+/** One member's structured report for a window — the story's successor. */
+export interface ApiWorkReport {
+  id: string;
+  memberId: string;
+  windowFrom: string;
+  windowTo: string;
+  windowLabel?: string;
+  headline: string;
+  items: ApiWorkItem[];
+  model: string;
+  source: 'device' | 'server';
+  createdAt: string;
+}
+
+export interface ApiTeamNeed {
+  kind: 'blocker' | 'collision' | 'churn';
+  severity: 'high' | 'medium';
+  ageHours: number;
+  text: string;
+  action: string;
+  memberIds: string[];
+}
+
+export interface ApiTeamDigestItem extends ApiWorkItem {
+  memberId: string;
+  memberName: string;
+}
+
+/** The org-wide digest: every member's items re-scored by one grader. */
+export interface ApiTeamDigest {
+  id: string;
+  orgId: string;
+  windowFrom: string;
+  windowTo: string;
+  windowLabel?: string;
+  headline: string;
+  needs: ApiTeamNeed[];
+  items: ApiTeamDigestItem[];
+  spendByImpact: { high: number; medium: number; low: number; churn: number };
+  projects: {
+    name: string;
+    costUsd: number;
+    memberIds: string[];
+    shipped: number;
+    trend: 'converging' | 'steady' | 'churning';
+  }[];
+  coveredMemberIds: string[];
+  model: string;
+  source: 'device' | 'server';
+  createdAt: string;
+}
+
 export interface ApiProgressStory {
   id: string;
   memberId: string;
@@ -1048,6 +1124,19 @@ export const ropeteamApi = {
    */
   story: (body: ApiStoryRequest) =>
     request<ApiProgressStory>('/api/ropeteam/story', { body }),
+  /**
+   * One member's structured work report. Null until their machine has produced
+   * one — the server never generates a member report itself.
+   */
+  report: (body: { memberId: string; from?: string; to?: string; window?: string }) =>
+    request<ApiWorkReport | null>('/api/ropeteam/report', { body }),
+  /**
+   * The team digest. Admin or team manager only. Returns the cached digest
+   * immediately; a stale one is refreshed in the background (by the server when
+   * a key is set, by a manager's own app otherwise), so poll rather than wait.
+   */
+  teamDigest: (body: { from?: string; to?: string; window?: string } = {}) =>
+    request<ApiTeamDigest | null>('/api/ropeteam/team-digest', { body }),
   /** Every enrolled device, every member (admin-only) — who's connected, who isn't. */
   listDevices: () => request<ApiRopeDevice[]>('/api/ropeteam/devices'),
   /** Revoke a device immediately — e.g. a lost laptop (admin-only). */

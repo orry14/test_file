@@ -31,6 +31,7 @@ import {
   CHECKIN_TYPE_COLOR,
   CheckinTypeBadge,
   ProgressStoryCard,
+  WorkReportCard,
   STATUS_META,
   timeAgo,
 } from '@components/Dashboard';
@@ -878,10 +879,19 @@ export const MemberAnalytics: React.FC = () => {
             ))}
           </div>
 
-          {/* Narrative first, exactly like the desktop app's Analytics view: the
-              story is the headline and the tiles below are its evidence. Sample
-              mode is excluded — there is no real story for a fabricated member
-              and this page never invents one. */}
+          {/* The work report leads: what was produced, what is stuck, and whether
+              the effort was worth it. The narrative story and the raw numbers
+              below are its supporting evidence. Sample mode is excluded — there
+              is no real report for a fabricated member. */}
+          {!isSample && (
+            <WorkReportCard
+              memberId={userId}
+              from={storyFrom}
+              windowLabel={winLabel}
+              onOpenSessions={() => setActivitiesOpen(true)}
+            />
+          )}
+
           {!isSample && (
             <ProgressStoryCard
               memberId={userId}
