@@ -14,6 +14,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { Public } from '../../common/decorators/public.decorator.js';
+import { Roles } from '../../common/decorators/roles.decorator.js';
 import type { AuthenticatedUser } from '../../common/types/auth.types.js';
 import { DeviceSignatureGuard } from './device-signature.guard.js';
 import { EnrollDto } from './dto/enroll.dto.js';
@@ -32,6 +33,7 @@ import { NapsterProvisioningService } from './napster-provisioning.service.js';
 import { RopeteamService } from './ropeteam.service.js';
 import { StoryService } from './story.service.js';
 import { ReportService } from './report.service.js';
+import { DigestMailService } from './digest-mail.service.js';
 import { KB_DOC_TYPES, type KbDocType } from './ropeteam.types.js';
 import { ToolKeyGuard } from './tool-key.guard.js';
 
@@ -49,6 +51,7 @@ export class RopeteamController {
     private readonly kbSync: NapsterKbSyncService,
     private readonly story: StoryService,
     private readonly report: ReportService,
+    private readonly digestMail: DigestMailService,
   ) {}
 
   // ── enrollment ──────────────────────────────────────────────────────────
@@ -342,6 +345,19 @@ export class RopeteamController {
   })
   adjustItem(@CurrentUser() user: AuthenticatedUser, @Body() dto: AdjustItemDto) {
     return this.report.adjustItem(user.id, dto, user.role);
+  }
+
+  @Post('digest-email/send-now')
+  @Roles('owner', 'admin')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Send the weekly digest email immediately, bypassing the Monday-8am schedule. Admin only — ' +
+      'for verifying delivery without waiting a week. The scheduled send stays off until ' +
+      'ROPETEAM_WEEKLY_DIGEST=true.',
+  })
+  sendDigestEmailNow() {
+    return this.digestMail.tick(true);
   }
 
   @Post('one-pager')

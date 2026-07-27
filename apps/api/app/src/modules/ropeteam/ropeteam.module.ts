@@ -17,6 +17,7 @@ import { StoryLlmClient } from './story-llm.client.js';
 import { StoryService } from './story.service.js';
 import { ReportLlmClient } from './report-llm.client.js';
 import { ReportService } from './report.service.js';
+import { DigestMailService } from './digest-mail.service.js';
 import { ToolKeyGuard } from './tool-key.guard.js';
 import { ToolSessionStore } from './tool-session.store.js';
 
@@ -32,6 +33,7 @@ import { ToolSessionStore } from './tool-session.store.js';
     StoryLlmClient,
     ReportService,
     ReportLlmClient,
+    DigestMailService,
     NapsterClient,
     NapsterKbSyncService,
     NapsterProvisioningService,
