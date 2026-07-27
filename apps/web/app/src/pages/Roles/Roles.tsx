@@ -5,6 +5,7 @@ import {
   Search,
   ShieldCheck,
   Trash2,
+  Upload,
   User as UserIcon,
   X,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ import {
 } from '@store/slices/teamsSlice';
 import { usersApi } from '@services/api';
 import { UserAvatar } from '@components/UserAvatar';
+import { ImportRosterModal } from '@components/Teams/ImportRosterModal';
 import ConfirmDialog from '@components/Feedback/ConfirmDialog';
 import type { TeamMember, TeamRole } from '@appTypes/models';
 
@@ -37,12 +39,16 @@ import type { TeamMember, TeamRole } from '@appTypes/models';
  * On the team → the row shows their role and a remove control. Not on the team →
  * the row just shows who they are. Same list, same person, one place.
  *
- * STAFFING IS NOT DONE HERE. There's deliberately no add/invite control: people
- * are put on teams from the Teams page. Note the consequence — Teams is
+ * TEAM STAFFING IS NOT DONE HERE. There's deliberately no add-to-team control:
+ * people are put on teams from the Teams page. Note the consequence — Teams is
  * requireAdmin while this page is requireStaff, so a team manager who isn't a
  * platform admin can change roles and remove people but cannot add them. That's
  * a policy choice, not an oversight; if managers need to staff their own teams,
  * the add control belongs back here (or Teams needs to open up to managers).
+ *
+ * The header's "Import members" button (admin-only) is a different job: CSV
+ * import into the ORGANIZATION, no team assignment — same modal the Teams
+ * flow uses.
  */
 
 /** Membership filter — the thing the two old lists used to express structurally. */
@@ -95,6 +101,8 @@ export const Roles: React.FC = () => {
 
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<ScopeFilter>('all');
+  // Org-level CSV import — adds people to the org, never to a team.
+  const [showImport, setShowImport] = useState(false);
   /** The X only ARMS a removal — see the confirm row below. */
 
   // Platform role (admin ⇄ member) — DB-authoritative via PATCH /users/:id/role.
@@ -173,22 +181,36 @@ export const Roles: React.FC = () => {
     <div className="flex flex-col gap-6">
       {/* Header — eyebrow/subtitle track the "All"/team filter below, not just
           the ambient top-bar switcher, so they describe what's actually shown. */}
-      <div className="flex flex-col gap-1">
-        <p className="eyebrow">Roles{scope === 'team' && team ? ` · ${team.name}` : ''}</p>
-        <h1 className="h-title text-text-primary">Who runs what.</h1>
-        <p className="n-p2 mt-1 text-text-secondary">
-          {scope === 'team' && team ? (
-            <>
-              Everyone on <span className="text-text-primary">{team.name}</span>, and where they
-              stand — managers run it; members belong to it; admins are platform-wide.
-            </>
-          ) : (
-            <>
-              Everyone in the org — managers run their team; members belong to it; admins are
-              platform-wide. Filter to one team below.
-            </>
-          )}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <p className="eyebrow">Roles{scope === 'team' && team ? ` · ${team.name}` : ''}</p>
+          <h1 className="h-title text-text-primary">Who runs what.</h1>
+          <p className="n-p2 mt-1 text-text-secondary">
+            {scope === 'team' && team ? (
+              <>
+                Everyone on <span className="text-text-primary">{team.name}</span>, and where they
+                stand — managers run it; members belong to it; admins are platform-wide.
+              </>
+            ) : (
+              <>
+                Everyone in the org — managers run their team; members belong to it; admins are
+                platform-wide. Filter to one team below.
+              </>
+            )}
+          </p>
+        </div>
+
+        {/* Org-level roster import — the endpoint is admin-only, so is the button. */}
+        {me?.role === 'admin' && (
+          <button
+            type="button"
+            onClick={() => setShowImport(true)}
+            className="flex shrink-0 items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3.5 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-white/10"
+          >
+            <Upload size={15} />
+            Import members
+          </button>
+        )}
       </div>
 
       {roleError && (
@@ -389,6 +411,16 @@ export const Roles: React.FC = () => {
           )}
         </ul>
       </div>
+
+      {showImport && (
+        <ImportRosterModal
+          onClose={() => setShowImport(false)}
+          onImported={() => {
+            // New people land in the org roster with no team — pull them in.
+            void dispatch(fetchRoster());
+          }}
+        />
+      )}
 
       {removeTarget && (
         <ConfirmDialog

@@ -25,6 +25,14 @@ interface RailItem {
   to: string;
 }
 
+/**
+ * The nav shows a deliberate subset of the routed pages — the rest (Twin,
+ * My day, Work, Analytics, Ropeteam, Enroll, …) stay fully reachable by URL
+ * but off the rail and the mobile tab bar until they're ready. This one list
+ * drives both bars: to re-show a page, add its route here — one line.
+ */
+const VISIBLE_ROUTES = ['/overview', '/team-analytics', '/roles', '/teams', '/brain'];
+
 /** Left icon rail — only the pages we actually have. */
 export const Sidebar: React.FC = () => {
   const isAdmin = useAppSelector(selectIsAdmin);
@@ -73,6 +81,10 @@ export const Sidebar: React.FC = () => {
     ...(isAdmin || isManager ? [{ icon: ShieldCheck, label: 'Roles', to: '/roles' }] : []),
   ];
 
+  // Role gating above decides who COULD see a page; VISIBLE_ROUTES decides
+  // which pages are shown at all right now.
+  const visibleItems = items.filter((item) => VISIBLE_ROUTES.includes(item.to));
+
   return (
     <>
       {/* Desktop/tablet rail — fixed left column. Hidden below `sm`, where the
@@ -94,7 +106,7 @@ export const Sidebar: React.FC = () => {
             CLIPPED on a short screen: unreachable, with no scrollbar to hint at
             them. `scrollbar-hide` keeps the bar itself out of the 76px rail. */}
         <nav className="scrollbar-hide flex min-h-0 w-full flex-1 flex-col items-center gap-3.5 overflow-y-auto overscroll-contain">
-          {items.map((item) => {
+          {visibleItems.map((item) => {
             const Icon = item.icon;
             return (
               <NavLink key={item.label} to={item.to} title={item.label} className="w-full">
@@ -134,7 +146,7 @@ export const Sidebar: React.FC = () => {
         className="scrollbar-hide fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-1 overflow-x-auto border-t border-white/[0.06] bg-black/70 px-2 backdrop-blur-xl sm:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
-        {items.map((item) => {
+        {visibleItems.map((item) => {
           const Icon = item.icon;
           return (
             <NavLink

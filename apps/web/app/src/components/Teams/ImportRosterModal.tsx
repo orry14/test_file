@@ -94,8 +94,9 @@ export const ImportRosterModal: React.FC<ImportRosterModalProps> = ({ onClose, o
         ) : (
           <>
             <p className="n-p3 text-text-secondary">
-              Add your whole team at once. Download the template, fill in one person per row
-              (email, name, and role), then upload it.
+              Add people to your organization in bulk. Download the template, fill in one person
+              per row — email and name, with optional role and manager columns — then upload it.
+              Everyone joins the org; teams are assigned separately.
             </p>
 
             {/* Step 1 — template */}
@@ -181,7 +182,7 @@ const ImportSummary: React.FC<{ result: RosterImportResult; onDone: () => void }
     </div>
 
     {result.skipped.length > 0 && (
-      <Section title="Skipped (already on the team)">
+      <Section title="Skipped (already in the organization)">
         {result.skipped.map((s) => (
           <li key={s.email} className="n-label-regular text-text-muted">
             <span className="text-text-secondary">{s.email}</span> — {s.reason}
