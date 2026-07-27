@@ -95,17 +95,24 @@ Ordered roughly by what blocks whom.
 
 ## Work reports + team digest — what's next
 
-- [ ] **Manager score override** — let a manager bump an item's impact up/down; feed
-      corrections into later prompts so the rubric calibrates to this org's idea of
-      "important". The panel called this the thing that keeps the scores honest.
-- [ ] **1:1 prep card** — per member, built from their own words (check-ins, call
-      excerpts) plus suggested questions. Private to that member's page, never the digest.
-- [ ] **Unacknowledged wins queue** — shipped hard-won items and "won" check-ins the
-      manager hasn't reacted to since last week.
-- [ ] **Systemic churn detector** — several people churning on LOW-complexity items at
-      once is a broken platform (stale CLAUDE.md, flaky env), not eight underperformers.
-- [ ] **Model-fit** — premium-model spend sitting on complexity-1/2 items; a routing
-      default fixes it without asking anyone to change behaviour.
-- [ ] **Monday one-pager export** — the digest as a forwardable leadership update.
-- [ ] **Item lifelines** — age since first session vs where sessions actually clustered;
-      finds zombie items that are "in progress" but died two weeks ago.
+- [x] **Manager score override** — click the impact dots on any item. Corrections win on
+      read and persist per org.
+- [x] **1:1 prep card** — on-demand, from their own words. Needs ROPETEAM_STORY_API_KEY.
+- [x] **Unacknowledged wins** — complexity 4+ shipped work, dismissed once acknowledged.
+- [x] **Systemic churn detector** — 3+ people churning on complexity-1/2 work.
+- [x] **Model-fit** — flags premium spend concentrated on trivial work.
+- [x] **One-pager export** — "Copy one-pager" on the team story; deterministic markdown.
+- [x] **Quiet risk** — important in-progress work with no sessions for a week. Silent stalls
+      never show up as blockers, which is exactly why they are the dangerous ones.
+
+Also shipped unprompted, because a manager needs them:
+- [x] **Week-over-week deltas** on every headline number — a bare count decides nothing.
+- [x] **The all-clear** — an explicit "nothing needs you today". The most valuable thing a
+      dashboard can tell a busy manager, and only worth anything if the detectors are trusted.
+- [x] **Concentration risk** — expensive projects with a single contributor (a staffing call).
+
+Still open:
+- [ ] **Handled-state on insights** — the API accepts `handled`; the UI has no button yet.
+- [ ] **Manager fragmentation mirror** — who is context-switching across 3+ projects, pointed
+      at the manager's own assignment habits rather than at the team.
+- [ ] **Ramp tracking for new joiners** — first-weeks trajectory vs the team's typical curve.
