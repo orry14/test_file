@@ -1622,6 +1622,11 @@ function OverviewWindow({ goto, scopeId, isAdmin }) {
           uses everywhere else; more specific rules below (pills, labels,
           the stat numbers) still override it as needed. */}
       <main className="content" ref={contentRef} style={{ fontSize: 13 }}>
+        {/* The digest leads the page at every scope, matching the web Overview.
+            Renders nothing for a non-manager — that read resolves null. */}
+        <div style={{ marginBottom: 14 }}>
+          <TeamStory />
+        </div>
         {devs.length === 0 ? (
           <div className="empty">{loading ? 'Loading your team…' : error || 'No team data yet.'}</div>
         ) : scopeDev == null && scopeId && !loading ? (
@@ -1646,10 +1651,6 @@ function OverviewWindow({ goto, scopeId, isAdmin }) {
                 <span style={{ color: 'var(--text)', fontWeight: 600 }}>{scopeDev.displayName}</span>
               </nav>
             )}
-
-            {/* The digest leads the page, matching the web Overview. Renders
-                nothing at all for a non-manager — the read resolves null. */}
-            <TeamStory />
 
             {/* Leaf: scopeDev has no one reporting to them — nothing to put in a
                 bar graph or a reports list, so their drilled-in page is just
@@ -2140,7 +2141,7 @@ function OverviewCheckinTable({ devs }) {
   );
 }
 
-function TeamWindow({ isManager, mySnapshot, myId }) {
+function TeamWindow({ isManager, mySnapshot, myId, goto }) {
   const teams = useMyTeams();
   // Verdicts still pending — show a loading beat rather than wrongly implying
   // "you only get your own card" and then flipping a moment later.
@@ -2287,7 +2288,7 @@ function ManagerTeamView({ teams, isManager, myId }) {
           <div className="empty">No one matches this search or filter.</div>
         )}
         <div className="team-grid">
-          {shown.map((d) => <DevCard key={d.id} dev={d} onSelect={() => setSelected(d.id)} />)}
+          {shown.map((d) => <DevCard key={d.id} dev={d} onSelect={() => goto('dashboard', d.id)} />)}
         </div>
         {selected && team[selected] && (
           <MemberDetail dev={toDevCardShape(team[selected])} onClose={() => setSelected(null)} />
@@ -2599,7 +2600,7 @@ export default function App() {
         {nav.mode === 'feed' && <FeedWindow payload={payload} reload={reload} initialSession={nav.arg} />}
         {nav.mode === 'settings' && <SettingsWindow onLoggedOut={markLoggedOut} aiAvailable={!!payload?.aiAvailable} />}
         {nav.mode === 'home' && <HomeWindow payload={payload} />}
-        {nav.mode === 'team' && <TeamWindow isManager={isManager} mySnapshot={payload?.mySnapshot} myId={payload?.memberId} />}
+        {nav.mode === 'team' && <TeamWindow isManager={isManager} mySnapshot={payload?.mySnapshot} myId={payload?.memberId} goto={goto} />}
         {nav.mode === 'overview' && isManager && <OverviewWindow goto={goto} scopeId={nav.arg} isAdmin={isAdmin} />}
         {nav.mode === 'brain' && isManager && <BrainWindow goto={goto} />}
       </div>
