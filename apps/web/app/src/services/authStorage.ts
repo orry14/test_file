@@ -1,11 +1,26 @@
 // Lightweight session persistence. localStorage-backed session that survives a
-// refresh: the signed-in user profile plus the JWT access token issued by
-// team-management-api's OTP flow (POST /api/auth/verify-otp).
+// refresh: the signed-in user profile plus the two JWTs of the two-stage auth
+// flow — the IDENTITY token from POST /api/auth/verify-otp (org picking /
+// creation only) and the ORG token from POST /api/auth/switch-org (every
+// product call). The active org rides along so the UI knows which tenant the
+// org token belongs to.
 import type { AuthUser } from '@appTypes/models';
+import type { ApiOrgRole } from './api';
 import { nameFromEmail } from './api';
 
 const USER_KEY = 'lead.currentUser';
-const TOKEN_KEY = 'lead.accessToken';
+const IDENTITY_TOKEN_KEY = 'lead.accessToken';
+const ORG_TOKEN_KEY = 'lead.orgAccessToken';
+const ACTIVE_ORG_KEY = 'lead.activeOrg';
+
+/** The org the current org token was minted for. */
+export interface ActiveOrg {
+  orgId: string;
+  slug: string;
+  name: string;
+  /** The caller's role IN THIS ORG — per-org, never read role off the user. */
+  role: ApiOrgRole;
+}
 
 export const loadStoredUser = (): AuthUser | null => {
   try {
@@ -34,20 +49,66 @@ export const saveStoredUser = (user: AuthUser | null): void => {
   }
 };
 
-export const loadStoredToken = (): string | null => {
+const loadKey = (key: string): string | null => {
   try {
-    return localStorage.getItem(TOKEN_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 };
 
-/** Pass a token to persist it, or null to clear it (logout). */
-export const saveStoredToken = (token: string | null): void => {
+const saveKey = (key: string, value: string | null): void => {
   try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
   } catch {
     /* storage unavailable */
   }
+};
+
+/** The identity token (verify-otp) — org selection/creation endpoints only. */
+export const loadIdentityToken = (): string | null => loadKey(IDENTITY_TOKEN_KEY);
+export const saveIdentityToken = (token: string | null): void =>
+  saveKey(IDENTITY_TOKEN_KEY, token);
+
+/** The org token (switch-org / org create) — THE token for every product call. */
+export const loadOrgToken = (): string | null => loadKey(ORG_TOKEN_KEY);
+export const saveOrgToken = (token: string | null): void => saveKey(ORG_TOKEN_KEY, token);
+
+export const loadActiveOrg = (): ActiveOrg | null => {
+  try {
+    const raw = localStorage.getItem(ACTIVE_ORG_KEY);
+    return raw ? (JSON.parse(raw) as ActiveOrg) : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Pass an org to persist it, or null to clear it (sign-out / re-login). */
+export const saveActiveOrg = (org: ActiveOrg | null): void =>
+  saveKey(ACTIVE_ORG_KEY, org ? JSON.stringify(org) : null);
+
+/** The bearer for API calls: the org token once inside an org, else identity. */
+export const loadStoredToken = (): string | null => loadOrgToken() ?? loadIdentityToken();
+
+/**
+ * Single-token compat entry point. Every caller that passes a token holds an
+ * ORG token (switch-org / org create / invite accept), so a string lands in the
+ * org slot; null clears BOTH tokens and the active org — sign-out must never
+ * leave an org token behind (store.ts's sign-out subscription relies on this).
+ */
+export const saveStoredToken = (token: string | null): void => {
+  if (token) {
+    saveOrgToken(token);
+    return;
+  }
+  saveIdentityToken(null);
+  saveOrgToken(null);
+  saveActiveOrg(null);
+};
+
+/** Drop the entire persisted session — both tokens, the active org, the user. */
+export const clearStoredAuth = (): void => {
+  saveStoredToken(null);
+  saveStoredUser(null);
 };

@@ -8,6 +8,8 @@ import { selectIsAdmin } from '@store/slices/userSlice';
 
 // Lazy-loaded pages (connect convention).
 const Login = React.lazy(() => import('@pages/Login'));
+const CreateOrg = React.lazy(() => import('@pages/CreateOrg'));
+const InviteAccept = React.lazy(() => import('@pages/InviteAccept'));
 const Onboarding = React.lazy(() => import('@pages/Onboarding'));
 const Overview = React.lazy(() => import('@pages/Overview'));
 const MyDay = React.lazy(() => import('@pages/MyDay'));
@@ -38,6 +40,14 @@ export const AppRouter: React.FC = () => (
     <Routes>
       {/* Public auth entry — no app shell */}
       <Route path="/login" element={<Login />} />
+
+      {/* Org creation — needs only the identity token from the OTP step, which
+          ProtectedRoute knows nothing about, so the page guards itself. */}
+      <Route path="/signup/org" element={<CreateOrg />} />
+
+      {/* Invite landing — fully public; the emailed OTP is what proves the
+          invitee owns the address. */}
+      <Route path="/invite/:token" element={<InviteAccept />} />
 
       {/* First-sign-in wizard — session required, but no app shell (fullscreen) */}
       <Route

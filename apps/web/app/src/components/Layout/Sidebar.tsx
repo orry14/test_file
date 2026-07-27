@@ -70,16 +70,6 @@ export const Sidebar: React.FC = () => {
     ...(isAdmin || isManager ? [{ icon: ShieldCheck, label: 'Roles', to: '/roles' }] : []),
   ];
 
-  // TEMPORARY (demo): show only these two in the rail. The rest are built and
-  // routed — just hidden from the menu for now. To restore the full menu, set
-  // RAIL_WHITELIST to null (or delete this block and the filter below).
-  // Roles + Teams are shown: that's where platform-admin and per-team manager
-  // roles are assigned — which now also gate the desktop app's manager view.
-  const RAIL_WHITELIST: string[] | null = ['/overview', '/team-analytics', '/roles', '/teams'];
-  const shownItems = RAIL_WHITELIST
-    ? items.filter((i) => RAIL_WHITELIST.includes(i.to))
-    : items;
-
   return (
     <>
       {/* Desktop/tablet rail — fixed left column. Hidden below `sm`, where the
@@ -97,7 +87,7 @@ export const Sidebar: React.FC = () => {
             CLIPPED on a short screen: unreachable, with no scrollbar to hint at
             them. `scrollbar-hide` keeps the bar itself out of the 76px rail. */}
         <nav className="scrollbar-hide flex min-h-0 w-full flex-1 flex-col items-center gap-4 overflow-y-auto overscroll-contain">
-          {shownItems.map((item) => {
+          {items.map((item) => {
             const Icon = item.icon;
             return (
               <NavLink key={item.label} to={item.to} title={item.label} className="w-full">
@@ -129,15 +119,15 @@ export const Sidebar: React.FC = () => {
         </nav>
       </aside>
 
-      {/* Mobile bottom tab bar — same `shownItems`/routes as the rail, just a
+      {/* Mobile bottom tab bar — same `items`/routes as the rail, just a
           fixed-bottom row instead of a fixed-left column. Horizontally
-          scrollable so it degrades gracefully if the whitelist above ever
-          grows past what fits on a narrow phone, rather than clipping tabs. */}
+          scrollable so it degrades gracefully if the item list ever grows
+          past what fits on a narrow phone, rather than clipping tabs. */}
       <nav
         className="scrollbar-hide fixed inset-x-0 bottom-0 z-40 flex items-stretch gap-1 overflow-x-auto border-t border-white/[0.06] bg-black/70 px-2 backdrop-blur-xl sm:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
-        {shownItems.map((item) => {
+        {items.map((item) => {
           const Icon = item.icon;
           return (
             <NavLink

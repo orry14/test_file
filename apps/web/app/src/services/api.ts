@@ -1,8 +1,9 @@
 // Thin fetch wrapper around team-management-api. Resolves the base URL by
-// hostname (see config.ts), attaches the stored JWT, and unwraps the API's
+// hostname (see config.ts), attaches the stored JWT (the ORG token once inside
+// an org, else the identity token — see authStorage), and unwraps the API's
 // `{ success, data }` envelope — throwing the server's error message on failure.
 import { config } from '../config';
-import { loadStoredToken } from './authStorage';
+import { clearStoredAuth, loadOrgToken, loadStoredToken } from './authStorage';
 import type { AuthUser } from '@appTypes/models';
 
 /** The user shape returned by the API (see users.types.ts on the backend). */
@@ -47,10 +48,32 @@ export interface ApiTeam {
   createdAt: string;
 }
 
+/** Per-org role — distinct from the legacy global `ApiUser.role`. */
+export type ApiOrgRole = 'owner' | 'admin' | 'member';
+
+/** One org the caller can enter — a row of the post-login org picker. */
+export interface ApiOrgMembershipSummary {
+  orgId: string;
+  slug: string;
+  name: string;
+  role: ApiOrgRole;
+}
+
 export interface VerifyOtpResponse {
+  /** An IDENTITY token — org selection/creation only, no product endpoints. */
   accessToken: string;
   tokenType: 'Bearer';
   user: ApiUser;
+  /** Route on its length: 0 → create an org, 1 → switch in, >1 → picker. */
+  memberships: ApiOrgMembershipSummary[];
+}
+
+export interface SwitchOrgResponse {
+  /** An ORG token for `orgId` — THE token for every product call. */
+  accessToken: string;
+  tokenType: 'Bearer';
+  orgId: string;
+  role: ApiOrgRole;
 }
 
 export interface OtpRequestResponse {
@@ -76,6 +99,18 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * A 401 under an ORG token means the token was revoked server-side (role
+ * change / removal) — the session is dead now, not at TTL expiry. Clear it and
+ * restart at the login screen. Login-flow 401s (bad OTP etc.) are `noAuth`
+ * requests and never reach here.
+ */
+const handleUnauthorized = (status: number): void => {
+  if (status !== 401 || !loadOrgToken()) return;
+  clearStoredAuth();
+  window.location.replace('/login');
+};
+
 async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (!opts.noAuth) {
@@ -98,6 +133,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
 
   const body = payload as { success?: boolean; data?: T; error?: string } | null;
   if (!res.ok || body?.success === false) {
+    if (!opts.noAuth) handleUnauthorized(res.status);
     const message = body?.error || `Request failed (${res.status})`;
     throw new ApiError(message, res.status);
   }
@@ -125,9 +161,123 @@ export const authApi = {
   /** Resend an OTP for an existing email. */
   requestOtp: (email: string) =>
     request<OtpRequestResponse>('/api/auth/request-otp', { body: { email }, noAuth: true }),
-  /** Verify an OTP and receive a JWT + the user profile. */
+  /** Verify an OTP → IDENTITY token + the user + their org memberships. */
   verifyOtp: (email: string, otp: string) =>
     request<VerifyOtpResponse>('/api/auth/verify-otp', { body: { email, otp }, noAuth: true }),
+  /** Enter an org (identity or org bearer) → the ORG token for it. */
+  switchOrg: (orgId: string) =>
+    request<SwitchOrgResponse>('/api/auth/switch-org', { body: { orgId } }),
+};
+
+/* ----------------------------------------------------------------- orgs ---- */
+
+/** The tenant record (see orgs.types.ts on the backend). */
+export interface ApiOrg {
+  id: string;
+  slug: string;
+  name: string;
+  autoJoinDomains: string[];
+  timezone: string;
+  plan: string;
+  seatLimit: number;
+  createdBy: string;
+  createdAt: string;
+}
+
+/** One person's membership of one org (see orgs.types.ts on the backend). */
+export interface ApiOrgMembership {
+  id: string;
+  orgId: string;
+  userId: string;
+  email: string;
+  role: ApiOrgRole;
+  status: 'invited' | 'active' | 'deactivated';
+  joinedAt: string;
+  displayName?: string;
+  avatarDataUrl?: string;
+  managerId?: string | null;
+  onboardingCompletedAt?: string | null;
+}
+
+export interface CreateOrgResponse {
+  org: ApiOrg;
+  membership: ApiOrgMembership;
+  /** An ORG token for the new org — the caller is already inside it. */
+  accessToken: string;
+  tokenType: 'Bearer';
+}
+
+export interface SlugAvailability {
+  /** The normalised form the server actually checked — echo it in the form. */
+  slug: string;
+  available: boolean;
+  reason?: 'invalid' | 'reserved' | 'taken';
+  /** Human-readable explanation, present whenever `available` is false. */
+  message?: string;
+}
+
+/** One row of the org switcher (GET /api/me/orgs). */
+export interface ApiOrgSummary {
+  orgId: string;
+  slug: string;
+  name: string;
+  timezone: string;
+  role: ApiOrgRole;
+  joinedAt: string;
+}
+
+/** Every org the caller can enter — memberships with org name/slug. */
+const listMyOrgs = () => request<ApiOrgSummary[]>('/api/me/orgs');
+
+export const orgsApi = {
+  /** Create an org (identity bearer). Returns an ORG token — no switch needed. */
+  create: (body: { name: string; slug?: string; timezone?: string }) =>
+    request<CreateOrgResponse>('/api/orgs', { body }),
+  /** Live slug check for the create-org form (identity bearer). */
+  slugAvailable: (slug: string) =>
+    request<SlugAvailability>(`/api/orgs/slug-available?slug=${encodeURIComponent(slug)}`),
+  myOrgs: listMyOrgs,
+  /** Alias of {@link orgsApi.myOrgs} — OrgSwitcher imports this name. */
+  mine: listMyOrgs,
+};
+
+/* -------------------------------------------------------------- invites ---- */
+
+/** What an invite link shows before accepting. Bad/used/expired tokens 404. */
+export interface ApiInvitePreview {
+  orgName: string;
+  inviterName: string;
+  email: string;
+  expiresAt: string;
+}
+
+/** Accept, phase one: an OTP was emailed to the invited address. */
+export interface InviteOtpChallenge {
+  requiresOtp: true;
+  expiresInSeconds: number;
+}
+
+/** Accept, phase two: membership created — `accessToken` is an ORG token. */
+export interface InviteAccepted {
+  requiresOtp: false;
+  accessToken: string;
+  tokenType: 'Bearer';
+  orgId: string;
+  role: ApiOrgRole;
+  /** Present when the inviter picked a team; route the newcomer there. */
+  teamId?: string;
+}
+
+export const invitesApi = {
+  /** Preview an invite (public). */
+  preview: (token: string) =>
+    request<ApiInvitePreview>(`/api/invites/${encodeURIComponent(token)}`, { noAuth: true }),
+  /** Redeem an invite (public). No `otp` → OTP challenge; with it → ORG token. */
+  accept: (token: string, otp?: string) =>
+    request<InviteOtpChallenge | InviteAccepted>(
+      `/api/invites/${encodeURIComponent(token)}/accept`,
+      { body: otp ? { otp } : {}, noAuth: true },
+    ),
 };
 
 export const usersApi = {
@@ -179,6 +329,7 @@ export const usersApi = {
       | { success?: boolean; data?: RosterImportResult; error?: string }
       | null;
     if (!res.ok || body?.success === false) {
+      handleUnauthorized(res.status);
       throw new ApiError(body?.error || `Import failed (${res.status})`, res.status);
     }
     return body?.data as RosterImportResult;
@@ -194,7 +345,10 @@ export const usersApi = {
     const res = await fetch(`${config.apiBaseUrl}/api/users/import/template`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
-    if (!res.ok) throw new ApiError(`Could not download template (${res.status})`, res.status);
+    if (!res.ok) {
+      handleUnauthorized(res.status);
+      throw new ApiError(`Could not download template (${res.status})`, res.status);
+    }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -469,6 +623,7 @@ export const twinApi = {
       | { success?: boolean; data?: ApiTwinStatus; error?: string }
       | null;
     if (!res.ok || body?.success === false) {
+      handleUnauthorized(res.status);
       throw new ApiError(body?.error || `Request failed (${res.status})`, res.status);
     }
     return (body?.data ?? body) as ApiTwinStatus;

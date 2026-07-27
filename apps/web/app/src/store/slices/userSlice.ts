@@ -2,11 +2,13 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import { createSelector } from 'reselect';
 import type { RootState } from '../store';
 import type { AuthUser } from '@appTypes/models';
-import { loadStoredUser } from '@services/authStorage';
+import { loadActiveOrg, loadStoredUser, saveActiveOrg, type ActiveOrg } from '@services/authStorage';
 
 export interface UserState {
   currentUser: AuthUser | null;
   isAuthenticated: boolean;
+  /** The org the current org token belongs to — null until switch-org. */
+  activeOrg: ActiveOrg | null;
   /**
    * True when a teamless user chose "skip for now" on onboarding. Session-
    * scoped ON PURPOSE (sessionStorage, not localStorage): a user with no team
@@ -25,6 +27,7 @@ const storedUser = loadStoredUser();
 const initialState: UserState = {
   currentUser: storedUser,
   isAuthenticated: !!storedUser,
+  activeOrg: loadActiveOrg(),
   onboardingDismissed: (() => {
     try {
       return sessionStorage.getItem(DISMISS_KEY) === '1';
@@ -42,6 +45,11 @@ const userSlice = createSlice({
       state.currentUser = action.payload;
       state.isAuthenticated = true;
     },
+    /** Set (or clear) the org the current org token belongs to. Persisted. */
+    setActiveOrg(state, action: PayloadAction<ActiveOrg | null>) {
+      state.activeOrg = action.payload;
+      saveActiveOrg(action.payload);
+    },
     /** Teamless "skip for now" — enter the app without completing onboarding. */
     dismissOnboarding(state) {
       state.onboardingDismissed = true;
@@ -56,6 +64,8 @@ const userSlice = createSlice({
       // user at app load and would "reset" straight back into a logged-in session.
       state.currentUser = null;
       state.isAuthenticated = false;
+      state.activeOrg = null;
+      saveActiveOrg(null);
       state.onboardingDismissed = false;
       try {
         sessionStorage.removeItem(DISMISS_KEY);
@@ -66,7 +76,7 @@ const userSlice = createSlice({
   },
 });
 
-export const { setCurrentUser, dismissOnboarding, resetUser } = userSlice.actions;
+export const { setCurrentUser, setActiveOrg, dismissOnboarding, resetUser } = userSlice.actions;
 
 const selectUserState = (state: RootState) => state.user;
 
@@ -80,10 +90,18 @@ export const selectIsAuthenticated = createSelector(
   (user) => user.isAuthenticated,
 );
 
+export const selectActiveOrg = createSelector(
+  selectUserState,
+  (user) => user.activeOrg,
+);
+
 // Role determination happens once, at login — the whole app reads it from here (FR §4).
+// Under multi-tenancy the ACTIVE org's role decides (owner/admin manage, member
+// doesn't); the legacy global role only covers sessions from before orgs existed.
 export const selectIsAdmin = createSelector(
-  selectCurrentUser,
-  (user) => user?.role === 'admin',
+  selectUserState,
+  (user) =>
+    user.activeOrg ? user.activeOrg.role !== 'member' : user.currentUser?.role === 'admin',
 );
 
 export const selectOnboardingDismissed = createSelector(

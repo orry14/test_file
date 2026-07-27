@@ -8,6 +8,7 @@ import { useAppDispatch } from '@store/store';
 import { resetUser } from '@store/slices/userSlice';
 import { ThemeToggle } from './ThemeToggle';
 import { NotificationBell } from './NotificationBell';
+import { OrgSwitcher } from '@components/OrgSwitcher';
 import ConfirmDialog from '@components/Feedback/ConfirmDialog';
 
 /** Live HH:MM + "Wed 01 Jul · 2026" clock. */
@@ -38,11 +39,12 @@ export const TopBar: React.FC = () => {
   return (
     <header className="topbar-surface sticky top-0 z-30">
       <div className="relative z-10 flex h-16 items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6">
-        {/* Brand */}
+        {/* Brand + org scope */}
         <div className="flex min-w-0 items-center gap-2 sm:gap-4">
           <span className="n-h3 shrink-0 text-text-primary">
             Lead<span className="text-primary">.</span>
           </span>
+          <OrgSwitcher />
         </div>
 
         {/* Clock + sign out */}

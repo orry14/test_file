@@ -3,7 +3,7 @@ import { useAppDispatch } from '@store/store';
 import { setCurrentUser, resetUser } from '@store/slices/userSlice';
 import { setDataMode } from '@store/slices/appMetaSlice';
 import { hydrateDemoSeed } from '@store/slices/joinRequestsSlice';
-import { loadStoredToken, saveStoredToken, saveStoredUser } from '@services/authStorage';
+import { clearStoredAuth, loadOrgToken, saveStoredUser } from '@services/authStorage';
 import { usersApi, metaApi, toAuthUser, ApiError } from '@services/api';
 import PageLoader from '@components/Feedback/PageLoader';
 
@@ -18,7 +18,7 @@ import PageLoader from '@components/Feedback/PageLoader';
  */
 export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const dispatch = useAppDispatch();
-  const [ready, setReady] = useState(() => !loadStoredToken());
+  const [ready, setReady] = useState(() => !loadOrgToken());
 
   // Detect demo vs real once on boot (public endpoint, no token needed) and
   // load demo-only scaffolding when the backend is in demo mode. Real mode is
@@ -36,8 +36,10 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   }, [dispatch]);
 
   useEffect(() => {
-    const token = loadStoredToken();
-    if (!token) return;
+    // Only an ORG-token session can be revalidated: /api/me is a product
+    // endpoint the identity token can't reach. An identity-only session
+    // (mid org-signup/picker) just passes through untouched.
+    if (!loadOrgToken()) return;
 
     usersApi
       .me()
@@ -47,12 +49,12 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
         dispatch(setCurrentUser(user));
       })
       .catch((err) => {
-        // An expired/invalid token means the session is dead — sign out.
-        // Any other failure (network blip, API down) keeps the cached
-        // session rather than kicking the user out over a transient error.
+        // A 401 under an org token means it was revoked (role change/removal)
+        // — the session is dead, sign out. Any other failure (network blip,
+        // API down) keeps the cached session rather than kicking the user
+        // out over a transient error.
         if (err instanceof ApiError && err.status === 401) {
-          saveStoredToken(null);
-          saveStoredUser(null);
+          clearStoredAuth();
           dispatch(resetUser());
         }
       })

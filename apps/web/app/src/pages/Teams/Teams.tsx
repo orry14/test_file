@@ -1023,10 +1023,6 @@ interface MemberMultiSelectProps {
   emptyLabel?: string;
 }
 
-/** Mirrors the API's `auth.allowedEmailDomains` allowlist. */
-const INVITE_DOMAINS = ['napster.com', 'touchcast.com'];
-const INVITE_DOMAIN = INVITE_DOMAINS[0]; // placeholder shown in the input
-
 /** Searchable, checkbox-style roster picker + invite-by-email. Shared by create + add-members. */
 const MemberMultiSelect: React.FC<MemberMultiSelectProps> = ({
   roster,
@@ -1070,10 +1066,6 @@ const MemberMultiSelect: React.FC<MemberMultiSelectProps> = ({
       setInviteError('Enter a valid email address.');
       return;
     }
-    if (!INVITE_DOMAINS.some((d) => email.endsWith(`@${d}`))) {
-      setInviteError(`Only ${INVITE_DOMAINS.map((d) => `@${d}`).join(' / ')} emails can be invited.`);
-      return;
-    }
     onInvite?.(email);
     setInviteEmail('');
     setInviteError(null);
@@ -1104,7 +1096,7 @@ const MemberMultiSelect: React.FC<MemberMultiSelectProps> = ({
                     submitInvite();
                   }
                 }}
-                placeholder={`name@${INVITE_DOMAIN}`}
+                placeholder="name@company.com"
                 aria-label="Invite by email"
                 className="w-full rounded-2xl border border-white/10 bg-white/5 py-3 pl-10 pr-4 n-p3 text-text-primary placeholder-text-dim transition-all focus:border-primary-border focus:bg-white/[0.08] focus:outline-none"
               />

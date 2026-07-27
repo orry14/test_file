@@ -2,45 +2,76 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, Navigate } from 'react-router-dom';
 import { Mail, ArrowRight } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@store/store';
-import { setCurrentUser, selectIsAuthenticated, selectCurrentUser } from '@store/slices/userSlice';
-import { authApi, toAuthUser, ApiError } from '@services/api';
-import { saveStoredToken } from '@services/authStorage';
+import {
+  setCurrentUser,
+  setActiveOrg,
+  selectIsAuthenticated,
+  selectCurrentUser,
+  selectActiveOrg,
+} from '@store/slices/userSlice';
+import {
+  authApi,
+  toAuthUser,
+  ApiError,
+  type ApiOrgMembershipSummary,
+  type ApiOrgRole,
+} from '@services/api';
+import { saveIdentityToken, saveOrgToken } from '@services/authStorage';
 import type { AuthUser } from '@appTypes/models';
 
-/** Where to land after login: admins → team overview, members → their own view. */
-const homeFor = (user: AuthUser) => (user.role === 'admin' ? '/overview' : '/me');
+/** Where to land once inside an org: owners/admins → overview, members → their view. */
+const homeForRole = (role: ApiOrgRole | AuthUser['role']) =>
+  role === 'member' ? '/me' : '/overview';
 
-type Step = 'email' | 'otp';
+type Step = 'email' | 'otp' | 'org';
 const OTP_LENGTH = 6;
 
 /**
- * Login / auth entry. Passwordless email + OTP against team-management-api:
- *   1. POST /api/auth/signup     → emails a one-time code (whitelisted domains only)
- *   2. POST /api/auth/verify-otp → returns a JWT + the user (role decided here, once)
- * The rest of the app reads the role from Redux.
+ * Login / auth entry. Passwordless email + OTP, then two-stage org auth:
+ *   1. POST /api/auth/signup     → emails a one-time code
+ *   2. POST /api/auth/verify-otp → IDENTITY token + the caller's org memberships
+ *   3. POST /api/auth/switch-org → the ORG token every product call needs
+ * Step 3 routes on membership count: none → create an org, one → switch straight
+ * in, several → the picker below. The rest of the app reads role from Redux.
  */
 export const Login: React.FC = () => {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const isAuthenticated = useAppSelector(selectIsAuthenticated);
   const currentUser = useAppSelector(selectCurrentUser);
+  const activeOrg = useAppSelector(selectActiveOrg);
 
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
   const [expiresInSeconds, setExpiresInSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Held locally until an org is picked — dispatching the user earlier would
+  // flip `isAuthenticated` and bounce us out of the picker mid-flow.
+  const [pendingUser, setPendingUser] = useState<AuthUser | null>(null);
+  const [memberships, setMemberships] = useState<ApiOrgMembershipSummary[]>([]);
 
-  // Already signed in? Skip the form and land on the role's home.
+  // Already signed in? Skip the form and land on the active org's home —
+  // or on org creation if the session never entered one.
   if (isAuthenticated && currentUser) {
-    return <Navigate to={homeFor(currentUser)} replace />;
+    return <Navigate to={activeOrg ? homeForRole(activeOrg.role) : '/signup/org'} replace />;
   }
 
-  const signIn = (accessToken: string, apiUser: Parameters<typeof toAuthUser>[0]) => {
-    saveStoredToken(accessToken);
-    const authUser = toAuthUser(apiUser);
-    dispatch(setCurrentUser(authUser));
-    navigate(homeFor(authUser), { replace: true });
+  /** Trade the identity session for an org session and enter the app. */
+  const enterOrg = async (m: ApiOrgMembershipSummary, user: AuthUser) => {
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await authApi.switchOrg(m.orgId);
+      saveOrgToken(res.accessToken);
+      dispatch(setActiveOrg({ orgId: res.orgId, slug: m.slug, name: m.name, role: res.role }));
+      dispatch(setCurrentUser(user));
+      navigate(homeForRole(res.role), { replace: true });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not enter that workspace.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const sendCode = async (e: React.FormEvent) => {
@@ -68,8 +99,22 @@ export const Login: React.FC = () => {
     setError(null);
     setBusy(true);
     try {
-      const { accessToken, user } = await authApi.verifyOtp(email, otp);
-      signIn(accessToken, user);
+      const { accessToken, user, memberships: mine } = await authApi.verifyOtp(email, otp);
+      // Fresh identity session — drop any previous org session's leftovers.
+      saveIdentityToken(accessToken);
+      saveOrgToken(null);
+      dispatch(setActiveOrg(null));
+      const authUser = toAuthUser(user);
+      if (mine.length === 0) {
+        dispatch(setCurrentUser(authUser));
+        navigate('/signup/org', { replace: true });
+      } else if (mine.length === 1) {
+        await enterOrg(mine[0], authUser);
+      } else {
+        setPendingUser(authUser);
+        setMemberships(mine);
+        setStep('org');
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Invalid or expired code.');
     } finally {
@@ -107,16 +152,22 @@ export const Login: React.FC = () => {
               <>
                 Sign in to your <span className="gradient-word">leadership</span> OS.
               </>
-            ) : (
+            ) : step === 'otp' ? (
               'Enter your code.'
+            ) : (
+              'Choose your workspace.'
             )}
           </h1>
           <p className="n-p3 mt-2 text-text-secondary">
             {step === 'email' ? (
               'Enter your work email — we’ll send you a one-time code.'
-            ) : (
+            ) : step === 'otp' ? (
               <>
                 Code sent to <span className="text-text-primary">{email}</span>. Check your inbox.
+              </>
+            ) : (
+              <>
+                Signed in as <span className="text-text-primary">{email}</span>. Pick where to go.
               </>
             )}
           </p>
@@ -156,7 +207,7 @@ export const Login: React.FC = () => {
                 <ArrowRight size={16} className="ml-2" />
               </button>
             </form>
-          ) : (
+          ) : step === 'otp' ? (
             <OtpStep
               busy={busy}
               expiresInSeconds={expiresInSeconds}
@@ -168,6 +219,13 @@ export const Login: React.FC = () => {
               }}
               error={error}
             />
+          ) : (
+            <OrgPicker
+              memberships={memberships}
+              busy={busy}
+              error={error}
+              onPick={(m) => pendingUser && enterOrg(m, pendingUser)}
+            />
           )}
         </div>
 
@@ -178,6 +236,38 @@ export const Login: React.FC = () => {
     </div>
   );
 };
+
+interface OrgPickerProps {
+  memberships: ApiOrgMembershipSummary[];
+  busy: boolean;
+  error: string | null;
+  onPick: (m: ApiOrgMembershipSummary) => void;
+}
+
+/** Post-OTP org picker — one button per membership; picking one calls switch-org. */
+const OrgPicker: React.FC<OrgPickerProps> = ({ memberships, busy, error, onPick }) => (
+  <div className="mt-6 space-y-4">
+    <div className="space-y-2">
+      {memberships.map((m) => (
+        <button
+          key={m.orgId}
+          type="button"
+          onClick={() => onPick(m)}
+          disabled={busy}
+          className="flex w-full items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-left transition-colors hover:bg-white/10 disabled:opacity-60"
+        >
+          <span className="min-w-0">
+            <span className="n-p3 block truncate text-text-primary">{m.name}</span>
+            <span className="n-label-regular block truncate text-text-muted">{m.slug}</span>
+          </span>
+          <ArrowRight size={16} className="shrink-0 text-text-muted" />
+        </button>
+      ))}
+    </div>
+
+    {error && <p className="n-label-medium text-error">{error}</p>}
+  </div>
+);
 
 interface OtpStepProps {
   busy: boolean;
