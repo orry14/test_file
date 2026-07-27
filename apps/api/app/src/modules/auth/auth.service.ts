@@ -141,6 +141,7 @@ export class AuthService {
       throw new UnauthorizedException('Your account has been deactivated. Contact an admin.');
     }
     const active = await this.users.markActive(user.id);
+    await this.activateImportedMemberships(active.id);
 
     return {
       accessToken: await this.tokens.issueIdentityToken(active),
@@ -148,6 +149,26 @@ export class AuthService {
       user: active,
       memberships: await this.listEnterableOrgs(active.id),
     };
+  }
+
+  /**
+   * Roster-imported members are stored as `invited` — the admin vouched for the
+   * membership, but nobody had proven they control the email. A verified OTP is
+   * that proof, so the membership activates here and sign-in lands them in the
+   * org instead of the create-org screen. Safe because an `invited` membership
+   * ROW only ever comes from an admin-driven import: the emailed-invite flow
+   * keeps its claim in a separate invite record and creates the membership as
+   * `active` at accept, after checking its own token.
+   */
+  private async activateImportedMemberships(userId: string): Promise<void> {
+    const rows = await this.memberships.listForUser(userId);
+    for (const m of rows) {
+      if (m.status !== 'invited') continue;
+      await runInOrg({ orgId: m.orgId, userId, role: 'member' }, () =>
+        this.memberships.update(m.id, { status: 'active' }),
+      );
+      this.logger.log(`Activated imported membership for ${userId} in org ${m.orgId}`);
+    }
   }
 
   /**
@@ -188,8 +209,8 @@ export class AuthService {
   /**
    * The orgs this person can enter, decorated with the org's public name/slug.
    *
-   * Only `active` memberships appear: an `invited` row is an unredeemed
-   * invitation (the invite flow turns it into a membership) and a `deactivated`
+   * Only `active` memberships appear: `invited` rows were already activated at
+   * verify-otp (see activateImportedMemberships) and a `deactivated`
    * one is a closed door. Listing either would offer the client a destination
    * that {@link switchOrg} then refuses.
    */

@@ -461,7 +461,13 @@ export class RopeteamService {
 
     return runInOrg(
       { orgId: parsed.orgId, userId: '', role: 'member' },
-      async (): Promise<{ memberId: string; orgId: string; deviceId: string; name: string; email: string }> => {
+      async (): Promise<{
+        memberId: string;
+        orgId: string;
+        deviceId: string;
+        name: string;
+        email: string;
+      }> => {
         const record = await this.repo.findEnrollToken(input.enrollToken);
         if (!record) throw new ForbiddenException('Unknown or already-used enrollment token');
         if (record.usedAt) throw new ForbiddenException('This enrollment token was already used');

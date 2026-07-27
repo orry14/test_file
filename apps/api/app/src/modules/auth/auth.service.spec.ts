@@ -357,15 +357,16 @@ describe('AuthService — verifyOtp', () => {
     ]);
   });
 
-  it('omits orgs the caller cannot actually enter', async () => {
+  it('omits deactivated orgs but activates imported ones', async () => {
     await h.memberships.create(membership(ORG_A, { status: 'deactivated' }));
     await h.memberships.create(membership(ORG_B, { status: 'invited' }));
 
     await h.service.signup(EMAIL);
     const res = await h.service.verifyOtp(EMAIL, h.sentOtp() as string);
 
-    // Offering either would hand the client a destination switch-org refuses.
-    expect(res.memberships).toEqual([]);
+    // Deactivated stays a closed door; invited was a roster import, and the
+    // verified OTP is the missing proof of email ownership.
+    expect(res.memberships.map((m) => m.orgId)).toEqual([ORG_B]);
   });
 
   it('rejects a wrong code', async () => {
@@ -424,5 +425,49 @@ describe('TokenService', () => {
 
     expect(idn).toMatchObject({ typ: 'idn', sub: 'u', email: 'e' });
     expect(org).toMatchObject({ typ: 'org', sub: 'u', org: ORG_A, role: 'owner', tv: 1 });
+  });
+});
+
+describe('AuthService — imported memberships activate on sign-in', () => {
+  let h: Harness;
+
+  beforeEach(async () => {
+    h = build();
+    await h.orgs.create(org(ORG_A, 'acme', 'Acme'));
+    await h.orgs.create(org(ORG_B, 'globex', 'Globex'));
+  });
+
+  it('flips an invited (roster-imported) membership to active and lists it', async () => {
+    await h.memberships.create(membership(ORG_A, { status: 'invited', role: 'admin' }));
+
+    await h.service.signup(EMAIL);
+    const result = await h.service.verifyOtp(EMAIL, h.sentOtp()!);
+
+    expect(result.memberships).toEqual([expect.objectContaining({ orgId: ORG_A, role: 'admin' })]);
+    const stored = await h.memberships.findByOrgAndUser(ORG_A, USER_ID);
+    expect(stored?.status).toBe('active');
+  });
+
+  it('sign-in then switch-org works end to end for an imported admin', async () => {
+    await h.memberships.create(membership(ORG_A, { status: 'invited', role: 'admin' }));
+
+    await h.service.signup(EMAIL);
+    await h.service.verifyOtp(EMAIL, h.sentOtp()!);
+    const switched = await h.service.switchOrg({ id: USER_ID, email: EMAIL }, ORG_A);
+
+    expect(switched.orgId).toBe(ORG_A);
+    expect(switched.role).toBe('admin');
+  });
+
+  it('never resurrects a deactivated membership', async () => {
+    await h.memberships.create(membership(ORG_A, { status: 'invited' }));
+    await h.memberships.create(membership(ORG_B, { status: 'deactivated' }));
+
+    await h.service.signup(EMAIL);
+    const result = await h.service.verifyOtp(EMAIL, h.sentOtp()!);
+
+    expect(result.memberships.map((m) => m.orgId)).toEqual([ORG_A]);
+    const gone = await h.memberships.findByOrgAndUser(ORG_B, USER_ID);
+    expect(gone?.status).toBe('deactivated');
   });
 });
