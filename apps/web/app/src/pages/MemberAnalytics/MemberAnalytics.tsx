@@ -487,7 +487,6 @@ export const MemberAnalytics: React.FC = () => {
   // "Live · {time}" + a manual refresh, matching the desktop app's own header.
   const [lastRefreshedAt, setLastRefreshedAt] = useState<number | null>(null);
   // Feeds start collapsed to the most recent FEED_LIMIT rows; these expand them.
-  const [showAllSessions, setShowAllSessions] = useState(false);
   const [activitiesOpen, setActivitiesOpen] = useState(false);
   const [showAllCheckins, setShowAllCheckins] = useState(false);
   const cancelledRef = useRef(false);
@@ -572,8 +571,6 @@ export const MemberAnalytics: React.FC = () => {
     };
   }, [snap, inRange]);
 
-  // Collapsed to the most recent FEED_LIMIT until the user expands the feed.
-  const visibleSessions = showAllSessions ? sessions : sessions.slice(0, FEED_LIMIT);
 
   /**
    * True when the buffer is full AND its oldest retained row starts after the
@@ -1425,85 +1422,6 @@ export const MemberAnalytics: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* Session feed — titles + descriptions DO sync (Tier-1); raw prompts never do */}
-          {(snap?.sessions ?? []).length > 0 && (
-            <Panel
-              title="Sessions"
-              sub={`What they worked on in this window — summaries only, never prompts or transcripts${
-                undated ? ` · ${undated} undated session${undated === 1 ? '' : 's'} not shown` : ''
-              }`}
-            >
-              {sessions.length === 0 && (
-                <p className="n-p3 text-text-muted">
-                  {truncated
-                    ? 'Nothing kept for this range — the snapshot only retains the most recent sessions, so older activity has already been dropped.'
-                    : 'No sessions in this window.'}
-                </p>
-              )}
-              {truncated && sessions.length > 0 && (
-                <p className="mb-2 n-label-regular text-text-muted">
-                  Retention-limited: only the last {SESSION_CAP} sessions are kept, so this range
-                  may be missing earlier activity.
-                </p>
-              )}
-              <div className="flex flex-col gap-2">
-                {visibleSessions.map((s) => (
-                  <div
-                    key={s.sessionId}
-                    className="flex flex-col gap-1.5 rounded-xl border border-white/[0.07] bg-white/[0.03] p-3.5"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="truncate n-p3-medium text-text-primary">
-                          {s.title ?? 'Untitled session'}
-                        </span>
-                        {s.project && (
-                          <span
-                            className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium leading-none"
-                            style={{ background: `${BLUE}22`, color: BLUE }}
-                          >
-                            {s.project}
-                          </span>
-                        )}
-                      </span>
-                      <span className="flex shrink-0 items-center gap-3 n-label-regular text-text-muted">
-                        {s.tokens?.total ? <span>{fmtTokens(s.tokens.total)} tok</span> : null}
-                        <span className="n-label-medium" style={{ color: GREEN }}>
-                          {fmtUsd(s.costUsd)}
-                        </span>
-                      </span>
-                    </div>
-                    {s.description && (
-                      <p className="n-p3 text-text-secondary">{s.description}</p>
-                    )}
-                    {s.startedAt && (
-                      <p className="n-label-regular text-text-dim">
-                        {new Date(s.startedAt).toLocaleString('en-US', {
-                          month: 'short',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                        {s.subTasks?.length ? ` · ${s.subTasks.length} sub-tasks` : ''}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-              {sessions.length > FEED_LIMIT && (
-                <button
-                  type="button"
-                  onClick={() => setShowAllSessions((v) => !v)}
-                  className="mt-3 n-label-medium text-text-muted transition-colors hover:text-text-primary"
-                >
-                  {showAllSessions
-                    ? 'Show less'
-                    : `Show ${sessions.length - FEED_LIMIT} more`}
-                </button>
-              )}
-            </Panel>
-          )}
-
           {/* Check-ins — their own real Doing/Blocker/Win/Note entries, not a score.
               Grouped by day (Today / Yesterday / date) so a run from the same
               sitting reads as one cluster; each row is a tight, left-aligned
@@ -1584,6 +1502,8 @@ export const MemberAnalytics: React.FC = () => {
           name={snap?.name ?? passedName ?? 'Member'}
           windowLabel={winLabel}
           sessions={sessions}
+          undated={undated}
+          truncated={truncated}
           onClose={() => setActivitiesOpen(false)}
         />
       )}
@@ -1599,8 +1519,12 @@ const ActivitiesDialog: React.FC<{
   name: string;
   windowLabel: string;
   sessions: ApiDevSnapshot['sessions'];
+  /** Sessions with no start time — can't honestly be placed in a window. */
+  undated: number;
+  /** The snapshot's session buffer is full, so earlier activity is already gone. */
+  truncated: boolean;
   onClose: () => void;
-}> = ({ name, windowLabel, sessions, onClose }) => {
+}> = ({ name, windowLabel, sessions, undated, truncated, onClose }) => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -1629,6 +1553,7 @@ const ActivitiesDialog: React.FC<{
             <p className="n-label-regular mt-0.5 text-text-muted">
               {sessions.length} session{sessions.length === 1 ? '' : 's'} · {windowLabel} ·
               summaries only, never prompts or transcripts
+              {undated > 0 && ` · ${undated} undated not shown`}
             </p>
           </div>
           <button
@@ -1641,8 +1566,18 @@ const ActivitiesDialog: React.FC<{
           </button>
         </div>
         <div className="flex flex-col gap-2 overflow-y-auto p-5">
+          {truncated && sessions.length > 0 && (
+            <p className="n-label-regular text-text-muted">
+              Retention-limited: only the last {SESSION_CAP} sessions are kept, so this range may
+              be missing earlier activity.
+            </p>
+          )}
           {sessions.length === 0 ? (
-            <p className="n-p3 text-text-muted">No sessions in this window.</p>
+            <p className="n-p3 text-text-muted">
+              {truncated
+                ? 'Nothing kept for this range — the snapshot only retains the most recent sessions, so older activity has already been dropped.'
+                : 'No sessions in this window.'}
+            </p>
           ) : (
             sessions.map((s) => (
               <div
