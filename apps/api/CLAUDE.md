@@ -1,0 +1,173 @@
+# Ropeteam — working notes
+
+Read this first. It is the handoff for anyone (human or agent) picking the work up
+cold.
+
+## The three repos
+
+| Repo | What | Deploy |
+|---|---|---|
+| `ropeteam-api` | NestJS 11, ESM (`.js` import suffixes), pnpm, Postgres | Railway, `railway up --service api --detach` (manual — the GitHub link is broken) |
+| `ropeteam-ui` | React 18 + Vite + Tailwind v4. `app/` = the web app, `home/` = the marketing site | Vercel, two projects: root dir `app` → app.ropeteam.ai, root dir `home` → www.ropeteam.ai |
+| `ropeteam-app` | Electron desktop: `electron/*.cjs` main process, `src/*.jsx` renderer | `npm run package` → a universal .dmg |
+
+Verify commands: API `pnpm check:all && pnpm test` (406 tests). Web `pnpm build`
+(tsc runs as part of it). Desktop `npx vite build` plus `node --check` on every
+`.cjs`, and `npm run test:cli` / `test:signals`.
+
+## The user's hard rules
+
+1. No verbose comments — write like a human dev.
+2. No verbose commit messages, never multi-line.
+3. Never add co-authored-by.
+4. Never put ticket numbers in code or comments.
+5. Never write TODO / FIXME / XXX / HACK / WIP / TBD / TEMP / DEBUG / LOG in code.
+6. Commit prefixes: `feat: fix: chore: refactor: test: docs: style: ci: perf: build: merge: revert:`
+
+## How this product works
+
+Spun out of Napster/Touchcast into a standalone product. A desktop app follows
+each member's Claude Code work, a voice check-in replaces the standup, and
+managers get one live picture.
+
+**The load-bearing architectural fact: there is no shared Anthropic key.** Every
+model call runs on the machine of whoever benefits from it, through their own
+`claude` CLI on their own subscription:
+
+- **Member work reports + progress stories** — that member's machine.
+- **Team digest + 1:1 prep** — any manager/admin machine that is running. Falls
+  back to the server only if `ROPETEAM_STORY_API_KEY` is set.
+- **Insights, deltas, clear-time, scoping, the one-pager** — pure server-side
+  arithmetic. No model at all. Recomputed on every read so they are never stale.
+
+`electron/claude-cli.cjs` is the only route to a model on the desktop. It strips
+`ANTHROPIC_API_KEY` and friends from the child env (forcing the subscription) and
+runs in a scratch cwd that `dataReader.cjs` excludes, so summarising work never
+inflates the member's own metrics.
+
+### Tenancy — fails closed
+
+`AsyncLocalStorage` org scope; `currentOrgId()` **throws** when unscoped. The org
+filter is injected inside `PostgresBaseRepository`, so ~46 call sites became
+tenant-safe with no edits. `queryDocsAcrossOrgs(reason, …)` is the only sanctioned
+cross-tenant read (2 call sites). Tests that touch org-scoped storage must wrap in
+`runInOrg` — see the `inOrg` helper in `report.service.spec.ts`.
+
+Two-stage JWT: identity token (`typ:'idn'`, no org, physically cannot read tenant
+data) → org token (`typ:'org'` with `org`/`role`/`tv`). Device routes are a
+parallel door: `@Public()` + `@UseGuards(DeviceSignatureGuard)` + `@RopeSync()`.
+
+### The history floor — read this before touching it
+
+`ROPETEAM_HISTORY_FROM` (currently `2026-07-23`) means *nothing whose activity
+ended before this date is stored or shown*. Enforced in three places:
+
+1. desktop clips before sending (`buildSessionSummaries` / `buildCheckins`),
+2. ingest drops older data **and prunes what is already stored**, so moving the
+   date forward cleans up retroactively on the next sync,
+3. **reads clip too** — a member who closed their laptop still disappears from
+   everyone's dashboard immediately.
+
+Two traps, both already fixed, both easy to reintroduce:
+
+- **Clip on LAST activity, never first.** Claude Code sessions routinely span
+  weeks. Keying on `startedAt` dropped a session opened in May that was still
+  being worked in July — taking all its recent work with it and starving the
+  report generator. Pinned by a test.
+- **Bucketed trail points get a 24h grace.** Their keys are the member's LOCAL
+  bucket start, so an IST day begins 05:30 before UTC: 23 July IST is stamped
+  `2026-07-22T18:30Z` and a naive compare deletes day one for the whole team.
+
+### What a manager can and cannot see
+
+Verified against live data. A manager receives exactly these fields about someone
+else's session: `title, tokens, costUsd, endedAt, private, project, subTasks,
+sessionId, startedAt`. No prompts, no transcript. `description` only ever carries
+an AI-written summary (`safeDescription` returns `aiSummary` or nothing);
+`safeTitle` refuses the raw-prompt fallback.
+
+The desktop's own Feed shows the member their full local history including raw
+prompts — that is their own machine and never syncs. **Nothing on screen says so,
+which is the single most important open item.** A member who cannot tell what is
+shared will not trust the product however correct the code is.
+
+## The report layer
+
+`WorkItem` / `WorkReport` / `TeamDigest` in `ropeteam.types.ts`. Prompts live only
+in `report-llm.client.ts` so device and server produce identical shapes.
+`report.service.ts` normalizes every model payload as untrusted (clamped,
+truncated). `insights.ts` is pure functions + 48 tests — that is where the
+detectors live.
+
+Design rules that are structural, not policy:
+
+- Scores describe **work items, never people**. No per-person aggregate exists in
+  any type; the member list cannot be sorted by a metric.
+- **Cost never appears beside a name** — only beside the work it bought. (I broke
+  this once in the team feed and had to remove it.)
+- A score cannot be stored without its `rationale`.
+- The digest **re-scores every item in one pass**, because member reports come
+  from different machines with no shared calibration.
+- Arithmetic is computed server-side, never asked of the model.
+- Deliberate non-goals: no wellbeing/burnout inference from activity, no
+  after-hours or presence signals, no hourly granularity on a manager view.
+
+## Where features appear
+
+See `WHERE-THINGS-ARE.md` — a full feature → screen map, plus the non-goals.
+
+## Open work, highest value first
+
+1. **Local-only marker on the desktop feed** — "on this machine only, never
+   shared". The privacy gap above. Most important item on this list.
+2. **Brain is decorative** — a pretty graph that answers no question. Either make
+   it the spatial insight layer (nodes sized by shipped impact, edges from the
+   collision detector in `insights.ts`, pulsing where attention is needed) or cut
+   it. A middle-ground graph is not worth maintaining.
+3. **Feed → its own nav route with click-to-expand.** One line per event,
+   expanding into session detail. It is a daily habit surface and should not be
+   something you scroll past Overview to reach.
+4. **Remaining app/web parity.** The three cards are wired now, but
+   `MemberAnalyticsWindow` has ~6 of the web `MemberAnalytics`'s ~14 panels.
+   Decide deliberately which the desktop needs.
+5. **Notarize the desktop build** — needs `APPLE_ID` /
+   `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID`. Until then testers
+   right-click → Open.
+6. **Per-org digital twin** — one global `ROPETEAM_NAPSTER_COMPANION_ID` today.
+7. Napster commercial asks: concurrency cap (5 WebRTC sessions per org, shared
+   across all their customers), delete/list endpoints, retention, SLA.
+
+`PENDING.md` has the longer list. `ADMIN.local.md` (gitignored) has the runbook:
+purge shortcut, history floor, env knobs.
+
+## Things that have bitten us
+
+- **Electron 31 was flagged malicious by macOS** — Apple *revoked* 31.7.7's
+  notarization and it is the last of that line. Upgraded to 38. If this recurs,
+  check `spctl -a -vvv -t exec` before assuming a signing problem.
+- `railway variables --set "KEY="` with an empty value **silently no-ops**. Use
+  `railway variables delete KEY`.
+- `railway up` returns before the new instance serves — a readiness check can pass
+  against the old one. Poll for a behaviour the new code has.
+- Vercel serves `ropeteam.ai` via a 308 to `www` — absolute URLs in meta tags must
+  use the `www` host or scrapers that do not follow redirects break.
+- The web app emits **two** CSS bundles; only one contains the custom classes.
+  Grep for the class before concluding a style did not build.
+- `@apply` cannot reference a custom (non-Tailwind) class in Tailwind v4.
+
+## Glass
+
+Two treatments, matched from wope.com's actual computed values and shared by both
+apps. Getting this backwards is the common mistake:
+
+- **`.glass`** — content panels. Light translucent veil, hairline accent-tinted
+  border, blur, **no shadow**. Depth on something that is not floating reads as a
+  bug.
+- **`.glass-overlay`** — modals and popovers. A fill made of the page's own
+  colour, plus a large shadow in the **background colour, not black** — black
+  muddies a tinted page.
+
+Neither reads as glass without ambient colour behind it: `.app-bg` (web) and
+`#root` (desktop) carry fixed-attachment accent orbs for exactly that reason. And
+do not make a card translucent if a rotating conic border sheen sits behind it —
+the whole cone shows through the face.
