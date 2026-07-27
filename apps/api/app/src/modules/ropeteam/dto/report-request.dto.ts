@@ -80,6 +80,11 @@ export class AdjustItemDto {
   @MaxLength(200)
   insightKey?: string;
 
+  /** Which digest window the insight came from. */
+  @IsOptional()
+  @IsISO8601()
+  windowFrom?: string;
+
   /** The manager's impact score, replacing the model's. */
   @IsOptional()
   @IsInt()

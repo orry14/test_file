@@ -646,6 +646,20 @@ export interface TeamInsights {
     blockedPrev?: number;
     churnSpendPrev?: number;
   };
+  /**
+   * How long blockers take to clear — the one figure here that measures the
+   * manager rather than the team, which is exactly why it belongs.
+   */
+  clearTime: {
+    cleared: number;
+    medianHours?: number;
+    priorMedianHours?: number;
+  };
+  /**
+   * What shipped work of each difficulty has historically cost. Turns the rubric
+   * into an estimating aid instead of only a retrospective judgement.
+   */
+  scoping: { complexity: number; shipped: number; medianCostUsd: number }[];
   /** Nothing needs the manager. Only trustworthy if the detectors are quiet. */
   allClear: boolean;
 }
@@ -671,6 +685,12 @@ export interface ManagerAdjustment {
   acknowledgedAt?: string;
   /** Set when a need has been dealt with, so it stops nagging. */
   handledAt?: string;
+  /**
+   * When the blocker this adjustment cleared actually began. Captured at handle
+   * time because the item stops being blocked afterwards — without it, clear-time
+   * could never be measured retrospectively.
+   */
+  blockerSince?: string;
   note?: string;
   adjustedByUserId: string;
   updatedAt: string;

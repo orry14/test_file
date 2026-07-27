@@ -161,6 +161,11 @@ export class RopeteamRepository {
     return [...this.reports.values()].filter((r) => r.windowFrom === windowFrom);
   }
 
+  /** Every stored report — the history the scoping reference is built from. */
+  async listAllReports(): Promise<WorkReport[]> {
+    return [...this.reports.values()];
+  }
+
   // ── team digest (one per org per window) ──────────────────────────────────
   async getDigest(windowFrom: string): Promise<TeamDigest | null> {
     return this.digests.get(windowFrom) ?? null;

@@ -246,6 +246,11 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
     return docs.map((d) => ({ ...d, id: `${d.memberId}:${d.windowFrom}` }));
   }
 
+  override async listAllReports(): Promise<WorkReport[]> {
+    const docs = await this.base.queryDocs<WorkReport>(`type = $1`, [DOC_TYPE.ROPE_REPORT]);
+    return docs.map((d) => ({ ...d, id: `${d.memberId}:${d.windowFrom}` }));
+  }
+
   // ── team digest (one per org per window) ──────────────────────────────────
   // pk is the org itself rather than a member: the digest belongs to the tenant,
   // not to any one person, and nothing about it is per-member addressable.

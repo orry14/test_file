@@ -400,11 +400,15 @@ export class ReportService {
     const previous = await this.repo.getDigest(previousWindowFrom(from, cached.windowTo));
     const snapshots = await this.repo.listAllSnapshots();
     const visible = await this.visibleMemberIds(actorId, actorRole);
+    const allReports = (await this.repo.listAllReports()).filter(
+      (r) => !visible || visible.includes(r.memberId),
+    );
     const insights = buildInsights({
       digest: withOverrides,
       previous,
-      reports: [],
+      reports: allReports,
       snapshots,
+      adjustments,
       acknowledged: new Set(
         adjustments.filter((a) => a.acknowledgedAt).map((a) => a.itemKey),
       ),
@@ -432,6 +436,8 @@ export class ReportService {
       itemTitle?: string;
       /** For insights, which have no single owning item. */
       insightKey?: string;
+      /** Which digest window the insight came from, so its blocker can be found. */
+      windowFrom?: string;
       impact?: number;
       acknowledge?: boolean;
       handled?: boolean;
@@ -445,6 +451,18 @@ export class ReportService {
       throw new UnprocessableEntityException('Nothing identified to adjust.');
     }
     const now = new Date().toISOString();
+
+    // Clearing a blocker is the one adjustment worth measuring, so capture when
+    // the blocker actually started — the item stops being blocked afterwards, and
+    // without this the duration could never be recovered.
+    let blockerSince: string | undefined;
+    if (input.handled && itemKey.startsWith('aging-blocker:')) {
+      const digest = await this.repo.getDigest(input.windowFrom || EPOCH);
+      const match = digest?.items.find(
+        (i) => `aging-blocker:${i.memberId}:${i.title}` === itemKey,
+      );
+      blockerSince = match?.blocker?.since;
+    }
     return this.repo.saveAdjustment({
       id: itemKey,
       orgId: currentOrgId(),
@@ -456,6 +474,7 @@ export class ReportService {
         : {}),
       ...(input.acknowledge ? { acknowledgedAt: now } : {}),
       ...(input.handled ? { handledAt: now } : {}),
+      ...(blockerSince ? { blockerSince } : {}),
       ...(input.note ? { note: str(input.note, 400) } : {}),
       adjustedByUserId: actorId,
       updatedAt: now,

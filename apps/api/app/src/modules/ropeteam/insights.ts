@@ -216,6 +216,91 @@ export function detectModelFit(items: TeamDigestItem[]): TeamInsight[] {
 }
 
 /**
+ * How long the team takes to clear a blocker, and whether that is improving.
+ *
+ * This is the one metric here that measures the MANAGER. Blockers are decisions,
+ * access grants and dependencies — clearing them is the job — so the honest thing
+ * is to put a number on how long that takes and show it moving. It is computed
+ * from the handled timestamps the manager's own clicks produce, against the time
+ * the blocker actually started.
+ */
+export function computeClearTime(
+  adjustments: { blockerSince?: string; handledAt?: string }[],
+  now: number,
+): TeamInsights['clearTime'] {
+  const resolved = adjustments
+    .filter((a) => a.blockerSince && a.handledAt)
+    .map((a) => ({
+      at: Date.parse(a.handledAt as string),
+      hours: (Date.parse(a.handledAt as string) - Date.parse(a.blockerSince as string)) / HOUR_MS,
+    }))
+    .filter((r) => Number.isFinite(r.at) && Number.isFinite(r.hours) && r.hours >= 0);
+  if (resolved.length === 0) return { cleared: 0 };
+
+  const median = (xs: number[]): number => {
+    if (xs.length === 0) return 0;
+    const sorted = [...xs].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  };
+
+  const RECENT_MS = 30 * DAY_MS;
+  const recent = resolved.filter((r) => now - r.at <= RECENT_MS).map((r) => r.hours);
+  const prior = resolved
+    .filter((r) => now - r.at > RECENT_MS && now - r.at <= RECENT_MS * 2)
+    .map((r) => r.hours);
+
+  return {
+    cleared: resolved.length,
+    medianHours: round1(median(recent.length ? recent : resolved.map((r) => r.hours))),
+    ...(prior.length ? { priorMedianHours: round1(median(prior)) } : {}),
+  };
+}
+
+/**
+ * What work of a given difficulty has historically cost.
+ *
+ * This is the rubric turned from a judgement into an estimating aid: before
+ * committing to something that looks like a complexity-4, a manager can see that
+ * such work has typically taken $340 and four days. Medians, not means — one
+ * runaway item should not move the reference.
+ *
+ * Items are deduplicated by (member, title) because overlapping windows (Today
+ * inside This Week inside This Month) would otherwise count the same work
+ * several times and quietly halve the figures.
+ */
+export function computeScopingReference(reports: WorkReport[]): TeamInsights['scoping'] {
+  const seen = new Map<string, { complexity: number; cost: number }>();
+  for (const r of reports) {
+    for (const i of r.items) {
+      if (i.status !== 'shipped') continue; // only finished work is a reference
+      const key = `${r.memberId}:${i.title}`;
+      const existing = seen.get(key);
+      // Keep the fullest picture of a repeated item rather than the first sighting.
+      if (!existing || i.evidence.costUsd > existing.cost) {
+        seen.set(key, { complexity: i.rubric.complexity, cost: i.evidence.costUsd });
+      }
+    }
+  }
+  const byComplexity = new Map<number, number[]>();
+  for (const v of seen.values()) {
+    byComplexity.set(v.complexity, [...(byComplexity.get(v.complexity) ?? []), v.cost]);
+  }
+  const median = (xs: number[]): number => {
+    const sorted = [...xs].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  };
+  return [...byComplexity.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([complexity, costs]) => ({
+      complexity,
+      shipped: costs.length,
+      medianCostUsd: Number(median(costs).toFixed(2)),
+    }));
+}
+
+/**
  * Week-over-week movement. A bare "3 shipped" decides nothing; "3 shipped, down
  * from 7" is a conversation. Every headline number gets a comparison or it does
  * not belong on the page.
@@ -433,6 +518,8 @@ export function buildInsights(input: {
   previous: TeamDigest | null;
   reports: WorkReport[];
   snapshots: DevSnapshot[];
+  /** Every adjustment, so clear-time can be measured from handled timestamps. */
+  adjustments?: { blockerSince?: string; handledAt?: string }[];
   acknowledged: Set<string>;
   /** Insight keys the manager has marked handled — they stop being raised. */
   handled?: Set<string>;
@@ -493,6 +580,8 @@ export function buildInsights(input: {
   return {
     insights,
     deltas: computeDeltas(digest, previous),
+    clearTime: computeClearTime(input.adjustments ?? [], now),
+    scoping: computeScopingReference(input.reports),
     // The most useful thing a dashboard can say to a busy manager is "not today".
     // It only counts if it is trustworthy, which is why it excludes wins: an
     // unacknowledged win is not a reason to keep someone on the page.
@@ -552,6 +641,17 @@ export function buildOnePager(digest: TeamDigest, insights: TeamInsights): strin
     for (const i of needsAttention.slice(0, 5)) {
       lines.push(`- **${i.title}** — ${i.action}`);
     }
+    lines.push('');
+  }
+
+  const ct = insights.clearTime;
+  if (ct.cleared > 0 && typeof ct.medianHours === 'number') {
+    lines.push('## Unblocking');
+    const moved =
+      typeof ct.priorMedianHours === 'number' ? ` (was ${Math.round(ct.priorMedianHours)}h)` : '';
+    lines.push(
+      `- Median time to clear a blocker: **${Math.round(ct.medianHours)}h**${moved}, across ${ct.cleared} cleared`,
+    );
     lines.push('');
   }
 

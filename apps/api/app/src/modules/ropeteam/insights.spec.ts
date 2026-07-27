@@ -1,6 +1,8 @@
 import { describe, expect, it } from '@jest/globals';
 import {
   buildInsights,
+  computeClearTime,
+  computeScopingReference,
   detectCoverageGap,
   detectFragmentation,
   detectKnowledgeSpread,
@@ -584,5 +586,80 @@ describe('insights — the all-clear tolerates good news', () => {
     });
     expect(out.insights.some((i) => i.kind === 'knowledge-spread')).toBe(true);
     expect(out.allClear).toBe(true);
+  });
+});
+
+describe('insights — blocker clear time (the manager\'s own metric)', () => {
+  const cleared = (sinceHours: number, handledHoursAgo: number) => ({
+    blockerSince: new Date(NOW - (sinceHours + handledHoursAgo) * 3600_000).toISOString(),
+    handledAt: new Date(NOW - handledHoursAgo * 3600_000).toISOString(),
+  });
+
+  it('reports nothing until a blocker has actually been cleared', () => {
+    expect(computeClearTime([], NOW)).toEqual({ cleared: 0 });
+    expect(computeClearTime([{ handledAt: new Date(NOW).toISOString() }], NOW)).toEqual({ cleared: 0 });
+  });
+
+  it('takes the median so one runaway blocker does not set the number', () => {
+    const out = computeClearTime([cleared(4, 1), cleared(8, 1), cleared(400, 1)], NOW);
+    expect(out.cleared).toBe(3);
+    expect(out.medianHours).toBe(8);
+  });
+
+  it('compares the last 30 days against the 30 before that', () => {
+    const out = computeClearTime(
+      [cleared(6, 24), cleared(48, 24 * 45)],
+      NOW,
+    );
+    expect(out.medianHours).toBe(6);
+    expect(out.priorMedianHours).toBe(48);
+  });
+
+  it('ignores a nonsensical negative duration', () => {
+    const out = computeClearTime(
+      [{ blockerSince: new Date(NOW).toISOString(), handledAt: new Date(NOW - 3600_000).toISOString() }],
+      NOW,
+    );
+    expect(out.cleared).toBe(0);
+  });
+});
+
+describe('insights — scoping reference', () => {
+  const report = (memberId: string, items: unknown[]) =>
+    ({ memberId, items }) as never;
+  const shipped = (title: string, complexity: number, cost: number) => ({
+    title,
+    status: 'shipped',
+    rubric: { complexity, impact: 3, execution: 4, executionLabel: 'solid', rationale: 'r' },
+    evidence: { sessionIds: [], costUsd: cost, files: 0, commands: 0 },
+  });
+
+  it('groups shipped work by difficulty and reports the median cost', () => {
+    const out = computeScopingReference([
+      report('a', [shipped('x', 3, 100), shipped('y', 3, 200), shipped('z', 3, 300)]),
+      report('b', [shipped('big', 5, 900)]),
+    ]);
+    expect(out).toEqual([
+      { complexity: 3, shipped: 3, medianCostUsd: 200 },
+      { complexity: 5, shipped: 1, medianCostUsd: 900 },
+    ]);
+  });
+
+  it('deduplicates the same item across overlapping windows', () => {
+    // "Today" sits inside "This Week" sits inside "This Month" — counting the
+    // same work three times would quietly distort every figure.
+    const out = computeScopingReference([
+      report('a', [shipped('same thing', 4, 400)]),
+      report('a', [shipped('same thing', 4, 400)]),
+      report('a', [shipped('same thing', 4, 400)]),
+    ]);
+    expect(out).toEqual([{ complexity: 4, shipped: 1, medianCostUsd: 400 }]);
+  });
+
+  it('ignores unfinished work — only completed items are a reference', () => {
+    const out = computeScopingReference([
+      report('a', [{ ...shipped('wip', 3, 500), status: 'in_progress' }]),
+    ]);
+    expect(out).toEqual([]);
   });
 });
