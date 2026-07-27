@@ -65,8 +65,8 @@ export const OneOnOneCard: React.FC<{
 
       {state === 'empty' && (
         <p className="n-p3 text-text-secondary">
-          Not enough of their own words yet — prep is built from check-ins and calls, so it appears
-          once they’ve logged a few.
+          Nothing to prepare from yet. Prep is written from their own check-ins and calls — by your
+          own Ropeteam app, on the next pass after they’ve logged a few.
         </p>
       )}
 
