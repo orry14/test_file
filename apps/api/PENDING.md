@@ -55,15 +55,16 @@ Ordered roughly by what blocks whom.
 - [ ] **DMARC**: move `p=none` → `p=quarantine` after ~Aug 18, once rua reports are clean.
 - [ ] **Captcha**: set `TURNSTILE_SECRET_KEY` (Railway) + `VITE_TURNSTILE_SITE_KEY` (Vercel,
       needs a redeploy) now that signup is open to anyone. Wired both sides, off until set.
-- [ ] **Anthropic key** (optional): `ROPETEAM_STORY_API_KEY` / `ROPETEAM_TITLING_API_KEY` for
-      server-side story polish and session titling. Both empty today; stories still work via
-      each member's own local `claude` CLI.
+- [x] **Anthropic key** — no longer needed anywhere. Stories, session titles, narratives and
+      live summaries all run on each member's own `claude` CLI (their subscription).
+      `ROPETEAM_STORY_API_KEY` / `ROPETEAM_TITLING_API_KEY` stay unset; leave them that way.
 
 ## Engineering debt
 
-- [ ] **Desktop titling still points at Napster's retired Anthropic proxy**
-      (`napps-api.napster.ai` in `electron/titler.cjs`, 3 call sites). AI session titles are
-      off until this moves server-side behind the device signature — see the plan's Phase 1b.
+- [x] **Desktop titling no longer touches Napster.** All 3 `napps-api.napster.ai` call sites in
+      `electron/titler.cjs` now run through `electron/claude-cli.cjs` (shared with story-gen), so
+      titles, narratives and live summaries need no key and no Napster proxy. One trade-off: the
+      live status line arrives whole instead of streaming token-by-token.
 - [ ] **Tool-webhook hardening.** `memberId` arrives in the model-supplied body; the server
       should validate it against a session minted at `createCallSession` rather than trusting
       it. Also: split `ROPETEAM_TOOL_KEY` from the KB HMAC key, `@SkipThrottle()` on the tool
