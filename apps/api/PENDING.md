@@ -1,0 +1,93 @@
+# Ropeteam — pending
+
+Live and working: signup (open to any domain), org + roster, sign-in, web app
+(app.ropeteam.ai), homepage (ropeteam.ai), API + Postgres (Railway), desktop app v1.1.0,
+check-in avatar with tools calling back into api.ropeteam.ai, Brain on web and desktop,
+progress story on both.
+
+Ordered roughly by what blocks whom.
+
+## Product — decided, not built
+
+- [ ] **Per-org digital twin / avatar.** Admins and managers should create or assign the twin
+      their org uses; Napster keeps the current companion, every other org shows whatever its
+      admin set. Applies to BOTH the "Call twin" action and the round avatar bubble, so a
+      member always sees their own org's avatar. Today `ROPETEAM_NAPSTER_COMPANION_ID` is a
+      single global env var — this needs a per-org field on the org record plus per-org
+      provisioning, and the twin-assignment UI gated to admins/managers.
+
+- [ ] **Build screenshots: fix the copy, or build the upload.** Screenshots are captured only
+      to the member's own Mac (`~/Library/Application Support/Ropeteam/screenshots/`, newest
+      200, never uploaded — verified), but the Feed tells members "Build screenshots appear in
+      your team's manager view", which the code does not do. Either correct the copy (one line
+      in `ropeteam-app/app/src/components/Feed.jsx`, ~line 161 — the honest option, and
+      consistent with "scaffolding, never surveillance") or actually build the upload path and
+      a manager-side viewer. Decide before testers read that line and expect one or the other.
+
+## Vendor — needs Edo / a commercial conversation
+
+- [ ] **Napster concurrency cap.** 5 concurrent WebRTC sessions per organization is the
+      platform limit, shared across every Ropeteam customer under one key, with no self-serve
+      way to raise it. A daily standup clusters everyone into the same 30 minutes by design.
+      Ask what tier or contract lifts it, and whether the 1-request-per-5-seconds connection
+      rate limit rises with it.
+- [ ] Delete/list endpoints for agents, knowledge bases and functions (needed for customer
+      offboarding and GDPR deletion).
+- [ ] Retention policy for sessions/transcripts on their side, and a delete-my-data path.
+- [ ] SLA / status page — the check-in feature is a hard runtime dependency on them.
+- [ ] Confirm the custom Azure OpenAI deployment path if Ropeteam wants to own its inference.
+
+## Distribution
+
+- [ ] **Notarize the desktop build.** Signing works (Developer ID: Touchcast LLC); notarization
+      is skipped because the credentials aren't in the environment. Export `APPLE_ID`,
+      `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` and re-run `npm run package` — steps in
+      `ropeteam-app/app/DISTRIBUTION.md`. Until then testers need right-click → Open on first
+      launch.
+- [ ] Auto-updater + a download page (no publish feed configured yet).
+- [ ] Electron 31 is ~18 months past EOL — upgrade before a public release.
+
+## Ops switches (small, when you want them)
+
+- [ ] **Resend webhook**: dashboard → webhook at `https://api.ropeteam.ai/api/webhooks/resend`
+      (events: bounced, complained, suppressed) → put its `whsec_…` in `RESEND_WEBHOOK_SECRET`
+      on Railway. The endpoint 404s until then; bounces are currently invisible.
+- [ ] **DMARC**: move `p=none` → `p=quarantine` after ~Aug 18, once rua reports are clean.
+- [ ] **Captcha**: set `TURNSTILE_SECRET_KEY` (Railway) + `VITE_TURNSTILE_SITE_KEY` (Vercel,
+      needs a redeploy) now that signup is open to anyone. Wired both sides, off until set.
+- [ ] **Anthropic key** (optional): `ROPETEAM_STORY_API_KEY` / `ROPETEAM_TITLING_API_KEY` for
+      server-side story polish and session titling. Both empty today; stories still work via
+      each member's own local `claude` CLI.
+
+## Engineering debt
+
+- [ ] **Desktop titling still points at Napster's retired Anthropic proxy**
+      (`napps-api.napster.ai` in `electron/titler.cjs`, 3 call sites). AI session titles are
+      off until this moves server-side behind the device signature — see the plan's Phase 1b.
+- [ ] **Tool-webhook hardening.** `memberId` arrives in the model-supplied body; the server
+      should validate it against a session minted at `createCallSession` rather than trusting
+      it. Also: split `ROPETEAM_TOOL_KEY` from the KB HMAC key, `@SkipThrottle()` on the tool
+      routes (the global IP limiter can 429 Napster), a real error envelope, and an audit log
+      of every tool call.
+- [ ] **Read model for tool calls.** `get_member_context` parses the whole ~400 KB snapshot to
+      return ~3 KB; `save_checkin` traverses it three times to append ~200 bytes — inside a
+      voice turn with a 10-second budget. Give check-ins their own doc type and split
+      transcripts out of the snapshot.
+- [ ] **KB migration.** Five new tools replace the three Napster-hosted markdown files, then
+      delete `napster-kb-sync.service.ts` and strip the verbatim brief from
+      `buildCheckinInstructions` — otherwise the same data still ships in the system prompt and
+      the privacy win is only apparent.
+- [ ] `AUTH_BOOTSTRAP_ADMIN_EMAILS` and the legacy global `User.role` are vestigial now that
+      authorization reads the per-org membership. Remove once nothing references them.
+- [ ] Two Napster env vars carry the same key (`ROPETEAM_NAPSTER_API_KEY`,
+      `TWIN_PLATFORM_API_KEY`) — historically separate code paths; consolidate.
+- [ ] Observability: no Sentry, no metrics, no structured JSON logs (35 `Logger` instances).
+- [ ] Railway Postgres backups — the `documents` table is the entire product state.
+
+## Legal / brand
+
+- [ ] Avantt fonts were deleted from the repos; confirm nothing else depends on that licence.
+- [ ] DPA naming Napster as a sub-processor — conversation content and tool responses are
+      processed on their infrastructure, and that must be disclosed to customers.
+- [ ] Persona/likeness: "Edo" still appears in the macOS microphone permission string and a
+      shipped photo. Decide what replaces it, or get a signed release.
