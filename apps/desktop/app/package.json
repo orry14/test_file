@@ -14,7 +14,8 @@
     "package": "vite build && electron-builder --mac --universal",
     "test:cli": "node --test electron/claude-cli.test.cjs",
     "fix:mac": "xattr -cr node_modules/electron/dist/Electron.app 2>/dev/null; spctl -a -vvv -t exec node_modules/electron/dist/Electron.app",
-    "test:redact": "node --test electron/redact.test.cjs"
+    "test:redact": "node --test electron/redact.test.cjs",
+    "test:windows": "node --test electron/windows.test.cjs"
   },
   "build": {
     "appId": "com.ropeteam.app",

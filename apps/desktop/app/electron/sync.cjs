@@ -296,7 +296,13 @@ function aggregateWindow(records, inputs, fromMs, toMs) {
     }))
     .sort((a, b) => b.cost - a.cost);
 
-  return { ...totals, models, projects };
+  // fromMs travels with the aggregate so the server can tell a window that
+  // honoured the history floor from one computed before that clamp existed. It
+  // cannot recompute these itself — it never sees the raw records — so without
+  // the marker its only safe move would be to drop every window whose nominal
+  // range predates the floor, permanently emptying "This Week" for any org whose
+  // floor is under a week old.
+  return { ...totals, models, projects, fromMs };
 }
 
 /** Quarter/year-start in local time — same date math as the Analytics view's
@@ -322,27 +328,38 @@ function monthStartMs(now) {
   return new Date(now.getFullYear(), now.getMonth(), 1).getTime();
 }
 
-function buildWindows(records, inputs) {
+/**
+ * The per-window aggregates behind the KPI tiles, Top projects, Cost by model and
+ * the token-type split.
+ *
+ * Every window start is clamped to the team-wide history floor. Without that the
+ * biggest-looking numbers in the product silently ignore it — `all` starts at the
+ * epoch, so an org that set a floor still saw pre-floor projects and spend in the
+ * tables, which is exactly the data they had decided not to share.
+ */
+function buildWindows(records, inputs, settings) {
   const nowDate = new Date();
   const now = nowDate.getTime();
+  const floor = historyFromMs(settings);
+  const clamp = (fromMs) => (floor === null ? fromMs : Math.max(fromMs, floor));
   const midnight = new Date();
   midnight.setHours(0, 0, 0, 0);
   const t0 = midnight.getTime();
   return {
-    today: aggregateWindow(records, inputs, t0, now + 1),
-    yesterday: aggregateWindow(records, inputs, t0 - WINDOW_DAY_MS, t0),
-    week: aggregateWindow(records, inputs, now - 7 * WINDOW_DAY_MS, now + 1),
-    month: aggregateWindow(records, inputs, now - 30 * WINDOW_DAY_MS, now + 1),
+    today: aggregateWindow(records, inputs, clamp(t0), now + 1),
+    yesterday: aggregateWindow(records, inputs, clamp(t0 - WINDOW_DAY_MS), t0),
+    week: aggregateWindow(records, inputs, clamp(now - 7 * WINDOW_DAY_MS), now + 1),
+    month: aggregateWindow(records, inputs, clamp(now - 30 * WINDOW_DAY_MS), now + 1),
     // Calendar-aligned twins of the two above. Additive on purpose: `week`/
     // `month` stay rolling so every existing consumer (Overview bar heights,
     // the consumption leaderboard, signals.leverageRatio, the org rollup
     // banner) keeps the numbers it has today, while the Analytics view reads
     // these and finally agrees with the desktop app's own `windowStart()`.
-    weekCalendar: aggregateWindow(records, inputs, weekStartMs(nowDate), now + 1),
-    monthCalendar: aggregateWindow(records, inputs, monthStartMs(nowDate), now + 1),
-    quarter: aggregateWindow(records, inputs, quarterStartMs(nowDate), now + 1),
-    year: aggregateWindow(records, inputs, yearStartMs(nowDate), now + 1),
-    all: aggregateWindow(records, inputs, 0, now + 1),
+    weekCalendar: aggregateWindow(records, inputs, clamp(weekStartMs(nowDate)), now + 1),
+    monthCalendar: aggregateWindow(records, inputs, clamp(monthStartMs(nowDate)), now + 1),
+    quarter: aggregateWindow(records, inputs, clamp(quarterStartMs(nowDate)), now + 1),
+    year: aggregateWindow(records, inputs, clamp(yearStartMs(nowDate)), now + 1),
+    all: aggregateWindow(records, inputs, clamp(0), now + 1),
   };
 }
 
@@ -404,7 +421,7 @@ function buildSessionSummaries(sessions, privateIds = new Set(), records = [], i
   }
   return {
     sessions: shared,
-    windows: buildWindows(records, inputs),
+    windows: buildWindows(records, inputs, settings),
     models: Object.values(models)
       .map((m) => ({
         name: m.name,
@@ -1309,4 +1326,5 @@ module.exports = {
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
   fetchTeamDigest, fetchWorkReport, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
   readAudit, contentHash, canonical,
+  buildWindows, historyFromMs,
 };
