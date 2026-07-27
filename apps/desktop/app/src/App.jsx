@@ -12,9 +12,11 @@ import Home from './components/Home.jsx';
 import EdoBot from './components/EdoBot.jsx';
 import Onboarding from './components/Onboarding.jsx';
 import ProgressStory from './components/ProgressStory.jsx';
+import BrainView from './components/BrainView.jsx';
 import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
   Settings as SettingsIcon, Info, LayoutDashboard, ChevronRight, UserMinus,
+  Brain as BrainIcon,
 } from 'lucide-react';
 
 const REFRESH_MS = 30000;
@@ -1952,6 +1954,77 @@ function OverviewWindow({ goto, scopeId, isAdmin }) {
   );
 }
 
+// ---------- Brain window (manager-only) ----------
+// The web's Team Brain (Brain.tsx + BrainField.tsx) on this app's own data: the
+// same team snapshot Overview and Team already poll, mapped once into the node
+// shape BrainView draws. No new IPC, no second endpoint — the derivation reuses
+// the very helpers Overview's bars are built from (toDevCardShape, belayStatus,
+// checkinStatusOf, teamColorFor), so the two views can never disagree on who's
+// stuck or which team someone is on.
+function BrainWindow({ goto }) {
+  const { team, loading, error } = useTeamSnapshot();
+  const teams = useMyTeams();
+
+  // Every team a member belongs to, not just the first — the brain's "same
+  // team" wiring is per-team, so someone on two teams threads into both.
+  const teamsOf = useMemo(() => {
+    const m = new Map();
+    for (const t of teams || []) {
+      for (const id of t.memberIds) {
+        if (!m.has(id)) m.set(id, []);
+        if (!m.get(id).includes(t.name)) m.get(id).push(t.name);
+      }
+    }
+    return m;
+  }, [teams]);
+
+  const members = useMemo(() => Object.values(team).map((raw) => {
+    const d = toDevCardShape(raw);
+    const belay = belayStatus(d);
+    const memberTeams = teamsOf.get(d.id) || [];
+    const primary = memberTeams[0] || '';
+    const status = checkinStatusOf(d, belay.blocked);
+    return {
+      id: d.id,
+      name: displayIdentity(d).name || '?',
+      avatarUrl: d.avatarDataUrl || null,
+      team: primary,
+      teams: memberTeams,
+      teamColor: teamColorFor(primary),
+      managerId: d.managerId || null,
+      blocked: belay.blocked,
+      reason: belay.reason || '',
+      work: (d.checkins || [])[0]?.text || '',
+      statusLabel: CHECKIN_STATUS_META[status].label,
+      statusColor: CHECKIN_STATUS_META[status].color,
+      tokensToday: d.windows?.today?.tokens ?? 0,
+      costToday: d.windows?.today?.cost ?? 0,
+      active: d.status === 'active',
+      // A live sitting on a laptop that stopped syncing isn't a live session —
+      // same guard DevCard applies before it narrates one.
+      inSession: d.status !== 'away' && !!d.live,
+    };
+  }), [team, teamsOf]);
+
+  return (
+    <div className="single-col">
+      <WinHeader
+        title="Brain"
+        subtitle="Manager view · the org as one field"
+        updatedStr={loading ? 'loading…' : error ? 'error' : 'synced'}
+      />
+      <main className="content" style={{ fontSize: 13 }}>
+        <BrainView
+          members={members}
+          loading={loading}
+          error={error}
+          onSelect={(m) => goto('dashboard', m.id)}
+        />
+      </main>
+    </div>
+  );
+}
+
 function teamHeaderLabel(teamFilter, count) {
   return teamFilter === 'All' ? `all ${count} team${count === 1 ? '' : 's'}` : teamFilter;
 }
@@ -2301,18 +2374,34 @@ function ActivityWindow({ payload, reload, err, loading, focusTick }) {
   );
 }
 
+// Every page this shell can render. Which of them reach a given person's top
+// bar is decided by MANAGER_NAV / MEMBER_NAV below — a key staying in this list
+// while off someone's bar is deliberate: it keeps the page a real, reachable
+// destination (a deep-linked #feed hash, the tray's Open Activity / Open Feed,
+// Cmd+Shift+K's activity/checkin goto), exactly how the web keeps its
+// off-the-rail routes reachable by URL.
 const NAV_ITEMS = [
   { key: 'activity', label: 'Activity', Icon: ActivityIcon },
   { key: 'dashboard', label: 'Analytics', Icon: BarChart3 },
   { key: 'feed', label: 'Feed', Icon: Rss },
   { key: 'team', label: 'Team', Icon: Users },
-  // Manager-only — filtered out of what TopNav actually renders when
-  // isManager isn't true (see App()'s `visibleNavItems`). Kept here too so a
-  // deep-linked #overview hash is still recognized as a real page.
   { key: 'overview', label: 'Overview', Icon: LayoutDashboard },
+  // The org as a living brain of member nodes — Overview's data, spatial.
+  { key: 'brain', label: 'Brain', Icon: BrainIcon },
   { key: 'settings', label: 'Settings', Icon: SettingsIcon },
   { key: 'home', label: 'About', Icon: Info },
 ];
+
+// The two bars, in the order each audience gets them. Managers/admins get the
+// staff surface the web app now shows (Overview, Brain, Team, Analytics) plus
+// Settings/About; everyone else keeps the personal surface they have today.
+// Overview and Brain appear in neither member list, so nothing manager-only
+// can leak onto a plain member's bar.
+const MANAGER_NAV = ['overview', 'brain', 'team', 'dashboard', 'settings', 'home'];
+const MEMBER_NAV = ['activity', 'dashboard', 'feed', 'team', 'settings', 'home'];
+// Pages only a manager/admin may see at all — the render gates below refuse to
+// draw them otherwise, and no bar ever shows them to a plain member.
+const MANAGER_PAGES = new Set(['overview', 'brain']);
 
 // Real device signature, not a login — the app has no auth of its own, so
 // this asks the backend "is this device's account an admin" the same way
@@ -2428,14 +2517,11 @@ export default function App() {
   const { payload, err, loading, reload } = useUsage();
   // Everyone gets the Team tab — it's just scoped by what TeamWindow shows
   // them (their own card vs. the whole org), not whether the tab exists.
-  // Overview is different: it's manager-only, hidden entirely otherwise, same
-  // as on the web. `isManager === null` (role still loading) hides it too, so
-  // there's no flash of the tab before the role check resolves.
+  // Overview and Brain are different: they're manager-only, hidden entirely
+  // otherwise, same as on the web. `isManager === null` (role still loading)
+  // falls to the member bar, so there's no flash of a staff tab before the role
+  // check resolves.
   const { isManager, isAdmin } = useMyRole();
-  const visibleNavItems = useMemo(
-    () => (isManager ? NAV_ITEMS : NAV_ITEMS.filter((n) => n.key !== 'overview')),
-    [isManager],
-  );
 
   const [nav, setNav] = useState(() => {
     const raw = (window.location.hash || '').replace(/^#/, '');
@@ -2444,6 +2530,17 @@ export default function App() {
     return { mode, arg: hashArg };
   });
   const [focusTick, setFocusTick] = useState(0);
+
+  // The bar also always carries wherever you actually are: the window opens on
+  // #activity and the tray can send anyone to Activity or Feed, so a manager
+  // sent to a page that's off their bar still gets a highlighted tab instead of
+  // a top bar highlighting nothing. Manager-only keys are never injected this
+  // way — a member deep-linked to #overview still doesn't get the tab.
+  const visibleNavItems = useMemo(() => {
+    const keys = isManager ? MANAGER_NAV : MEMBER_NAV;
+    const current = keys.includes(nav.mode) || MANAGER_PAGES.has(nav.mode) ? [] : [nav.mode];
+    return [...current, ...keys].map((key) => NAV_ITEMS.find((n) => n.key === key)).filter(Boolean);
+  }, [isManager, nav.mode]);
 
   useEffect(() => {
     const off = window.tokenAPI.onGoto?.((data) => {
@@ -2490,6 +2587,7 @@ export default function App() {
         {nav.mode === 'home' && <HomeWindow payload={payload} />}
         {nav.mode === 'team' && <TeamWindow isManager={isManager} mySnapshot={payload?.mySnapshot} myId={payload?.memberId} />}
         {nav.mode === 'overview' && isManager && <OverviewWindow goto={goto} scopeId={nav.arg} isAdmin={isAdmin} />}
+        {nav.mode === 'brain' && isManager && <BrainWindow goto={goto} />}
       </div>
       {/* Edo — the always-available check-in bot, floating over every view.
           Hidden for the accounts that own/run the companion (they don't do

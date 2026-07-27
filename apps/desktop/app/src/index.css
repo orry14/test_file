@@ -1331,3 +1331,28 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .companion-name { font-size: 13px; font-weight: 600; color: var(--text); }
 .companion-meta { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-faint); align-self: center; }
 .companion-id { grid-column: 1 / -1; font-family: var(--mono); font-size: 10.5px; color: var(--text-dim); word-break: break-all; }
+
+/* Brain view — legend + stat tiles under the silhouette. Stacked in flow on a
+ * narrow window; once there's room they float over the field's empty bottom
+ * corners, the way the web's Brain page overlays them. */
+.bf-footer { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.bf-legend {
+  width: fit-content; border: 1px solid var(--border); border-radius: 12px;
+  background: rgba(6,7,15,0.55); padding: 10px 12px; backdrop-filter: blur(8px);
+}
+.bf-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.bf-tile {
+  border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px;
+  background: rgba(6,7,15,0.55); backdrop-filter: blur(8px);
+}
+.bf-tile-k { margin: 0; font-size: 11px; color: var(--text-faint); white-space: nowrap; }
+.bf-tile-v { margin: 3px 0 0; font-size: 20px; font-weight: 700; letter-spacing: -0.4px; color: var(--text); }
+@media (min-width: 820px) {
+  .bf-footer {
+    position: absolute; left: 26px; right: 26px; bottom: 26px; margin-top: 0;
+    flex-direction: row; align-items: flex-end; justify-content: space-between;
+    pointer-events: none;
+  }
+  .bf-legend, .bf-tiles { pointer-events: auto; }
+  .bf-tiles { grid-auto-flow: column; grid-template-columns: none; }
+}
