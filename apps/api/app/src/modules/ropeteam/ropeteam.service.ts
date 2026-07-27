@@ -993,6 +993,17 @@ export class RopeteamService {
             lastOutcome: typeof sg.lastOutcome === 'string' ? sg.lastOutcome.slice(0, 60) : '',
           };
         }
+        // Report-generator health, same four whitelisted fields — so a manager
+        // can see why a member's REPORT isn't appearing, not just their story.
+        if (body.reportGen && typeof body.reportGen === 'object') {
+          const rg = body.reportGen as Record<string, unknown>;
+          next.reportGen = {
+            binary: rg.binary === 'found' ? 'found' : 'missing',
+            lastAt: typeof rg.lastAt === 'number' ? rg.lastAt : 0,
+            lastWindow: typeof rg.lastWindow === 'string' ? rg.lastWindow.slice(0, 40) : '',
+            lastOutcome: typeof rg.lastOutcome === 'string' ? rg.lastOutcome.slice(0, 60) : '',
+          };
+        }
         break;
       }
     }

@@ -397,6 +397,17 @@ export interface DevSnapshot {
     /** Its outcome: 'ok' | a skip reason | 'err:<reason>'. */
     lastOutcome: string;
   };
+  /** Report-generator health, same shape — reported on the heartbeat. */
+  reportGen?: {
+    /** Whether a Claude binary was located on the member's machine. */
+    binary: 'found' | 'missing';
+    /** Epoch ms of the last proactive step (0 = never run). */
+    lastAt: number;
+    /** The window that step targeted. */
+    lastWindow: string;
+    /** Its outcome: 'ok' | a skip reason | 'err:<reason>'. */
+    lastOutcome: string;
+  };
   lastShot: LastShot | null;
   sessions: SessionSummary[];
   checkins: Checkin[];

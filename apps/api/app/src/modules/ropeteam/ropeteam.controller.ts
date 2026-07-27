@@ -390,6 +390,119 @@ export class RopeteamController {
     });
   }
 
+  // ── device-signed READS of the report layer ───────────────────────────────
+  // The desktop already WRITES all three artifacts (report-push / digest-push /
+  // prep-push) but had no way to read them back, because every read was a
+  // JWT-only web route. That asymmetry made desktop parity impossible: insights
+  // and deltas are computed server-side at read time, so a device cannot derive
+  // them from what it pushed. These five mirror the web reads exactly, with the
+  // device signature standing in for the bearer token and the SAME scope checks
+  // inside the service.
+
+  @Post('report-cached')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Read a member's structured work report — the device twin of POST /report. Admin/manager, " +
+      'or the calling member themself; the service enforces it. Target + window ride in the body.',
+  })
+  reportCachedForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const memberId =
+      typeof b.memberId === 'string' && b.memberId ? b.memberId : ctx.device.memberId;
+    return this.report.getReport(
+      ctx.device.memberId,
+      memberId,
+      typeof b.from === 'string' ? b.from : undefined,
+    );
+  }
+
+  @Post('digest-cached')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Read the team digest with its computed insights and deltas — the device twin of ' +
+      'POST /team-digest. Manager/admin only.',
+  })
+  digestCachedForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.getDigest(
+      ctx.device.memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      ctx.role,
+    );
+  }
+
+  @Post('prep-cached')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary: 'Read a 1:1 prep card — the device twin of POST /one-on-one.',
+  })
+  prepCachedForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.getPrep(
+      ctx.device.memberId,
+      typeof b.memberId === 'string' ? b.memberId : ctx.device.memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+    );
+  }
+
+  @Post('one-pager-cached')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'The forwardable one-pager markdown — the device twin of POST /one-pager. Manager/admin only.',
+  })
+  onePagerForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.getOnePager(
+      ctx.device.memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      ctx.role,
+    );
+  }
+
+  @Post('adjust-item-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Override an impact score, acknowledge a win, or mark an insight handled — the device twin ' +
+      'of POST /adjust-item. Manager/admin only.',
+  })
+  adjustItemForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.adjustItem(
+      ctx.device.memberId,
+      {
+        memberId: typeof b.memberId === 'string' ? b.memberId : undefined,
+        itemTitle: typeof b.itemTitle === 'string' ? b.itemTitle : undefined,
+        insightKey: typeof b.insightKey === 'string' ? b.insightKey : undefined,
+        windowFrom: typeof b.windowFrom === 'string' ? b.windowFrom : undefined,
+        impact: typeof b.impact === 'number' ? b.impact : undefined,
+        acknowledge: b.acknowledge === true,
+        handled: b.handled === true,
+      },
+      ctx.role,
+    );
+  }
+
   @Post('report-evidence')
   @Public()
   @UseGuards(DeviceSignatureGuard)
