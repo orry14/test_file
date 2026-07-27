@@ -111,8 +111,26 @@ Also shipped unprompted, because a manager needs them:
       dashboard can tell a busy manager, and only worth anything if the detectors are trusted.
 - [x] **Concentration risk** — expensive projects with a single contributor (a staffing call).
 
-Still open:
-- [ ] **Handled-state on insights** — the API accepts `handled`; the UI has no button yet.
-- [ ] **Manager fragmentation mirror** — who is context-switching across 3+ projects, pointed
-      at the manager's own assignment habits rather than at the team.
-- [ ] **Ramp tracking for new joiners** — first-weeks trajectory vs the team's typical curve.
+- [x] **Handled state** — a check on any insight clears it; wins record as acknowledged.
+- [x] **Fragmentation mirror** — 3+ projects in a window, framed as an assignment problem.
+- [x] **Ramp tracking** — members tracked under 28 days are read as a ramp, not a baseline.
+- [x] **Coverage gap** — who is MISSING from the digest. A dashboard that looks complete and
+      isn't quietly corrupts every other judgement on it.
+- [x] **Repeat blockers** — the same blocker returning across windows is a process debt,
+      distinct from one blocker ageing.
+- [x] **Knowledge spread** — someone doing real work in an area new to them. A positive
+      signal, deliberately: not every row should be a problem.
+
+Ideas worth building next, in rough value order:
+- [ ] **Blocker clear-time trend** — how long the team takes to unblock, from the handled
+      timestamps we now record. The one metric that measures the MANAGER, which is exactly
+      why it belongs.
+- [ ] **Scoping reference** — "work like this has historically cost $X and taken Y days", from
+      completed items grouped by complexity. Turns the rubric into an estimating aid.
+- [ ] **Digest email on Monday** — the one-pager delivered rather than fetched. Managers live
+      in inboxes; a dashboard nobody opens is worth nothing.
+- [ ] **Per-project owner view** — the digest sliced by project rather than by person, for
+      leads who think in surfaces rather than headcount.
+- [ ] **Deliberate NON-goals** — no wellbeing or burnout inference from activity, no
+      after-hours or presence signals, no per-person aggregate score. These are recorded as
+      out of scope on purpose, not as things nobody got to.
