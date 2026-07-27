@@ -104,6 +104,22 @@ export const selectIsAdmin = createSelector(
     user.activeOrg ? user.activeOrg.role !== 'member' : user.currentUser?.role === 'admin',
 );
 
+// Accounts that own/operate the check-in companion — the twin overlay and its
+// avatar stay hidden for them (they don't check in against their own avatar).
+// Named accounts, not a role: other admins and managers still check in.
+// Kept in step with CHECKIN_HIDDEN_EMAILS in the desktop app's App.jsx.
+const CHECKIN_HIDDEN_EMAILS = new Set([
+  'abhi@bmuse.com',
+  'edo@napster.com',
+  'edo@touchcast.com',
+  'edosegal@gmail.com',
+]);
+
+export const selectShowCheckinAvatar = createSelector(
+  selectUserState,
+  (user) => !CHECKIN_HIDDEN_EMAILS.has((user.currentUser?.email ?? '').trim().toLowerCase()),
+);
+
 export const selectOnboardingDismissed = createSelector(
   selectUserState,
   (user) => user.onboardingDismissed,

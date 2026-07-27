@@ -821,7 +821,11 @@ export const MemberAnalytics: React.FC = () => {
               {isSample ? 'Sample data' : snap ? 'Live' : 'Not synced yet'}
               {lastRefreshedAt && ` · ${new Date(lastRefreshedAt).toLocaleTimeString()}`}
             </span>
-            {sessions.length > 0 && (
+            {/* Gated on the member having ANY sessions, not on the selected
+                window holding some: on a Monday "This Week" is empty for almost
+                everyone, and the button vanishing reads as a missing feature.
+                The dialog has its own empty-window copy. */}
+            {(snap?.sessions?.length ?? 0) > 0 && (
               <button
                 type="button"
                 onClick={() => setActivitiesOpen(true)}

@@ -5,13 +5,13 @@ import { TopBar } from './TopBar';
 import { TwinCallOverlay } from '../Call/TwinCallOverlay';
 import { PurgePanel } from '../Admin/PurgePanel';
 import { useAppSelector } from '@store/store';
-import { selectIsAdmin } from '@store/slices/userSlice';
+import { selectShowCheckinAvatar } from '@store/slices/userSlice';
 
 /** App shell: fixed left icon rail + sticky top bar + routed content on the accent-washed backdrop. */
 export const MainLayout: React.FC = () => {
-  // Twin calls are a member feature and every launcher is already member-only,
-  // so for an admin the overlay could only ever sit idle — don't mount it.
-  const isAdmin = useAppSelector(selectIsAdmin);
+  // Hidden only for the accounts that operate the companion — see
+  // selectShowCheckinAvatar. Every other role, admins included, gets it.
+  const showCheckinAvatar = useAppSelector(selectShowCheckinAvatar);
   return (
     <div className="app-bg min-h-screen">
       <Sidebar />
@@ -25,10 +25,10 @@ export const MainLayout: React.FC = () => {
         </main>
       </div>
       {/* Fixed bottom-right, OUTSIDE the router outlet so an active twin call
-          survives page navigation — members only, never admins.
+          survives page navigation.
           (ManagerHelpWidget — the floating chat bubble — is intentionally
           unmounted for now; restore it here when the help chat comes back.) */}
-      {!isAdmin && <TwinCallOverlay />}
+      {showCheckinAvatar && <TwinCallOverlay />}
       {/* Admin maintenance tool — no nav entry, opens on ⌘⇧K. */}
       <PurgePanel />
     </div>
