@@ -112,7 +112,7 @@ export const Sidebar: React.FC = () => {
                     </div>
                     <span
                       className={clsx(
-                        'max-w-[72px] truncate text-[10px] font-semibold uppercase tracking-wide transition-colors',
+                        'line-clamp-2 max-w-[72px] text-center text-[10px] font-semibold uppercase leading-tight tracking-wide transition-colors',
                         isActive ? 'text-primary' : 'text-text-muted',
                       )}
                     >
