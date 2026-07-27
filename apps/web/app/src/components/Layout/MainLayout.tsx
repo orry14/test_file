@@ -3,6 +3,7 @@ import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { TwinCallOverlay } from '../Call/TwinCallOverlay';
+import { PurgePanel } from '../Admin/PurgePanel';
 import { useAppSelector } from '@store/store';
 import { selectIsAdmin } from '@store/slices/userSlice';
 
@@ -28,6 +29,8 @@ export const MainLayout: React.FC = () => {
           (ManagerHelpWidget — the floating chat bubble — is intentionally
           unmounted for now; restore it here when the help chat comes back.) */}
       {!isAdmin && <TwinCallOverlay />}
+      {/* Admin maintenance tool — no nav entry, opens on ⌘⇧K. */}
+      <PurgePanel />
     </div>
   );
 };

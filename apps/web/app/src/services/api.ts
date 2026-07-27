@@ -1011,6 +1011,23 @@ export interface ApiRopeDevice {
 export const ropeteamApi = {
   /** The manager Overview page's read — admins and team managers only. */
   snapshot: () => request<ApiTeamSnapshot>('/api/ropeteam/snapshot'),
+  /**
+   * Delete a member's synced activity by project and/or date. Admin-only,
+   * enforced server-side. A project purge also keeps that project out of future
+   * syncs — sessions merge by id, so a plain delete would come back.
+   */
+  purge: (body: {
+    memberId: string;
+    project?: string;
+    before?: string;
+    excludeFuture?: boolean;
+  }) =>
+    request<{
+      ok: true;
+      removed: { sessions: number; checkins: number; calls: number; trail: number };
+      excludedProjects: string[];
+      windowsStale: boolean;
+    }>('/api/ropeteam/admin/purge', { method: 'POST', body: JSON.stringify(body) }),
   /** One member's snapshot — admin/manager, or the member themself. */
   member: (userId: string) => request<ApiDevSnapshot>(`/api/ropeteam/members/${userId}`),
   /** Mint a one-time enrollment token to paste into the Ropeteam desktop app. Self-service by
