@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from '@jest/globals';
+import { runInOrg } from '../../common/context/org-context.js';
 import type { AppConfigService } from '../config/config.service.js';
+import { MembershipsRepository } from '../orgs/memberships.repository.js';
 import { buildRosterTemplateCsv, parseRosterCsv } from './roster-import.js';
 import { UsersRepository } from './users.repository.js';
 import { UsersService } from './users.service.js';
@@ -264,6 +266,7 @@ describe('parseRosterCsv', () => {
 
 describe('UsersService.importRoster', () => {
   let repo: UsersRepository;
+  let memberships: MembershipsRepository;
   let service: UsersService;
 
   const cfg = {
@@ -271,37 +274,62 @@ describe('UsersService.importRoster', () => {
     isAdminEmail: () => false,
   } as unknown as AppConfigService;
 
+  /**
+   * The import is org-scoped: a row lands somebody on the CURRENT org's
+   * roster, so every call runs inside the same scope the OrgScopeInterceptor
+   * would establish for an org-token request.
+   */
+  const ORG = 'org-import-test';
+  const inOrg = <T>(fn: () => Promise<T>) =>
+    runInOrg({ orgId: ORG, userId: 'actor', role: 'admin' }, fn);
+
   beforeEach(() => {
     repo = new UsersRepository();
-    service = new UsersService(repo, cfg);
+    memberships = new MembershipsRepository();
+    service = new UsersService(repo, cfg, memberships);
   });
 
-  it('creates users and elevates admins from the role column', async () => {
-    const res = await service.importRoster('actor', [
-      { email: 'lead@napster.com', name: 'Lead', role: 'admin' },
-      { email: 'member@napster.com', name: 'Member', role: 'member' },
-    ]);
+  it('creates users, memberships in the current org, and per-org admin roles from the role column', async () => {
+    const res = await inOrg(() =>
+      service.importRoster('actor', [
+        { email: 'lead@napster.com', name: 'Lead', role: 'admin' },
+        { email: 'member@napster.com', name: 'Member', role: 'member' },
+      ]),
+    );
     expect(res.created).toEqual(['lead@napster.com', 'member@napster.com']);
     expect(res.errors).toEqual([]);
 
     const lead = await repo.findByEmail('lead@napster.com');
-    const member = await repo.findByEmail('member@napster.com');
-    expect(lead?.role).toBe('admin'); // elevated from the CSV
-    expect(member?.role).toBe('member');
+    expect(lead).not.toBeNull();
+    // The row's role lands on the MEMBERSHIP — the per-org role is what
+    // authorization reads now, not the legacy global field.
+    const rows = await inOrg(() => memberships.listForOrg(ORG));
+    const byEmail = new Map(rows.map((m) => [m.email, m]));
+    expect(byEmail.get('lead@napster.com')?.role).toBe('admin');
+    expect(byEmail.get('member@napster.com')?.role).toBe('member');
+    expect(byEmail.get('lead@napster.com')?.status).toBe('invited');
   });
 
-  it('skips an already-existing user rather than erroring', async () => {
+  it('skips someone already on THIS org roster, but enrolls an existing global user as a new member', async () => {
+    // dup exists globally AND in this org — a true duplicate.
     await service.inviteUser('dup@napster.com');
-    const res = await service.importRoster('actor', [{ email: 'dup@napster.com' }]);
+    await inOrg(() => service.importRoster('actor', [{ email: 'dup@napster.com' }]));
+    const res = await inOrg(() => service.importRoster('actor', [{ email: 'dup@napster.com' }]));
     expect(res.created).toEqual([]);
     expect(res.skipped[0].email).toBe('dup@napster.com');
+    expect(res.skipped[0].reason).toMatch(/member of this organization/i);
+
+    // other exists globally (another org's person) but NOT here — importing
+    // them must succeed: under multi-tenancy that is enrollment, not a dupe.
+    await service.inviteUser('other@napster.com');
+    const res2 = await inOrg(() => service.importRoster('actor', [{ email: 'other@napster.com' }]));
+    expect(res2.created).toEqual(['other@napster.com']);
   });
 
   it('reports invalid emails and disallowed domains as errors', async () => {
-    const res = await service.importRoster('actor', [
-      { email: 'not-an-email' },
-      { email: 'outsider@gmail.com' },
-    ]);
+    const res = await inOrg(() =>
+      service.importRoster('actor', [{ email: 'not-an-email' }, { email: 'outsider@gmail.com' }]),
+    );
     expect(res.created).toEqual([]);
     expect(res.errors).toHaveLength(2);
     expect(res.errors[0].reason).toMatch(/Invalid email/);
@@ -309,12 +337,40 @@ describe('UsersService.importRoster', () => {
   });
 
   it('reports errors against the file line the row carries', async () => {
-    const res = await service.importRoster('actor', [
-      { email: 'good@napster.com', line: 4 },
-      { email: 'bad-email', line: 5 },
-    ]);
+    const res = await inOrg(() =>
+      service.importRoster('actor', [
+        { email: 'good@napster.com', line: 4 },
+        { email: 'bad-email', line: 5 },
+      ]),
+    );
     expect(res.created).toEqual(['good@napster.com']);
     expect(res.errors).toEqual([{ row: 5, email: 'bad-email', reason: 'Invalid email address' }]);
+  });
+
+  it('wires the manager column into reporting lines, and reports a missing manager per-row', async () => {
+    const res = await inOrg(() =>
+      service.importRoster('actor', [
+        { email: 'boss@napster.com', name: 'Boss', line: 2 },
+        { email: 'dev@napster.com', name: 'Dev', manager: 'boss@napster.com', line: 3 },
+        { email: 'lost@napster.com', name: 'Lost', manager: 'ghost@napster.com', line: 4 },
+      ]),
+    );
+    expect(res.created).toEqual(['boss@napster.com', 'dev@napster.com', 'lost@napster.com']);
+
+    const boss = await repo.findByEmail('boss@napster.com');
+    const dev = await repo.findByEmail('dev@napster.com');
+    expect(dev?.managerId).toBe(boss?.id);
+
+    // The unknown manager is a per-row error, not an abort — lost still landed.
+    expect(res.errors).toHaveLength(1);
+    expect(res.errors[0]).toMatchObject({ row: 4, email: 'lost@napster.com' });
+    expect(res.errors[0].reason).toMatch(/ghost@napster\.com/);
+  });
+
+  it('refuses to run without an org scope — the fail-closed guarantee', async () => {
+    await expect(service.importRoster('actor', [{ email: 'a@napster.com' }])).rejects.toThrow(
+      /org-scoped/,
+    );
   });
 
   it('imports every good row of a file whose middle row has a stray quote', async () => {
@@ -327,7 +383,7 @@ describe('UsersService.importRoster', () => {
       'c@napster.com,Carol\n' +
       'd@napster.com,Dave\n';
     const parsed = parseRosterCsv(csv);
-    const res = await service.importRoster('actor', parsed.rows);
+    const res = await inOrg(() => service.importRoster('actor', parsed.rows));
     expect(res.created).toEqual(['a@napster.com', 'c@napster.com', 'd@napster.com']);
     expect(parsed.errors).toHaveLength(1);
     expect(res.created.length + res.skipped.length + res.errors.length + parsed.errors.length).toBe(

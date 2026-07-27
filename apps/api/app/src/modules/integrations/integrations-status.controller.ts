@@ -4,6 +4,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import type { AuthenticatedUser } from '../../common/types/auth.types.js';
 import { AccountsStore } from '../gmail/accounts.store.js';
 import { JiraAccountsStore } from '../jira/jira-accounts.store.js';
+import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { UsersService } from '../users/users.service.js';
 
@@ -37,8 +38,9 @@ export class IntegrationsStatusController {
       'Admins and team managers only. The UI joins this with the roster.',
   })
   async status(@CurrentUser() actor: AuthenticatedUser): Promise<UserIntegrationStatus[]> {
-    const user = await this.users.findByIdOrNull(actor.id);
-    const allowed = user?.role === 'admin' || (await this.teams.isManagerAnywhere(actor.id));
+    // actor.role is the caller's role IN THE CURRENT ORG, resolved by
+    // JwtAuthGuard from the stored membership — not the legacy global field.
+    const allowed = callerIsOrgStaff(actor.role) || (await this.teams.isManagerAnywhere(actor.id));
     if (!allowed) {
       throw new ForbiddenException('Only an admin or a team manager can view this');
     }

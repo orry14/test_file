@@ -442,7 +442,9 @@ export class InvitesService {
     // Tenant-scoped rows read pre-auth: the org is the ANSWER, so it cannot also
     // be the input. InvitesRepository owns that sanctioned cross-org read (see
     // invites.repository.postgres.ts); we do not open a new one here.
-    const invite = (await this.invites.findByTokenHash(this.sha256(token))) as TeamScopedInvite | null;
+    const invite = (await this.invites.findByTokenHash(
+      this.sha256(token),
+    )) as TeamScopedInvite | null;
     if (
       !invite ||
       invite.acceptedAt ||

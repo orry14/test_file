@@ -8,7 +8,6 @@ import {
 } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
 import { AppConfigService } from '../config/config.service.js';
-import type { OrgRole } from '../orgs/orgs.types.js';
 import { BlobService } from '../storage/blob.service.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { callerIsOrgStaff } from '../teams/org-staff.js';
@@ -169,11 +168,11 @@ export class TwinService {
 
   // ── per-person twins ──────────────────────────────────────────────────────
 
-  /** Only self or a platform admin may manage a given person's twin. */
-  private async assertCanManageTwin(actorId: string, targetUserId: string): Promise<void> {
+  /** Only self or org staff may manage a given person's twin. */
+  private assertCanManageTwin(actorId: string, targetUserId: string): void {
     if (actorId === targetUserId) return;
-    const actor = await this.users.findByIdOrNull(actorId);
-    if (actor?.role !== 'admin') {
+    // Per-org staff, not the legacy global User.role — see org-staff.ts.
+    if (!callerIsOrgStaff()) {
       throw new ForbiddenException('Only an admin can manage someone else’s twin');
     }
   }
@@ -480,10 +479,10 @@ export class TwinService {
     return done;
   }
 
-  /** Dashboard read contract: admins/managers see all; members their own. */
+  /** Dashboard read contract: org staff/managers see all; members their own. */
   async listCheckins(actorId: string, q: { memberId?: string; date?: string }): Promise<Checkin[]> {
-    const actor = await this.users.findByIdOrNull(actorId);
-    const staff = actor?.role === 'admin' || (await this.teams.isManagerAnywhere(actorId));
+    // Per-org staff, not the legacy global User.role — see org-staff.ts.
+    const staff = callerIsOrgStaff() || (await this.teams.isManagerAnywhere(actorId));
     const scope = staff ? q : { ...q, memberId: actorId };
     return this.repo.listCheckins(scope);
   }
@@ -495,8 +494,7 @@ export class TwinService {
    * "Summarize, don't measure" — the whole point of the Edo view.
    */
   async buildDigest(actorId: string, date?: string): Promise<CheckinDigest> {
-    const actor = await this.users.findByIdOrNull(actorId);
-    if (actor?.role !== 'admin') {
+    if (!callerIsOrgStaff()) {
       throw new ForbiddenException('Only an admin can view the check-in digest');
     }
     const day = date?.trim() || today();

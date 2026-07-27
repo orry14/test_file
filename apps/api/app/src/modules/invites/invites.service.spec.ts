@@ -91,10 +91,7 @@ class ScopeRecordingMemberships extends MembershipsRepository {
     return super.create(m);
   }
 
-  override async update(
-    id: string,
-    patch: Partial<OrgMembership>,
-  ): Promise<OrgMembership | null> {
+  override async update(id: string, patch: Partial<OrgMembership>): Promise<OrgMembership | null> {
     this.scopesAtWrite.push(currentOrgContextOrNull()?.orgId ?? null);
     return super.update(id, patch);
   }
@@ -138,36 +135,31 @@ function build(): Harness {
   // The invitee's global identity. `ensureUser` is idempotent in the real
   // service; here it always resolves to the same deterministic row.
   const users = {
-    ensureUser: jest.fn(
-      async (email: string): Promise<User> => ({
-        id: INVITEE_ID,
-        email,
-        role: 'member',
-        status: 'pending',
-        createdAt: '2026-01-01T00:00:00.000Z',
-      }),
-    ),
-    markActive: jest.fn(
-      async (id: string): Promise<User> => ({
-        id,
-        email: INVITEE,
-        role: 'member',
-        status: 'active',
-        createdAt: '2026-01-01T00:00:00.000Z',
-      }),
-    ),
-    findByIdOrNull: jest.fn(
-      async (id: string): Promise<User | null> =>
-        id === OWNER_ID
-          ? {
-              id: OWNER_ID,
-              email: 'owner@acme.com',
-              name: 'Ada Owner',
-              role: 'admin',
-              status: 'active',
-              createdAt: '2026-01-01T00:00:00.000Z',
-            }
-          : null,
+    ensureUser: jest.fn(async (email: string): Promise<User> => ({
+      id: INVITEE_ID,
+      email,
+      role: 'member',
+      status: 'pending',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    })),
+    markActive: jest.fn(async (id: string): Promise<User> => ({
+      id,
+      email: INVITEE,
+      role: 'member',
+      status: 'active',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    })),
+    findByIdOrNull: jest.fn(async (id: string): Promise<User | null> =>
+      id === OWNER_ID
+        ? {
+            id: OWNER_ID,
+            email: 'owner@acme.com',
+            name: 'Ada Owner',
+            role: 'admin',
+            status: 'active',
+            createdAt: '2026-01-01T00:00:00.000Z',
+          }
+        : null,
     ),
   } as unknown as UsersService;
 
@@ -355,9 +347,9 @@ describe('InvitesService — seat limit', () => {
     await h.orgs.create(org({ seatLimit: 1 }));
     await h.memberships.create(membership());
 
-    await expect(
-      h.service.createInvites(actor(), { emails: ['raj@acme.com'] }),
-    ).rejects.toThrow(/1 seat\(s\): 1 in use/);
+    await expect(h.service.createInvites(actor(), { emails: ['raj@acme.com'] })).rejects.toThrow(
+      /1 seat\(s\): 1 in use/,
+    );
   });
 
   it('allows a batch that exactly fills the remaining seats', async () => {
@@ -491,9 +483,7 @@ describe('InvitesService — accept', () => {
     await h.service.accept(token);
     const res = await h.service.accept(token, h.lastOtp() as string);
 
-    const payload = h.jwt.verify<JwtPayload>(
-      (res as { accessToken: string }).accessToken,
-    );
+    const payload = h.jwt.verify<JwtPayload>((res as { accessToken: string }).accessToken);
     const [row] = await h.memberships.listForOrg(ORG_ID);
     // A stale `tv` here would 401 on the newcomer's very first request — the
     // membership must be written BEFORE the token is minted.
@@ -529,7 +519,11 @@ describe('InvitesService — accept', () => {
 
   it('reactivates a deactivated member and BUMPS the token version', async () => {
     await h.memberships.create(
-      membership({ status: 'deactivated', tokenVersion: 4, deactivatedAt: '2026-02-01T00:00:00.000Z' }),
+      membership({
+        status: 'deactivated',
+        tokenVersion: 4,
+        deactivatedAt: '2026-02-01T00:00:00.000Z',
+      }),
     );
     const token = await inviteAndCaptureToken(h);
     await h.service.accept(token);

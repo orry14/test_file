@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from '@jest/globals';
 import type { AppConfigService } from '../config/config.service.js';
 import { MailService } from '../mail/mail.service.js';
+import type { OrgRole } from '../orgs/orgs.types.js';
 import { TeamsRepository } from '../teams/teams.repository.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { UsersRepository } from '../users/users.repository.js';
@@ -11,6 +12,7 @@ import type { NapsterClient } from './napster-client.js';
 import type { NapsterKbSyncService } from './napster-kb-sync.service.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
 import { RopeteamService } from './ropeteam.service.js';
+import { ToolSessionStore } from './tool-session.store.js';
 import type { RopeDevice } from './ropeteam.types.js';
 
 function user(id: string, over: Partial<User> = {}): User {
@@ -24,9 +26,13 @@ function user(id: string, over: Partial<User> = {}): User {
   };
 }
 
-function device(memberId: string): RopeDevice {
+/** Every device in these tests belongs to the one test org. */
+const TEST_ORG = 'org-test';
+
+function device(memberId: string, orgId = TEST_ORG): RopeDevice {
   return {
     id: `${memberId}-device`,
+    orgId,
     memberId,
     deviceId: `${memberId}-device`,
     publicKeyBase64: 'unused-in-these-tests',
@@ -35,8 +41,15 @@ function device(memberId: string): RopeDevice {
   };
 }
 
-function ctxFor(memberId: string): RopeSyncContext {
-  return { device: device(memberId) };
+/**
+ * A sync context as DeviceSignatureGuard would build it: the org comes off the
+ * stored device record, never off the request. `role` is the member's role in
+ * that org — these tests drive the admin/member distinction through the User
+ * row, so `member` is the neutral default and cases that need staff powers pass
+ * their own.
+ */
+function ctxFor(memberId: string, role: OrgRole = 'member'): RopeSyncContext {
+  return { device: device(memberId), orgId: TEST_ORG, role };
 }
 
 describe('RopeteamService — device-authenticated reads (me/role, team-snapshot)', () => {
@@ -44,6 +57,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
   let users: UsersService;
   let teamsService: TeamsService;
   let service: RopeteamService;
+  let toolSessions: ToolSessionStore;
 
   beforeEach(async () => {
     usersRepo = new UsersRepository();
@@ -59,6 +73,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       env: () => ({ apiKey: '', companionId: '', voiceId: '', provider: '', functionIds: [] }),
     } as unknown as NapsterClient;
     const cfg = { ropeteam: { titlingApiKey: '', historyFrom: '' } } as unknown as AppConfigService;
+    toolSessions = new ToolSessionStore();
     service = new RopeteamService(
       new RopeteamRepository(),
       users,
@@ -67,6 +82,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       kbSync,
       napster,
       cfg,
+      toolSessions,
     );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
@@ -87,7 +103,10 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
     // in the first place, and a plain team manager being handed `isAdmin: true`
     // would put an editable control in front of someone whose submit then 403s.
     it('reports both flags true for an admin device', async () => {
-      const result = await service.getMyRole(ctxFor('edo'));
+      // The admin signal now rides on the CONTEXT role — what
+      // DeviceSignatureGuard resolved from edo's membership in this org — not
+      // on the legacy global User.role.
+      const result = await service.getMyRole(ctxFor('edo', 'admin'));
       expect(result).toEqual({ isManager: true, isAdmin: true });
     });
 
@@ -109,7 +128,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
 
   describe('getTeamSnapshotForDevice', () => {
     it("returns the team snapshot for an admin's device", async () => {
-      const snapshot = await service.getTeamSnapshotForDevice(ctxFor('edo'));
+      const snapshot = await service.getTeamSnapshotForDevice(ctxFor('edo', 'admin'));
       expect(snapshot.protocol).toBe('rope-team/1');
       expect(snapshot.team).toBeDefined();
     });
@@ -139,7 +158,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       expect(managerView.team['mia']).toBeUndefined(); // out of scope
       expect(managerView.team['abhi']).toBeDefined(); // own card always visible
 
-      const adminView = await service.getTeamSnapshotForDevice(ctxFor('edo'));
+      const adminView = await service.getTeamSnapshotForDevice(ctxFor('edo', 'admin'));
       expect(adminView.team['mia']).toBeDefined(); // admin = whole org
     });
 
@@ -153,7 +172,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
   describe('getTeamsForDevice — the Team tab switcher, per role', () => {
     it('admin on NO team still gets every team (they administer all of them)', async () => {
       await makeAbhiATeamManager(); // creates team "Platform"; edo is not a member
-      const { teams } = await service.getTeamsForDevice(ctxFor('edo'));
+      const { teams } = await service.getTeamsForDevice(ctxFor('edo', 'admin'));
       expect(teams.map((t) => t.name)).toEqual(['Platform']);
     });
 
@@ -203,7 +222,15 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
 
     it('collapses a near-duplicate: same type+text, timestamps a couple minutes apart', async () => {
       // The save_checkin-tool-write vs. recap-fallback race: same conversation,
-      // two different timestamps a few minutes apart.
+      // two different timestamps a few minutes apart. A tool write only lands
+      // during a live call, so mint the session the webhook would resolve —
+      // that IS the contract now: no open session, no write.
+      toolSessions.create({
+        memberId: 'abhi',
+        orgId: TEST_ORG,
+        email: 'abhi@napster.com',
+        agentId: 'agent-abhi',
+      });
       await service.toolSaveCheckin({ memberId: 'abhi', today: 'fixing the login bug' });
       const toolSnap = await service.getMemberSnapshot('abhi', 'abhi');
       const toolTs = new Date(toolSnap.checkins[0].ts);

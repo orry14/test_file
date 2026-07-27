@@ -49,8 +49,7 @@ export class CreateInvitesDto {
   @ApiPropertyOptional({
     enum: ['owner', 'admin', 'member'],
     default: 'member',
-    description:
-      'Role the invitees receive in this org. Only an owner may invite another owner.',
+    description: 'Role the invitees receive in this org. Only an owner may invite another owner.',
   })
   @IsOptional()
   @IsIn(['owner', 'admin', 'member'])

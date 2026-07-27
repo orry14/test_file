@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { AppConfigService } from '../config/config.service.js';
+import { OrgsModule } from '../orgs/orgs.module.js';
 import { TasksModule } from '../tasks/tasks.module.js';
 import { TeamsModule } from '../teams/teams.module.js';
 import { UsersModule } from '../users/users.module.js';
@@ -10,7 +11,7 @@ import { PostgresChatRepository } from './chat.repository.postgres.js';
 import { ChatService } from './chat.service.js';
 
 @Module({
-  imports: [UsersModule, TeamsModule, TasksModule],
+  imports: [UsersModule, TeamsModule, TasksModule, OrgsModule],
   controllers: [ChatController],
   providers: [
     ChatService,

@@ -207,7 +207,7 @@ export class MailService implements OnModuleDestroy {
       `${mail.inviterName} has invited you to join ${mail.orgName} on Ropeteam.\n\n` +
       `Accept the invitation:\n${mail.acceptUrl}\n\n` +
       `This link works once and expires in ${days} ${plural}. You'll be asked to ` +
-      "confirm your email with a one-time code before you join.\n\n" +
+      'confirm your email with a one-time code before you join.\n\n' +
       "If you weren't expecting this, you can ignore this email — nothing happens until " +
       'you open the link.\n';
     const htmlBody =

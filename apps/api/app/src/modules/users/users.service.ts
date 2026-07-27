@@ -1,6 +1,16 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { v5 as uuidv5 } from 'uuid';
+import { currentOrgContextOrNull, GLOBAL_ORG } from '../../common/context/org-context.js';
 import { AppConfigService } from '../config/config.service.js';
+import { MembershipsRepository } from '../orgs/memberships.repository.js';
+import type { OrgMembership } from '../orgs/orgs.types.js';
 import type { RosterImportResult, RosterRow } from './roster-import.js';
 import { UsersRepository } from './users.repository.js';
 import type { User, UserRole } from './users.types.js';
@@ -35,7 +45,34 @@ export class UsersService {
   constructor(
     private readonly repo: UsersRepository,
     private readonly cfg: AppConfigService,
+    // Optional so unit tests (and the pre-org seed tools) can construct the
+    // service without the orgs domain. In the running app the module always
+    // provides it — and the roster methods below fail CLOSED without it, so
+    // "optional" never degrades into "global roster for everyone".
+    @Optional() private readonly memberships?: MembershipsRepository,
   ) {}
+
+  /**
+   * The current org's roster, as a userId → membership map.
+   *
+   * Every user-listing endpoint routes through here, because USER is a GLOBAL
+   * doc type: one row per human, shared by every org they belong to. The
+   * ambient org scope that protects tenant-scoped documents does nothing for
+   * users, so without this intersection any signed-in caller — even one holding
+   * only an identity token — would read the entire platform's user table. That
+   * is the one cross-tenant leak the storage layer cannot close by itself,
+   * which is why it is closed here, in one place, rather than per-route.
+   */
+  private async orgMemberships(): Promise<Map<string, OrgMembership>> {
+    const ctx = currentOrgContextOrNull();
+    if (!ctx || ctx.orgId === GLOBAL_ORG || !this.memberships) {
+      throw new ForbiddenException(
+        'The roster is org-scoped — switch into an organization first (POST /api/auth/switch-org).',
+      );
+    }
+    const rows = await this.memberships.listForOrg(ctx.orgId);
+    return new Map(rows.map((m) => [m.userId, m]));
+  }
 
   /** Phase-1 role model: admin iff the email is on `auth.bootstrapAdminEmails`. */
   private roleFor(email: string): UserRole {
@@ -137,29 +174,45 @@ export class UsersService {
     return updated;
   }
 
-  /** All active teammates. */
-  listActive(): Promise<User[]> {
-    return this.repo.listActive();
+  /** All active teammates IN THE CURRENT ORG. */
+  async listActive(): Promise<User[]> {
+    const members = await this.orgMemberships();
+    const users = await this.repo.listActive();
+    return users.filter((u) => {
+      const m = members.get(u.id);
+      return m !== undefined && m.status === 'active';
+    });
   }
 
-  /** Everyone assignable — active teammates plus invited-but-not-yet-onboarded ones. */
-  listAssignable(): Promise<User[]> {
-    return this.repo.listAssignable();
+  /** Everyone assignable in the current org — active plus invited-but-not-yet-onboarded. */
+  async listAssignable(): Promise<User[]> {
+    const members = await this.orgMemberships();
+    const users = await this.repo.listAssignable();
+    return users.filter((u) => {
+      const m = members.get(u.id);
+      return m !== undefined && m.status !== 'deactivated';
+    });
   }
 
-  /** Full roster for the admin Team page — active + invited + deactivated. */
-  listForAdmin(): Promise<User[]> {
-    return this.repo.listForAdmin();
+  /** Full roster for the admin Team page — the current org's members in every status. */
+  async listForAdmin(): Promise<User[]> {
+    const members = await this.orgMemberships();
+    const users = await this.repo.listForAdmin();
+    return users.filter((u) => members.has(u.id));
   }
 
   /**
-   * Ids of active platform admins — the recipients for team-wide notifications
-   * (e.g. a blocked task). Deactivated/invited admins are excluded: no point
-   * notifying someone who can't sign in.
+   * Ids of the current org's active staff (owners + admins) — the recipients
+   * for org-wide notifications (e.g. a blocked task). Reads the MEMBERSHIP
+   * role, not the legacy global `User.role`: the same person can be an admin
+   * here and a plain member elsewhere, and a notification about this org's
+   * work must follow this org's hierarchy.
    */
   async listActiveAdminIds(): Promise<string[]> {
-    const roster = await this.repo.listForAdmin();
-    return roster.filter((u) => u.role === 'admin' && u.status === 'active').map((u) => u.id);
+    const members = await this.orgMemberships();
+    return [...members.values()]
+      .filter((m) => m.status === 'active' && (m.role === 'owner' || m.role === 'admin'))
+      .map((m) => m.userId);
   }
 
   /**
@@ -209,6 +262,11 @@ export class UsersService {
     const created: string[] = [];
     const skipped: { email: string; reason: string }[] = [];
     const errors: { row: number; email?: string; reason: string }[] = [];
+    // The import is org-scoped: a row lands somebody on THIS org's roster, so
+    // resolving the tenant up front also makes an identity-token call fail
+    // before any row is processed rather than after the first write.
+    const orgRoster = await this.orgMemberships();
+    const ctx = currentOrgContextOrNull();
 
     for (let i = 0; i < rows.length; i++) {
       const raw = rows[i];
@@ -221,25 +279,73 @@ export class UsersService {
         continue;
       }
       try {
-        const user = await this.inviteUser(email, { name: raw.name });
+        // A person may already EXIST globally (they belong to another org, or
+        // signed in before) — that is not a duplicate. The duplicate check that
+        // matters under multi-tenancy is the MEMBERSHIP in this org.
+        let user = await this.repo.findByEmail(email);
+        const isNewUser = !user;
+        if (!user) user = await this.inviteUser(email, { name: raw.name });
+
+        if (orgRoster.has(user.id)) {
+          skipped.push({ email, reason: 'Already a member of this organization' });
+          continue;
+        }
+        if (this.memberships && ctx) {
+          const membership = await this.memberships.create({
+            id: '', // repository derives the deterministic `${orgId}:${userId}` id
+            orgId: ctx.orgId,
+            userId: user.id,
+            email: user.email,
+            role: raw.role === 'admin' ? 'admin' : 'member',
+            status: 'invited',
+            joinedAt: new Date().toISOString(),
+            tokenVersion: 1,
+            ...(raw.name?.trim() ? { displayName: raw.name.trim() } : {}),
+          });
+          orgRoster.set(user.id, membership);
+        }
         created.push(email);
-        if (raw.role === 'admin' && user.id !== actorId) {
-          await this.setRole(actorId, user.id, 'admin').catch((err: unknown) =>
-            errors.push({
-              row: rowNo,
-              email,
-              reason: `Invited, but role not set: ${(err as Error).message}`,
-            }),
-          );
+        if (isNewUser) {
+          // Keep the legacy global-role field roughly in step for old readers;
+          // authorization no longer consults it, the membership role above is
+          // what counts.
+          if (raw.role === 'admin' && user.id !== actorId) {
+            await this.repo.update(user.id, { role: 'admin' }).catch(() => undefined);
+          }
         }
       } catch (err) {
-        // Already on the roster (or domain-blocked) — record why, not an error.
-        const existing = await this.repo.findByEmail(email);
-        if (existing) {
-          skipped.push({ email, reason: (err as Error).message });
-        } else {
-          errors.push({ row: rowNo, email, reason: (err as Error).message });
+        errors.push({ row: rowNo, email, reason: (err as Error).message });
+      }
+    }
+
+    // Second pass — reporting lines. Runs after every row so a manager listed
+    // later in the file (or already on the roster) still resolves. Each failure
+    // is a per-row error, never an abort: an org chart with one bad edge is an
+    // org chart with 34 good ones.
+    for (let i = 0; i < rows.length; i++) {
+      const raw = rows[i];
+      const rowNo = raw.line ?? i + 1;
+      const managerEmail = (raw.manager ?? '').trim().toLowerCase();
+      if (!managerEmail) continue;
+      const email = (raw.email ?? '').trim().toLowerCase();
+      if (!EMAIL_RE.test(email)) continue; // already reported above
+      try {
+        const person = await this.repo.findByEmail(email);
+        const manager = await this.repo.findByEmail(managerEmail);
+        if (!person) continue; // row failed above; already reported
+        if (!manager) {
+          errors.push({
+            row: rowNo,
+            email,
+            reason: `Manager "${managerEmail}" is not on the roster — add them to the file or assign later`,
+          });
+          continue;
         }
+        // setManager owns the self-management and reporting-cycle rejections;
+        // surface its message per row rather than duplicating the checks here.
+        await this.setManager(person.id, manager.id);
+      } catch (err) {
+        errors.push({ row: rowNo, email, reason: `Manager not set: ${(err as Error).message}` });
       }
     }
 

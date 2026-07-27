@@ -4,7 +4,7 @@
   "type": "module",
   "private": true,
   "packageManager": "pnpm@10.15.1",
-  "description": "Ropeteam API — NestJS backend with email + OTP authentication",
+  "description": "Ropeteam API \u2014 NestJS backend with email + OTP authentication",
   "engines": {
     "node": ">= 20.0.0"
   },
@@ -18,6 +18,7 @@
     "start:prod": "node --max-old-space-size=512 --expose-gc ./build/main.js",
     "seed:users": "nest build && node build/tools/seed-users.js",
     "seed:users:demo": "DATA_MODE=demo nest build && DATA_MODE=demo node build/tools/seed-users.js",
+    "org:bootstrap": "nest build && node build/tools/bootstrap-org.js",
     "seed:checkins": "nest build && node build/tools/seed-checkins.js",
     "seed:checkins:demo": "DATA_MODE=demo nest build && DATA_MODE=demo node build/tools/seed-checkins.js",
     "org:lines": "nest build && node build/tools/org-lines.js",
