@@ -30,6 +30,13 @@ contextBridge.exposeInMainWorld('tokenAPI', {
   syncMyTeams: () => ipcRenderer.invoke('sync:myTeams'),
   syncSetManager: (targetUserId, managerId) => ipcRenderer.invoke('sync:setManager', { targetUserId, managerId }),
   syncProfile: () => ipcRenderer.invoke('sync:profile'),
+  // Report layer. Each resolves the server payload or null — the views treat
+  // null as "nothing generated for this window yet".
+  teamDigest: (args) => ipcRenderer.invoke('sync:teamDigest', args),
+  workReport: (args) => ipcRenderer.invoke('sync:workReport', args),
+  oneOnOnePrep: (args) => ipcRenderer.invoke('sync:oneOnOnePrep', args),
+  onePager: (args) => ipcRenderer.invoke('sync:onePager', args),
+  adjustItem: (args) => ipcRenderer.invoke('sync:adjustItem', args),
   // Single-window navigation: main process sends { mode, arg } whenever the
   // tray menu (or anything else) wants the app to switch views in-place.
   // Replaces the old per-window 'navigate'/'select-session' channels from

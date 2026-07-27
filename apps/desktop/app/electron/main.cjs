@@ -511,6 +511,55 @@ ipcMain.handle('sync:myTeams', async () => {
   }
 });
 
+// Report layer: work reports, the team digest, 1:1 prep and the forwardable
+// one-pager, all read back over the device signature. `null` on failure is the
+// renderer's contract (see sync.cjs), so the reason is only recoverable from the
+// log — a 403 here means the account isn't a manager, not that the read broke.
+ipcMain.handle('sync:teamDigest', async (_e, { from, window } = {}) => {
+  try {
+    return await syncClient.fetchTeamDigest({ settings: store.getSettings(), from, window });
+  } catch (e) {
+    console.warn('[main] teamDigest read failed:', e?.message || e);
+    return null;
+  }
+});
+// `window` rides in for call-site symmetry; report-cached keys off `from` alone.
+ipcMain.handle('sync:workReport', async (_e, { memberId, from } = {}) => {
+  try {
+    return await syncClient.fetchWorkReport({ settings: store.getSettings(), memberId, from });
+  } catch (e) {
+    console.warn('[main] workReport read failed:', e?.message || e);
+    return null;
+  }
+});
+ipcMain.handle('sync:oneOnOnePrep', async (_e, { memberId, from, window } = {}) => {
+  try {
+    return await syncClient.fetchOneOnOnePrep({ settings: store.getSettings(), memberId, from, window });
+  } catch (e) {
+    console.warn('[main] oneOnOnePrep read failed:', e?.message || e);
+    return null;
+  }
+});
+ipcMain.handle('sync:onePager', async (_e, { from, window } = {}) => {
+  try {
+    return await syncClient.fetchOnePager({ settings: store.getSettings(), from, window });
+  } catch (e) {
+    console.warn('[main] onePager read failed:', e?.message || e);
+    return null;
+  }
+});
+ipcMain.handle('sync:adjustItem', async (_e, { memberId, itemTitle, insightKey, windowFrom, impact, acknowledge, handled } = {}) => {
+  try {
+    return await syncClient.pushAdjustItem({
+      settings: store.getSettings(),
+      memberId, itemTitle, insightKey, windowFrom, impact, acknowledge, handled,
+    });
+  } catch (e) {
+    console.warn('[main] adjustItem failed:', e?.message || e);
+    return null;
+  }
+});
+
 // Profile avatar: the photo is already persisted locally (settings:set) before
 // this fires — here we push it to the backend's User record so the manager web
 // app renders it. Syncs exactly what was saved (no arg → one source of truth).

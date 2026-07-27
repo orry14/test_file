@@ -1070,6 +1070,83 @@ async function pushPrep({ settings, memberId, from, to, window, prep, model } = 
   return res && res.data !== undefined ? res.data : res;
 }
 
+// ---- device-signed reads of the report layer ----
+// The pushes above only carry what this machine generated; the insights, deltas
+// and one-pager markdown are computed server-side at read time, so a device
+// cannot derive them from what it pushed and has to read them back. All five
+// resolve `null` when there is nothing to read, never an `{ error }` object:
+// the report views branch on presence, and an error shape would pass those
+// checks and then render as a real (but empty) report. Scope is the server's
+// call — a non-manager asking for the digest is rejected there.
+async function fetchTeamDigest({ settings, from, to, window } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const body = {};
+  if (from) body.from = from;
+  if (to) body.to = to;
+  if (window) body.window = window;
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/digest-cached', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+// A report is cached per (member, window start), so `from` alone identifies one
+// — there is no window label to send.
+async function fetchWorkReport({ settings, memberId, from } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const body = {};
+  if (memberId) body.memberId = memberId;
+  if (from) body.from = from;
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/report-cached', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function fetchOneOnOnePrep({ settings, memberId, from, to, window } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const body = {};
+  if (memberId) body.memberId = memberId;
+  if (from) body.from = from;
+  if (to) body.to = to;
+  if (window) body.window = window;
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/prep-cached', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function fetchOnePager({ settings, from, to, window } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const body = {};
+  if (from) body.from = from;
+  if (to) body.to = to;
+  if (window) body.window = window;
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/one-pager-cached', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+// Manager override of one report item: a re-scored impact, an acknowledged win,
+// or an insight marked handled. `impact` is tested by type, not truthiness, so a
+// score the server would clamp still travels as the number it is.
+async function pushAdjustItem({ settings, memberId, itemTitle, insightKey, windowFrom, impact, acknowledge, handled } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const body = {};
+  if (memberId) body.memberId = memberId;
+  if (itemTitle) body.itemTitle = itemTitle;
+  if (insightKey) body.insightKey = insightKey;
+  if (windowFrom) body.windowFrom = windowFrom;
+  if (typeof impact === 'number') body.impact = impact;
+  if (acknowledge) body.acknowledge = true;
+  if (handled) body.handled = true;
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/adjust-item-device', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
 // Push a recorded check-in call to the backend right when the call ends, rather
 // than waiting for the throttled batch — so it shows up on the manager
 // dashboard promptly. Best-effort: no-op when sync is off / not enrolled.
@@ -1174,5 +1251,6 @@ module.exports = {
   syncOnce, trySync, syncCheckinCallsNow, syncProfileNow, fetchCompanionConfig, createCallSession,
   fetchMyCheckins, fetchMyRole, fetchTeamSnapshot, fetchMyTeams, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
+  fetchTeamDigest, fetchWorkReport, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
   readAudit, contentHash, canonical,
 };
