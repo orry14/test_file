@@ -11,7 +11,6 @@ import {
   type ApiRopeUsageWindow,
 } from '@services/api';
 import { fmtTokens } from '@data/format';
-import { ProfileModal } from './ProfileModal';
 
 /**
  * "Team analytics" — the manager's card wall: one card per person who has the
@@ -190,10 +189,7 @@ const Trail: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
   );
 };
 
-const DevCard: React.FC<{ dev: ApiDevSnapshot; onOpen: (dev: ApiDevSnapshot) => void }> = ({
-  dev,
-  onOpen,
-}) => {
+const DevCard: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
   const navigate = useNavigate();
   const presence = (['active', 'idle', 'away'] as const).includes(
     dev.status as 'active' | 'idle' | 'away',
@@ -205,21 +201,22 @@ const DevCard: React.FC<{ dev: ApiDevSnapshot; onOpen: (dev: ApiDevSnapshot) => 
   const dur = sessionDuration(dev);
   const w = dev.windows;
 
-  // The whole card expands into the member drawer — the same "click a card, see
-  // their snapshot" gesture Ropeteam's own app uses. Nested controls (the day
-  // picker, the Full-analytics button) stop propagation so they don't also open it.
+  // The whole card opens this person's full analytics page — same destination
+  // the Brain nodes and the Overview graph's hover card navigate to. Nested
+  // controls (the day picker, the Full-analytics button) stop propagation.
+  const openAnalytics = () => navigate(`/analytics/${dev.id}`, { state: { name: dev.name } });
   return (
     <div
       role="button"
       tabIndex={0}
-      onClick={() => onOpen(dev)}
+      onClick={openAnalytics}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          onOpen(dev);
+          openAnalytics();
         }
       }}
-      aria-label={`Open ${dev.name}'s snapshot`}
+      aria-label={`Open ${dev.name}'s analytics`}
       className="flex cursor-pointer flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 outline-none transition-colors hover:border-primary-border focus-visible:border-primary-border"
     >
       {/* Header */}
@@ -335,7 +332,6 @@ export const TeamAnalytics: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sortKey, setSortKey] = useState<SortKey>('spend');
   const [query, setQuery] = useState('');
-  const [selectedDev, setSelectedDev] = useState<ApiDevSnapshot | null>(null);
 
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
@@ -564,12 +560,10 @@ export const TeamAnalytics: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {members.map((dev) => (
-            <DevCard key={dev.id} dev={dev} onOpen={setSelectedDev} />
+            <DevCard key={dev.id} dev={dev} />
           ))}
         </div>
       )}
-
-      <ProfileModal dev={selectedDev} onClose={() => setSelectedDev(null)} />
     </div>
   );
 };

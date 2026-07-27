@@ -1,9 +1,8 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { AlertTriangle, ChevronRight } from 'lucide-react';
 import { buildMembers, CORAL, teamColor, type Member } from '@components/Dashboard/TeamOverviewGraph';
-import { MemberDrawer, devToDrawerMember, type DrawerMember } from '@components/Teams/MemberDrawer';
-import type { ApiDevSnapshot } from '@services/api';
 import { isTelemetryForbidden, TELEMETRY_POLL_MS, useOrgSource } from '@data/orgSource';
 
 /**
@@ -11,11 +10,10 @@ import { isTelemetryForbidden, TELEMETRY_POLL_MS, useOrgSource } from '@data/org
  * trackers): each floor is a climb stage, from asking one-off questions up to
  * verifying multi-agent output, and each floor shows who's reached it.
  *
- * DEMO uses the fixture below: invented people, an invented stage, and invented
- * drawer contents (tasks, projects, cost). REAL uses neither — Ropeteam reports
- * a genuine `climbStage`, whose four values are exactly these four floors, so
- * real people are placed by real signal and their drawer shows their real
- * sessions.
+ * DEMO uses the fixture below: invented people and an invented stage. REAL uses
+ * neither — Ropeteam reports a genuine `climbStage`, whose four values are
+ * exactly these four floors, so real people are placed by real signal. Clicking
+ * anyone opens their analytics page.
  *
  * This component rendered the fixture in BOTH modes. On real, that put invented
  * colleagues with invented projects on the Teams page of a live product, beside
@@ -51,19 +49,6 @@ const FLOORS: Floor[] = [
 interface ClimbMember extends Member {
   stage: ClimbStage;
   isYou?: boolean;
-  /**
-   * The real Ropeteam snapshot, in real mode. When present the drawer is built
-   * from it and every field below is ignored — those are the fixture's invented
-   * contents and exist only for demo.
-   */
-  dev?: ApiDevSnapshot;
-  project?: string;
-  repository?: string;
-  summary?: string;
-  tasks?: { id: string; title: string; costUsd: number; resolved?: boolean }[];
-  checkins?: { type: string; text: string }[];
-  usage?: DrawerMember['usage'];
-  activity?: { t: string; value: number }[];
 }
 
 /** Deterministic pseudo-random in [0,1) from a string seed — stable across reloads. */
@@ -87,8 +72,9 @@ const initials = (name: string) => {
   return (parts.length >= 2 ? parts[0][0] + parts[1][0] : name.slice(0, 2)).toUpperCase();
 };
 
-// Extra mock fields the drawer needs that buildMembers() doesn't carry —
-// invented locally rather than touching the shared Overview mock generator.
+// Extra mock fields the demo snapshot cards need (via nodeToDrawerMember) that
+// buildMembers() doesn't carry — invented locally rather than touching the
+// shared Overview mock generator.
 const TASK_TITLES = [
   'Fix OTP rate limiter', 'Digest endpoint tests', 'Onboarding wizard copy',
   'Roster table pagination', 'Cosmos query tuning', 'Design tokens pass',
@@ -172,7 +158,6 @@ const buildClimbMembers = (): ClimbMember[] => {
   const base = buildMembers().map((m) => ({
     ...m,
     stage: stageFor(m.id),
-    ...buildDrawerExtras(m.id, m.tokens),
   }));
   // Synthetic "you" marker — same shape as everyone else — so the highlighted
   // avatar from the reference image has somewhere to sit.
@@ -186,7 +171,6 @@ const buildClimbMembers = (): ClimbMember[] => {
     status: 'in-progress',
     stage: 'orchestrating',
     isYou: true,
-    ...buildDrawerExtras('you', 5_000_000),
   };
   return [...base, you];
 };
@@ -196,43 +180,13 @@ const buildClimbMembers = (): ClimbMember[] => {
  * everyone else is genuinely unmeasured and is left off the floors rather than
  * parked on the bottom one, which would read as "asking" — a judgment nobody made.
  */
-const buildRealClimbMembers = (
-  members: Member[],
-  devices: Record<string, ApiDevSnapshot>,
-): ClimbMember[] =>
+const buildRealClimbMembers = (members: Member[]): ClimbMember[] =>
   members
     .filter((m) => m.climbStage)
     .map((m) => ({
       ...m,
       stage: m.climbStage as ClimbStage,
-      dev: devices[m.id],
     }));
-
-const toDrawerMember = (m: ClimbMember): DrawerMember =>
-  // Real person → their real snapshot, mapped by the same function the rest of
-  // the app uses, so the climb drawer and the member drawer can't disagree.
-  m.dev ? devToDrawerMember(m.dev, m.team) : fixtureDrawerMember(m);
-
-const fixtureDrawerMember = (m: ClimbMember): DrawerMember => ({
-  id: m.id,
-  name: m.name,
-  team: m.team,
-  presence: m.isYou ? 'active' : m.blocked ? 'idle' : 'active',
-  lastActivity: null,
-  climbStage: m.stage,
-  blocked: m.blocked,
-  blockedReason: m.reason,
-  needsInput: m.status === 'needs-input',
-  currentProject: m.project,
-  repository: m.repository,
-  summary: m.summary,
-  // Fixture-only path, so these are always populated by buildDrawerExtras; the
-  // fallbacks just satisfy the optional fields the real path leaves unset.
-  tasks: m.tasks ?? [],
-  activity: m.activity ?? [],
-  checkins: m.checkins ?? [],
-  usage: m.usage,
-});
 
 const AvatarChip: React.FC<{ m: ClimbMember; onSelect: (m: ClimbMember) => void }> = ({ m, onSelect }) => {
   const label = m.isYou
@@ -266,14 +220,11 @@ const AvatarChip: React.FC<{ m: ClimbMember; onSelect: (m: ClimbMember) => void 
 
 export const ClimbFloors: React.FC = () => {
   const org = useOrgSource();
+  const navigate = useNavigate();
   const members = useMemo(
-    () => (org.isReal ? buildRealClimbMembers(org.members, org.devices) : buildClimbMembers()),
-    [org.isReal, org.members, org.devices],
+    () => (org.isReal ? buildRealClimbMembers(org.members) : buildClimbMembers()),
+    [org.isReal, org.members],
   );
-  const [selected, setSelected] = useState<ClimbMember | null>(null);
-  const [highlightId, setHighlightId] = useState<string | null>(null);
-  const attentionRowRefs = useRef(new Map<string, HTMLButtonElement>());
-  const highlightTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const byStage = useMemo(() => {
     const map: Record<ClimbStage, ClimbMember[]> = {
@@ -291,25 +242,11 @@ export const ClimbFloors: React.FC = () => {
     () => members.filter((m) => !m.blocked && m.status === 'needs-input'),
     [members],
   );
-  const inAttentionIds = useMemo(
-    () => new Set([...needsBelay, ...needsInput].map((m) => m.id)),
-    [needsBelay, needsInput],
-  );
 
-  // Opens the drawer, and — if this person also shows up in "Needs
-  // attention" below — scrolls their row into view and flashes it so the
-  // two views stay linked instead of the list requiring a manual scan.
-  const handleSelect = (m: ClimbMember) => {
-    setSelected(m);
-    if (highlightTimeout.current) clearTimeout(highlightTimeout.current);
-    if (inAttentionIds.has(m.id)) {
-      setHighlightId(m.id);
-      attentionRowRefs.current.get(m.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      highlightTimeout.current = setTimeout(() => setHighlightId((h) => (h === m.id ? null : h)), 2200);
-    } else {
-      setHighlightId(null);
-    }
-  };
+  // "View person" — their analytics page, the same destination the Brain
+  // nodes and the Overview graph's hover card navigate to.
+  const handleSelect = (m: ClimbMember) =>
+    navigate(`/analytics/${m.id}`, { state: { name: m.name, team: m.team } });
 
   // Real mode with nobody on a floor. Drawing four empty floors would imply the
   // org is measured and flat on the bottom rung; it isn't measured at all.
@@ -414,16 +351,9 @@ export const ClimbFloors: React.FC = () => {
                   {needsBelay.map((m) => (
                     <button
                       key={m.id}
-                      ref={(el) => {
-                        if (el) attentionRowRefs.current.set(m.id, el);
-                        else attentionRowRefs.current.delete(m.id);
-                      }}
                       type="button"
                       onClick={() => handleSelect(m)}
-                      className={clsx(
-                        'flex items-center gap-3 rounded-xl border bg-white/[0.03] p-3 text-left transition-colors hover:bg-white/[0.06]',
-                        highlightId === m.id ? 'border-white/25 bg-white/[0.09]' : 'border-white/[0.07]',
-                      )}
+                      className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.03] p-3 text-left transition-colors hover:bg-white/[0.06]"
                       style={{ borderLeft: `3px solid ${CORAL}` }}
                     >
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -460,16 +390,9 @@ export const ClimbFloors: React.FC = () => {
                   {needsInput.map((m) => (
                     <button
                       key={m.id}
-                      ref={(el) => {
-                        if (el) attentionRowRefs.current.set(m.id, el);
-                        else attentionRowRefs.current.delete(m.id);
-                      }}
                       type="button"
                       onClick={() => handleSelect(m)}
-                      className={clsx(
-                        'flex items-center gap-3 rounded-xl border bg-white/[0.03] p-3 text-left transition-colors hover:bg-white/[0.06]',
-                        highlightId === m.id ? 'border-white/25 bg-white/[0.09]' : 'border-white/[0.07]',
-                      )}
+                      className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.03] p-3 text-left transition-colors hover:bg-white/[0.06]"
                       style={{ borderLeft: `3px solid ${cssVar('--color-primary', '#4E6BFF')}` }}
                     >
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -495,13 +418,6 @@ export const ClimbFloors: React.FC = () => {
         </div>
       )}
 
-      <MemberDrawer
-        member={selected ? toDrawerMember(selected) : null}
-        onClose={() => {
-          setSelected(null);
-          setHighlightId(null);
-        }}
-      />
     </div>
   );
 };

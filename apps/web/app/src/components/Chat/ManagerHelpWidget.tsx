@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@store/store';
-import { selectCurrentUser } from '@store/slices/userSlice';
+import { selectCurrentUser, selectIsAdmin } from '@store/slices/userSlice';
 import {
   fetchRoster,
   fetchTeams,
@@ -212,6 +212,8 @@ const ContactsView: React.FC<{ meId: string }> = ({ meId }) => {
 const ThreadView: React.FC<{ meId: string; peerId: string }> = ({ meId, peerId }) => {
   const dispatch = useAppDispatch();
   const roster = useAppSelector(selectRoster);
+  // Twin calls are for team members — admins never see the launcher (chat stays).
+  const isAdmin = useAppSelector(selectIsAdmin);
   const messages = useAppSelector(useMemo(() => selectMessagesFor(peerId), [peerId]));
   const [draft, setDraft] = useState('');
   const [twinStatus, setTwinStatus] = useState<ApiTwinStatus | null>(null);
@@ -275,33 +277,36 @@ const ThreadView: React.FC<{ meId: string; peerId: string }> = ({ meId, peerId }
           <p className="truncate n-p3-medium text-text-primary">{peer?.name ?? '…'}</p>
           <p className="truncate n-label-regular text-text-muted">{peer?.email}</p>
         </div>
-        {/* Video-call this person's twin — enabled only when their twin has an
-            avatar; otherwise it's chat-only and the button explains why. */}
-        <button
-          type="button"
-          disabled={!canCall}
-          onClick={() =>
-            canCall &&
-            peer &&
-            dispatch(startTwinCallWith({ peerId, peerName: peer.name }))
-          }
-          title={
-            canCall
-              ? `Video-call ${peer?.name ?? 'their'} twin`
-              : twinStatus?.configured
-                ? 'Video not enabled for this twin — chat only'
-                : 'No twin set up yet — chat only'
-          }
-          aria-label="Video call twin"
-          className={clsx(
-            'grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors',
-            canCall
-              ? 'text-text-muted hover:bg-white/5 hover:text-primary-light'
-              : 'cursor-not-allowed text-text-dim',
-          )}
-        >
-          <Video size={15} />
-        </button>
+        {/* Video-call this person's twin — members only (admins never see it);
+            enabled only when their twin has an avatar, otherwise it's chat-only
+            and the button explains why. */}
+        {!isAdmin && (
+          <button
+            type="button"
+            disabled={!canCall}
+            onClick={() =>
+              canCall &&
+              peer &&
+              dispatch(startTwinCallWith({ peerId, peerName: peer.name }))
+            }
+            title={
+              canCall
+                ? `Video-call ${peer?.name ?? 'their'} twin`
+                : twinStatus?.configured
+                  ? 'Video not enabled for this twin — chat only'
+                  : 'No twin set up yet — chat only'
+            }
+            aria-label="Video call twin"
+            className={clsx(
+              'grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors',
+              canCall
+                ? 'text-text-muted hover:bg-white/5 hover:text-primary-light'
+                : 'cursor-not-allowed text-text-dim',
+            )}
+          >
+            <Video size={15} />
+          </button>
+        )}
       </div>
 
       {/* Messages */}

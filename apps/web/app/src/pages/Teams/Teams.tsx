@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import {
   Users,
@@ -41,8 +42,6 @@ import { useToast } from '@components/Feedback/ToastProvider';
 import ConfirmDialog from '@components/Feedback/ConfirmDialog';
 import { JoinRequestsPanel } from '@components/Teams/JoinRequestsPanel';
 import { ClimbFloors } from '@components/Teams/ClimbFloors';
-import { MemberDrawer, devToDrawerMember, type DrawerMember } from '@components/Teams/MemberDrawer';
-import { useOrgSource } from '@data/orgSource';
 import type { Team, TeamMember, TeamRole } from '@appTypes/models';
 
 /* ------------------------------------------------------------- helpers ----- */
@@ -125,6 +124,7 @@ const teamInitials = (name: string) => {
  */
 export const Teams: React.FC = () => {
   const dispatch = useAppDispatch();
+  const navigate = useNavigate();
   const toast = useToast();
   const teams = useAppSelector(selectTeams);
   const roster = useAppSelector(selectRoster);
@@ -135,14 +135,6 @@ export const Teams: React.FC = () => {
     dispatch(fetchTeams());
     dispatch(fetchRoster());
   }, [dispatch]);
-
-  // Ropeteam telemetry — enriches the member drawer when someone's synced. Read
-  // from the shared org source rather than fetched again here: this page used to
-  // issue its own /snapshot call that fetched once on mount, never refreshed, and
-  // dropped every error on the floor, so the drawer could disagree with the climb
-  // floors drawn directly beneath it while both claimed to be current.
-  const { devices } = useOrgSource();
-  const [drawerMemberId, setDrawerMemberId] = useState<string | null>(null);
 
   // id → member over the full roster (mock + invited), so team memberIds resolve.
   const membersById = useMemo(
@@ -178,22 +170,15 @@ export const Teams: React.FC = () => {
 
   const selected = teams.find((t) => t.id === selectedId) ?? null;
 
-  // Drawer content — roster gives the name/team; the Ropeteam snapshot (if
-  // that person has enrolled a device) layers on climb stage, sessions, etc.
-  const drawerMember: DrawerMember | null = useMemo(() => {
-    if (!drawerMemberId) return null;
-    const m = membersById[drawerMemberId];
-    if (!m) return null;
-    const dev = devices[drawerMemberId];
-    if (dev) return devToDrawerMember(dev, selected?.name);
-    return {
-      id: m.id,
-      name: m.name,
-      team: selected?.name,
-      tasks: [],
-      checkins: [],
-    };
-  }, [drawerMemberId, membersById, devices, selected]);
+  // "View person" — their analytics page (story mode etc.), the same
+  // destination the Brain nodes navigate to. Row management (role, remove)
+  // stays on the row itself.
+  const openMemberAnalytics = (memberId: string) => {
+    const m = membersById[memberId];
+    navigate(`/analytics/${memberId}`, {
+      state: { name: m?.name, team: selected?.name },
+    });
+  };
 
   // Teams arrive async — once they land (or the selected one is deleted
   // elsewhere), settle the master–detail selection on the first team.
@@ -423,7 +408,7 @@ export const Teams: React.FC = () => {
                 allTeams={teams}
                 membersById={membersById}
                 onSelectTeam={setSelectedId}
-                onSelectMember={setDrawerMemberId}
+                onSelectMember={openMemberAnalytics}
                 onRename={() => setShowRename(true)}
                 onDelete={() => setShowDelete(true)}
                 onAddMembers={() => setShowAddMembers(true)}
@@ -575,8 +560,6 @@ export const Teams: React.FC = () => {
           }}
         />
       )}
-
-      <MemberDrawer member={drawerMember} onClose={() => setDrawerMemberId(null)} />
     </div>
   );
 };
@@ -590,7 +573,7 @@ interface TeamDetailProps {
   membersById: Record<string, TeamMember>;
   /** Jump the master–detail selection to another team (from an "also on" chip). */
   onSelectTeam: (teamId: string) => void;
-  /** Open the member detail drawer. */
+  /** Open the member's analytics page. */
   onSelectMember: (memberId: string) => void;
   onRename: () => void;
   onDelete: () => void;

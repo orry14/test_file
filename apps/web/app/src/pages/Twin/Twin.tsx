@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@store/store';
-import { selectCurrentUser } from '@store/slices/userSlice';
+import { selectCurrentUser, selectIsAdmin } from '@store/slices/userSlice';
 import { startTwinCall } from '@store/slices/callSlice';
 import {
   twinApi,
@@ -38,6 +38,8 @@ const POLL_MS = 8_000;
 export const Twin: React.FC = () => {
   const dispatch = useAppDispatch();
   const user = useAppSelector(selectCurrentUser);
+  // Talking to an avatar is a team-member feature — admins never see the launcher.
+  const isAdmin = useAppSelector(selectIsAdmin);
   const [twin, setTwin] = useState<ApiTwin | null | undefined>(undefined);
   const [messages, setMessages] = useState<ApiTwinMessage[]>([]);
   const [checkin, setCheckin] = useState<ApiCheckin | null>(null);
@@ -181,7 +183,7 @@ export const Twin: React.FC = () => {
             Tell the twin what you got done and what's in the way — it becomes your status, no forms.
           </p>
         </div>
-        {platformLive && (
+        {platformLive && !isAdmin && (
           <button
             type="button"
             onClick={() => dispatch(startTwinCall())}

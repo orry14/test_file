@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { NavLink, Navigate, useParams } from 'react-router-dom';
+import { NavLink, Navigate, useNavigate, useParams } from 'react-router-dom';
 import clsx from 'clsx';
 import {
   RefreshCw,
@@ -20,7 +20,6 @@ import {
 } from '@services/api';
 import { useAppSelector } from '@store/store';
 import { selectIsAdmin } from '@store/slices/userSlice';
-import { MemberDrawer, devToDrawerMember } from '@components/Teams/MemberDrawer';
 import { belayAlerts, closurePct, isResolvedBlocker, type BelayAlert } from '@data/ropeteamDerive';
 import { fmtTokens, fmtLeverage } from '@data/format';
 import Digest from '@pages/Digest';
@@ -108,10 +107,8 @@ const WindowStat: React.FC<{ label: string; win: ApiDevSnapshot['windows']['toda
   </div>
 );
 
-const MemberCard: React.FC<{ dev: ApiDevSnapshot; onOpenDrawer: (dev: ApiDevSnapshot) => void }> = ({
-  dev,
-  onOpenDrawer,
-}) => {
+const MemberCard: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
+  const navigate = useNavigate();
   // Expanded by default — this is a raw-data inspection page, not a dense
   // roster list; the collapsed row alone ("only tokens?") hid everything
   // else (check-ins, signals, windows) behind an easy-to-miss click.
@@ -124,7 +121,7 @@ const MemberCard: React.FC<{ dev: ApiDevSnapshot; onOpenDrawer: (dev: ApiDevSnap
       <div className="flex w-full items-center justify-between gap-3">
         <button
           type="button"
-          onClick={() => onOpenDrawer(dev)}
+          onClick={() => navigate(`/analytics/${dev.id}`, { state: { name: dev.name } })}
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
         >
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-sm font-medium text-text-primary">
@@ -247,7 +244,6 @@ export const RopeteamFeed: React.FC<{ embedded?: boolean }> = ({ embedded = fals
   const [snapshot, setSnapshot] = useState<ApiTeamSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedDev, setSelectedDev] = useState<ApiDevSnapshot | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -376,16 +372,11 @@ export const RopeteamFeed: React.FC<{ embedded?: boolean }> = ({ embedded = fals
         ) : (
           <div className="flex flex-col gap-3">
             {members.map((dev) => (
-              <MemberCard key={dev.id} dev={dev} onOpenDrawer={setSelectedDev} />
+              <MemberCard key={dev.id} dev={dev} />
             ))}
           </div>
         )}
       </div>
-
-      <MemberDrawer
-        member={selectedDev ? devToDrawerMember(selectedDev) : null}
-        onClose={() => setSelectedDev(null)}
-      />
     </div>
   );
 };
