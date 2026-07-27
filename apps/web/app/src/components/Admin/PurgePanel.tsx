@@ -87,7 +87,7 @@ export const PurgePanel: React.FC = () => {
       role="presentation"
     >
       <div
-        className="flex w-full max-w-lg flex-col gap-4 rounded-2xl border border-white/10 bg-card-elevated p-6 shadow-[0_24px_60px_rgba(0,0,0,0.55)]"
+        className="glass-overlay flex w-full max-w-lg flex-col gap-4 rounded-2xl p-6"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"

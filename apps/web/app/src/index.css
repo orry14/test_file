@@ -39,6 +39,46 @@
   --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
   --belay: #ff6b6b;
   --success: #7fd1ae;
+
+  /* ── glass ────────────────────────────────────────────────────────────
+   * Two distinct treatments, which is the part that is easy to get wrong.
+   *
+   * CONTENT panels sit IN the page: a light translucent veil, a hairline
+   * border, and no shadow at all. Adding depth to something that isn't
+   * floating just makes it look like a grey box with a blur bug.
+   *
+   * OVERLAY panels sit ABOVE the page — modals, popovers, the sticky bar: a
+   * dark fill of the page's own colour, a real blur, and a large soft shadow
+   * in the BACKGROUND colour rather than black. Black shadows muddy a tinted
+   * background; the page colour lets the panel float without dirtying it.
+   *
+   * Borders are tinted toward the accent rather than pure white — the shift is
+   * almost invisible per-edge and is what stops a screen full of panels
+   * reading as grey furniture on a coloured page.
+   *
+   * None of this reads as glass without something behind it to refract, which
+   * is what the ambient orbs in .app-bg are for. */
+  --glass-bg: rgba(255, 255, 255, 0.05);
+  --glass-bg-strong: rgba(255, 255, 255, 0.075);
+  --glass-border: rgba(186, 197, 255, 0.12);
+  --glass-border-hover: rgba(186, 197, 255, 0.24);
+  --glass-highlight: rgba(255, 255, 255, 0.1);
+  --glass-blur: 20px;
+  /* Overlay-only: the page colour, so depth never turns into grime. */
+  --glass-overlay-bg: color-mix(in oklab, var(--bg) 74%, transparent);
+  --glass-overlay-shadow: 0 1px 0 var(--glass-highlight) inset, 0 40px 72px -12px var(--bg);
+}
+
+html[data-theme='light'] {
+  /* Light glass tints from the ink side — a white veil over a white page is
+     invisible, so the fill has to darken rather than lighten. */
+  --glass-bg: rgba(10, 14, 30, 0.035);
+  --glass-bg-strong: rgba(10, 14, 30, 0.055);
+  --glass-border: rgba(10, 14, 30, 0.1);
+  --glass-border-hover: rgba(10, 14, 30, 0.2);
+  --glass-highlight: rgba(255, 255, 255, 0.7);
+  --glass-overlay-bg: color-mix(in oklab, var(--bg) 82%, transparent);
+  --glass-overlay-shadow: 0 1px 0 var(--glass-highlight) inset, 0 30px 60px -16px rgba(10, 14, 30, 0.28);
 }
 
 html[data-theme='light'] {
@@ -225,10 +265,65 @@ code {
  * ============================================================ */
 .app-bg {
   background-color: var(--color-background);
-  background-image: var(--background-image-main-gradient);
+  /* Three soft orbs plus the original corner wash. The orbs exist so the frosted
+     panels above them have colour to pick up — glass over flat black just looks
+     like a slightly lighter rectangle. Fixed attachment keeps them still while
+     content scrolls, which is what makes the panels feel like they are floating
+     over the page rather than painted onto it. */
+  background-image:
+    radial-gradient(62% 44% at 50% -6%, color-mix(in oklab, var(--accent) 55%, transparent) 0%, transparent 62%),
+    radial-gradient(38% 30% at 86% 10%, rgba(138, 92, 246, 0.34) 0%, transparent 66%),
+    radial-gradient(44% 34% at 8% 54%, color-mix(in oklab, var(--accent) 22%, transparent) 0%, transparent 70%),
+    var(--background-image-main-gradient);
   background-repeat: no-repeat;
   background-attachment: fixed;
   background-size: cover;
+}
+
+/* ============================================================
+ * GLASS — the frosted panel treatment.
+ *
+ * `.glass` is the surface itself; `.glass-hover` adds the lift for panels that
+ * are also targets. Both are deliberately thin: a fill, a blur, a top highlight
+ * and a shadow. Anything heavier stops reading as glass and starts reading as a
+ * grey box with a blur bug.
+ * ============================================================ */
+/* A content panel: in the page, not above it. No shadow by design. */
+.glass {
+  background-color: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+}
+
+/* A floating panel: modals, popovers, anything that covers content. */
+.glass-overlay {
+  background-color: var(--glass-overlay-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-overlay-shadow);
+  backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+}
+
+.glass-hover {
+  transition:
+    border-color 220ms ease,
+    background-color 220ms ease;
+}
+.glass-hover:hover {
+  border-color: var(--glass-border-hover);
+  background-color: var(--glass-bg-strong);
+}
+
+/* Without backdrop-filter the veil alone is too faint to separate a panel from
+   the page, so fall back to an opaque fill rather than a smudge. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background-color: color-mix(in oklab, var(--bg) 86%, white 14%);
+  }
+  .glass-overlay {
+    background-color: color-mix(in oklab, var(--bg) 96%, white 4%);
+  }
 }
 
 /* ============================================================
@@ -529,18 +624,25 @@ code {
  */
 .n-card {
   @apply rounded-2xl p-5 md:p-6;
-  background-color: var(--color-card-elevated);
-  border: 1px solid var(--color-border);
+  background-color: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(130%);
 }
 
 .n-card-hover {
-  @apply rounded-2xl p-5 md:p-6 transition-all;
-  background-color: var(--color-card-elevated);
-  border: 1px solid var(--color-border);
+  @apply rounded-2xl p-5 md:p-6;
+  background-color: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(130%);
+  transition:
+    border-color 220ms ease,
+    background-color 220ms ease;
 }
 .n-card-hover:hover {
-  border-color: var(--color-border-hover);
-  background-color: var(--color-card-hover);
+  border-color: var(--glass-border-hover);
+  background-color: var(--glass-bg-strong);
 }
 
 .n-card-accent {
@@ -1008,6 +1110,18 @@ html[data-theme='light'] .topbar-surface::before {
  * content surfaces are covered; some deep chart internals still need
  * polish.
  * ============================================================ */
+html[data-theme='light'] {
+  /* Light glass tints from the ink side — a white veil over a white page is
+     invisible, so the fill has to darken rather than lighten. */
+  --glass-bg: rgba(10, 14, 30, 0.035);
+  --glass-bg-strong: rgba(10, 14, 30, 0.055);
+  --glass-border: rgba(10, 14, 30, 0.1);
+  --glass-border-hover: rgba(10, 14, 30, 0.2);
+  --glass-highlight: rgba(255, 255, 255, 0.7);
+  --glass-overlay-bg: color-mix(in oklab, var(--bg) 82%, transparent);
+  --glass-overlay-shadow: 0 1px 0 var(--glass-highlight) inset, 0 30px 60px -16px rgba(10, 14, 30, 0.28);
+}
+
 html[data-theme='light'] {
   color-scheme: light;
 

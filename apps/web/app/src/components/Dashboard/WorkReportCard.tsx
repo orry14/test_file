@@ -262,7 +262,7 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
   }, [report]);
 
   return (
-    <section className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-5 md:p-6">
+    <section className="glass flex flex-col gap-4 rounded-2xl p-5 md:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="eyebrow">Work report</p>
         <span className="n-label-medium text-text-muted">{windowLabel}</span>

@@ -38,7 +38,7 @@ export const OneOnOneCard: React.FC<{
   const first = (memberName ?? '').trim().split(/\s+/)[0];
 
   return (
-    <section className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+    <section className="glass flex flex-col gap-3 rounded-2xl p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="eyebrow">1:1 prep</p>

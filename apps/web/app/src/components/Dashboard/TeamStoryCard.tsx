@@ -236,7 +236,7 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
   if (state === 'empty') return null;
 
   return (
-    <section className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-5 md:p-6">
+    <section className="glass flex flex-col gap-4 rounded-2xl p-5 md:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="eyebrow">Team story</p>
         <div className="flex items-center gap-3">
