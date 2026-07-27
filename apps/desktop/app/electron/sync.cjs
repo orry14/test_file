@@ -1133,7 +1133,7 @@ let syncInFlight = false;
 // something. Process-scoped, so a restart always re-asserts.
 let lastSignalsJson = null;
 
-async function trySync({ settings, sessions, checkins, checkinCalls, records, inputs, storyGen }) {
+async function trySync({ settings, sessions, checkins, checkinCalls, records, inputs, storyGen, reportGen }) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || syncInFlight) return { skipped: true };
 
@@ -1146,7 +1146,7 @@ async function trySync({ settings, sessions, checkins, checkinCalls, records, in
       // Full series on the first heartbeat of a run (backfills a fresh
       // enrollee from the team-wide historyFrom date), incremental after.
       // storyGen rides along so managers can see each member's generator health.
-      results.push(await sendPayload(cfg.endpoint, 'heartbeat', heartbeatWithTrail(sessions, records, inputs, settings, { storyGen })));
+      results.push(await sendPayload(cfg.endpoint, 'heartbeat', heartbeatWithTrail(sessions, records, inputs, settings, { storyGen, reportGen })));
     }
     if (now - lastBatchAt >= BATCH_THROTTLE_MS) {
       lastBatchAt = now;

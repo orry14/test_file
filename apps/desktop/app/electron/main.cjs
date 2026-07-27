@@ -93,7 +93,7 @@ async function buildPayload() {
   titler.refreshLiveSummaries(sessions, store.getSettings(), broadcast).catch(() => {});
   // Team sync: throttled internally (heartbeat ~45s, full batch ~3min) — safe
   // to call on every refresh tick. No-op unless sync is enabled + enrolled.
-  syncClient.trySync({ settings: store.getSettings(), sessions, checkins: store.listCheckins(), checkinCalls: store.listCheckinCalls(), records, inputs, storyGen: storyGen.getStatus() }).catch(() => {});
+  syncClient.trySync({ settings: store.getSettings(), sessions, checkins: store.listCheckins(), checkinCalls: store.listCheckinCalls(), records, inputs, storyGen: storyGen.getStatus(), reportGen: reportGen.getStatus() }).catch(() => {});
   // Progress story on the member's OWN Claude (their subscription, no shared
   // key). Proactive but heavily gated inside: throttled, only when idle + only
   // when the server says the story is stale. lastActivityMs (newest session
