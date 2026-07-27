@@ -8,19 +8,18 @@ import type { TeamMember } from '@appTypes/models';
  * Jira updates + commits (commits stay 0 until Bitbucket ingest lands).
  *
  * Palette validated with the dataviz six-checks (dark + light surfaces):
- * Tasks primary · Jira info · Commits success — fixed order, never cycled.
- * Commits deliberately uses the theme's green (not Bitbucket's usual blue
- * elsewhere in the app) so it stays CVD-distinguishable next to Jira's blue
- * in this specific 3-series legend.
+ * Tasks success-green · Jira accent · Commits purple — fixed order, never
+ * cycled. Jira keeps the accent hue it wears in the heatmap and throughput
+ * charts, so a source reads the same colour everywhere.
  * Marks: thin bars, 2px surface gaps between segments, 4px rounded data-end,
  * per-bar hover tooltip, legend (3 series), value labels in text tokens,
  * table view toggle for accessibility.
  */
 
 const SERIES = [
-  { key: 'tasks' as const, label: 'Tasks', color: 'var(--color-primary)' },
-  { key: 'jira' as const, label: 'Jira', color: 'var(--color-info)' },
-  { key: 'commits' as const, label: 'Commits', color: 'var(--color-success)' },
+  { key: 'tasks' as const, label: 'Tasks', color: 'var(--success, #7FD1AE)' },
+  { key: 'jira' as const, label: 'Jira', color: 'var(--accent, #4E6BFF)' },
+  { key: 'commits' as const, label: 'Commits', color: '#A87BE8' },
 ];
 
 interface Row {

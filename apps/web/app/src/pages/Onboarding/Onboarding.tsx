@@ -119,7 +119,7 @@ export const Onboarding: React.FC = () => {
   };
 
   return (
-    <div className="napster-bg grid min-h-screen place-items-center px-4 py-10">
+    <div className="app-bg grid min-h-screen place-items-center px-4 py-10">
       <div className="w-full max-w-xl">
         {/* Sign out — no TopBar on this page to host the usual button, but
             someone stuck here (e.g. signed in as the wrong account) still

@@ -24,7 +24,7 @@ const cssVar = (name: string, fallback: string): string =>
 const STATUS_DOT: Record<OrgNode['status'], string | null> = {
   active: null,
   blocked: CORAL,
-  slack: '#9aa4b2',
+  slack: cssVar('--text-secondary', '#9BA2BC'),
 };
 
 const Row: React.FC<{
@@ -60,8 +60,8 @@ const Row: React.FC<{
                 <span
                   className="rounded-full border px-2 py-0.5 text-[10px] normal-case leading-none"
                   style={{
-                    borderColor: cssVar('--color-tag-purple-border', '#ad46ff'),
-                    color: cssVar('--color-tag-purple', '#c27aff'),
+                    borderColor: '#A87BE855',
+                    color: '#A87BE8',
                   }}
                 >
                   dotted · {dottedVia}
@@ -99,7 +99,7 @@ const Row: React.FC<{
           disabled={removing}
           title="Remove from this manager — moves to Unassigned"
           aria-label={`Remove ${node.name} from this manager`}
-          className="mr-3 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-text-muted transition-colors hover:bg-white/5 hover:text-coral disabled:cursor-not-allowed disabled:opacity-50"
+          className="mr-3 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-text-muted transition-colors hover:bg-white/5 hover:text-error disabled:cursor-not-allowed disabled:opacity-50"
         >
           <UserMinus size={15} />
         </button>
@@ -150,7 +150,7 @@ export const DirectReportsList: React.FC<DirectReportsListProps> = ({
         <h2 className="mt-1 n-h4 text-text-primary">Direct reports</h2>
         <p className="mt-0.5 n-label-regular text-text-muted">click anyone to see their team</p>
       </div>
-      {error && <p className="n-p3 text-coral">{error}</p>}
+      {error && <p className="n-p3 text-error">{error}</p>}
       <div className="flex flex-col gap-2">
         {solid.map((n) => (
           <Row

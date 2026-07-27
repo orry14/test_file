@@ -1,5 +1,5 @@
-// Light / dark theme handling. The default is dark (the Napster brand); a
-// `[data-theme="light"]` attribute on <html> flips the token overrides in
+// Light / dark theme handling. The default is dark (the product's native look);
+// a `[data-theme="light"]` attribute on <html> flips the token overrides in
 // index.css. Choice is persisted; first-time visitors follow their OS setting.
 
 export type Theme = 'light' | 'dark';

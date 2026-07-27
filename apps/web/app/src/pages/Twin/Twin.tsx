@@ -176,9 +176,7 @@ export const Twin: React.FC = () => {
       <div className="flex items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <p className="eyebrow">Twin</p>
-          <h1 className="h-title text-text-primary">
-            Your daily <span className="gradient-word">check-in</span>.
-          </h1>
+          <h1 className="h-title text-text-primary">Your daily check-in.</h1>
           <p className="n-p2 mt-1 text-text-secondary">
             Tell the twin what you got done and what's in the way — it becomes your status, no forms.
           </p>
@@ -302,7 +300,7 @@ export const Twin: React.FC = () => {
             <div className="flex items-center gap-2 text-primary-light">
               <Sparkles size={16} />
               <span className="n-p3-medium text-text-primary">
-                Ready for today's 15-minute check-in, {firstName}?
+                Ready for today's 3-minute check-in, {firstName}?
               </span>
             </div>
             <button type="button" onClick={startCheckin} className="n-btn n-btn-primary n-btn-sm">
@@ -411,7 +409,7 @@ export const Twin: React.FC = () => {
           type="submit"
           disabled={!draft.trim() || busy}
           aria-label="Send"
-          className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-primary text-white transition-opacity disabled:opacity-40"
+          className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-primary text-background transition-opacity disabled:opacity-40"
         >
           {busy ? <Loader2 size={17} className="animate-spin" /> : <Send size={17} />}
         </button>

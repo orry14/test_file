@@ -49,7 +49,7 @@ const cssVar = (name: string, fallback: string): string =>
 
 // Real napster-theme-6 tokens only (no chart-*/coral — those aren't part of
 // the canonical palette, see Foundation_Napster/napster-theme 6/references).
-const PINK = cssVar('--color-primary', '#dd52cb');
+const ACCENT = cssVar('--color-primary', '#4E6BFF');
 const BLUE = cssVar('--color-info', '#3b82f6');
 const CYAN = cssVar('--color-accent-indigo', '#6366f1');
 const GREEN = cssVar('--color-success', '#10b981');
@@ -673,7 +673,7 @@ export const MemberAnalytics: React.FC = () => {
   // (older clients only ever sent the total), matching the desktop app's own
   // "Tokens by type" chart for the same selected window.
   const tokenTypeData = [
-    { name: 'Input', value: w?.inputTokens, color: PINK },
+    { name: 'Input', value: w?.inputTokens, color: ACCENT },
     { name: 'Output', value: w?.outputTokens, color: BLUE },
     { name: 'Cache write', value: w?.cacheWriteTokens, color: AMBER },
     { name: 'Cache read', value: w?.cacheReadTokens, color: GREEN },
@@ -793,7 +793,7 @@ export const MemberAnalytics: React.FC = () => {
                   size="lg"
                   label="AI tokens out"
                   value={fmtTokens(w.tokens)}
-                  color={PINK}
+                  color={ACCENT}
                   sub={
                     typeof w.outputTokens === 'number' ? `Output ${fmtTokens(w.outputTokens)}` : undefined
                   }
@@ -1041,7 +1041,7 @@ export const MemberAnalytics: React.FC = () => {
                         stroke="none"
                       >
                         {(richModels ?? []).map((m, i) => (
-                          <Cell key={m.name} fill={[PINK, CYAN, GREEN, AMBER, BLUE][i % 5]} />
+                          <Cell key={m.name} fill={[ACCENT, CYAN, GREEN, AMBER, BLUE][i % 5]} />
                         ))}
                       </Pie>
                       <Tooltip content={<ChartTip unit="usd" />} />
@@ -1054,7 +1054,7 @@ export const MemberAnalytics: React.FC = () => {
                       <span className="inline-flex min-w-0 items-center gap-2 truncate n-p3 text-text-secondary">
                         <span
                           className="h-2.5 w-2.5 shrink-0 rounded-sm"
-                          style={{ background: [PINK, CYAN, GREEN, AMBER, BLUE][i % 5] }}
+                          style={{ background: [ACCENT, CYAN, GREEN, AMBER, BLUE][i % 5] }}
                         />
                         {m.name}
                       </span>
@@ -1096,7 +1096,7 @@ export const MemberAnalytics: React.FC = () => {
                           <span className="inline-flex min-w-0 items-center gap-2 truncate">
                             <span
                               className="h-2.5 w-2.5 shrink-0 rounded-sm"
-                              style={{ background: [PINK, CYAN, GREEN, AMBER, BLUE][i % 5] }}
+                              style={{ background: [ACCENT, CYAN, GREEN, AMBER, BLUE][i % 5] }}
                             />
                             {m.name}
                           </span>
@@ -1189,7 +1189,7 @@ export const MemberAnalytics: React.FC = () => {
                     ? String(snap.signals.anchorAdoption)
                     : '—'
                 }
-                color={PINK}
+                color={ACCENT}
               />
             </div>
           </Panel>

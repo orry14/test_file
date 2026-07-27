@@ -57,9 +57,7 @@ export const MyDay: React.FC = () => {
       {/* Page header */}
       <div className="flex flex-col gap-1">
         <p className="eyebrow">My day</p>
-        <h1 className="h-title text-text-primary">
-          Good to see you, <span className="gradient-word">{firstName}</span>.
-        </h1>
+        <h1 className="h-title text-text-primary">Good to see you, {firstName}.</h1>
         <p className="n-p2 mt-1 text-text-secondary">
           Here’s your slice — pulled from your work, not a form you had to fill in.
         </p>
@@ -80,7 +78,7 @@ export const MyDay: React.FC = () => {
               <MessageSquare size={16} />
               <span className="n-label-semibold uppercase tracking-wide">Daily check-in</span>
             </div>
-            <p className="n-p2 mt-2 text-text-primary">Do your 15-minute exchange with the twin.</p>
+            <p className="n-p2 mt-2 text-text-primary">Do your 3-minute exchange with the twin.</p>
             <span className="mt-3 inline-flex items-center gap-1 n-p3-medium text-primary-light">
               Start check-in
               <ArrowRight size={14} className="transition-transform group-hover:translate-x-0.5" />

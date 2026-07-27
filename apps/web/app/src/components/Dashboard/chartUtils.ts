@@ -24,18 +24,18 @@ export const getChartTheme = () => {
   return {
     isLight,
     /** Axis tick labels. */
-    tick: cssVar('--color-text-muted', isLight ? '#8a8290' : '#666666'),
+    tick: cssVar('--color-text-muted', isLight ? '#8a8290' : '#5E657E'),
     /** Gridlines. */
     grid: isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)',
-    /** Point/segment separators — the card background behind the plot. */
-    separator: cssVar('--color-surface', isLight ? '#ffffff' : '#0a0a0a'),
+    /** Point/segment separators — the solid page background behind the plot. */
+    separator: isLight ? '#ffffff' : cssVar('--bg', '#06070F'),
     /** Empty heatmap cell (no activity). */
     emptyCellBg: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.04)',
     emptyCellBorder: isLight ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.06)',
-    tooltipBg: isLight ? '#ffffff' : '#1f1019',
+    tooltipBg: isLight ? '#ffffff' : '#10121B',
     tooltipBorder: isLight ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.1)',
-    tooltipTitle: isLight ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.6)',
-    tooltipBody: cssVar('--color-text-primary', isLight ? '#1a1420' : '#ffffff'),
+    tooltipTitle: isLight ? 'rgba(0,0,0,0.55)' : 'rgba(238,240,248,0.6)',
+    tooltipBody: cssVar('--color-text-primary', isLight ? '#1a1420' : '#EEF0F8'),
   };
 };
 

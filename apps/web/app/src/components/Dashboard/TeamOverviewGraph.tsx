@@ -40,36 +40,27 @@ const cssVar = (name: string, fallback: string): string =>
     ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
     : '') || fallback;
 
-/** The demo fixture's teams keep their hand-picked colours — real
- *  napster-theme-6 tokens only (no chart- or coral tokens, which aren't
- *  part of the canonical palette; see Foundation_Napster/napster-theme 6/references). */
+/** The demo fixture's teams keep their hand-picked colours — the data-vis
+ *  palette from the design mock, distinct from the semantic tokens so team
+ *  tints never collide with status colours. */
 const TEAMS: { key: TeamKey; color: string }[] = [
-  { key: 'Growth', color: cssVar('--color-success', '#10b981') },
-  { key: 'Infra', color: cssVar('--color-accent-amber', '#f59e0b') },
-  { key: 'Data', color: cssVar('--color-tag-purple', '#c27aff') },
-  // Not --color-secondary-light: that's SLATE below, the idle/no-team
-  // neutral — reusing it here would make Design members read as "no team".
-  { key: 'Design', color: cssVar('--color-accent-indigo', '#6366f1') },
-  { key: 'Platform', color: cssVar('--color-info', '#3b82f6') },
-  { key: 'Mobile', color: cssVar('--color-accent-rose', '#f43f5e') },
+  { key: 'Growth', color: '#3FB27F' },
+  { key: 'Infra', color: '#E0A83E' },
+  { key: 'Data', color: '#A87BE8' },
+  { key: 'Design', color: '#7B8BE8' },
+  { key: 'Platform', color: '#4A88C7' },
+  { key: 'Mobile', color: '#E86A8A' },
 ];
 
 /** Same hues, for teams the palette above doesn't name. */
-const FALLBACK_COLORS = [
-  cssVar('--color-success', '#10b981'),
-  cssVar('--color-accent-amber', '#f59e0b'),
-  cssVar('--color-tag-purple', '#c27aff'),
-  cssVar('--color-info', '#3b82f6'),
-  cssVar('--color-accent-rose', '#f43f5e'),
-  cssVar('--color-tag-blue', '#5da2ff'),
-];
+const FALLBACK_COLORS = ['#3FB27F', '#E0A83E', '#A87BE8', '#7B8BE8', '#4A88C7', '#E86A8A'];
 
-/** Palette the rest of this module draws from. Token-backed like TEAMS above.
- *  `SLATE` is exported because the check-in table's "All" chip needs the
- *  same neutral. */
-const PRIMARY = cssVar('--color-primary', '#dd52cb');
-const TEAL = cssVar('--color-success', '#10b981');
-export const SLATE = cssVar('--color-secondary-light', '#999999');
+/** Palette the rest of this module draws from — resolved from the theme
+ *  tokens at load. `SLATE` is exported because the check-in table's "All"
+ *  chip needs the same neutral. */
+const ACCENT = cssVar('--accent', '#4E6BFF');
+const TEAL = cssVar('--success', '#7FD1AE');
+export const SLATE = cssVar('--text-muted', '#5E657E');
 
 /**
  * Colour for a team. Named teams keep their fixed colour; anything else — a
@@ -86,15 +77,14 @@ export const teamColor = (t: string): string => {
   return FALLBACK_COLORS[hash % FALLBACK_COLORS.length];
 };
 
-export const CORAL = cssVar('--color-error', '#ef4444');
-const BLUE = cssVar('--color-info', '#3b82f6');
+export const CORAL = cssVar('--belay', '#FF6B6B');
 
 // Daily check-in status — drives the per-member table below the graph.
 export type CheckinStatus = 'blocked' | 'needs-input' | 'in-progress' | 'checked-in' | 'idle';
 export const STATUS_META: Record<CheckinStatus, { color: string; label: string; detail: string }> = {
   blocked: { color: CORAL, label: 'Blocked', detail: 'Blocked — needs a belay' },
-  'needs-input': { color: PRIMARY, label: 'Needs input', detail: 'Flagged by the twin for a decision' },
-  'in-progress': { color: BLUE, label: 'Checking in', detail: 'Check-in in progress' },
+  'needs-input': { color: ACCENT, label: 'Needs input', detail: 'Flagged by the twin for a decision' },
+  'in-progress': { color: '#E0A83E', label: 'Checking in', detail: 'Check-in in progress' },
   'checked-in': { color: TEAL, label: 'Checked in', detail: 'Checked in today' },
   idle: { color: SLATE, label: 'No check-in', detail: 'Hasn’t checked in yet today' },
 };
@@ -407,7 +397,7 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
         </div>
         <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3">
           <p className="n-label-regular text-text-muted">Tokens (context)</p>
-          <p className="mt-1 n-h3 text-text-primary">{fmtTokens(totalTokens)}</p>
+          <p className="mt-1 n-h3 font-mono text-text-primary">{fmtTokens(totalTokens)}</p>
         </div>
       </div>
 
@@ -592,7 +582,7 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
             // width — so a scoped team now reads exactly like the all-teams view,
             // and the hover card stays the place you get a name.
             const namesVisible = matched;
-            const barColor = m.blocked ? CORAL : BLUE;
+            const barColor = m.blocked ? CORAL : ACCENT;
             return (
               <div
                 key={m.id}
@@ -627,7 +617,7 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
                     className="pointer-events-none absolute inset-x-0 truncate px-0.5 text-center text-[10px] font-medium leading-tight text-text-secondary"
                     style={{
                       bottom: `calc(${pct}% + ${m.blocked ? 16 : 4}px)`,
-                      color: m.blocked ? CORAL : matched ? PRIMARY : undefined,
+                      color: m.blocked ? CORAL : matched ? '#EEF0F8' : undefined,
                     }}
                   >
                     {m.name}
@@ -645,10 +635,10 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
                     border: isEmpty ? `1.5px solid ${barColor}` : undefined,
                     borderBottom: isEmpty
                       ? `1.5px solid ${barColor}`
-                      : `3px solid ${matched ? PRIMARY : teamColor(m.team)}`,
+                      : `3px solid ${matched ? '#EEF0F8' : teamColor(m.team)}`,
                     opacity: dimmed ? 0.25 : emphasize ? 1 : isEmpty ? 0.9 : m.blocked ? 1 : 0.85,
                     filter: emphasize ? 'brightness(1.32) saturate(1.05)' : 'none',
-                    boxShadow: emphasize ? `0 4px 14px ${matched ? PRIMARY : barColor}55` : 'none',
+                    boxShadow: emphasize ? `0 4px 14px ${matched ? '#EEF0F8' : barColor}55` : 'none',
                   }}
                 />
               </div>
@@ -662,7 +652,7 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
         {q && matchCount === 0 ? (
           <p className="mt-0.5 n-label-regular text-text-muted">No one matches “{search.trim()}” in this view.</p>
         ) : q ? (
-          <p className="mt-0.5 n-label-regular" style={{ color: PRIMARY }}>
+          <p className="mt-0.5 n-label-regular" style={{ color: ACCENT }}>
             {matchCount} {matchCount === 1 ? 'match' : 'matches'} highlighted
           </p>
         ) : (
@@ -780,7 +770,7 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
                 <span className="truncate n-p3 text-text-secondary" title={m.reason}>
                   {m.reason}
                 </span>
-                <span className="justify-self-end whitespace-nowrap n-label-regular text-text-muted">
+                <span className="justify-self-end whitespace-nowrap font-mono n-label-regular text-text-muted">
                   {m.closure}% closure
                 </span>
               </div>

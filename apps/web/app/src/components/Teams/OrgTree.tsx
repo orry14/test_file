@@ -72,7 +72,7 @@ import {
  * colours; the ramp fixes that.
  */
 const ROLE_COLOR: Record<Role, string> = {
-  manager: cssVar('--color-primary', '#dd52cb'), // napster pink — the one brand accent, top of the org
+  manager: cssVar('--color-primary', '#4E6BFF'), // brand accent, top of the org
   director: 'rgba(255,255,255,0.9)', // brightest neutral
   lead: 'rgba(255,255,255,0.55)', // mid neutral
   engineer: 'rgba(255,255,255,0.24)', // faint neutral
@@ -82,7 +82,7 @@ const ROLE_COLOR: Record<Role, string> = {
 // Real napster-theme-6 tokens only (no chart-*/coral/role-*, which aren't
 // part of the canonical palette — see Foundation_Napster/napster-theme 6).
 const ROLE_LABEL_COLOR: Record<Role, string> = {
-  manager: cssVar('--color-primary', '#dd52cb'),
+  manager: cssVar('--color-primary', '#4E6BFF'),
   director: cssVar('--color-text-primary', '#ffffff'),
   lead: cssVar('--color-text-secondary', '#a0a0a0'),
   engineer: cssVar('--color-text-muted', '#666666'),

@@ -77,16 +77,20 @@ export const Sidebar: React.FC = () => {
           of a ~375px phone width and there's no room for a text label next
           to the icon, so it gets its own mobile-native layout instead. */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[76px] flex-col items-center border-r border-white/[0.06] bg-black/40 py-4 backdrop-blur-xl sm:flex">
-        {/* Brand mark — Napster pink glow mark. Outside the scroll area, so it
+        {/* Brand mark — the Ropeteam app icon. Outside the scroll area, so it
             stays put while the nav scrolls under it. */}
-        <img src="/napster-n-mark.svg" alt="Napster" className="mb-5 h-12 w-12 shrink-0" />
+        <img
+          src="/appicon.png"
+          alt="Ropeteam"
+          className="mb-[18px] h-[38px] w-[38px] shrink-0 rounded-[10px]"
+        />
 
         {/* Nav — scrolls once the item list outgrows the viewport (min-h-0 lets a
             flex child actually shrink/scroll instead of just overflowing). Without
             this the aside is `inset-y-0` with no overflow, so the last items are
             CLIPPED on a short screen: unreachable, with no scrollbar to hint at
             them. `scrollbar-hide` keeps the bar itself out of the 76px rail. */}
-        <nav className="scrollbar-hide flex min-h-0 w-full flex-1 flex-col items-center gap-4 overflow-y-auto overscroll-contain">
+        <nav className="scrollbar-hide flex min-h-0 w-full flex-1 flex-col items-center gap-3.5 overflow-y-auto overscroll-contain">
           {items.map((item) => {
             const Icon = item.icon;
             return (
@@ -95,9 +99,9 @@ export const Sidebar: React.FC = () => {
                   <div className="flex flex-col items-center gap-1.5">
                     <div
                       className={clsx(
-                        'grid h-11 w-11 place-items-center rounded-2xl transition-colors',
+                        'grid h-11 w-11 place-items-center rounded-[10px] transition-colors',
                         isActive
-                          ? 'bg-primary-bg text-primary-light'
+                          ? 'bg-primary-bg text-primary'
                           : 'text-text-muted hover:bg-white/5 hover:text-text-primary',
                       )}
                     >
@@ -105,8 +109,8 @@ export const Sidebar: React.FC = () => {
                     </div>
                     <span
                       className={clsx(
-                        'text-[9px] font-semibold uppercase tracking-wide transition-colors',
-                        isActive ? 'text-primary-light' : 'text-text-muted',
+                        'max-w-[72px] truncate text-[10px] font-semibold uppercase tracking-wide transition-colors',
+                        isActive ? 'text-primary' : 'text-text-muted',
                       )}
                     >
                       {item.label}
@@ -140,9 +144,9 @@ export const Sidebar: React.FC = () => {
                 <>
                   <div
                     className={clsx(
-                      'grid h-9 w-9 place-items-center rounded-xl transition-colors',
+                      'grid h-9 w-9 place-items-center rounded-[10px] transition-colors',
                       isActive
-                        ? 'bg-primary-bg text-primary-light'
+                        ? 'bg-primary-bg text-primary'
                         : 'text-text-muted hover:text-text-primary',
                     )}
                   >
@@ -151,7 +155,7 @@ export const Sidebar: React.FC = () => {
                   <span
                     className={clsx(
                       'text-[9px] font-semibold uppercase tracking-wide transition-colors',
-                      isActive ? 'text-primary-light' : 'text-text-muted',
+                      isActive ? 'text-primary' : 'text-text-muted',
                     )}
                   >
                     {item.label}

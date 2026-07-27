@@ -112,12 +112,7 @@ export const Overview: React.FC = () => {
       <p className="eyebrow">Team overview</p>
       <h1 className="h-title text-text-primary">
         {greeting}
-        {you ? (
-          <>
-            , <span className="gradient-word">{you}</span>
-          </>
-        ) : null}
-        .
+        {you ? <>, {you}</> : null}.
       </h1>
       <p className="n-p2 mt-1 text-text-secondary">
         Here's the whole team at a glance — each bar is one member, coral means someone needs a

@@ -26,6 +26,12 @@ const homeForRole = (role: ApiOrgRole | AuthUser['role']) =>
 type Step = 'email' | 'otp' | 'org';
 const OTP_LENGTH = 6;
 
+/** Page wash — top-left accent radial over the near-black base. */
+const pageWash: React.CSSProperties = {
+  background:
+    'radial-gradient(85% 90% at -5% 0%, color-mix(in oklab, var(--accent, #4E6BFF) 8%, transparent) 0%, transparent 55%), var(--bg, #06070F)',
+};
+
 /**
  * Login / auth entry. Passwordless email + OTP, then two-stage org auth:
  *   1. POST /api/auth/signup     → emails a one-time code
@@ -136,29 +142,35 @@ export const Login: React.FC = () => {
   };
 
   return (
-    <div className="napster-bg grid min-h-screen place-items-center px-4 py-10">
-      <div className="w-full max-w-md">
+    <div className="grid min-h-screen place-items-center px-4 py-10" style={pageWash}>
+      <div className="flex w-full max-w-[430px] flex-col gap-6">
         {/* Brand */}
-        <div className="mb-8 flex items-center gap-2">
-          <img src="/napster-n-mark.svg" alt="Napster" className="h-10 w-10" />
-          <span className="n-h3 text-text-primary">Lead</span>
+        <div className="flex items-center gap-2.5">
+          <img
+            src="/appicon.png"
+            alt="Ropeteam"
+            width={34}
+            height={34}
+            className="block rounded-[9px]"
+          />
+          <span className="text-[19px] font-semibold tracking-[-0.02em] text-text-primary">
+            ropeteam
+          </span>
         </div>
 
         {/* Card */}
-        <div className="glass-dropdown rounded-2xl p-6 md:p-8">
-          <p className="eyebrow">Welcome</p>
-          <h1 className="h-title mt-2 text-text-primary">
-            {step === 'email' ? (
-              <>
-                Sign in to your <span className="gradient-word">leadership</span> OS.
-              </>
-            ) : step === 'otp' ? (
-              'Enter your code.'
-            ) : (
-              'Choose your workspace.'
-            )}
+        <div className="rounded-[15px] border border-white/10 bg-white/[0.03] p-8 shadow-[0_24px_60px_rgba(0,0,0,0.45)]">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent,#4E6BFF)]">
+            Welcome
+          </p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-text-primary">
+            {step === 'email'
+              ? 'Sign in to your team OS.'
+              : step === 'otp'
+                ? 'Enter your code.'
+                : 'Choose your workspace.'}
           </h1>
-          <p className="n-p3 mt-2 text-text-secondary">
+          <p className="mt-2 text-sm leading-normal text-text-secondary">
             {step === 'email' ? (
               'Enter your work email — we’ll send you a one-time code.'
             ) : step === 'otp' ? (
@@ -173,15 +185,18 @@ export const Login: React.FC = () => {
           </p>
 
           {step === 'email' ? (
-            <form onSubmit={sendCode} className="mt-6 space-y-4">
+            <form onSubmit={sendCode} className="mt-6 space-y-3">
               <div>
-                <label htmlFor="email" className="n-label mb-2 block text-text-dim">
+                <label
+                  htmlFor="email"
+                  className="mb-3 block text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted"
+                >
                   Work email
                 </label>
                 <div className="relative">
                   <Mail
-                    size={16}
-                    className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-text-muted"
+                    size={15}
+                    className="pointer-events-none absolute left-[15px] top-1/2 -translate-y-1/2 text-text-muted"
                   />
                   <input
                     id="email"
@@ -190,21 +205,21 @@ export const Login: React.FC = () => {
                     autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@napster.com"
-                    className="w-full rounded-2xl border border-white/10 bg-white/5 py-3 pl-10 pr-4 n-p3 text-text-primary placeholder-text-dim transition-all focus:border-primary-border focus:bg-white/[0.08] focus:outline-none"
+                    placeholder="you@company.com"
+                    className="w-full rounded-xl border border-white/10 bg-white/5 py-[13px] pl-10 pr-3.5 text-sm text-text-primary placeholder-text-dim transition-[border-color] focus:border-[color-mix(in_oklab,var(--accent,#4E6BFF)_55%,transparent)] focus:outline-none"
                   />
                 </div>
               </div>
 
-              {error && <p className="n-label-medium text-error">{error}</p>}
+              {error && <p className="text-xs font-medium text-[var(--belay,#FF6B6B)]">{error}</p>}
 
               <button
                 type="submit"
                 disabled={busy || !email.trim()}
-                className="n-btn n-btn-primary n-btn-text w-full disabled:opacity-60"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent,#4E6BFF)] py-[13px] text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:opacity-60"
               >
                 {busy ? 'Sending…' : 'Send code'}
-                <ArrowRight size={16} className="ml-2" />
+                <ArrowRight size={15} />
               </button>
             </form>
           ) : step === 'otp' ? (
@@ -229,7 +244,7 @@ export const Login: React.FC = () => {
           )}
         </div>
 
-        <p className="mt-6 text-center n-label-regular text-text-muted">
+        <p className="text-center text-xs text-text-muted">
           Scaffolding for your team — never surveillance.
         </p>
       </div>
@@ -254,18 +269,18 @@ const OrgPicker: React.FC<OrgPickerProps> = ({ memberships, busy, error, onPick 
           type="button"
           onClick={() => onPick(m)}
           disabled={busy}
-          className="flex w-full items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-left transition-colors hover:bg-white/10 disabled:opacity-60"
+          className="flex w-full items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-left transition-colors hover:bg-white/10 disabled:opacity-60"
         >
           <span className="min-w-0">
-            <span className="n-p3 block truncate text-text-primary">{m.name}</span>
-            <span className="n-label-regular block truncate text-text-muted">{m.slug}</span>
+            <span className="block truncate text-sm text-text-primary">{m.name}</span>
+            <span className="block truncate text-xs text-text-muted">{m.slug}</span>
           </span>
-          <ArrowRight size={16} className="shrink-0 text-text-muted" />
+          <ArrowRight size={15} className="shrink-0 text-text-muted" />
         </button>
       ))}
     </div>
 
-    {error && <p className="n-label-medium text-error">{error}</p>}
+    {error && <p className="text-xs font-medium text-[var(--belay,#FF6B6B)]">{error}</p>}
   </div>
 );
 
@@ -377,9 +392,11 @@ const OtpStep: React.FC<OtpStepProps> = ({
   const ss = (secondsLeft % 60).toString().padStart(2, '0');
 
   return (
-    <form onSubmit={submit} className="mt-6 space-y-4">
+    <form onSubmit={submit} className="mt-6 space-y-3.5">
       <div>
-        <label className="n-label mb-2 block text-text-dim">One-time code</label>
+        <label className="mb-3.5 block text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
+          One-time code
+        </label>
         <div className="flex justify-between gap-2">
           {Array.from({ length: OTP_LENGTH }).map((_, i) => (
             <input
@@ -399,13 +416,13 @@ const OtpStep: React.FC<OtpStepProps> = ({
               autoFocus={i === 0}
               disabled={busy}
               aria-label={`Digit ${i + 1}`}
-              className="aspect-square w-full max-w-[52px] rounded-xl border border-white/10 bg-white/5 text-center font-mono text-xl text-text-primary outline-none transition-colors focus:border-primary-border focus:bg-white/[0.08] disabled:opacity-60"
+              className="aspect-square w-full max-w-[52px] rounded-xl border border-white/10 bg-white/5 text-center font-mono text-xl text-text-primary outline-none transition-[border-color] focus:border-[color-mix(in_oklab,var(--accent,#4E6BFF)_55%,transparent)] disabled:opacity-60"
             />
           ))}
         </div>
       </div>
 
-      <div className="flex items-center justify-between n-label-regular text-text-muted">
+      <div className="flex items-center justify-between text-xs text-text-muted">
         <span>
           {secondsLeft > 0 ? (
             <>
@@ -422,27 +439,27 @@ const OtpStep: React.FC<OtpStepProps> = ({
           type="button"
           onClick={resend}
           disabled={busy}
-          className="text-primary-light hover:underline disabled:opacity-60"
+          className="text-[var(--accent,#4E6BFF)] hover:underline disabled:opacity-60"
         >
           Resend code
         </button>
       </div>
 
-      {error && <p className="n-label-medium text-error">{error}</p>}
+      {error && <p className="text-xs font-medium text-[var(--belay,#FF6B6B)]">{error}</p>}
 
       <button
         type="submit"
         disabled={busy || otp.length < OTP_LENGTH}
-        className="n-btn n-btn-primary n-btn-text w-full disabled:opacity-60"
+        className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent,#4E6BFF)] py-[13px] text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:opacity-60"
       >
         {busy ? 'Verifying…' : 'Sign in'}
-        <ArrowRight size={16} className="ml-2" />
+        <ArrowRight size={15} />
       </button>
 
       <button
         type="button"
         onClick={onBack}
-        className="w-full text-center n-label-regular text-text-muted hover:text-text-secondary"
+        className="w-full text-center text-xs text-text-muted transition-colors hover:text-text-secondary"
       >
         ← Use a different email
       </button>

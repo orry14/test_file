@@ -16,15 +16,15 @@ const cssVar = (name: string, fallback: string): string =>
     ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
     : '') || fallback;
 
-// Real napster-theme-6 tokens only (no chart-*/coral — those aren't part of
-// the canonical palette, see Foundation_Napster/napster-theme 6/references).
+// One hue per source, shared with the activity heatmap: Jira rides the
+// accent, Bitbucket purple, email amber. Blocked markers use the belay red.
 type SeriesKey = 'bitbucket' | 'jira' | 'email';
 const SERIES: { k: SeriesKey; label: string; color: string }[] = [
-  { k: 'bitbucket', label: 'Bitbucket commits', color: cssVar('--color-tag-blue', '#5da2ff') },
-  { k: 'jira', label: 'Jira Tickets', color: cssVar('--color-tag-purple', '#A855F7') },
-  { k: 'email', label: 'Email Tasks', color: cssVar('--color-success', '#10b981') },
+  { k: 'bitbucket', label: 'Bitbucket commits', color: '#A87BE8' },
+  { k: 'jira', label: 'Jira Tickets', color: cssVar('--accent', '#4E6BFF') },
+  { k: 'email', label: 'Email Tasks', color: '#E0A83E' },
 ];
-const CRIMSON = cssVar('--color-error', '#ef4444');
+const CRIMSON = cssVar('--belay', '#FF6B6B');
 
 const MEMBERS = [
   { name: 'All Team Members (36)', f: 1, seed: 1 },
@@ -254,7 +254,7 @@ export const ThroughputChart: React.FC = () => {
                 y1={gy}
                 x2={W - pR}
                 y2={gy}
-                stroke="rgba(148,163,184,.10)"
+                stroke="rgba(255,255,255,.07)"
                 strokeWidth={1}
               />
             );
@@ -304,7 +304,7 @@ export const ThroughputChart: React.FC = () => {
                 y1={pT}
                 x2={xAt(hover.idx, len)}
                 y2={base}
-                stroke="rgba(226,232,240,.28)"
+                stroke="rgba(238,240,248,.28)"
                 strokeWidth={1}
                 strokeDasharray="3 3"
               />
@@ -314,7 +314,7 @@ export const ThroughputChart: React.FC = () => {
                   cx={xAt(hover.idx, len)}
                   cy={yAt(data[s.k][hover.idx], max)}
                   r={5.5}
-                  fill={cssVar('--color-surface', '#0a0a0a')}
+                  fill={cssVar('--bg', '#06070F')}
                   stroke={s.color}
                   strokeWidth={2.6}
                 />
@@ -354,8 +354,8 @@ export const ThroughputChart: React.FC = () => {
                 className="mt-2 flex items-center gap-2 rounded-lg px-2.5 py-1.5 n-label-regular"
                 style={{
                   color: CRIMSON,
-                  background: 'rgba(251,59,107,.12)',
-                  border: '1px solid rgba(251,59,107,.3)',
+                  background: `${CRIMSON}1f`,
+                  border: `1px solid ${CRIMSON}4d`,
                 }}
               >
                 <span className="h-1.5 w-1.5 rounded-full" style={{ background: CRIMSON }} />

@@ -292,7 +292,7 @@ export const Teams: React.FC = () => {
           label="Teams"
           value={teams.length}
           caption="across your org"
-          accent={cssVar('--color-primary', '#dd52cb')}
+          accent={cssVar('--color-primary', '#4E6BFF')}
           accentBg="var(--color-primary-bg)"
           accentBorder="var(--color-primary-border)"
           sparkline={spark(sizeSpark)}

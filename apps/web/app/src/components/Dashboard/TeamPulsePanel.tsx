@@ -29,7 +29,7 @@ const cssVar = (name: string, fallback: string): string =>
 
 const statusFor = (score: number): { label: string; color: string; bg: string; border: string } => {
   if (score >= 80) return { label: 'On track', color: 'var(--color-success)', bg: 'var(--color-success-bg)', border: 'var(--color-success-border)' };
-  if (score >= 60) return { label: 'Holding steady', color: 'var(--color-primary)', bg: 'var(--color-primary-bg)', border: 'var(--color-primary-border)' };
+  if (score >= 60) return { label: 'Holding steady', color: 'var(--accent, #4E6BFF)', bg: 'color-mix(in oklab, var(--accent, #4E6BFF) 12%, transparent)', border: 'color-mix(in oklab, var(--accent, #4E6BFF) 30%, transparent)' };
   if (score >= 40) return { label: 'Needs a look', color: 'var(--color-accent-amber)', bg: 'var(--color-accent-amber-bg)', border: 'var(--color-accent-amber-border)' };
   return { label: 'At risk', color: 'var(--color-error)', bg: 'var(--color-error-bg)', border: 'var(--color-error-border)' };
 };
@@ -69,8 +69,8 @@ export const TeamPulsePanel: React.FC<TeamPulsePanelProps> = ({
           <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
             <defs>
               <linearGradient id="pulseRingGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="var(--color-primary)" />
-                <stop offset="100%" stopColor="var(--color-primary-400)" />
+                <stop offset="0%" stopColor="var(--accent, #4E6BFF)" />
+                <stop offset="100%" stopColor="#7B8BE8" />
               </linearGradient>
             </defs>
             <circle cx="60" cy="60" r={RADIUS} fill="none" stroke="var(--color-progress-track)" strokeWidth="10" />
@@ -107,7 +107,7 @@ export const TeamPulsePanel: React.FC<TeamPulsePanelProps> = ({
       {/* Trend */}
       <div className="mt-auto">
         <p className="mb-1 n-label-regular text-text-muted">{dayRange}-day trend</p>
-        <ScoreSparkline values={trend} dates={trendDates} color={cssVar('--color-primary', '#dd52cb')} height={50} />
+        <ScoreSparkline values={trend} dates={trendDates} color={cssVar('--accent', '#4E6BFF')} height={50} />
       </div>
     </div>
   );

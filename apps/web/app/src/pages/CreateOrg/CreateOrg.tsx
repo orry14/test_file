@@ -29,6 +29,12 @@ type SlugCheck =
   | { state: 'available' }
   | { state: 'unavailable'; message: string };
 
+/** Page wash — top-left accent radial over the near-black base. */
+const pageWash: React.CSSProperties = {
+  background:
+    'radial-gradient(85% 90% at -5% 0%, color-mix(in oklab, var(--accent, #4E6BFF) 8%, transparent) 0%, transparent 55%), var(--bg, #06070F)',
+};
+
 /**
  * Org creation — the step between "who are you" (OTP → identity token) and
  * "where are you acting" (org token). Reachable with just the identity token:
@@ -106,33 +112,46 @@ export const CreateOrg: React.FC = () => {
   };
 
   return (
-    <div className="napster-bg grid min-h-screen place-items-center px-4 py-10">
-      <div className="w-full max-w-md">
+    <div className="grid min-h-screen place-items-center px-4 py-10" style={pageWash}>
+      <div className="flex w-full max-w-[430px] flex-col gap-6">
         {/* Brand */}
-        <div className="mb-8 flex items-center gap-2">
-          <img src="/napster-n-mark.svg" alt="Napster" className="h-10 w-10" />
-          <span className="n-h3 text-text-primary">Lead</span>
+        <div className="flex items-center gap-2.5">
+          <img
+            src="/appicon.png"
+            alt="Ropeteam"
+            width={34}
+            height={34}
+            className="block rounded-[9px]"
+          />
+          <span className="text-[19px] font-semibold tracking-[-0.02em] text-text-primary">
+            ropeteam
+          </span>
         </div>
 
         {/* Card */}
-        <div className="glass-dropdown rounded-2xl p-6 md:p-8">
-          <p className="eyebrow">Almost there</p>
-          <h1 className="h-title mt-2 text-text-primary">
-            Create your <span className="gradient-word">organization</span>.
+        <div className="rounded-[15px] border border-white/10 bg-white/[0.03] p-8 shadow-[0_24px_60px_rgba(0,0,0,0.45)]">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent,#4E6BFF)]">
+            Almost there
+          </p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-text-primary">
+            Create your organization.
           </h1>
-          <p className="n-p3 mt-2 text-text-secondary">
-            Your team&rsquo;s home in Lead — you can invite people once it exists.
+          <p className="mt-2 text-sm leading-normal text-text-secondary">
+            Your team&rsquo;s home in Ropeteam — you can invite people once it exists.
           </p>
 
-          <form onSubmit={create} className="mt-6 space-y-4">
+          <form onSubmit={create} className="mt-6 space-y-3">
             <div>
-              <label htmlFor="org-name" className="n-label mb-2 block text-text-dim">
+              <label
+                htmlFor="org-name"
+                className="mb-3 block text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted"
+              >
                 Organization name
               </label>
               <div className="relative">
                 <Building2
-                  size={16}
-                  className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-text-muted"
+                  size={15}
+                  className="pointer-events-none absolute left-[15px] top-1/2 -translate-y-1/2 text-text-muted"
                 />
                 <input
                   id="org-name"
@@ -142,12 +161,12 @@ export const CreateOrg: React.FC = () => {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Acme Corp"
-                  className="w-full rounded-2xl border border-white/10 bg-white/5 py-3 pl-10 pr-4 n-p3 text-text-primary placeholder-text-dim transition-all focus:border-primary-border focus:bg-white/[0.08] focus:outline-none"
+                  className="w-full rounded-xl border border-white/10 bg-white/5 py-[13px] pl-10 pr-3.5 text-sm text-text-primary placeholder-text-dim transition-[border-color] focus:border-[color-mix(in_oklab,var(--accent,#4E6BFF)_55%,transparent)] focus:outline-none"
                 />
               </div>
               {/* Live handle preview + availability */}
               {name.trim() && (
-                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 n-label-regular">
+                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                   <span className="text-text-muted">Handle:</span>
                   <span className="font-mono text-text-secondary">{slug || '—'}</span>
                   {check.state === 'checking' && (
@@ -156,12 +175,12 @@ export const CreateOrg: React.FC = () => {
                     </span>
                   )}
                   {check.state === 'available' && (
-                    <span className="flex items-center gap-1 text-success">
+                    <span className="flex items-center gap-1 text-[var(--success,#7FD1AE)]">
                       <Check size={12} /> available
                     </span>
                   )}
                   {check.state === 'unavailable' && (
-                    <span className="flex items-center gap-1 text-error">
+                    <span className="flex items-center gap-1 text-[var(--belay,#FF6B6B)]">
                       <X size={12} /> {check.message}
                     </span>
                   )}
@@ -169,15 +188,15 @@ export const CreateOrg: React.FC = () => {
               )}
             </div>
 
-            {error && <p className="n-label-medium text-error">{error}</p>}
+            {error && <p className="text-xs font-medium text-[var(--belay,#FF6B6B)]">{error}</p>}
 
             <button
               type="submit"
               disabled={busy || !name.trim() || check.state === 'unavailable'}
-              className="n-btn n-btn-primary n-btn-text w-full disabled:opacity-60"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent,#4E6BFF)] py-[13px] text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:opacity-60"
             >
               {busy ? 'Creating…' : 'Create organization'}
-              <ArrowRight size={16} className="ml-2" />
+              <ArrowRight size={15} />
             </button>
           </form>
         </div>

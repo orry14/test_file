@@ -17,10 +17,12 @@ export interface ActivityDay {
 
 export type MetricKey = 'jira' | 'bitbucket' | 'email';
 
+// One hue per source, shared with the throughput chart: Jira rides the
+// accent, Bitbucket purple, email amber.
 export const METRICS: { key: MetricKey; label: string; unit: string; color: string }[] = [
-  { key: 'jira', label: 'Jira tickets', unit: 'ticket', color: cssVar('--color-accent-indigo', '#6366f1') },
-  { key: 'bitbucket', label: 'Bitbucket commits', unit: 'commit', color: cssVar('--color-tag-blue', '#5da2ff') },
-  { key: 'email', label: 'Gmail tasks', unit: 'email', color: cssVar('--color-accent-amber', '#f59e0b') },
+  { key: 'jira', label: 'Jira tickets', unit: 'ticket', color: cssVar('--accent', '#4E6BFF') },
+  { key: 'bitbucket', label: 'Bitbucket commits', unit: 'commit', color: '#A87BE8' },
+  { key: 'email', label: 'Gmail tasks', unit: 'email', color: '#E0A83E' },
 ];
 
 interface ActivityHeatmapProps {

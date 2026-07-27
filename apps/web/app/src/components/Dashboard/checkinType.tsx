@@ -11,13 +11,11 @@ const cssVar = (name: string, fallback: string): string =>
  *  reading as the same flat grey — Note stays neutral since it's just a log.
  *  One mapping, so a member's check-ins read the same colour wherever they
  *  show up: the Ropeteam feed, their Analytics page, and the Teams drawer. */
-// Real napster-theme-6 tokens only (no chart-*/coral — those aren't part of
-// the canonical palette, see Foundation_Napster/napster-theme 6/references).
 export const CHECKIN_TYPE_COLOR: Record<string, string> = {
-  blocker: cssVar('--color-error', '#ef4444'),
-  win: cssVar('--color-success', '#10b981'),
-  doing: cssVar('--color-info', '#3b82f6'),
-  note: cssVar('--color-text-secondary', '#a0a0a0'),
+  blocker: cssVar('--belay', '#FF6B6B'),
+  win: cssVar('--success', '#7FD1AE'),
+  doing: cssVar('--accent', '#4E6BFF'),
+  note: cssVar('--text-secondary', '#9BA2BC'),
 };
 
 /** The colour-coded check-in type pill — one implementation, reused wherever

@@ -1,8 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { Building2, Check, ChevronDown, Loader2 } from 'lucide-react';
+import { Check, ChevronDown, Loader2 } from 'lucide-react';
 import { authApi, orgsApi, type ApiOrgSummary } from '@services/api';
 import { loadActiveOrg, saveActiveOrg, saveOrgToken } from '@services/authStorage';
+
+/** Dropdown surface — the translucent surface tint composited over the base so
+ *  content behind the menu can't bleed through. */
+const menuSurface: React.CSSProperties = {
+  background:
+    'linear-gradient(var(--surface, rgba(255,255,255,0.04)), var(--surface, rgba(255,255,255,0.04))), var(--bg, #06070F)',
+  borderColor: 'var(--border, rgba(255,255,255,0.08))',
+  boxShadow: '0 16px 40px rgba(0,0,0,0.5)',
+};
 
 /**
  * Global org scope switcher (TopBar) — the multi-tenant sibling of TeamSwitcher.
@@ -64,23 +73,27 @@ export const OrgSwitcher: React.FC = () => {
         aria-expanded={open}
         title={single ? `Organization: ${active.name}` : 'Switch organization'}
         className={clsx(
-          'flex h-9 items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3.5 text-text-secondary transition-colors',
-          !single && 'hover:bg-white/10 hover:text-text-primary',
+          'flex items-center gap-2 rounded-[99px] border border-white/10 bg-white/5 px-3 py-1.5 text-[12.5px] text-text-secondary transition-colors',
+          !single && 'hover:bg-white/[0.09] hover:text-text-primary',
         )}
       >
-        <Building2 size={15} />
-        <span className="max-w-[140px] truncate n-p3-medium text-text-primary">{active.name}</span>
+        <span
+          aria-hidden="true"
+          className="h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--accent,#4E6BFF)]"
+        />
+        <span className="max-w-[140px] truncate">{active.name}</span>
         {!single && (
-          <ChevronDown size={14} className={clsx('transition-transform', open && 'rotate-180')} />
+          <ChevronDown size={13} className={clsx('transition-transform', open && 'rotate-180')} />
         )}
       </button>
 
       {open && (
         <div
           role="listbox"
-          className="glass-dropdown absolute left-0 top-11 z-50 w-64 rounded-2xl p-2"
+          className="absolute left-0 top-[calc(100%+8px)] z-50 w-64 rounded-xl border p-2"
+          style={menuSurface}
         >
-          <p className="px-3 pb-1.5 pt-2 n-label-regular uppercase tracking-wide text-text-muted">
+          <p className="px-3 pb-1.5 pt-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">
             Your organizations
           </p>
           {orgs.map((org) => {
@@ -94,20 +107,22 @@ export const OrgSwitcher: React.FC = () => {
                 disabled={switchingTo !== null}
                 onClick={() => switchTo(org)}
                 className={clsx(
-                  'flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left transition-colors disabled:opacity-60',
-                  isActive ? 'bg-primary-bg text-primary-light' : 'hover:bg-white/5',
+                  'flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left transition-colors disabled:opacity-60',
+                  isActive
+                    ? 'bg-[color-mix(in_oklab,var(--accent,#4E6BFF)_14%,transparent)] text-[var(--accent,#4E6BFF)]'
+                    : 'hover:bg-white/5',
                 )}
               >
-                <span className="flex min-w-0 flex-col">
+                <span className="flex min-w-0 flex-col gap-0.5">
                   <span
                     className={clsx(
-                      'truncate n-p3-medium',
-                      isActive ? 'text-primary-light' : 'text-text-primary',
+                      'truncate text-sm font-medium',
+                      isActive ? 'text-[var(--accent,#4E6BFF)]' : 'text-text-primary',
                     )}
                   >
                     {org.name}
                   </span>
-                  <span className="n-label-regular capitalize text-text-muted">{org.role}</span>
+                  <span className="text-[11px] capitalize text-text-muted">{org.role}</span>
                 </span>
                 {isActive && <Check size={15} className="shrink-0" />}
                 {switchingTo === org.orgId && <Loader2 size={15} className="shrink-0 animate-spin" />}

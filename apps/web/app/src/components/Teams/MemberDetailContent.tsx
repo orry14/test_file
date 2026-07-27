@@ -155,7 +155,7 @@ export const MemberDetailContent: React.FC<{
               style={{
                 borderColor: 'rgba(221,82,203,0.35)',
                 background: 'rgba(221,82,203,0.12)',
-                color: cssVar('--color-primary', '#dd52cb'),
+                color: cssVar('--color-primary', '#4E6BFF'),
               }}
             >
               needs input

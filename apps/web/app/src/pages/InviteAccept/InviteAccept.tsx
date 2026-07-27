@@ -8,6 +8,12 @@ import PageLoader from '@components/Feedback/PageLoader';
 
 const OTP_LENGTH = 6;
 
+/** Page wash — top-left accent radial over the near-black base. */
+const pageWash: React.CSSProperties = {
+  background:
+    'radial-gradient(85% 90% at -5% 0%, color-mix(in oklab, var(--accent, #4E6BFF) 8%, transparent) 0%, transparent 55%), var(--bg, #06070F)',
+};
+
 type Stage =
   | { step: 'loading' }
   | { step: 'invalid' }
@@ -100,68 +106,84 @@ export const InviteAccept: React.FC = () => {
   if (stage.step === 'loading') return <PageLoader />;
 
   return (
-    <div className="napster-bg grid min-h-screen place-items-center px-4 py-10">
-      <div className="w-full max-w-md">
+    <div className="grid min-h-screen place-items-center px-4 py-10" style={pageWash}>
+      <div className="flex w-full max-w-[430px] flex-col gap-6">
         {/* Brand */}
-        <div className="mb-8 flex items-center gap-2">
-          <img src="/napster-n-mark.svg" alt="Napster" className="h-10 w-10" />
-          <span className="n-h3 text-text-primary">Lead</span>
+        <div className="flex items-center gap-2.5">
+          <img
+            src="/appicon.png"
+            alt="Ropeteam"
+            width={34}
+            height={34}
+            className="block rounded-[9px]"
+          />
+          <span className="text-[19px] font-semibold tracking-[-0.02em] text-text-primary">
+            ropeteam
+          </span>
         </div>
 
         {/* Card */}
-        <div className="glass-dropdown rounded-2xl p-6 md:p-8">
+        <div className="rounded-[15px] border border-white/10 bg-white/[0.03] p-8 shadow-[0_24px_60px_rgba(0,0,0,0.45)]">
           {stage.step === 'invalid' && (
             <div className="text-center">
               <MailX size={32} className="mx-auto text-text-muted" />
-              <h1 className="h-title mt-4 text-text-primary">
+              <h1 className="mt-4 text-2xl font-semibold tracking-[-0.02em] text-text-primary">
                 This invitation is no longer valid.
               </h1>
-              <p className="n-p3 mt-2 text-text-secondary">
+              <p className="mt-2 text-sm leading-normal text-text-secondary">
                 It may have expired or already been used. Ask for a new invite link, or sign in if
                 you already have an account.
               </p>
               <button
                 type="button"
                 onClick={() => navigate('/login')}
-                className="n-btn n-btn-primary n-btn-text mx-auto mt-6"
+                className="mx-auto mt-6 flex items-center justify-center gap-2 rounded-xl bg-[var(--accent,#4E6BFF)] px-5 py-[13px] text-sm font-semibold text-white transition-[filter] hover:brightness-110"
               >
                 Go to sign in
-                <ArrowRight size={16} className="ml-2" />
+                <ArrowRight size={15} />
               </button>
             </div>
           )}
 
           {stage.step === 'preview' && (
             <>
-              <p className="eyebrow">You&rsquo;re invited</p>
-              <h1 className="h-title mt-2 text-text-primary">
-                Join <span className="gradient-word">{stage.invite.orgName}</span>.
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent,#4E6BFF)]">
+                You&rsquo;re invited
+              </p>
+              <h1 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-text-primary">
+                Join {stage.invite.orgName}.
               </h1>
-              <p className="n-p3 mt-2 text-text-secondary">
+              <p className="mt-2 text-sm leading-normal text-text-secondary">
                 {stage.invite.inviterName} invited{' '}
                 <span className="text-text-primary">{stage.invite.email}</span> to their
-                organization on Lead.
+                organization on Ropeteam.
               </p>
 
-              {error && <p className="n-label-medium mt-4 text-error">{error}</p>}
+              {error && (
+                <p className="mt-4 text-xs font-medium text-[var(--belay,#FF6B6B)]">{error}</p>
+              )}
 
               <button
                 type="button"
                 onClick={accept}
                 disabled={busy}
-                className="n-btn n-btn-primary n-btn-text mt-6 w-full disabled:opacity-60"
+                className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent,#4E6BFF)] py-[13px] text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:opacity-60"
               >
                 {busy ? 'One moment…' : 'Accept invitation'}
-                <ArrowRight size={16} className="ml-2" />
+                <ArrowRight size={15} />
               </button>
             </>
           )}
 
           {stage.step === 'otp' && (
             <>
-              <p className="eyebrow">Check your inbox</p>
-              <h1 className="h-title mt-2 text-text-primary">Enter your code.</h1>
-              <p className="n-p3 mt-2 text-text-secondary">
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent,#4E6BFF)]">
+                Check your inbox
+              </p>
+              <h1 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-text-primary">
+                Enter your code.
+              </h1>
+              <p className="mt-2 text-sm leading-normal text-text-secondary">
                 We emailed a code to{' '}
                 <span className="text-text-primary">{stage.invite.email}</span>.
               </p>
@@ -266,7 +288,7 @@ const OtpStep: React.FC<OtpStepProps> = ({ busy, expiresInSeconds, error, onVeri
   const ss = (secondsLeft % 60).toString().padStart(2, '0');
 
   return (
-    <div className="mt-6 space-y-4">
+    <div className="mt-6 space-y-3.5">
       <div className="flex justify-between gap-2">
         {Array.from({ length: OTP_LENGTH }).map((_, i) => (
           <input
@@ -286,12 +308,12 @@ const OtpStep: React.FC<OtpStepProps> = ({ busy, expiresInSeconds, error, onVeri
             autoFocus={i === 0}
             disabled={busy}
             aria-label={`Digit ${i + 1}`}
-            className="aspect-square w-full max-w-[52px] rounded-xl border border-white/10 bg-white/5 text-center font-mono text-xl text-text-primary outline-none transition-colors focus:border-primary-border focus:bg-white/[0.08] disabled:opacity-60"
+            className="aspect-square w-full max-w-[52px] rounded-xl border border-white/10 bg-white/5 text-center font-mono text-xl text-text-primary outline-none transition-[border-color] focus:border-[color-mix(in_oklab,var(--accent,#4E6BFF)_55%,transparent)] disabled:opacity-60"
           />
         ))}
       </div>
 
-      <div className="flex items-center justify-between n-label-regular text-text-muted">
+      <div className="flex items-center justify-between text-xs text-text-muted">
         <span>
           {secondsLeft > 0 ? (
             <>
@@ -308,13 +330,13 @@ const OtpStep: React.FC<OtpStepProps> = ({ busy, expiresInSeconds, error, onVeri
           type="button"
           onClick={resend}
           disabled={busy}
-          className="text-primary-light hover:underline disabled:opacity-60"
+          className="text-[var(--accent,#4E6BFF)] hover:underline disabled:opacity-60"
         >
           Resend code
         </button>
       </div>
 
-      {error && <p className="n-label-medium text-error">{error}</p>}
+      {error && <p className="text-xs font-medium text-[var(--belay,#FF6B6B)]">{error}</p>}
     </div>
   );
 };

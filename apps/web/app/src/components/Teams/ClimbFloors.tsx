@@ -242,7 +242,7 @@ const AvatarChip: React.FC<{ m: ClimbMember; onSelect: (m: ClimbMember) => void 
       : m.status === 'needs-input'
         ? `${m.name} — needs input`
         : `${m.name} · ${m.team}`;
-  const fill = m.isYou ? cssVar('--color-primary', '#dd52cb') : m.blocked ? CORAL : m.status === 'needs-input' ? cssVar('--color-primary', '#dd52cb') : null;
+  const fill = m.isYou ? cssVar('--color-primary', '#4E6BFF') : m.blocked ? CORAL : m.status === 'needs-input' ? cssVar('--color-primary', '#4E6BFF') : null;
   return (
     <button
       type="button"
@@ -353,7 +353,7 @@ export const ClimbFloors: React.FC = () => {
         <h2 className="n-h4 text-text-primary">Climb progress</h2>
         <p className="mt-0.5 n-label-regular text-text-muted">
           where the org sits on the ladder · <span style={{ color: CORAL }}>coral = needs a belay</span>{' '}
-          · <span style={{ color: cssVar('--color-primary', '#dd52cb') }}>pink = needs input</span>
+          · <span style={{ color: cssVar('--color-primary', '#4E6BFF') }}>accent = needs input</span>
         </p>
       </div>
 
@@ -448,7 +448,7 @@ export const ClimbFloors: React.FC = () => {
 
             {/* Needs input */}
             <div className="flex flex-col gap-2">
-              <h4 className="n-label-semibold uppercase tracking-wide" style={{ color: cssVar('--color-primary', '#dd52cb') }}>
+              <h4 className="n-label-semibold uppercase tracking-wide" style={{ color: cssVar('--color-primary', '#4E6BFF') }}>
                 Needs input · {needsInput.length}
               </h4>
               {needsInput.length === 0 ? (
@@ -470,7 +470,7 @@ export const ClimbFloors: React.FC = () => {
                         'flex items-center gap-3 rounded-xl border bg-white/[0.03] p-3 text-left transition-colors hover:bg-white/[0.06]',
                         highlightId === m.id ? 'border-white/25 bg-white/[0.09]' : 'border-white/[0.07]',
                       )}
-                      style={{ borderLeft: `3px solid ${cssVar('--color-primary', '#dd52cb')}` }}
+                      style={{ borderLeft: `3px solid ${cssVar('--color-primary', '#4E6BFF')}` }}
                     >
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                         <div className="flex items-center justify-between gap-2">

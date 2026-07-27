@@ -11,11 +11,12 @@ import { NotificationBell } from './NotificationBell';
 import { OrgSwitcher } from '@components/OrgSwitcher';
 import ConfirmDialog from '@components/Feedback/ConfirmDialog';
 
-/** Live HH:MM + "Wed 01 Jul · 2026" clock. */
+/** Live HH:MM + "Wed 01 Jul · 2026" clock. Minute-level display, so a 30s
+ *  tick is plenty — at most half a minute of lag, at a fraction of the wakeups. */
 const useClock = () => {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
+    const id = setInterval(() => setNow(new Date()), 30_000);
     return () => clearInterval(id);
   }, []);
   const time = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -40,9 +41,9 @@ export const TopBar: React.FC = () => {
     <header className="topbar-surface sticky top-0 z-30">
       <div className="relative z-10 flex h-16 items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6">
         {/* Brand + org scope */}
-        <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-          <span className="n-h3 shrink-0 text-text-primary">
-            Lead<span className="text-primary">.</span>
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3.5">
+          <span className="shrink-0 text-[16px] font-semibold tracking-[-0.02em] text-text-primary">
+            ropeteam<span className="text-primary">.</span>
           </span>
           <OrgSwitcher />
         </div>
@@ -53,8 +54,8 @@ export const TopBar: React.FC = () => {
               enough context and buys back room for the icon buttons, which
               are the actionable bits. */}
           <div className="hidden text-right min-[420px]:block">
-            <div className="n-h4 text-text-primary">{time}</div>
-            <div className="n-label-regular text-text-muted">{date}</div>
+            <div className="text-[15px] font-semibold leading-tight text-text-primary">{time}</div>
+            <div className="text-[11px] leading-tight text-text-muted">{date}</div>
           </div>
           <NotificationBell />
           <ThemeToggle />

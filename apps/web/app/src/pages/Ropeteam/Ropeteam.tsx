@@ -82,13 +82,13 @@ const ClimbCurve: React.FC<{ current?: RopeClimbStage }> = ({ current }) => (
             className="w-full rounded-t-[3px] transition-all"
             style={{
               height: CLIMB_HEIGHTS[stage],
-              background: on ? cssVar('--color-primary', '#dd52cb') : 'rgba(255,255,255,0.12)',
+              background: on ? cssVar('--color-primary', '#4E6BFF') : 'rgba(255,255,255,0.12)',
               boxShadow: on ? '0 0 12px rgba(221,82,203,0.45)' : 'none',
             }}
           />
           <span
             className={`n-label-regular ${on ? 'font-semibold text-text-primary' : 'text-text-muted'}`}
-            style={on ? { color: cssVar('--color-primary', '#dd52cb') } : undefined}
+            style={on ? { color: cssVar('--color-primary', '#4E6BFF') } : undefined}
           >
             {stage}
           </span>

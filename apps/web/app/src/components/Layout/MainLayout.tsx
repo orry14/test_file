@@ -4,17 +4,17 @@ import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { TwinCallOverlay } from '../Call/TwinCallOverlay';
 
-/** App shell: fixed left icon rail + sticky top bar + routed content on the plum backdrop. */
+/** App shell: fixed left icon rail + sticky top bar + routed content on the accent-washed backdrop. */
 export const MainLayout: React.FC = () => {
   return (
-    <div className="napster-bg min-h-screen">
+    <div className="app-bg min-h-screen">
       <Sidebar />
       {/* No left offset below `sm` — the rail is hidden there in favor of the
           bottom tab bar, so reserving its 76px would just leave a dead gap.
           `pb-20` on mobile clears that fixed bottom bar instead. */}
       <div className="sm:pl-[76px]">
         <TopBar />
-        <main className="mx-auto max-w-[1500px] px-4 pb-20 pt-6 sm:px-5 sm:pb-16 md:px-8">
+        <main className="mx-auto max-w-[1240px] px-4 pb-20 pt-6 sm:px-5 sm:pb-16 md:px-8">
           <Outlet />
         </main>
       </div>

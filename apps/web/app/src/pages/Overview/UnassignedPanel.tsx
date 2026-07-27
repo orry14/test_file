@@ -70,15 +70,15 @@ export const UnassignedPanel: React.FC<UnassignedPanelProps> = ({
     <section className="rounded-2xl border border-white/10 bg-white/5 flex flex-col gap-4 p-5">
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2">
-          <h2 className="h-section text-text-primary">{emptyHeadline}</h2>
+          <h2 className="n-h4 text-text-primary">{emptyHeadline}</h2>
           <span className="rounded-full bg-white/10 px-2 py-0.5 text-xs text-text-secondary">
             {people.length}
           </span>
         </div>
-        <p className="n-p2 text-text-secondary">{emptyBody}</p>
+        <p className="n-p3 text-text-secondary">{emptyBody}</p>
       </div>
 
-      {error && <p className="n-p2 text-coral">{error}</p>}
+      {error && <p className="n-p2 text-error">{error}</p>}
 
       <ul className="flex flex-col divide-y divide-border">
         {people.map((p) => {
@@ -99,8 +99,8 @@ export const UnassignedPanel: React.FC<UnassignedPanelProps> = ({
               <div className="flex min-w-0 items-center gap-3">
                 <UserAvatar name={p.name} size={32} />
                 <div className="min-w-0">
-                  <p className="n-p1 truncate text-text-primary">{p.name}</p>
-                  <p className="n-p3 truncate text-text-secondary">
+                  <p className="n-p3-medium truncate text-text-primary">{p.name}</p>
+                  <p className="n-label-regular truncate text-text-muted">
                     {p.teams.length ? p.teams.join(' · ') : 'No team'}
                   </p>
                 </div>

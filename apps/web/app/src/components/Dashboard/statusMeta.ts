@@ -1,6 +1,6 @@
 // Single source of truth for how each status looks/reads across the dashboard.
-// Colours pull from the Napster semantic tokens; brand pink is reserved for "needs-input"
-// (the one status that asks for leader attention) to honour the "one pink per screen" rule.
+// Colours pull from the semantic tokens; the accent is reserved for "needs-input"
+// (the one status that asks for leader attention) so it stays rare on screen.
 import type { MemberStatus } from '@appTypes/models';
 
 export interface StatusMeta {
@@ -16,9 +16,9 @@ export interface StatusMeta {
 export const STATUS_META: Record<MemberStatus, StatusMeta> = {
   'on-track': {
     label: 'On track',
-    color: 'var(--color-success)',
-    bg: 'var(--color-success-bg)',
-    border: 'var(--color-success-border)',
+    color: 'var(--success, #7FD1AE)',
+    bg: 'color-mix(in oklab, var(--success, #7FD1AE) 12%, transparent)',
+    border: 'color-mix(in oklab, var(--success, #7FD1AE) 30%, transparent)',
   },
   'checked-in': {
     label: 'Checked in',
@@ -28,20 +28,20 @@ export const STATUS_META: Record<MemberStatus, StatusMeta> = {
   },
   blocked: {
     label: 'Blocked',
-    color: 'var(--color-error)',
-    bg: 'var(--color-error-bg)',
-    border: 'var(--color-error-border)',
+    color: 'var(--belay, #FF6B6B)',
+    bg: 'color-mix(in oklab, var(--belay, #FF6B6B) 11%, transparent)',
+    border: 'color-mix(in oklab, var(--belay, #FF6B6B) 35%, transparent)',
   },
   'needs-input': {
     label: 'Needs input',
-    color: 'var(--color-primary)',
-    bg: 'var(--color-primary-bg)',
-    border: 'var(--color-primary-border)',
+    color: 'var(--accent, #4E6BFF)',
+    bg: 'color-mix(in oklab, var(--accent, #4E6BFF) 12%, transparent)',
+    border: 'color-mix(in oklab, var(--accent, #4E6BFF) 30%, transparent)',
   },
   idle: {
     label: 'No signal',
     color: 'var(--color-text-secondary)',
-    bg: 'rgba(160, 160, 160, 0.08)',
+    bg: 'rgba(255, 255, 255, 0.05)',
     border: 'rgba(255, 255, 255, 0.1)',
   },
 };
