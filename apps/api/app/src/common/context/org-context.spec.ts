@@ -125,6 +125,10 @@ describe('GLOBAL_DOC_TYPES', () => {
         DOC_TYPE.GMAIL_OAUTH_STATE,
         DOC_TYPE.JIRA_OAUTH_STATE,
         DOC_TYPE.BITBUCKET_OAUTH_STATE,
+        // Suppressions are keyed by bare address and consulted before sign-in
+        // (issueOtp) and written by the Resend webhook — both run with no
+        // tenant in scope, and an address bounces for every org equally.
+        DOC_TYPE.MAIL_SUPPRESSION,
       ].sort(),
     );
   });

@@ -1,8 +1,15 @@
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Logger,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import type { AppConfigService } from '../config/config.service.js';
 import type { MailService } from '../mail/mail.service.js';
+import { MailSuppressionStore } from '../mail/suppression.store.js';
 import { MembershipsRepository } from '../orgs/memberships.repository.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
 import type { Org, OrgMembership, OrgRole } from '../orgs/orgs.types.js';
@@ -20,14 +27,19 @@ const ORG_A = 'org-acme';
 const ORG_B = 'org-globex';
 
 function config(auth: Partial<AppConfigService['auth']> = {}): AppConfigService {
+  const merged = {
+    otpLength: 6,
+    otpTtlSeconds: 600,
+    allowedEmailDomains: ['acme.com'],
+    openSignup: false,
+    turnstileSecret: '',
+    ...auth,
+  };
   return {
-    auth: {
-      otpLength: 6,
-      otpTtlSeconds: 600,
-      allowedEmailDomains: ['acme.com'],
-      openSignup: false,
-      ...auth,
-    },
+    auth: merged,
+    // The real service exposes this as an env-first getter; the mock mirrors
+    // the resolved value so tests can flip the captcha gate per case.
+    turnstileSecret: merged.turnstileSecret,
   } as unknown as AppConfigService;
 }
 
@@ -76,6 +88,7 @@ interface Harness {
   memberships: MembershipsRepository;
   orgs: OrgsRepository;
   jwt: JwtService;
+  suppressions: MailSuppressionStore;
   /** The OTP the mail transport was handed, or null when nothing was sent. */
   sentOtp: () => string | null;
 }
@@ -84,6 +97,7 @@ function build(opts: { cfg?: AppConfigService; mailFails?: string } = {}): Harne
   const otps = new OtpStore();
   const memberships = new MembershipsRepository();
   const orgs = new OrgsRepository();
+  const suppressions = new MailSuppressionStore();
   const jwt = new JwtService({ secret: SECRET, signOptions: { expiresIn: '1h' } });
 
   let sent: string | null = null;
@@ -108,9 +122,10 @@ function build(opts: { cfg?: AppConfigService; mailFails?: string } = {}): Harne
     new TokenService(jwt),
     memberships,
     orgs,
+    suppressions,
   );
 
-  return { service, otps, memberships, orgs, jwt, sentOtp: () => sent };
+  return { service, otps, memberships, orgs, jwt, suppressions, sentOtp: () => sent };
 }
 
 describe('AuthService — signup gate', () => {
@@ -169,6 +184,138 @@ describe('AuthService — OTP delivery failure', () => {
     const { service, otps } = build();
     await service.signup(EMAIL);
     expect(await otps.get(EMAIL)).not.toBeNull();
+  });
+});
+
+describe('AuthService — suppressed addresses', () => {
+  const SUPPRESSION = {
+    email: EMAIL,
+    reason: 'mailbox does not exist',
+    eventType: 'email.bounced',
+    at: '2026-07-20T00:00:00.000Z',
+  };
+
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+  });
+
+  it('refuses to issue an OTP to a suppressed address with a 422', async () => {
+    const h = build();
+    await h.suppressions.set(SUPPRESSION);
+
+    // The old behaviour this closes: the send "succeeded", Resend dropped it,
+    // and the user stared at an empty inbox. Now the refusal is explicit.
+    await expect(h.service.signup(EMAIL)).rejects.toThrow(UnprocessableEntityException);
+    await expect(h.service.signup(EMAIL)).rejects.toThrow(/can't receive email — contact support/);
+  });
+
+  it('blocks the resend path through the same issueOtp gate', async () => {
+    const h = build();
+    await h.suppressions.set(SUPPRESSION);
+    await expect(h.service.requestOtp(EMAIL)).rejects.toThrow(UnprocessableEntityException);
+  });
+
+  it('neither stores a code nor touches the transport when refusing', async () => {
+    const h = build();
+    await h.suppressions.set(SUPPRESSION);
+
+    await expect(h.service.signup(EMAIL)).rejects.toThrow(UnprocessableEntityException);
+    expect(await h.otps.get(EMAIL)).toBeNull();
+    expect(h.sentOtp()).toBeNull();
+  });
+
+  it('leaves clean addresses entirely unaffected', async () => {
+    const h = build();
+    await h.suppressions.set({ ...SUPPRESSION, email: 'someone-else@acme.com' });
+    await expect(h.service.signup(EMAIL)).resolves.toMatchObject({ message: 'OTP sent' });
+  });
+});
+
+describe('AuthService — signup captcha gate', () => {
+  const realFetch = globalThis.fetch;
+
+  /** Config for a public-signup install with Turnstile switched on. */
+  const captchaOn = () =>
+    config({ allowedEmailDomains: [], openSignup: true, turnstileSecret: 'ts-secret' });
+
+  function stubVerify(status: number, body: unknown) {
+    const mock = jest.fn(async (_url: string | URL | Request, _init?: RequestInit) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => body,
+    }));
+    globalThis.fetch = mock as unknown as typeof fetch;
+    return mock;
+  }
+
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it('requires a captchaToken when Turnstile is configured and signup is open', async () => {
+    const fetchMock = stubVerify(200, { success: true });
+    const { service } = build({ cfg: captchaOn() });
+
+    await expect(service.signup('anyone@wherever.com')).rejects.toThrow(BadRequestException);
+    await expect(service.signup('anyone@wherever.com')).rejects.toThrow(/captchaToken/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('verifies the token with Cloudflare and proceeds on success', async () => {
+    const fetchMock = stubVerify(200, { success: true });
+    const { service } = build({ cfg: captchaOn() });
+
+    await expect(service.signup('anyone@wherever.com', 'tok-1')).resolves.toMatchObject({
+      message: 'OTP sent',
+    });
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url)).toBe('https://challenges.cloudflare.com/turnstile/v0/siteverify');
+    expect(String(init?.body)).toContain('secret=ts-secret');
+    expect(String(init?.body)).toContain('response=tok-1');
+  });
+
+  it('rejects with 400 when Cloudflare says the token is bad', async () => {
+    stubVerify(200, { success: false, 'error-codes': ['invalid-input-response'] });
+    const { service } = build({ cfg: captchaOn() });
+
+    await expect(service.signup('anyone@wherever.com', 'tok-bad')).rejects.toThrow(
+      /Captcha verification failed/,
+    );
+  });
+
+  it('fails closed when the verification call itself blows up', async () => {
+    globalThis.fetch = jest.fn(async () => {
+      throw new Error('network down');
+    }) as unknown as typeof fetch;
+    const { service } = build({ cfg: captchaOn() });
+
+    await expect(service.signup('anyone@wherever.com', 'tok-1')).rejects.toThrow(
+      /Captcha verification failed/,
+    );
+  });
+
+  it('is inert when no Turnstile secret is configured — identical to today', async () => {
+    const fetchMock = stubVerify(200, { success: true });
+    const { service } = build({ cfg: config({ allowedEmailDomains: [], openSignup: true }) });
+
+    await expect(service.signup('anyone@wherever.com')).resolves.toMatchObject({
+      message: 'OTP sent',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('is inert on a closed install even with a secret set — the allowlist is the gate', async () => {
+    const fetchMock = stubVerify(200, { success: true });
+    const { service } = build({ cfg: config({ turnstileSecret: 'ts-secret' }) });
+
+    await expect(service.signup(EMAIL)).resolves.toMatchObject({ message: 'OTP sent' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

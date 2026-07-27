@@ -143,12 +143,14 @@ service; if you renamed that service, use its name instead.
 
 ### Recommended
 
-| Variable                 | Value                     | Why                                                              |
-| ------------------------ | ------------------------- | ---------------------------------------------------------------- |
-| `MAIL_FROM_NAME`         | `Ropeteam`                | Inbox display name. This is the default, set it to be explicit.  |
-| `PG_SSL`                 | leave unset               | Only needed if you point at a Postgres over the public internet. |
-| `ROPETEAM_TOOL_BASE_URL` | `https://api.ropeteam.ai` | Public origin registered with the Napster platform.              |
-| `ROPETEAM_TOOL_KEY`      | `openssl rand -hex 32`    | Shared secret the desktop tool webhooks must present.            |
+| Variable                 | Value                                      | Why                                                                                                                                                       |
+| ------------------------ | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MAIL_FROM_NAME`         | `Ropeteam`                                 | Inbox display name. This is the default, set it to be explicit.                                                                                           |
+| `PG_SSL`                 | leave unset                                | Only needed if you point at a Postgres over the public internet.                                                                                          |
+| `ROPETEAM_TOOL_BASE_URL` | `https://api.ropeteam.ai`                  | Public origin registered with the Napster platform.                                                                                                       |
+| `ROPETEAM_TOOL_KEY`      | `openssl rand -hex 32`                     | Shared secret the desktop tool webhooks must present.                                                                                                     |
+| `RESEND_WEBHOOK_SECRET`  | `whsec_…` from https://resend.com/webhooks | Enables `POST /api/webhooks/resend` (Svix-signed bounce/complaint/suppression events); suppressed addresses then get a clear 422 at sign-in. Unset = 404. |
+| `TURNSTILE_SECRET_KEY`   | Cloudflare Turnstile secret key            | Only with `AUTH_OPEN_SIGNUP=true`: signup then requires a Cloudflare-verified `captchaToken`. Unset = no captcha, behaviour unchanged.                    |
 
 ### Do not set
 

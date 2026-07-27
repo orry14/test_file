@@ -221,6 +221,7 @@ function buildEnvOverlay(): { overlay: JsonObject; supplied: string[] } {
     csv(env.AUTH_ALLOWED_EMAIL_DOMAINS),
   );
   put('AUTH_OPEN_SIGNUP', 'auth.openSignup', bool(env.AUTH_OPEN_SIGNUP));
+  put('TURNSTILE_SECRET_KEY', 'auth.turnstileSecret', str(env.TURNSTILE_SECRET_KEY));
   put(
     'AUTH_BOOTSTRAP_ADMIN_EMAILS',
     'auth.bootstrapAdminEmails',
@@ -235,6 +236,7 @@ function buildEnvOverlay(): { overlay: JsonObject; supplied: string[] } {
   put('MAIL_FROM_ADDRESS', 'mail.fromAddress', str(env.MAIL_FROM_ADDRESS));
   put('MAIL_FROM_NAME', 'mail.fromName', str(env.MAIL_FROM_NAME));
   put('RESEND_API_KEY', 'mail.resend.apiKey', str(env.RESEND_API_KEY));
+  put('RESEND_WEBHOOK_SECRET', 'mail.resend.webhookSecret', str(env.RESEND_WEBHOOK_SECRET));
 
   return { overlay, supplied };
 }
@@ -256,6 +258,7 @@ const ENV_VAR_BY_PATH: Record<string, string> = {
   'auth.otpTtlSeconds': 'AUTH_OTP_TTL_SECONDS',
   'auth.allowedEmailDomains': 'AUTH_ALLOWED_EMAIL_DOMAINS',
   'auth.openSignup': 'AUTH_OPEN_SIGNUP',
+  'auth.turnstileSecret': 'TURNSTILE_SECRET_KEY',
   'auth.bootstrapAdminEmails': 'AUTH_BOOTSTRAP_ADMIN_EMAILS',
   dbDriver: 'DB_DRIVER',
   'database.url': 'DATABASE_URL',
@@ -264,6 +267,7 @@ const ENV_VAR_BY_PATH: Record<string, string> = {
   'mail.fromAddress': 'MAIL_FROM_ADDRESS',
   'mail.fromName': 'MAIL_FROM_NAME',
   'mail.resend.apiKey': 'RESEND_API_KEY',
+  'mail.resend.webhookSecret': 'RESEND_WEBHOOK_SECRET',
 };
 
 function envVarHint(path: string): string {

@@ -69,6 +69,15 @@ const AuthConfigSchema = z.object({
    */
   openSignup: z.boolean().default(false),
   /**
+   * Cloudflare Turnstile secret key (`TURNSTILE_SECRET_KEY`). Only consulted
+   * when `openSignup` is true: with both set, POST /api/auth/signup requires a
+   * `captchaToken` and verifies it against Cloudflare before any OTP is issued.
+   * Empty disables the captcha check entirely — behaviour is then identical to
+   * an install that never heard of Turnstile. A domain-allowlisted install
+   * doesn't need it: the allowlist is already a stronger gate than a captcha.
+   */
+  turnstileSecret: z.string().default(''),
+  /**
    * Emails granted the `admin` role (the manager / leader — Edo in V1). Everyone
    * else is a `member`. Case-insensitive, exact-match per address. Empty = no
    * admins yet (everyone is a member). This is the whole role model for phase 1;
@@ -135,6 +144,14 @@ const MailResendConfigSchema = z
      * which the mail transport surfaces rather than silently dropping mail.
      */
     apiKey: z.string().default(''),
+    /**
+     * Svix signing secret (`whsec_...`) for the Resend webhook endpoint.
+     * Secret — supply it as `RESEND_WEBHOOK_SECRET`. When set, POST
+     * /api/webhooks/resend verifies and ingests bounce/complaint/suppression
+     * events; when empty that endpoint answers 404, so an unconfigured install
+     * exposes no unauthenticated surface.
+     */
+    webhookSecret: z.string().default(''),
   })
   .default({});
 

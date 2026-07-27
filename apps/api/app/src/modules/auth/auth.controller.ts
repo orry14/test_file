@@ -25,7 +25,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Sign up with email (whitelisted domains only). Triggers an OTP.' })
   signup(@Body() dto: SignupDto) {
-    return this.auth.signup(dto.email);
+    return this.auth.signup(dto.email, dto.captchaToken);
   }
 
   @Public()

@@ -30,6 +30,7 @@ import { StorageModule } from './modules/storage/storage.module.js';
 import { BitbucketModule } from './modules/bitbucket/bitbucket.module.js';
 import { RopeteamModule } from './modules/ropeteam/ropeteam.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
+import { WebhooksModule } from './modules/webhooks/webhooks.module.js';
 import { AppController } from './app.controller.js';
 import { MetaController } from './meta.controller.js';
 
@@ -69,6 +70,7 @@ import { MetaController } from './meta.controller.js';
     BitbucketModule,
     RopeteamModule,
     NotificationsModule,
+    WebhooksModule,
   ],
   controllers: [AppController, MetaController],
   providers: [

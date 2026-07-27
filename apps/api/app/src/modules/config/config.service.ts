@@ -114,6 +114,24 @@ export class AppConfigService {
   }
 
   /**
+   * Svix signing secret for the Resend webhook endpoint, env-first for the same
+   * reason as `resendApiKey`. Empty means POST /api/webhooks/resend is disabled
+   * (answers 404) — no secret, no unauthenticated surface.
+   */
+  get resendWebhookSecret(): string {
+    return process.env.RESEND_WEBHOOK_SECRET || this.cfg.mail.resend.webhookSecret;
+  }
+
+  /**
+   * Cloudflare Turnstile secret key, env-first like the other secrets. Empty
+   * disables the signup captcha gate entirely; see AuthConfigSchema for when
+   * a non-empty value actually bites (only alongside `auth.openSignup`).
+   */
+  get turnstileSecret(): string {
+    return process.env.TURNSTILE_SECRET_KEY || this.cfg.auth.turnstileSecret;
+  }
+
+  /**
    * Whether the configured transport can actually deliver. `console` always
    * "works" (it prints); the real transports need their credential, and saying
    * so here lets health checks and the mail service report a misconfigured

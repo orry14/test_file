@@ -58,6 +58,8 @@ export const DOC_TYPE = {
   ORG_MEMBER: 'org_member',
   /** A pending invitation to join an org, redeemed by token. */
   INVITE: 'invite',
+  /** An address the mail provider reported undeliverable — bounced, complained, or suppressed. */
+  MAIL_SUPPRESSION: 'mail_suppression',
 } as const;
 
 export type DocType = (typeof DOC_TYPE)[keyof typeof DOC_TYPE];
@@ -98,4 +100,9 @@ export const GLOBAL_DOC_TYPES: ReadonlySet<DocType> = new Set<DocType>([
   DOC_TYPE.GMAIL_OAUTH_STATE,
   DOC_TYPE.JIRA_OAUTH_STATE,
   DOC_TYPE.BITBUCKET_OAUTH_STATE,
+  // Deliverability is a property of the address, not of any tenant: the same
+  // mailbox bounces whichever org's OTP we send to it. Written by the Resend
+  // webhook (an unauthenticated request with no org) and read at issueOtp time
+  // (before sign-in, when there is equally no org to scope to).
+  DOC_TYPE.MAIL_SUPPRESSION,
 ]);

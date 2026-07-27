@@ -26,9 +26,16 @@ Push all three to GitHub before starting (Railway and Vercel deploy from GitHub)
 4. API Keys → Create → permission **Sending access** only. Copy it immediately — it is shown
    once. This becomes `RESEND_API_KEY` on Railway.
 5. After DNS is in, click Verify. Usually minutes; marked failed only after 72h.
-6. Later (before real users): Webhooks → subscribe to `email.bounced` and `email.suppressed`
-   so you find out when someone's address gets suppressed (otherwise "I never get the code"
-   with successful sends in your logs).
+6. Webhooks (before real users — the API side is already built): Resend dashboard →
+   **Webhooks → Add Webhook** → Endpoint URL `https://api.ropeteam.ai/api/webhooks/resend` →
+   subscribe to `email.bounced`, `email.complained`, `email.suppressed` → after creating,
+   open the webhook and copy its **Signing Secret** (`whsec_…`) → set it on Railway as
+   `RESEND_WEBHOOK_SECRET`. Until that variable is set the endpoint answers 404, so create
+   the webhook and the variable together. Once live, a suppressed address gets a clear
+   "this address can't receive email — contact support" at sign-in instead of "I never get
+   the code" with successful sends in your logs.
+7. After ~Aug 18: move DMARC to `p=quarantine` once rua reports are clean (see the `_dmarc`
+   record in section 3).
 
 ## 2. Railway (the API + Postgres)
 
@@ -153,7 +160,10 @@ a trailing period. DNSSEC isn't available for `.ai` at GoDaddy — skip it.
 - **Re-enroll note for existing desktop users:** the sync protocol changed (v2, org-bound
   signatures). Anyone enrolled against the old Napster-era server signs in again once — the
   app tells them.
-- **DMARC**: after 2–3 weeks of clean reports, move `p=none` → `p=quarantine`.
-- **Resend webhooks** (bounces/suppressions) before opening signup beyond Napster.
+- **DMARC**: after 2–3 weeks of clean reports (~Aug 18), move `p=none` → `p=quarantine`.
+- **Resend webhooks** (bounces/suppressions) before opening signup beyond Napster — the
+  endpoint is built; do step 1.6 and set `RESEND_WEBHOOK_SECRET`.
 - **When you're ready for public signup:** set `AUTH_OPEN_SIGNUP=true` (and widen or empty
-  `AUTH_ALLOWED_EMAIL_DOMAINS`), and add a captcha before announcing anything.
+  `AUTH_ALLOWED_EMAIL_DOMAINS`), and set `TURNSTILE_SECRET_KEY` (Cloudflare Turnstile) before
+  announcing anything — with both set, signup requires a captcha; the UI passes the token as
+  `captchaToken`.

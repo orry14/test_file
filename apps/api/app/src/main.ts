@@ -44,7 +44,8 @@ async function bootstrap(): Promise<void> {
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: ['error', 'warn', 'log', 'debug', 'verbose'],
-    // Keep the raw request body so the Slack webhook can verify its signature.
+    // Keep the raw request body so signed webhooks (the Resend/Svix endpoint)
+    // can verify signatures over the exact bytes received.
     rawBody: true,
   });
 

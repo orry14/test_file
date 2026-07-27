@@ -5,11 +5,13 @@ import {
   Logger,
   ServiceUnavailableException,
   UnauthorizedException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { runInOrg } from '../../common/context/org-context.js';
 import { AppConfigService } from '../config/config.service.js';
 import { MailService } from '../mail/mail.service.js';
+import { MailSuppressionStore } from '../mail/suppression.store.js';
 import { MembershipsRepository } from '../orgs/memberships.repository.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
 import type { OrgMembership, OrgRole } from '../orgs/orgs.types.js';
@@ -19,6 +21,12 @@ import { OtpStore } from './otp.store.js';
 import { TokenService } from './token.service.js';
 
 const MAX_OTP_ATTEMPTS = 5;
+
+/** Cloudflare's server-side Turnstile validation endpoint. */
+const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+
+/** How long we wait on Cloudflare before failing the captcha check. */
+const TURNSTILE_TIMEOUT_MS = 5_000;
 
 /** One row of the post-login org picker. */
 export interface MembershipSummary {
@@ -60,14 +68,21 @@ export class AuthService {
     private readonly tokens: TokenService,
     private readonly memberships: MembershipsRepository,
     private readonly orgs: OrgsRepository,
+    private readonly suppressions: MailSuppressionStore,
   ) {}
 
   /**
-   * Step 1 — signup. Validates the email domain against the install-wide gate,
-   * creates a pending user record if new, and dispatches an OTP. Idempotent for
-   * repeated signups with the same email (new OTP overwrites the previous one).
+   * Step 1 — signup. Verifies the captcha when the install demands one (public
+   * signup + Turnstile configured), validates the email domain against the
+   * install-wide gate, creates a pending user record if new, and dispatches an
+   * OTP. Idempotent for repeated signups with the same email (new OTP
+   * overwrites the previous one).
    */
-  async signup(email: string): Promise<{ message: string; expiresInSeconds: number }> {
+  async signup(
+    email: string,
+    captchaToken?: string,
+  ): Promise<{ message: string; expiresInSeconds: number }> {
+    await this.verifyCaptcha(captchaToken);
     this.assertDomainAllowed(email);
     await this.users.ensureUser(email);
     return this.issueOtp(email);
@@ -228,6 +243,19 @@ export class AuthService {
    * again".
    */
   private async issueOtp(email: string): Promise<{ message: string; expiresInSeconds: number }> {
+    // Suppression first, before anything is stored or sent. Once the provider
+    // has told us this mailbox bounces (or its owner complained), every further
+    // send "succeeds" in our logs and delivers nothing — so the honest answer
+    // is a refusal the user can act on, not another code into the void.
+    const suppressed = await this.suppressions.get(email);
+    if (suppressed) {
+      this.logger.warn(
+        `Refusing OTP for ${email}: suppressed since ${suppressed.at} ` +
+          `(${suppressed.eventType}: ${suppressed.reason})`,
+      );
+      throw new UnprocessableEntityException("This address can't receive email — contact support.");
+    }
+
     const otp = this.generateOtp(this.cfg.auth.otpLength);
     const ttl = this.cfg.auth.otpTtlSeconds;
     await this.otps.set(email, this.hash(otp), ttl);
@@ -282,6 +310,53 @@ export class AuthService {
     }
     if (!allowed.includes(domain)) {
       throw new ForbiddenException(`Email domain "${domain}" is not whitelisted`);
+    }
+  }
+
+  /**
+   * The signup captcha gate — Cloudflare Turnstile, and deliberately inert
+   * unless BOTH switches are on: a Turnstile secret is configured AND the
+   * install takes public signups. A domain-allowlisted install already has a
+   * stronger gate than any captcha, and an unconfigured one must behave
+   * exactly as it did before this method existed.
+   *
+   * Any verification failure — missing token, Cloudflare says no, Cloudflare
+   * unreachable — is a 400: the request as presented cannot be accepted, and
+   * retrying with a fresh token is the correct client behaviour.
+   */
+  private async verifyCaptcha(captchaToken: string | undefined): Promise<void> {
+    const secret = this.cfg.turnstileSecret;
+    if (!secret || !this.cfg.auth.openSignup) return;
+
+    if (!captchaToken) {
+      throw new BadRequestException('Captcha required — retry signup with a captchaToken.');
+    }
+
+    let success = false;
+    try {
+      const res = await fetch(TURNSTILE_VERIFY_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ secret, response: captchaToken }).toString(),
+        signal: AbortSignal.timeout(TURNSTILE_TIMEOUT_MS),
+      });
+      const body = (await res.json()) as { success?: boolean; 'error-codes'?: string[] };
+      success = res.ok && body.success === true;
+      if (!success) {
+        this.logger.warn(
+          `Turnstile rejected a signup captcha (status ${res.status}, ` +
+            `errors: ${(body['error-codes'] ?? []).join(', ') || 'none'})`,
+        );
+      }
+    } catch (err) {
+      // Treated as a failed check, not a 5xx: the token may well be fine, but
+      // an unverifiable captcha must not wave the request through.
+      const reason = err instanceof Error ? err.message : String(err);
+      this.logger.error(`Turnstile verification errored: ${reason}`);
+    }
+
+    if (!success) {
+      throw new BadRequestException('Captcha verification failed — please try again.');
     }
   }
 
