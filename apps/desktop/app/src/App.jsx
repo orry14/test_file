@@ -13,6 +13,9 @@ import EdoBot from './components/EdoBot.jsx';
 import Onboarding from './components/Onboarding.jsx';
 import ProgressStory from './components/ProgressStory.jsx';
 import BrainView from './components/BrainView.jsx';
+import TeamStory from './components/TeamStory.jsx';
+import WorkReport from './components/WorkReport.jsx';
+import OneOnOne from './components/OneOnOne.jsx';
 import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
   Settings as SettingsIcon, Info, LayoutDashboard, ChevronRight, UserMinus,
@@ -367,10 +370,30 @@ function MemberAnalyticsWindow({ memberId, goto }) {
         {/* Progress story ABOVE the numbers — the manager-facing summary is the
             headline; the KPIs are the supporting detail. Driven by THIS view's
             time filter (win). */}
+        {/* Report first, narrative second — same ordering as the web: what was
+            produced and what is stuck, then the prose that supports it. */}
+        <div style={{ marginBottom: 14 }}>
+          <WorkReport
+            memberId={memberId}
+            from={windowStart(win).toISOString()}
+            windowLabel={WINDOWS.find((w) => w.key === win)?.label || win}
+            canAdjust
+          />
+        </div>
+
         <div style={{ marginBottom: 14 }}>
           <ProgressStory
             dev={dev}
             hostWindow={{ from: windowStart(win).toISOString(), label: WINDOWS.find((w) => w.key === win)?.label || win }}
+          />
+        </div>
+
+        <div style={{ marginBottom: 14 }}>
+          <OneOnOne
+            memberId={memberId}
+            memberName={dev && dev.displayName}
+            from={windowStart(win).toISOString()}
+            windowLabel={WINDOWS.find((w) => w.key === win)?.label || win}
           />
         </div>
 
@@ -1624,6 +1647,10 @@ function OverviewWindow({ goto, scopeId, isAdmin }) {
               </nav>
             )}
 
+            {/* The digest leads the page, matching the web Overview. Renders
+                nothing at all for a non-manager — the read resolves null. */}
+            <TeamStory />
+
             {/* Leaf: scopeDev has no one reporting to them — nothing to put in a
                 bar graph or a reports list, so their drilled-in page is just
                 their own snapshot, same content the Team tab's overlay shows,
@@ -1924,35 +1951,10 @@ function OverviewWindow({ goto, scopeId, isAdmin }) {
             {/* Only at the top, and only when there's a gap worth showing: the
                 people nobody has placed. Matches web's isRoot gate — a scoped
                 subtree view isn't the place to fix org-wide gaps. */}
-            {!scopeDev && unassigned.length > 0 && (
-              <div className="card">
-                <p className="panel-title">Unassigned</p>
-                <p className="panel-sub">No manager set — nobody's reporting line points here yet.</p>
-                {assignError && <p className="onboarding-error" style={{ marginTop: 6 }}>{assignError}</p>}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
-                  {unassigned.map((p) => (
-                    <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, border: '1px solid var(--border)', borderRadius: 10, padding: '10px 14px' }}>
-                      <span>{p.displayName}</span>
-                      {isAdmin ? (
-                        <select
-                          className="fd-search" style={{ width: 200 }}
-                          value="" disabled={assigning === p.id}
-                          aria-label={`Set who ${p.displayName} reports to`}
-                          onChange={(e) => { if (e.target.value) void assignManager(p.id, e.target.value); }}
-                        >
-                          <option value="">{assigning === p.id ? 'Saving…' : 'Reports to…'}</option>
-                          {devs.filter((c) => c.id !== p.id).map((c) => (
-                            <option key={c.id} value={c.id}>{c.displayName}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span style={{ color: 'var(--text-dim)', fontSize: 12 }}>No manager set</span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            {/* Reporting lines used to sit here. They moved out for the same
+                reason as on the web: this page answers "what is happening", and
+                assigning a manager is a setup task done once. It lives with the
+                roster on the Team tab instead. */}
               </>
             )}
           </>

@@ -1414,3 +1414,246 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
   .bf-legend, .bf-tiles { pointer-events: auto; }
   .bf-tiles { grid-auto-flow: column; grid-template-columns: none; }
 }
+
+/* ===========================================================================
+ * Team story (components/TeamStory.jsx) — the manager's read-this-first panel,
+ * ported from the web dashboard's TeamStoryCard.
+ *
+ * Colour carries meaning on this panel and is not decoration: --coral means it
+ * needs you, --amber means watch it, --success means good news — including a
+ * DROP in blocked work or churn spend, which is why the delta arrow can point
+ * down while the text is green. Panels reuse --glass-bg / --glass-border so a
+ * team-story block reads as the same material as every other card.
+ * ========================================================================= */
+.team-story { display: flex; flex-direction: column; gap: 16px; }
+
+.ts-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.ts-head-right { display: flex; align-items: center; gap: 10px; }
+.ts-window { font-size: 11px; color: var(--text-faint); }
+.ts-copy {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: 9px;
+  padding: 6px 11px; cursor: pointer;
+  font-family: var(--font); font-size: 11.5px; font-weight: 500; color: var(--text-dim);
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.ts-copy:hover:not(:disabled) { background: var(--glass-bg-strong); border-color: var(--glass-border-hover); color: var(--text); }
+.ts-copy:disabled { opacity: 0.55; cursor: default; }
+
+.ts-headline { margin: 0; font-size: 14px; line-height: 1.55; color: var(--text); white-space: pre-line; }
+
+.ts-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ts-block-title { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-faint); }
+.ts-list { display: flex; flex-direction: column; gap: 8px; }
+.ts-note { font-size: 11.5px; line-height: 1.45; color: var(--text-faint); }
+
+/* All clear — often the most useful thing this panel can say. */
+.ts-allclear {
+  display: flex; align-items: center; gap: 10px;
+  border: 1px solid rgba(127,209,174,0.28); background: rgba(127,209,174,0.07);
+  border-radius: 12px; padding: 11px 14px;
+}
+.ts-allclear p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text); }
+.ts-allclear-icon { flex-shrink: 0; color: var(--success); }
+
+/* ---- Insights queue: the ranked list of what to act on ---- */
+.ts-ins {
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px;
+  border: 1px solid transparent; border-radius: 12px; padding: 10px 13px;
+}
+.ts-ins--danger { border-color: rgba(255,107,107,0.32); background: rgba(255,107,107,0.08); }
+.ts-ins--warn   { border-color: rgba(217,185,108,0.30); background: rgba(217,185,108,0.07); }
+.ts-ins--calm   { border-color: var(--border); background: rgba(255,255,255,0.03); }
+.ts-ins--good   { border-color: rgba(127,209,174,0.26); background: rgba(127,209,174,0.06); }
+.ts-ins-icon { flex-shrink: 0; margin-top: 2px; }
+.ts-ins-body { flex: 1; min-width: 0; }
+.ts-ins-title { font-size: 13px; line-height: 1.45; color: var(--text); }
+.ts-ins-detail { margin-top: 3px; font-size: 11.5px; line-height: 1.45; color: var(--text-dim); }
+.ts-action { flex-shrink: 0; font-size: 11.5px; font-weight: 500; color: var(--accent2); }
+.ts-tick {
+  flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(255,255,255,0.05); border: 1px solid var(--border); color: var(--text-faint);
+  cursor: pointer; transition: background 0.15s, color 0.15s;
+}
+.ts-tick:hover { background: rgba(255,255,255,0.1); color: var(--text); }
+
+/* ---- Week-over-week tiles ---- */
+.ts-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ts-tile {
+  border: 1px solid var(--glass-border); background: var(--glass-bg);
+  border-radius: 12px; padding: 11px 14px;
+}
+.ts-tile-v { font-size: 20px; font-weight: 700; letter-spacing: -0.4px; color: var(--text); font-variant-numeric: tabular-nums; }
+.ts-tile-k { margin-top: 2px; font-size: 11px; color: var(--text-dim); }
+.ts-tile-d { margin-top: 4px; font-size: 11px; min-height: 14px; }
+.ts-delta.is-good { color: var(--success); }
+.ts-delta.is-bad  { color: var(--coral); }
+.ts-delta.is-flat { color: var(--text-faint); }
+
+/* ---- Digest needs, with an age pill that carries the tone ---- */
+.ts-need {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  border: 1px solid var(--border); background: rgba(255,255,255,0.03);
+  border-radius: 12px; padding: 10px 13px;
+}
+.ts-need-text { flex: 1; min-width: 0; font-size: 13px; line-height: 1.45; color: var(--text); }
+.ts-age { flex-shrink: 0; font-family: var(--mono); font-size: 11px; border-radius: 7px; padding: 3px 8px; }
+.ts-age--blocker { color: var(--coral); background: rgba(255,107,107,0.12); }
+.ts-age--warn { color: var(--amber); background: rgba(217,185,108,0.12); }
+
+/* ---- Spend by impact: what the money bought, never who spent it ---- */
+.ts-bar { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; }
+.ts-seg { display: block; height: 100%; min-width: 2px; border-radius: 3px; }
+.ts-seg--high  { background: var(--accent); }
+.ts-seg--med   { background: rgba(78,107,255,0.6); }
+.ts-seg--low   { background: rgba(78,107,255,0.3); }
+.ts-seg--churn { background: rgba(255,107,107,0.7); }
+.ts-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 11.5px; color: var(--text-dim); }
+.ts-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.ts-legend-item b { color: var(--text); font-weight: 600; }
+.ts-swatch { flex-shrink: 0; width: 8px; height: 8px; border-radius: 2px; }
+
+/* Two columns once the window has room for them; stacked before that. */
+.ts-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.ts-cols--rule { border-top: 1px solid var(--border); padding-top: 16px; }
+@media (min-width: 1080px) {
+  .ts-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ts-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* ---- Projects across the team ---- */
+.ts-proj { display: flex; align-items: center; gap: 10px; font-size: 11.5px; }
+.ts-proj-name {
+  width: 112px; flex-shrink: 0; font-family: var(--mono); color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ts-proj-meta { flex: 1; min-width: 0; color: var(--text-faint); }
+.ts-trend { flex-shrink: 0; }
+.ts-trend.is-up { color: var(--success); }
+.ts-trend.is-down { color: var(--coral); }
+.ts-trend.is-flat { color: var(--text-faint); }
+
+/* ---- Time to unblock: the one figure on this panel that measures the manager ---- */
+.ts-median { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.ts-median-v { font-size: 20px; font-weight: 700; letter-spacing: -0.4px; color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* ---- Scoping: five dots compare faster across rows than the digit 3 does ---- */
+.ts-scope { display: flex; flex-direction: column; gap: 5px; }
+.ts-scope-row { display: flex; align-items: center; gap: 10px; font-size: 11.5px; }
+.ts-scope-k { width: 88px; flex-shrink: 0; color: var(--text-dim); }
+.ts-dots { display: inline-flex; flex-shrink: 0; gap: 3px; }
+.ts-dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,0.15); }
+.ts-dot.is-on { background: var(--text-dim); }
+.ts-scope-v { color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* ---- Provenance line ---- */
+.ts-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--text-faint); }
+.ts-foot-warn { display: inline-flex; align-items: center; gap: 4px; color: var(--amber); }
+
+/* ============================================================
+   Report layer — WorkReport.jsx and OneOnOne.jsx
+   The manager-facing reads: a member's structured work report and
+   the 1:1 prep card. Both sit on .card, so only what's specific to
+   them lives here.
+   ============================================================ */
+
+/* ---- Work report ---- */
+.work-report { display: flex; flex-direction: column; gap: 14px; }
+.wr-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.wr-sub { margin: 0; }
+.wr-window {
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.6px;
+  color: var(--text-faint); white-space: nowrap; padding-top: 2px;
+}
+.wr-headline { margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--text); white-space: pre-line; }
+
+/* The four judgement tiles: what shipped, what needs the manager, what it
+   cost, and what is quietly going nowhere. */
+.wr-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 760px) { .wr-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.wr-tile {
+  background: var(--bg-elev); border: 1px solid var(--border);
+  border-radius: 12px; padding: 10px 13px;
+}
+.wr-tile-v { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.4px; color: var(--text); font-variant-numeric: tabular-nums; }
+.wr-tile-v.bad { color: var(--belay); }
+.wr-tile-v.warn { color: var(--amber); }
+.wr-tile-of { font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--text-faint); }
+.wr-tile-k { margin: 3px 0 0; font-size: 11px; color: var(--text-dim); }
+
+/* Grouped by project — busiest first, because that is where the week went. */
+.wr-group { display: flex; flex-direction: column; }
+.wr-group-head { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; padding-bottom: 2px; }
+.wr-group-meta { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+
+.wr-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 13px 0; border-top: 1px solid rgba(255,255,255,0.06); }
+@media (min-width: 860px) { .wr-item { grid-template-columns: minmax(0, 1fr) 244px; gap: 18px; } }
+.wr-item-main { min-width: 0; }
+.wr-item-chips { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.wr-item-title { font-size: 13.5px; font-weight: 600; color: var(--text); margin-top: 7px; line-height: 1.4; }
+.wr-status {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 10.5px; font-family: var(--mono); padding: 2px 9px; border-radius: 999px;
+  border: 1px solid var(--border); background: rgba(255,255,255,0.05); color: var(--text-dim);
+}
+.wr-status.is-shipped { color: var(--green); border-color: rgba(127,209,174,0.35); background: rgba(127,209,174,0.10); }
+.wr-status.is-progress { color: var(--amber); border-color: rgba(217,185,108,0.35); background: rgba(217,185,108,0.10); }
+.wr-status.is-blocked { color: var(--belay); border-color: rgba(255,107,107,0.35); background: rgba(255,107,107,0.10); }
+.wr-bullets { margin: 6px 0 0; padding-left: 17px; font-size: 12.5px; line-height: 1.55; color: var(--text-dim); }
+.wr-bullets li { margin-bottom: 3px; }
+
+/* The blocker callout — the one line on this card that is asking for something. */
+.wr-blocker {
+  margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-dim);
+  background: rgba(255,107,107,0.07); border: 1px solid rgba(255,107,107,0.25);
+  border-radius: 9px; padding: 8px 11px;
+}
+.wr-blocker-tag { color: var(--belay); font-weight: 600; margin-right: 6px; }
+
+/* Receipts: the evidence behind the item, and the way into it. */
+.wr-receipts { margin: 8px 0 0; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.wr-link {
+  background: none; border: none; padding: 0; cursor: pointer;
+  font: inherit; color: #A9B7FF;
+}
+.wr-link:hover { color: #fff; text-decoration: underline; }
+
+/* Rubric beside the item — never a bare number: the rationale rides along, so
+   a low score reads as coaching context instead of an accusation. */
+.wr-rubric { display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: var(--text-faint); }
+.wr-rubric-row { display: grid; grid-template-columns: 70px auto; align-items: center; gap: 8px; }
+.wr-dots { display: inline-flex; gap: 3px; align-items: center; }
+.wr-dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,0.15); }
+.wr-dot.on { background: var(--text-dim); }
+.wr-dots.warn .wr-dot.on { background: var(--amber); }
+.wr-dots-set .wr-dot-btn { width: 10px; height: 10px; border: none; padding: 0; cursor: pointer; transition: background 0.15s; }
+.wr-dots-set .wr-dot-btn:hover { background: rgba(255,255,255,0.32); }
+.wr-dots-set .wr-dot-btn.on:hover { background: #fff; }
+.wr-dots-set .wr-dot-btn:disabled { cursor: default; }
+.wr-impact { display: inline-flex; align-items: center; gap: 8px; }
+.wr-saved { color: var(--green); font-size: 10px; }
+.wr-savefail { color: var(--belay); font-size: 10px; }
+.wr-exec { margin: 2px 0 0; color: var(--text-faint); line-height: 1.45; }
+.wr-exec.warn { color: var(--amber); }
+.wr-rationale { margin: 2px 0 0; color: var(--text-faint); line-height: 1.45; }
+.wr-foot { margin: 0; font-size: 9.5px; color: var(--text-faint); }
+
+/* ---- 1:1 prep ---- */
+.one-on-one { display: flex; flex-direction: column; gap: 12px; }
+.oo-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.oo-sub { margin: 0; }
+.oo-prepare {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  font-size: 11.5px; padding: 5px 12px; border-radius: 9px; cursor: pointer;
+  background: rgba(255,255,255,0.06); border: 1px solid var(--border); color: var(--text-dim);
+}
+.oo-prepare:hover { background: rgba(255,255,255,0.12); color: #fff; }
+.oo-body { display: flex; flex-direction: column; gap: 12px; }
+.oo-opener { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--text); }
+.oo-sec { min-width: 0; }
+.oo-sec-title { margin: 0; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-dim); }
+.oo-sec-title.good { color: var(--green); }
+.oo-sec-title.bad { color: var(--belay); }
+.oo-list { margin: 6px 0 0; padding-left: 17px; font-size: 12.5px; line-height: 1.55; color: var(--text-dim); }
+.oo-list li { margin-bottom: 4px; }
+.oo-foot { margin: 0; font-size: 9.5px; color: var(--text-faint); }
