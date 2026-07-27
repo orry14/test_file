@@ -96,11 +96,13 @@ const genStatus = (sg: ApiRopeStoryGen | undefined): { text: string; warn: boole
     return { warn: true, text: 'their Claude CLI wasn’t found — stories can’t generate on their machine' };
   }
   if (sg.lastOutcome?.startsWith('err:')) {
-    return { warn: true, text: `generator error — ${sg.lastOutcome.slice(4)}` };
+    // The raw outcome is a CLI exit code / message from the member's machine —
+    // useful in a log, meaningless to a manager reading a dashboard.
+    return { warn: true, text: 'their machine couldn’t write one — it will try again' };
   }
-  if (!sg.lastAt) return { warn: false, text: 'generator ready · hasn’t run yet' };
+  if (!sg.lastAt) return { warn: false, text: 'ready · hasn’t run yet' };
   const mins = Math.round((Date.now() - sg.lastAt) / 60000);
-  return { warn: false, text: `generator ok · last ran ${mins <= 0 ? 'just now' : `${mins}m ago`}` };
+  return { warn: false, text: `last checked ${mins <= 0 ? 'just now' : `${mins}m ago`}` };
 };
 
 export function ProgressStoryCard<K extends string>({

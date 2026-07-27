@@ -1027,7 +1027,7 @@ export const ropeteamApi = {
       removed: { sessions: number; checkins: number; calls: number; trail: number };
       excludedProjects: string[];
       windowsStale: boolean;
-    }>('/api/ropeteam/admin/purge', { method: 'POST', body: JSON.stringify(body) }),
+    }>('/api/ropeteam/admin/purge', { method: 'POST', body }),
   /** One member's snapshot — admin/manager, or the member themself. */
   member: (userId: string) => request<ApiDevSnapshot>(`/api/ropeteam/members/${userId}`),
   /** Mint a one-time enrollment token to paste into the Ropeteam desktop app. Self-service by

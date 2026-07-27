@@ -854,6 +854,26 @@ export const MemberAnalytics: React.FC = () => {
         </div>
       ) : (
         <>
+          {/* One timeframe control for the whole page — the story, the tiles and
+              the charts all read `win`, so it sits above everything it governs. */}
+          <div className="inline-flex w-fit rounded-full border border-white/10 bg-white/5 p-0.5">
+            {WINDOWS.map((o) => (
+              <button
+                key={o.k}
+                type="button"
+                onClick={() => setWin(o.k)}
+                className={
+                  'rounded-full px-3.5 py-1.5 n-label-medium transition-colors ' +
+                  (win === o.k
+                    ? 'bg-white/10 text-text-primary'
+                    : 'text-text-secondary hover:text-text-primary')
+                }
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+
           {/* Narrative first, exactly like the desktop app's Analytics view: the
               story is the headline and the tiles below are its evidence. Sample
               mode is excluded — there is no real story for a fabricated member
@@ -864,34 +884,13 @@ export const MemberAnalytics: React.FC = () => {
               memberName={snap.name}
               from={storyFrom}
               windowLabel={winLabel}
-              timeframes={WINDOWS}
-              selected={win}
-              onSelect={setWin}
               lastActivity={snap.lastActivity}
               status={snap.status}
               storyGen={snap.storyGen}
             />
           )}
 
-          {/* Window switch + stat tiles */}
           <div className="flex flex-col gap-3">
-            <div className="inline-flex w-fit rounded-full border border-white/10 bg-white/5 p-0.5">
-              {WINDOWS.map((o) => (
-                <button
-                  key={o.k}
-                  type="button"
-                  onClick={() => setWin(o.k)}
-                  className={
-                    'rounded-full px-3.5 py-1.5 n-label-medium transition-colors ' +
-                    (win === o.k
-                      ? 'bg-white/10 text-text-primary'
-                      : 'text-text-secondary hover:text-text-primary')
-                  }
-                >
-                  {o.label}
-                </button>
-              ))}
-            </div>
             {/* quarter/year/all only exist once the desktop app syncs them —
                 an honest message rather than tiles quietly reading "$0". */}
             {!w ? (
