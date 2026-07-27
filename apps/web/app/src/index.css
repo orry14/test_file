@@ -271,9 +271,11 @@ code {
      content scrolls, which is what makes the panels feel like they are floating
      over the page rather than painted onto it. */
   background-image:
-    radial-gradient(62% 44% at 50% -6%, color-mix(in oklab, var(--accent) 55%, transparent) 0%, transparent 62%),
-    radial-gradient(38% 30% at 86% 10%, rgba(138, 92, 246, 0.34) 0%, transparent 66%),
-    radial-gradient(44% 34% at 8% 54%, color-mix(in oklab, var(--accent) 22%, transparent) 0%, transparent 70%),
+    radial-gradient(58% 42% at 50% -8%, color-mix(in oklab, var(--accent) 58%, transparent) 0%, transparent 60%),
+    radial-gradient(40% 32% at 88% 18%, rgba(138, 92, 246, 0.38) 0%, transparent 64%),
+    radial-gradient(46% 38% at 4% 46%, color-mix(in oklab, var(--accent) 30%, transparent) 0%, transparent 66%),
+    radial-gradient(52% 40% at 78% 78%, rgba(138, 92, 246, 0.26) 0%, transparent 68%),
+    radial-gradient(44% 36% at 22% 96%, color-mix(in oklab, var(--accent) 24%, transparent) 0%, transparent 66%),
     var(--background-image-main-gradient);
   background-repeat: no-repeat;
   background-attachment: fixed;
