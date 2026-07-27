@@ -376,7 +376,7 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
         <div className="steps2">
           {[
             ['Just use Claude Code', 'The tracker reads its transcripts automatically — nothing to configure, no network.'],
-            ['Add an Anthropic API key', 'In Settings, to unlock readable names, narrative storytelling, and code-review commentary (Claude Haiku — fractions of a cent, cached, counted as overhead).'],
+            ['Sign in to Claude Code', 'Readable session names, narrative storytelling and code-review commentary all run on your own Claude — no API key, nothing extra billed.'],
             ['Check in as you work', 'One line in the chat box keeps your future self — and your team — in the story.'],
           ].map(([h, b], i) => (
             <Reveal key={h} delay={i * 90} className="step2">
