@@ -799,7 +799,7 @@ export const MemberAnalytics: React.FC = () => {
           </span>
           <div>
             <p className="eyebrow">Analytics</p>
-            <h1 className="h-title text-text-primary">
+            <h1 className="mt-1.5 h-title text-text-primary">
               {snap?.name ?? 'Member'}
               {snap?.role ? <span className="n-p2 text-text-muted"> · {snap.role}</span> : null}
             </h1>
@@ -1024,7 +1024,9 @@ export const MemberAnalytics: React.FC = () => {
                   ))
                 )}
                 {lastCall && (
-                  <p className="line-clamp-2 n-label-regular text-text-muted">
+                  // Indented past the check-in bullets above it (dot + gap), so
+                  // the column reads as one left edge rather than two.
+                  <p className="line-clamp-2 pl-3.5 n-label-regular text-text-muted">
                     Last check-in call · {timeAgo(lastCall.ts)}
                     {lastCall.summary ? ` — ${lastCall.summary}` : ''}
                   </p>
@@ -1044,12 +1046,16 @@ export const MemberAnalytics: React.FC = () => {
                       <span className="min-w-0 flex-1 truncate n-p3 text-text-secondary">
                         {s.private ? 'Private session' : (s.title ?? 'Untitled session')}
                       </span>
+                      {/* Each trailing column gets its own width, so the
+                          project and date stay in line down the list instead of
+                          sliding left whenever a cost is wider ($9.20 vs
+                          $1164.16). */}
                       <span className="flex shrink-0 items-baseline gap-3 n-label-regular tabular-nums text-text-dim">
-                        {s.project && <span>{s.project}</span>}
-                        {(s.startedAt ?? s.endedAt) && (
-                          <span>{sessionWhen(s.startedAt ?? s.endedAt)}</span>
-                        )}
-                        <span className="n-label-medium" style={{ color: GREEN }}>
+                        <span className="w-20 truncate text-right">{s.project ?? ''}</span>
+                        <span className="w-24 text-right">
+                          {(s.startedAt ?? s.endedAt) ? sessionWhen(s.startedAt ?? s.endedAt) : ''}
+                        </span>
+                        <span className="w-20 text-right n-label-medium" style={{ color: GREEN }}>
                           {fmtUsd(s.costUsd)}
                         </span>
                       </span>
@@ -1578,9 +1584,12 @@ const ActivitiesDialog: React.FC<{
       >
         <div className="flex items-start justify-between gap-4 border-b border-white/[0.07] p-5">
           <div>
+            {/* .eyebrow is line-height:1 with no margin, so anything directly
+                under it collides with it — every eyebrow/title pair needs its
+                own gap. */}
             <p className="eyebrow">Activities</p>
-            <h2 className="n-h4 text-text-primary">{name}</h2>
-            <p className="n-label-regular mt-0.5 text-text-muted">
+            <h2 className="mt-1.5 n-h4 text-text-primary">{name}</h2>
+            <p className="n-label-regular mt-1 text-text-muted">
               {sessions.length} session{sessions.length === 1 ? '' : 's'} · {windowLabel} ·
               summaries only, never prompts or transcripts
               {undated > 0 && ` · ${undated} undated not shown`}
