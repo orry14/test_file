@@ -990,11 +990,18 @@ export interface ApiTeamDigestItem extends ApiWorkItem {
 export interface ApiTeamInsight {
   kind:
     | 'aging-blocker'
+    | 'repeat-blocker'
     | 'quiet-risk'
+    | 'coverage-gap'
     | 'systemic-churn'
+    | 'fragmentation'
     | 'concentration'
+    | 'ramping'
     | 'model-fit'
+    | 'knowledge-spread'
     | 'unacknowledged-win';
+  /** Stable across regenerations — what "handled" is recorded against. */
+  key: string;
   severity: 'high' | 'medium';
   title: string;
   detail: string;
@@ -1183,8 +1190,10 @@ export const ropeteamApi = {
     request<ApiTeamDigest | null>('/api/ropeteam/team-digest', { body }),
   /** Correct an item's impact, acknowledge a win, or mark a need handled. */
   adjustItem: (body: {
-    memberId: string;
-    itemTitle: string;
+    memberId?: string;
+    itemTitle?: string;
+    /** Addresses an insight rather than a work item. */
+    insightKey?: string;
     impact?: number;
     acknowledge?: boolean;
     handled?: boolean;

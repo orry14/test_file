@@ -1,5 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Clipboard, Loader2, PartyPopper, Users } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Clipboard,
+  GraduationCap,
+  Loader2,
+  PartyPopper,
+  Sprout,
+  Users,
+} from 'lucide-react';
 import {
   ApiError,
   ropeteamApi,
@@ -59,12 +69,33 @@ const Delta: React.FC<{ current: number; previous?: number; invert?: boolean; mo
 };
 
 const INSIGHT_TONE: Record<ApiTeamInsight['kind'], string> = {
+  'repeat-blocker': 'border-error/35 bg-error/[0.09]',
   'aging-blocker': 'border-error/30 bg-error/[0.07]',
   'quiet-risk': 'border-error/25 bg-error/[0.05]',
+  'coverage-gap': 'border-accent-amber/30 bg-accent-amber/[0.07]',
   'systemic-churn': 'border-accent-amber/30 bg-accent-amber/[0.07]',
+  fragmentation: 'border-accent-amber/25 bg-accent-amber/[0.05]',
   concentration: 'border-white/10 bg-white/[0.03]',
+  ramping: 'border-white/10 bg-white/[0.03]',
   'model-fit': 'border-white/10 bg-white/[0.03]',
+  'knowledge-spread': 'border-success/20 bg-success/[0.05]',
   'unacknowledged-win': 'border-success/25 bg-success/[0.06]',
+};
+
+/** Positive and contextual findings get their own mark — not every row is a problem. */
+const insightIcon = (kind: ApiTeamInsight['kind'], severity: string): React.ReactNode => {
+  if (kind === 'unacknowledged-win')
+    return <PartyPopper size={14} className="mt-0.5 shrink-0 text-success" />;
+  if (kind === 'knowledge-spread')
+    return <Sprout size={14} className="mt-0.5 shrink-0 text-success" />;
+  if (kind === 'ramping')
+    return <GraduationCap size={14} className="mt-0.5 shrink-0 text-text-secondary" />;
+  return (
+    <AlertTriangle
+      size={14}
+      className={`mt-0.5 shrink-0 ${severity === 'high' ? 'text-error' : 'text-accent-amber'}`}
+    />
+  );
 };
 
 /**
@@ -122,7 +153,28 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
   const [digest, setDigest] = useState<ApiTeamDigest | null>(null);
   const [errorText, setErrorText] = useState('');
   const [copied, setCopied] = useState(false);
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const runRef = useRef(0);
+
+  /**
+   * Clear a finding off the list. Without this the same insight nags every day
+   * and the whole page gets tuned out — which costs far more than one row.
+   */
+  const markHandled = (insight: ApiTeamInsight): void => {
+    setDismissed((prev) => new Set(prev).add(insight.key));
+    ropeteamApi
+      .adjustItem({
+        insightKey: insight.key,
+        ...(insight.kind === 'unacknowledged-win' ? { acknowledge: true } : { handled: true }),
+      })
+      .catch(() => {
+        setDismissed((prev) => {
+          const next = new Set(prev);
+          next.delete(insight.key);
+          return next;
+        });
+      });
+  };
 
   /** The manager reports upward too — this is that update, already written. */
   const copyOnePager = async (): Promise<void> => {
@@ -166,6 +218,11 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
         setErrorText('Couldn’t load the team story.');
       });
   }, [from, windowLabel]);
+
+  const visibleInsights = useMemo(
+    () => (digest?.insights ?? []).filter((i) => !dismissed.has(i.key)),
+    [digest, dismissed],
+  );
 
   const stats = useMemo(() => {
     const items = digest?.items ?? [];
@@ -211,7 +268,7 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
             <p className="n-p2 whitespace-pre-line text-text-primary">{digest.headline}</p>
           )}
 
-          {digest.allClear && digest.insights.length === 0 && (
+          {digest.allClear && visibleInsights.length === 0 && (
             <div className="flex items-center gap-2.5 rounded-xl border border-success/25 bg-success/[0.06] px-4 py-3">
               <CheckCircle2 size={16} className="shrink-0 text-success" />
               <p className="n-p3 text-text-primary">
@@ -221,25 +278,18 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
             </div>
           )}
 
-          {digest.insights.length > 0 && (
+          {visibleInsights.length > 0 && (
             <div>
               <p className="n-label-medium mb-2 text-text-secondary">
                 {digest.allClear ? 'Worth a word' : 'Needs you now'}
               </p>
               <div className="flex flex-col gap-2">
-                {digest.insights.slice(0, 6).map((ins, i) => (
+                {visibleInsights.slice(0, 7).map((ins) => (
                   <div
-                    key={i}
+                    key={ins.key}
                     className={`flex flex-wrap items-start gap-3 rounded-xl border px-3.5 py-3 ${INSIGHT_TONE[ins.kind]}`}
                   >
-                    {ins.kind === 'unacknowledged-win' ? (
-                      <PartyPopper size={14} className="mt-0.5 shrink-0 text-success" />
-                    ) : (
-                      <AlertTriangle
-                        size={14}
-                        className={`mt-0.5 shrink-0 ${ins.severity === 'high' ? 'text-error' : 'text-accent-amber'}`}
-                      />
-                    )}
+                    {insightIcon(ins.kind, ins.severity)}
                     <div className="min-w-0 flex-1">
                       <p className="n-p3 text-text-primary">{ins.title}</p>
                       {ins.detail && (
@@ -247,6 +297,23 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
                       )}
                     </div>
                     <span className="shrink-0 n-label-medium text-primary-light">{ins.action}</span>
+                    <button
+                      type="button"
+                      onClick={() => markHandled(ins)}
+                      title={
+                        ins.kind === 'unacknowledged-win'
+                          ? 'Mark as acknowledged'
+                          : 'Mark as handled'
+                      }
+                      aria-label={
+                        ins.kind === 'unacknowledged-win'
+                          ? 'Mark as acknowledged'
+                          : 'Mark as handled'
+                      }
+                      className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-text-muted transition-colors hover:text-text-primary"
+                    >
+                      <Check size={12} />
+                    </button>
                   </div>
                 ))}
               </div>
