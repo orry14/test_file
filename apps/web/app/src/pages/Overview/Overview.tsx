@@ -2,7 +2,6 @@ import React, { useEffect, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   TeamStoryCard,
-  TeamFeed,
   TeamOverviewGraph,
   MemberCheckinTable,
   OrgBreadcrumb,
@@ -180,11 +179,6 @@ export const Overview: React.FC = () => {
               dev={org.devices[currentNode.id]}
             />
           )}
-
-          {/* Activity before structure. This page answers "what is happening and
-              what needs me" — the org chart is a setup task, and editing reporting
-              lines lives on Roles where somebody is already thinking about them. */}
-          <TeamFeed devices={org.devices} memberIds={scopedMembers.map((m) => m.id)} />
 
           <TeamOverviewGraph
             key={currentNode.id}

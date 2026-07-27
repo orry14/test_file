@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom';
 import clsx from 'clsx';
 import {
   Sun,
+  Activity,
   Brain,
   LayoutDashboard,
   ListChecks,
@@ -31,7 +32,7 @@ interface RailItem {
  * but off the rail and the mobile tab bar until they're ready. This one list
  * drives both bars: to re-show a page, add its route here — one line.
  */
-const VISIBLE_ROUTES = ['/overview', '/team-analytics', '/roles', '/teams', '/brain'];
+const VISIBLE_ROUTES = ['/overview', '/feed', '/team-analytics', '/roles', '/teams', '/brain'];
 
 /** Left icon rail — only the pages we actually have. */
 export const Sidebar: React.FC = () => {
@@ -55,6 +56,9 @@ export const Sidebar: React.FC = () => {
       ? [
           { icon: BarChart3, label: 'Analytics', to: '/analytics' },
           { icon: LayoutDashboard, label: 'Overview', to: '/overview' },
+          // Sits next to Overview because it came out of it — the activity
+          // stream, now a destination you check rather than scroll past.
+          { icon: Activity, label: 'Feed', to: '/feed' },
           // The org as a living brain of member nodes — Overview's data, spatial.
           { icon: Brain, label: 'Brain', to: '/brain' },
           // Ropeteam absorbed Digest — check-ins summarized (Digest tab, admins

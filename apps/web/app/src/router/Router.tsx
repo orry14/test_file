@@ -12,6 +12,7 @@ const CreateOrg = React.lazy(() => import('@pages/CreateOrg'));
 const InviteAccept = React.lazy(() => import('@pages/InviteAccept'));
 const Onboarding = React.lazy(() => import('@pages/Onboarding'));
 const Overview = React.lazy(() => import('@pages/Overview'));
+const TeamFeed = React.lazy(() => import('@pages/TeamFeed'));
 const Brain = React.lazy(() => import('@pages/Brain'));
 const MyDay = React.lazy(() => import('@pages/MyDay'));
 const Work = React.lazy(() => import('@pages/Work'));
@@ -78,6 +79,17 @@ export const AppRouter: React.FC = () => (
           element={
             <ProtectedRoute requireStaff>
               <Overview />
+            </ProtectedRoute>
+          }
+        />
+        {/* "Team feed" — the activity stream that used to sit inside Overview,
+            promoted to its own destination: it's checked daily, not drilled into.
+            Same audience as Overview (admins + team managers). */}
+        <Route
+          path="/feed"
+          element={
+            <ProtectedRoute requireStaff>
+              <TeamFeed />
             </ProtectedRoute>
           }
         />
