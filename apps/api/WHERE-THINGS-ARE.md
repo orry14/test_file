@@ -27,12 +27,15 @@ desktop app.
 
 | Feature | Where | Who sees it |
 |---|---|---|
-| **Work report** (items, rubric, receipts) | Web · Analytics → a member | admin, manager, or that member |
-| **Impact override** (clickable impact dots) | Web · Analytics → a member, on each item | admin/manager only |
-| **1:1 prep card** | Web · Analytics → a member, under the report | admin/manager, not on your own page |
-| **Progress story** (narrative) | Web · Analytics → a member · App · Analytics | admin, manager, or that member |
-| **Activities dialog** (sessions behind the numbers) | Web · Analytics → a member, header button | same as the page |
-| **KPI tiles, charts, signals** | Web · Analytics → a member, below the report | same as the page |
+| **Work report** (items, rubric, receipts) | Web · Analytics → a member · App · Overview/Team/Brain → a member | admin, manager, or that member |
+| **Impact override** (clickable impact dots) | Web · Analytics → a member, on each item · App, same | admin only |
+| **1:1 prep card** | Web · Analytics → a member, under the report · App, same | admin, not on your own page |
+| **Progress story** (narrative) | Web · Analytics → a member · App · Overview/Team/Brain → a member | admin, manager, or that member |
+| **Your own token spend** (cost, models, projects — this machine) | App · My usage | just you, local only |
+| **Activities dialog** (sessions behind the numbers) | Web · Analytics → a member, header button · App, same | same as the page |
+| **KPI tiles, charts, signals** | Web · Analytics → a member, below the report · App, same | same as the page |
+| **Recent** (status, today, latest check-ins + sessions) | Web · Analytics → a member · App, same | same as the page |
+| **Check-ins, Costliest sub-tasks, Model breakdown, Tokens by type** | Web · Analytics → a member · App, same | same as the page |
 | **Personal feed** (your own sessions in detail) | App · Feed | just you, local only |
 | **Check-in composer** | App · Activity | just you |
 | **Brain** | Web · Brain · App · Brain | admin, team manager |

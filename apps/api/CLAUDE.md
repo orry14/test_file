@@ -127,9 +127,35 @@ See `WHERE-THINGS-ARE.md` — a full feature → screen map, plus the non-goals.
 3. **Feed → its own nav route with click-to-expand.** One line per event,
    expanding into session detail. It is a daily habit surface and should not be
    something you scroll past Overview to reach.
-4. **Remaining app/web parity.** The three cards are wired now, but
-   `MemberAnalyticsWindow` has ~6 of the web `MemberAnalytics`'s ~14 panels.
-   Decide deliberately which the desktop needs.
+4. ~~**Remaining app/web parity.**~~ Done. The desktop member view is now
+   `src/components/MemberAnalytics.jsx` (lifted out of `App.jsx`) and carries
+   every panel the web page has: report, 1:1 prep, story, KPI tiles, Recent,
+   the two trend charts, Top projects, Cost by model, Model breakdown, Tokens
+   by type, Signals, Check-ins, Costliest sub-tasks, Activities dialog. It
+   reads `windows[win]` like the web does, so the tiles, the tables and the
+   charts all answer to one timeframe control. Two deliberate differences
+   remain: no demo/sample mode (an unsynced member gets the honest empty
+   state), and one `← Overview` tab instead of the web's back-link variants,
+   because this app has no router.
+   The nav is a **left icon rail** now (`SideNav`), matching the web's
+   Sidebar — brand mark, 44px icon tile, uppercase label. The rail is the
+   window drag region and its 38px top padding is where the traffic lights
+   sit; `.win-header` drags too so the content half is grabbable.
+
+   Two naming traps this cleaned up, both worth not reintroducing:
+   - **"Analytics" meant two different things.** On the web it is a member's
+     work page; on the app it was your own token spend. The app tab is
+     **"My usage"** now, and **"Team"** became **"Team analytics"** — the
+     web's name for the same browse-then-open job.
+   - A member's page rides the `dashboard` nav key *with an arg*, so the rail
+     would light up "My usage" while showing someone else. `SideNav`'s
+     `active` maps that case back to `team`.
+
+   Clicking a card in Team analytics goes to that member's page. It used to
+   throw: `ManagerTeamView` called `goto(...)` but `TeamWindow` never passed
+   it down, and the plain-member branch opened a modal instead. Both branches
+   navigate now, and the dead `MemberDetail` / `MemberDetailContent` overlay
+   they used went with it.
 5. **Notarize the desktop build** — needs `APPLE_ID` /
    `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID`. Until then testers
    right-click → Open.
