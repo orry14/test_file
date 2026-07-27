@@ -36,6 +36,7 @@ import {
   MAX_SESSIONS_KEPT,
   MAX_TRAIL_POINTS,
   emptyWindows,
+  emptyUsageWindow,
   type Checkin,
   type CheckinCall,
   type CheckinTurn,
@@ -55,6 +56,7 @@ import {
   type TeamSnapshot,
   type TrailPoint,
   type UsageWindow,
+  type Windows,
 } from './ropeteam.types.js';
 
 const ENROLL_TOKEN_TTL_MS = 24 * 60 * 60_000;
@@ -164,6 +166,10 @@ function normalizeWindows(raw: unknown): DevSnapshot['windows'] | null {
             .map(normalizeProjectUsage)
             .filter((p): p is ProjectUsage => p !== null)
         : undefined,
+      // Must survive ingest: the read path serves a window only when this marker
+      // proves the device clamped to the history floor, so dropping it here would
+      // blank every window for every client instead of just the stale ones.
+      fromMs: optNum(w.fromMs),
     };
   };
   const keys = ['today', 'yesterday', 'week', 'month'] as const;
@@ -592,10 +598,44 @@ export class RopeteamService {
    * product SHOWS rather than a hope about who syncs. Because ingest reads
    * through here too, the clip also persists on that member's next write.
    */
+  /**
+   * Window aggregates are computed on the member's machine and cannot be
+   * recomputed here, so a window is served only when it carries a `fromMs`
+   * marker at or above the floor. Anything else — a client older than 1.5.1, or
+   * a window whose range genuinely dips below the floor — is emptied.
+   *
+   * Emptying rather than dropping keeps the shape every consumer expects (KPI
+   * tiles, Top projects, Cost by model) and shows zero instead of pre-floor
+   * spend. The 24h grace is the same one the bucketed series use: the device
+   * clamps in its own timezone, so an IST midnight boundary reads as the
+   * previous day in UTC and would otherwise trip the check.
+   */
+  private windowsAboveHistoryFloor(windows: Windows): Windows {
+    const floor = this.historyFloorMs();
+    if (floor === null) return windows;
+    const earliest = floor - 24 * 60 * 60 * 1000;
+    const keep = (win: UsageWindow): UsageWindow =>
+      typeof win.fromMs === 'number' && win.fromMs >= earliest ? win : emptyUsageWindow();
+    const optional = (win?: UsageWindow) => (win ? keep(win) : win);
+    return {
+      ...windows,
+      today: keep(windows.today),
+      yesterday: keep(windows.yesterday),
+      week: keep(windows.week),
+      month: keep(windows.month),
+      quarter: optional(windows.quarter),
+      year: optional(windows.year),
+      all: optional(windows.all),
+      weekCalendar: optional(windows.weekCalendar),
+      monthCalendar: optional(windows.monthCalendar),
+    };
+  }
+
   private clipToHistoryFloor(snap: DevSnapshot): DevSnapshot {
     if (this.historyFloorMs() === null) return snap;
     return {
       ...snap,
+      windows: this.windowsAboveHistoryFloor(snap.windows),
       sessions: this.aboveHistoryFloor(snap.sessions, (s) => s.endedAt ?? s.startedAt),
       checkins: this.aboveHistoryFloor(snap.checkins, (c) => c.ts),
       checkinCalls: snap.checkinCalls
@@ -618,9 +658,11 @@ export class RopeteamService {
    * Ingestion filters against `excludedProjects` (see the session_summaries
    * case), so the name has to go on that list to stay gone.
    *
-   * Window totals are computed on the member's machine, so they keep counting
-   * the removed work until that device syncs again — reported back to the caller
-   * rather than silently glossed over.
+   * Window totals are computed on the member's machine and cannot be recomputed
+   * here, so a purge that left them alone kept showing the removed project's
+   * spend in the KPI tiles and Top projects table — the purge looked like it had
+   * silently failed. They are emptied instead, and repopulate from the next sync
+   * of a client that honours the floor.
    */
   async purgeMemberData(
     actorId: string,
@@ -647,8 +689,10 @@ export class RopeteamService {
     const isOlder = (iso?: string | null) =>
       beforeMs !== null && !!iso && new Date(iso).getTime() < beforeMs;
 
+    // Keyed on LAST activity, matching the history floor: a session that opened
+    // before the cutoff but is still being worked in is current data, not history.
     const sessions = snap.sessions.filter(
-      (s) => !isProject(s.project) && !isOlder(s.startedAt ?? s.endedAt),
+      (s) => !isProject(s.project) && !isOlder(s.endedAt ?? s.startedAt),
     );
     const checkins =
       beforeMs === null ? snap.checkins : snap.checkins.filter((c) => !isOlder(c.ts));
@@ -672,6 +716,11 @@ export class RopeteamService {
       trail: snap.trail.length - trail.length,
     };
 
+    const anythingRemoved =
+      sessions.length !== snap.sessions.length ||
+      checkins.length !== snap.checkins.length ||
+      trail.length !== snap.trail.length;
+
     await this.repo.saveSnapshot({
       ...snap,
       sessions,
@@ -679,6 +728,7 @@ export class RopeteamService {
       checkinCalls,
       trail,
       dailyTrail,
+      windows: anythingRemoved ? emptyWindows() : snap.windows,
       excludedProjects: excluded.size ? [...excluded] : undefined,
     });
     this.logger.log(
@@ -691,7 +741,7 @@ export class RopeteamService {
       ok: true,
       removed,
       excludedProjects: [...excluded],
-      windowsStale: removed.sessions > 0,
+      windowsStale: false,
     };
   }
 

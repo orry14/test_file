@@ -224,6 +224,12 @@ export interface UsageWindow {
    *  unwindowed `DevSnapshot.models`). */
   models?: ModelUsage[];
   projects?: ProjectUsage[];
+  /** The window start the device actually aggregated from, after applying the
+   *  history floor. The server cannot recompute these totals — it never sees the
+   *  raw usage records — so this marker is the only way to tell an aggregate that
+   *  honoured the floor from one built before that clamp existed. Absent on
+   *  clients older than 1.5.1, which is treated as "does not honour the floor". */
+  fromMs?: number;
 }
 
 export interface Windows {
