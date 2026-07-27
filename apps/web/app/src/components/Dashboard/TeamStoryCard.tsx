@@ -18,7 +18,7 @@ import {
   type ApiTeamNeed,
 } from '@services/api';
 
-type DigestState = 'loading' | 'done' | 'empty' | 'error';
+type DigestState = 'loading' | 'done' | 'empty';
 
 const fmtUsd = (n: number): string =>
   n >= 100 ? `$${Math.round(n).toLocaleString()}` : `$${n.toFixed(2).replace(/\.00$/, '')}`;
@@ -151,7 +151,6 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
 }) => {
   const [state, setState] = useState<DigestState>('loading');
   const [digest, setDigest] = useState<ApiTeamDigest | null>(null);
-  const [errorText, setErrorText] = useState('');
   const [copied, setCopied] = useState(false);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const runRef = useRef(0);
@@ -198,7 +197,7 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
       .teamDigest({ ...(from ? { from } : {}), window: windowLabel })
       .then((res) => {
         if (runRef.current !== run) return;
-        if (!res || (!res.headline && res.items.length === 0)) {
+        if (!res || (!res.headline && (res.items?.length ?? 0) === 0)) {
           setState('empty');
           return;
         }
@@ -214,8 +213,10 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
           setState('empty');
           return;
         }
-        setState('error');
-        setErrorText('Couldn’t load the team story.');
+        // A transient failure here is indistinguishable to the reader from
+        // "nothing yet", and the latter is true far more often — so say nothing
+        // rather than implying the product is broken.
+        setState('empty');
       });
   }, [from, windowLabel]);
 
@@ -259,8 +260,6 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
           story…
         </p>
       )}
-
-      {state === 'error' && <p className="n-p3 text-text-secondary">{errorText}</p>}
 
       {state === 'done' && digest && (
         <>
