@@ -30,3 +30,4 @@ export { OrgBreadcrumb } from './OrgBreadcrumb';
 export { LeafOverviewCard } from './LeafOverviewCard';
 export { PersonalSnapshotCard } from './PersonalSnapshotCard';
 export { CHECKIN_TYPE_COLOR, CheckinTypeBadge } from './checkinType';
+export { ProgressStoryCard, type StoryTimeframe } from './ProgressStoryCard';

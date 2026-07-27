@@ -27,7 +27,13 @@ import {
 } from '@services/api';
 import { useAppSelector } from '@store/store';
 import { selectIsDemo } from '@store/slices/appMetaSlice';
-import { CHECKIN_TYPE_COLOR, CheckinTypeBadge, STATUS_META, timeAgo } from '@components/Dashboard';
+import {
+  CHECKIN_TYPE_COLOR,
+  CheckinTypeBadge,
+  ProgressStoryCard,
+  STATUS_META,
+  timeAgo,
+} from '@components/Dashboard';
 import { LoadingState } from '@components/Feedback/LoadingState';
 
 /**
@@ -527,6 +533,20 @@ export const MemberAnalytics: React.FC = () => {
   }, [loadSnapshot]);
 
   const range = useMemo(() => rangeFor(win, snap?.windows), [win, snap?.windows]);
+
+  /**
+   * The selected window as the story API's `from` (ISO), floored to local
+   * midnight so it stays stable within a day — the server caches stories per
+   * (member, windowFrom), so a churning start would miss the cache on every
+   * render. Undefined for All Time, which the API reads as "from the epoch".
+   */
+  const storyFrom = useMemo(() => {
+    if (!Number.isFinite(range.from) || range.from <= 0) return undefined;
+    const d = new Date(range.from);
+    d.setHours(0, 0, 0, 0);
+    return d.toISOString();
+  }, [range.from]);
+
   const inRange = useCallback(
     (iso: string | undefined): boolean => {
       if (!iso) return false;
@@ -823,6 +843,25 @@ export const MemberAnalytics: React.FC = () => {
         </div>
       ) : (
         <>
+          {/* Narrative first, exactly like the desktop app's Analytics view: the
+              story is the headline and the tiles below are its evidence. Sample
+              mode is excluded — there is no real story for a fabricated member
+              and this page never invents one. */}
+          {!isSample && (
+            <ProgressStoryCard
+              memberId={userId}
+              memberName={snap.name}
+              from={storyFrom}
+              windowLabel={winLabel}
+              timeframes={WINDOWS}
+              selected={win}
+              onSelect={setWin}
+              lastActivity={snap.lastActivity}
+              status={snap.status}
+              storyGen={snap.storyGen}
+            />
+          )}
+
           {/* Window switch + stat tiles */}
           <div className="flex flex-col gap-3">
             <div className="inline-flex w-fit rounded-full border border-white/10 bg-white/5 p-0.5">

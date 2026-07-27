@@ -881,6 +881,23 @@ export interface ApiRopeJudgmentSignals {
   anchorForBlocker?: { devId: string; reason: string };
 }
 
+/**
+ * Story-generator health, reported by the member's own app on its heartbeat.
+ * Stories are generated on the MEMBER's machine (their Claude) and pushed, so
+ * this is how a manager can see why a member's stories aren't appearing without
+ * touching their laptop. Absent on older desktop builds.
+ */
+export interface ApiRopeStoryGen {
+  /** Whether a Claude binary was located on the member's machine. */
+  binary: 'found' | 'missing';
+  /** Epoch ms of the last proactive step (0 = never run). */
+  lastAt: number;
+  /** The window that step targeted. */
+  lastWindow: string;
+  /** Its outcome: 'ok' | a skip reason | 'err:<reason>'. */
+  lastOutcome: string;
+}
+
 export interface ApiDevSnapshot {
   id: string;
   name: string;
@@ -908,6 +925,46 @@ export interface ApiDevSnapshot {
   privateTotalCostUsd?: number;
   /** Recorded daily check-in calls (Edo/Sami), verbatim transcript + recap. */
   checkinCalls?: ApiCheckinCall[];
+  /** Story-generator health from the member's app — present once a heartbeat
+   *  from a build that reports it arrives. */
+  storyGen?: ApiRopeStoryGen;
+}
+
+/**
+ * A generated Individual Progress Story — the manager-facing narrative for one
+ * member over one time window (see ProgressStory in the API's ropeteam.types).
+ */
+export interface ApiProgressStory {
+  id: string;
+  memberId: string;
+  /** The account whose request produced it (a manager, or the member's device). */
+  generatedByUserId: string;
+  /** Inclusive window start (ISO) the evidence was filtered to. */
+  windowFrom: string;
+  /** Window end (ISO) — the generation time when open-ended. */
+  windowTo: string;
+  /** Human label for the window (e.g. "This Week"). */
+  windowLabel?: string;
+  /** The narrative: a headline line, a blank line, then the body. */
+  narrative: string;
+  /** Model that produced it, for auditability. */
+  model: string;
+  /** Counts of the evidence that fed the prompt — never the evidence itself. */
+  evidence?: { sessions: number; checkins: number; checkinCalls: number };
+  createdAt: string;
+}
+
+/** Body of POST /api/ropeteam/story (see StoryRequestDto on the backend). */
+export interface ApiStoryRequest {
+  memberId: string;
+  /** Inclusive window start (ISO). Omitted = all time. */
+  from?: string;
+  /** Window end (ISO). Omitted = now. */
+  to?: string;
+  /** Human label for the timeframe, e.g. "This Week" (max 60 chars). */
+  window?: string;
+  /** Force a fresh generation instead of the cached story for this window. */
+  refresh?: boolean;
 }
 
 export interface ApiRopeAnchor {
@@ -966,6 +1023,14 @@ export const ropeteamApi = {
       '/api/ropeteam/enroll-tokens',
       { body: userId ? { userId } : {} },
     ),
+  /**
+   * The Individual Progress Story for a member over a window — admin/manager, or
+   * the member themself. Returns the story the member's own app generated and
+   * pushed (the server only generates while a shared AI key is configured), so
+   * expect 422 "no story generated yet" as a normal, non-error outcome.
+   */
+  story: (body: ApiStoryRequest) =>
+    request<ApiProgressStory>('/api/ropeteam/story', { body }),
   /** Every enrolled device, every member (admin-only) — who's connected, who isn't. */
   listDevices: () => request<ApiRopeDevice[]>('/api/ropeteam/devices'),
   /** Revoke a device immediately — e.g. a lost laptop (admin-only). */
