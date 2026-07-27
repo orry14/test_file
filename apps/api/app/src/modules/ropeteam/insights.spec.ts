@@ -1,6 +1,11 @@
 import { describe, expect, it } from '@jest/globals';
 import {
   buildInsights,
+  detectCoverageGap,
+  detectFragmentation,
+  detectKnowledgeSpread,
+  detectRamping,
+  detectRepeatBlockers,
   buildOnePager,
   computeDeltas,
   detectAgingBlockers,
@@ -414,5 +419,170 @@ describe('insights — the one-pager', () => {
     expect(md).toContain('**1 items shipped** (+1 vs last)');
     expect(md).toContain('**Tenant scoping** (api) — Rajeesh. cross-cutting change');
     expect(md).toContain('Scores describe the work, not the people');
+  });
+});
+
+describe('insights — fragmentation (pointed at the manager)', () => {
+  const on = (memberId: string, project: string) => item({ memberId, memberName: memberId, project });
+
+  it('stays quiet for someone focused on one or two things', () => {
+    expect(detectFragmentation([on('a', 'api'), on('a', 'ui')])).toHaveLength(0);
+  });
+
+  it('flags someone pulled across three projects', () => {
+    const found = detectFragmentation([on('a', 'api'), on('a', 'ui'), on('a', 'wordambush')]);
+    expect(found).toHaveLength(1);
+    expect(found[0].action).toMatch(/off their plate/i);
+  });
+
+  it('escalates past four', () => {
+    const found = detectFragmentation([
+      on('a', 'api'), on('a', 'ui'), on('a', 'w'), on('a', 'atlas'),
+    ]);
+    expect(found[0].severity).toBe('high');
+  });
+});
+
+describe('insights — coverage gap', () => {
+  const nameOf = new Map([['a', 'Ann'], ['b', 'Bo'], ['c', 'Cy']]);
+
+  it('says nothing when everyone is covered', () => {
+    const d = digest({ coveredMemberIds: ['a', 'b'] });
+    expect(detectCoverageGap(d, ['a', 'b'], nameOf)).toHaveLength(0);
+  });
+
+  it('names who is missing so a partial picture is never read as the whole one', () => {
+    const d = digest({ coveredMemberIds: ['a'] });
+    const found = detectCoverageGap(d, ['a', 'b', 'c'], nameOf);
+    expect(found).toHaveLength(1);
+    expect(found[0].title).toContain('2 of 3');
+    expect(found[0].detail).toContain('Bo');
+    expect(found[0].severity).toBe('high');
+  });
+});
+
+describe('insights — repeat blockers', () => {
+  const blocked = (text: string) =>
+    item({ status: 'blocked', title: 'T', blocker: { text, since: hoursAgo(5) } });
+
+  it('needs a previous window to compare against', () => {
+    expect(detectRepeatBlockers([blocked('staging sms quota exhausted')], null)).toHaveLength(0);
+  });
+
+  it('fires when the same blocker comes back', () => {
+    const found = detectRepeatBlockers(
+      [blocked('staging SMS quota exhausted again')],
+      [blocked('staging sms quota exhausted')],
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0].action).toMatch(/underlying cause/i);
+  });
+
+  it('does not fire for a different blocker', () => {
+    const found = detectRepeatBlockers(
+      [blocked('waiting on design review feedback')],
+      [blocked('staging sms quota exhausted')],
+    );
+    expect(found).toHaveLength(0);
+  });
+});
+
+describe('insights — knowledge spread (a positive signal)', () => {
+  it('notices someone doing real work in an area new to them', () => {
+    const prev = [
+      item({ memberId: 'a', memberName: 'Ann', project: 'payments' }),
+      item({ memberId: 'b', memberName: 'Bo', project: 'api' }),
+    ];
+    const cur = [
+      item({
+        memberId: 'b',
+        memberName: 'Bo',
+        project: 'payments',
+        title: 'Refund flow',
+        rubric: { ...item().rubric, complexity: 4 as RubricScore },
+      }),
+    ];
+    const found = detectKnowledgeSpread(cur, prev);
+    expect(found).toHaveLength(1);
+    expect(found[0].title).toContain('Bo');
+    expect(found[0].title).toContain('payments');
+  });
+
+  it('ignores trivial work in a new area — that is not learning it', () => {
+    const prev = [item({ memberId: 'a', project: 'payments' })];
+    const cur = [
+      item({
+        memberId: 'b',
+        project: 'payments',
+        rubric: { ...item().rubric, complexity: 1 as RubricScore },
+      }),
+    ];
+    expect(detectKnowledgeSpread(cur, prev)).toHaveLength(0);
+  });
+});
+
+describe('insights — ramping', () => {
+  const snap = (id: string, firstSession: string) =>
+    ({
+      id,
+      name: id,
+      sessions: [{ sessionId: 's', startedAt: firstSession }],
+    }) as never;
+
+  it('flags someone only days into being tracked', () => {
+    const found = detectRamping([], [snap('new', daysAgo(5))], NOW);
+    expect(found).toHaveLength(1);
+    expect(found[0].detail).toMatch(/ramp, not a baseline/i);
+  });
+
+  it('leaves a settled member alone', () => {
+    expect(detectRamping([], [snap('old', daysAgo(120))], NOW)).toHaveLength(0);
+  });
+});
+
+describe('insights — handled state', () => {
+  const blockedDigest = digest({
+    items: [item({ status: 'blocked', title: 'OTP fix', blocker: { text: 'x', since: hoursAgo(30) } })],
+  });
+
+  it('raises the finding by default', () => {
+    const out = buildInsights({
+      digest: blockedDigest, previous: null, reports: [], snapshots: [],
+      acknowledged: new Set(), now: NOW,
+    });
+    expect(out.insights).toHaveLength(1);
+  });
+
+  it('stops raising it once the manager marks it handled', () => {
+    const out = buildInsights({
+      digest: blockedDigest, previous: null, reports: [], snapshots: [],
+      acknowledged: new Set(),
+      handled: new Set(['aging-blocker:abhi:OTP fix']),
+      now: NOW,
+    });
+    expect(out.insights).toHaveLength(0);
+    expect(out.allClear).toBe(true);
+  });
+});
+
+describe('insights — the all-clear tolerates good news', () => {
+  it('stays clear when the only findings are positive or contextual', () => {
+    const prev = digest({ items: [item({ memberId: 'a', project: 'payments' })] });
+    const cur = digest({
+      items: [
+        item({
+          memberId: 'b',
+          memberName: 'Bo',
+          project: 'payments',
+          rubric: { ...item().rubric, complexity: 4 as RubricScore },
+        }),
+      ],
+    });
+    const out = buildInsights({
+      digest: cur, previous: prev, reports: [], snapshots: [],
+      acknowledged: new Set(), now: NOW,
+    });
+    expect(out.insights.some((i) => i.kind === 'knowledge-spread')).toBe(true);
+    expect(out.allClear).toBe(true);
   });
 });

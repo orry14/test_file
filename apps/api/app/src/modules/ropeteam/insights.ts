@@ -37,6 +37,10 @@ const SYSTEMIC_CHURN_MAX_COMPLEXITY = 2;
 const CONCENTRATION_MIN_COST = 200;
 /** Work worth going out of your way to acknowledge. */
 const WIN_MIN_COMPLEXITY = 4;
+/** Past this many projects in one window, someone is being pulled apart. */
+const FRAGMENTATION_PROJECTS = 3;
+/** Tracked for less than this, a member is still finding their feet. */
+const RAMP_DAYS = 28;
 
 const hoursSince = (iso: string | undefined, now: number): number => {
   const t = Date.parse(iso ?? '');
@@ -58,6 +62,7 @@ export function detectAgingBlockers(items: TeamDigestItem[], now: number): TeamI
     .sort((a, b) => b.hours - a.hours)
     .map(({ item, hours }) => ({
       kind: 'aging-blocker' as const,
+      key: `aging-blocker:${item.memberId}:${item.title}`,
       severity: hours >= BLOCKER_ESCALATION_HOURS * 3 ? ('high' as const) : ('medium' as const),
       title: `${item.memberName} has been blocked ${Math.round(hours)}h on ${item.title}`,
       detail: item.blocker?.text ?? '',
@@ -90,6 +95,7 @@ export function detectZombieItems(
     .sort((a, b) => b.quietDays - a.quietDays)
     .map(({ item, quietDays }) => ({
       kind: 'quiet-risk' as const,
+      key: `quiet-risk:${item.memberId}:${item.title}`,
       severity: item.rubric.impact >= 4 ? ('high' as const) : ('medium' as const),
       title: `${item.title} has been quiet ${Math.round(quietDays)} days — nobody has flagged it`,
       detail:
@@ -118,6 +124,7 @@ export function detectSystemicChurn(items: TeamDigestItem[]): TeamInsight[] {
   return [
     {
       kind: 'systemic-churn',
+      key: 'systemic-churn',
       severity: 'high',
       title: `${members.size} people are churning on simple work — this looks like the environment`,
       detail:
@@ -143,6 +150,7 @@ export function detectConcentrationRisk(digest: TeamDigest): TeamInsight[] {
       const only = digest.items.find((i) => i.memberId === p.memberIds[0]);
       return {
         kind: 'concentration' as const,
+      key: `concentration:${p.name}`,
         severity: 'medium' as const,
         title: `${only?.memberName ?? 'One person'} is the only one on ${p.name}`,
         detail: `$${Math.round(p.costUsd)} of work this window, all from one person. If they step away, it stops.`,
@@ -172,6 +180,7 @@ export function detectUnacknowledgedWins(
     .sort((a, b) => b.rubric.complexity - a.rubric.complexity)
     .map((i) => ({
       kind: 'unacknowledged-win' as const,
+      key: `unacknowledged-win:${i.memberId}:${i.title}`,
       severity: 'medium' as const,
       title: `${i.memberName} shipped ${i.title}`,
       detail:
@@ -194,6 +203,7 @@ export function detectModelFit(items: TeamDigestItem[]): TeamInsight[] {
   return [
     {
       kind: 'model-fit',
+      key: 'model-fit',
       severity: 'medium',
       title: `$${Math.round(spend)} went on complexity-1/2 work (${Math.round((spend / total) * 100)}% of spend)`,
       detail:
@@ -237,6 +247,181 @@ export function computeDeltas(
 }
 
 /**
+ * People spread across too many projects at once.
+ *
+ * This one is aimed at the manager, not the member: thrash is nearly always an
+ * assignment problem, and nobody chooses to context-switch four ways. A tool
+ * that occasionally audits the person reading it is one the team can trust.
+ */
+export function detectFragmentation(items: TeamDigestItem[]): TeamInsight[] {
+  const byMember = new Map<string, { name: string; projects: Set<string> }>();
+  for (const i of items) {
+    if (!i.memberId) continue;
+    const cur = byMember.get(i.memberId) ?? { name: i.memberName, projects: new Set<string>() };
+    cur.projects.add(i.project);
+    byMember.set(i.memberId, cur);
+  }
+  return [...byMember.entries()]
+    .filter(([, v]) => v.projects.size >= FRAGMENTATION_PROJECTS)
+    .sort((a, b) => b[1].projects.size - a[1].projects.size)
+    .map(([memberId, v]) => ({
+      kind: 'fragmentation' as const,
+      key: `fragmentation:${memberId}`,
+      severity: v.projects.size >= FRAGMENTATION_PROJECTS + 1 ? ('high' as const) : ('medium' as const),
+      title: `${v.name} is spread across ${v.projects.size} projects`,
+      detail:
+        `${[...v.projects].join(', ')}. Deep work needs contiguous time, and switching cost is ` +
+        'paid by whoever is doing the switching — usually because of how work was handed out.',
+      action: 'Take something off their plate for the week',
+      memberIds: [memberId],
+    }));
+}
+
+/**
+ * Who is MISSING from this digest.
+ *
+ * The most dangerous failure mode of a dashboard is looking complete when it
+ * isn't. A member whose app hasn't run produces no report, and without this the
+ * manager reads a partial picture as the whole one — every other judgement on
+ * the page is quietly wrong.
+ */
+export function detectCoverageGap(
+  digest: TeamDigest,
+  expectedMemberIds: string[],
+  nameOf: Map<string, string>,
+): TeamInsight[] {
+  const covered = new Set(digest.coveredMemberIds);
+  const missing = expectedMemberIds.filter((id) => !covered.has(id));
+  if (missing.length === 0) return [];
+  const names = missing.map((id) => nameOf.get(id) ?? id);
+  return [
+    {
+      kind: 'coverage-gap',
+      key: 'coverage-gap',
+      severity: missing.length >= expectedMemberIds.length / 2 ? 'high' : 'medium',
+      title: `${missing.length} of ${expectedMemberIds.length} people aren't in this digest`,
+      detail:
+        `No report from ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}. ` +
+        'Their app has not run, so this page is not the whole team — read everything above with ' +
+        'that in mind.',
+      action: 'Check their app is installed and signed in',
+      memberIds: missing,
+    },
+  ];
+}
+
+/**
+ * The same blocker, again. One blocker getting old is a task; the same one
+ * recurring across windows is a process debt — an access model, a flaky
+ * dependency, a decision nobody owns — and it will keep costing until the
+ * underlying thing is fixed rather than worked around.
+ */
+export function detectRepeatBlockers(
+  current: TeamDigestItem[],
+  previous: TeamDigestItem[] | null,
+): TeamInsight[] {
+  if (!previous?.length) return [];
+  const normalize = (s: string): string => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
+  const before = new Map<string, string>();
+  for (const p of previous) {
+    if (p.status === 'blocked' && p.blocker) before.set(p.memberId, normalize(p.blocker.text));
+  }
+  const overlaps = (a: string, b: string): boolean => {
+    const wa = new Set(a.split(/\s+/).filter((w) => w.length > 3));
+    const wb = b.split(/\s+/).filter((w) => w.length > 3);
+    if (wa.size === 0 || wb.length === 0) return false;
+    const shared = wb.filter((w) => wa.has(w)).length;
+    return shared / Math.max(wa.size, wb.length) >= 0.5;
+  };
+  return current
+    .filter((i) => {
+      if (i.status !== 'blocked' || !i.blocker) return false;
+      const prior = before.get(i.memberId);
+      return !!prior && overlaps(prior, normalize(i.blocker.text));
+    })
+    .map((i) => ({
+      kind: 'repeat-blocker' as const,
+      key: `repeat-blocker:${i.memberId}`,
+      severity: 'high' as const,
+      title: `${i.memberName} is blocked on the same thing as last window`,
+      detail: `"${i.blocker?.text ?? ''}" — this has now come back. Clearing it once did not hold.`,
+      action: 'Fix the underlying cause, not this instance',
+      memberIds: [i.memberId],
+    }));
+}
+
+/**
+ * Someone doing real work in an area they have not worked in before.
+ *
+ * Deliberately a POSITIVE signal. Almost everything else here reports problems,
+ * but a manager also wants to see knowledge spreading — and this is the moment
+ * to encourage it, while it is happening.
+ */
+export function detectKnowledgeSpread(
+  current: TeamDigestItem[],
+  previous: TeamDigestItem[] | null,
+): TeamInsight[] {
+  if (!previous?.length) return [];
+  const seen = new Set(previous.map((p) => `${p.memberId}:${p.project}`));
+  const knownProjects = new Set(previous.map((p) => p.project));
+  return current
+    .filter(
+      (i) =>
+        i.memberId &&
+        i.rubric.complexity >= 3 &&
+        knownProjects.has(i.project) &&
+        !seen.has(`${i.memberId}:${i.project}`),
+    )
+    .map((i) => ({
+      kind: 'knowledge-spread' as const,
+      key: `knowledge-spread:${i.memberId}:${i.project}`,
+      severity: 'medium' as const,
+      title: `${i.memberName} picked up work in ${i.project} for the first time`,
+      detail: `${i.title} — complexity ${i.rubric.complexity}/5. That area had one fewer person who knew it last window.`,
+      action: 'Worth encouraging while it is happening',
+      memberIds: [i.memberId],
+    }));
+}
+
+/**
+ * People still ramping. Their first weeks should be read differently from
+ * everyone else's — thin output from someone four days in is expected, and
+ * comparing them to a settled teammate is the fastest way to misjudge them.
+ */
+export function detectRamping(
+  items: TeamDigestItem[],
+  snapshots: DevSnapshot[],
+  now: number,
+): TeamInsight[] {
+  const out: TeamInsight[] = [];
+  for (const snap of snapshots) {
+    const firstSeen = (snap.sessions ?? [])
+      .map((s) => Date.parse(s.startedAt ?? ''))
+      .filter((t) => !Number.isNaN(t));
+    if (firstSeen.length === 0) continue;
+    const daysTracked = (now - Math.min(...firstSeen)) / DAY_MS;
+    if (daysTracked > RAMP_DAYS) continue;
+
+    const theirs = items.filter((i) => i.memberId === snap.id);
+    const shipped = theirs.filter((i) => i.status === 'shipped').length;
+    out.push({
+      kind: 'ramping',
+      key: `ramping:${snap.id}`,
+      severity: 'medium',
+      title: `${snap.name ?? snap.id} is ${Math.max(1, Math.round(daysTracked))} days in`,
+      detail:
+        shipped > 0
+          ? `${shipped} item${shipped === 1 ? '' : 's'} shipped already. Read their numbers as a ramp, not a baseline.`
+          : 'Nothing shipped yet, which is normal this early. Read their numbers as a ramp, not a baseline.',
+      action: 'Check they have someone to ask',
+      memberIds: [snap.id],
+      ageHours: round1(daysTracked * 24),
+    });
+  }
+  return out;
+}
+
+/**
  * Run every detector and rank the result.
  *
  * Ordering is by what it costs to ignore, not by detector: an aging blocker
@@ -249,9 +434,14 @@ export function buildInsights(input: {
   reports: WorkReport[];
   snapshots: DevSnapshot[];
   acknowledged: Set<string>;
+  /** Insight keys the manager has marked handled — they stop being raised. */
+  handled?: Set<string>;
+  /** Everyone the digest SHOULD have covered, so gaps are visible. */
+  expectedMemberIds?: string[];
   now: number;
 }): TeamInsights {
   const { digest, previous, snapshots, acknowledged, now } = input;
+  const handled = input.handled ?? new Set<string>();
 
   // When each session was last active — the evidence behind "this has stopped".
   const lastSessionAt = new Map<string, string>();
@@ -262,22 +452,37 @@ export function buildInsights(input: {
     }
   }
 
+  const nameOf = new Map(snapshots.map((s) => [s.id, s.name ?? s.id]));
   const insights = [
     ...detectAgingBlockers(digest.items, now),
+    ...detectRepeatBlockers(digest.items, previous?.items ?? null),
     ...detectZombieItems(digest.items, lastSessionAt, now),
     ...detectSystemicChurn(digest.items),
+    ...detectCoverageGap(digest, input.expectedMemberIds ?? [], nameOf),
+    ...detectFragmentation(digest.items),
     ...detectConcentrationRisk(digest),
+    ...detectRamping(digest.items, snapshots, now),
     ...detectModelFit(digest.items),
+    ...detectKnowledgeSpread(digest.items, previous?.items ?? null),
     ...detectUnacknowledgedWins(digest.items, acknowledged),
-  ];
+    // Anything the manager has already dealt with stops asking for attention.
+    // Without this the same finding nags every day and the whole page gets
+    // tuned out — which costs far more than the one insight.
+  ].filter((i) => !handled.has(i.key));
 
+  // Ordered by what it costs to leave alone, not by which detector found it.
   const RANK: Record<TeamInsight['kind'], number> = {
-    'aging-blocker': 0,
-    'quiet-risk': 1,
-    'systemic-churn': 2,
-    concentration: 3,
-    'model-fit': 4,
-    'unacknowledged-win': 5,
+    'repeat-blocker': 0,
+    'aging-blocker': 1,
+    'quiet-risk': 2,
+    'coverage-gap': 3,
+    'systemic-churn': 4,
+    fragmentation: 5,
+    concentration: 6,
+    ramping: 7,
+    'model-fit': 8,
+    'knowledge-spread': 9,
+    'unacknowledged-win': 10,
   };
   insights.sort((a, b) => {
     if (a.severity !== b.severity) return a.severity === 'high' ? -1 : 1;
@@ -291,7 +496,14 @@ export function buildInsights(input: {
     // The most useful thing a dashboard can say to a busy manager is "not today".
     // It only counts if it is trustworthy, which is why it excludes wins: an
     // unacknowledged win is not a reason to keep someone on the page.
-    allClear: insights.every((i) => i.kind === 'unacknowledged-win'),
+    // Positive and contextual findings do not stop the day being clear — only
+    // things that actually want the manager's hands do.
+    allClear: insights.every(
+      (i) =>
+        i.kind === 'unacknowledged-win' ||
+        i.kind === 'knowledge-spread' ||
+        i.kind === 'ramping',
+    ),
   };
 }
 

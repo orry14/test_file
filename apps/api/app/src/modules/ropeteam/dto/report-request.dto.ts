@@ -62,14 +62,23 @@ export class TeamDigestRequestDto {
  * rather than by id, so a correction survives the next regeneration.
  */
 export class AdjustItemDto {
+  @IsOptional()
   @IsString()
   @MinLength(1)
-  memberId!: string;
+  memberId?: string;
 
+  @IsOptional()
   @IsString()
   @MinLength(1)
   @MaxLength(140)
-  itemTitle!: string;
+  itemTitle?: string;
+
+  /** Addresses an INSIGHT rather than a work item (they have no single owner). */
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  insightKey?: string;
 
   /** The manager's impact score, replacing the model's. */
   @IsOptional()

@@ -381,14 +381,22 @@ export class ReportService {
     const adjustments = await this.repo.listAdjustments();
     const withOverrides = this.applyAdjustments(cached, adjustments);
     const previous = await this.repo.getDigest(previousWindowFrom(from, cached.windowTo));
+    const snapshots = await this.repo.listAllSnapshots();
+    const visible = await this.visibleMemberIds(actorId, actorRole);
     const insights = buildInsights({
       digest: withOverrides,
       previous,
       reports: [],
-      snapshots: await this.repo.listAllSnapshots(),
+      snapshots,
       acknowledged: new Set(
         adjustments.filter((a) => a.acknowledgedAt).map((a) => a.itemKey),
       ),
+      handled: new Set(adjustments.filter((a) => a.handledAt).map((a) => a.itemKey)),
+      // Everyone this actor should be seeing — the gap between this and who
+      // actually has a report is itself a finding.
+      expectedMemberIds: snapshots
+        .map((s) => s.id)
+        .filter((id) => !visible || visible.includes(id)),
       now: Date.now(),
     });
     return { ...withOverrides, ...insights };
@@ -402,18 +410,30 @@ export class ReportService {
    */
   async adjustItem(
     actorId: string,
-    input: { memberId: string; itemTitle: string; impact?: number; acknowledge?: boolean; handled?: boolean; note?: string },
+    input: {
+      memberId?: string;
+      itemTitle?: string;
+      /** For insights, which have no single owning item. */
+      insightKey?: string;
+      impact?: number;
+      acknowledge?: boolean;
+      handled?: boolean;
+      note?: string;
+    },
     actorRole?: OrgRole,
   ): Promise<ManagerAdjustment> {
     await this.assertCanReadDigest(actorId, actorRole);
-    const itemKey = `${input.memberId}:${input.itemTitle}`;
+    const itemKey = input.insightKey || `${input.memberId ?? ''}:${input.itemTitle ?? ''}`;
+    if (itemKey === ':') {
+      throw new UnprocessableEntityException('Nothing identified to adjust.');
+    }
     const now = new Date().toISOString();
     return this.repo.saveAdjustment({
       id: itemKey,
       orgId: currentOrgId(),
       itemKey,
-      memberId: input.memberId,
-      itemTitle: input.itemTitle,
+      memberId: input.memberId ?? '',
+      itemTitle: input.itemTitle ?? '',
       ...(typeof input.impact === 'number'
         ? { impact: Math.min(5, Math.max(1, Math.round(input.impact))) as RubricScore }
         : {}),

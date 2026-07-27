@@ -607,11 +607,18 @@ export interface TeamDigest {
 export interface TeamInsight {
   kind:
     | 'aging-blocker'
+    | 'repeat-blocker'
     | 'quiet-risk'
+    | 'coverage-gap'
     | 'systemic-churn'
+    | 'fragmentation'
     | 'concentration'
+    | 'ramping'
     | 'model-fit'
+    | 'knowledge-spread'
     | 'unacknowledged-win';
+  /** Stable across regenerations, so "handled" sticks to the finding not the wording. */
+  key: string;
   severity: 'high' | 'medium';
   title: string;
   detail: string;
