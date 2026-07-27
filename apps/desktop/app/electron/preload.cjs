@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('tokenAPI', {
   generateStory: (args) => ipcRenderer.invoke('story:generate', args),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+  setSessionPrivate: (id, isPrivate) => ipcRenderer.invoke('session:setPrivate', { id, private: isPrivate }),
   openWindow: (mode, arg) => ipcRenderer.invoke('window:open', mode, arg),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
   openLogs: () => ipcRenderer.invoke('logs:open'),

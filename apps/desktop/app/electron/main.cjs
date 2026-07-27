@@ -134,6 +134,7 @@ async function buildPayload() {
     userEmail: ident.email || '',
     memberId: ident.memberId || '',
     titlingOverhead: titler.getOverhead(),
+    privateSessionIds: settings.privateSessionIds || [],
     aiAvailable: claudeCli.available(),
     developerName: settings.developerName || '',
     screenPermission: process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted',
@@ -411,6 +412,12 @@ ipcMain.handle('settings:set', (_e, patch) => {
   const merged = store.setSettings(p);
   rebuildTray();
   return { ...merged, autostart: autostart.isEnabled() };
+});
+// Per-session privacy. Takes effect on the next sync tick (~3 min) with no
+// restart: trySync re-reads settings every time.
+ipcMain.handle('session:setPrivate', (_e, args) => {
+  const a = args || {};
+  return { privateSessionIds: store.setSessionPrivate(a.id, !!a.private) };
 });
 // ---- diagnostics: log file ----
 ipcMain.handle('logs:open', async () => {

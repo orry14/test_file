@@ -49,7 +49,7 @@ export default function EdoBot() {
     const last = calls && calls.length ? calls[0] : null;
     setCtx({
       memberName,
-      brief: buildActivityBrief(payload, checkins),
+      brief: buildActivityBrief(payload, checkins, settings.privateSessionIds),
       companionId: (settings.napster?.companionId || '').trim(),
       voiceId: (settings.napster?.voiceId || '').trim(),
       firstTime: !last,

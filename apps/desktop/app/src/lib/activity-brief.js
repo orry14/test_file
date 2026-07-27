@@ -18,10 +18,20 @@ function isSameLocalDay(iso, ref) {
 
 // payload: the object from window.tokenAPI.getUsage()
 // checkins: the array from window.tokenAPI.listCheckins()
-export function buildActivityBrief(payload, checkins) {
+// privateSessionIds: settings.privateSessionIds — sessions the member marked
+//   private. This brief becomes the voice call's system prompt and leaves the
+//   machine for the voice provider, so a private session must not be in it. An
+//   untitled session's title is the member's own raw prompt text, which makes
+//   this the most sensitive place a private session could surface.
+export function buildActivityBrief(payload, checkins, privateSessionIds = []) {
   const lines = [];
-  const sessions = Array.isArray(payload?.sessions) ? payload.sessions : [];
-  const records = Array.isArray(payload?.records) ? payload.records : [];
+  const priv = new Set(Array.isArray(privateSessionIds) ? privateSessionIds : []);
+  const all = Array.isArray(payload?.sessions) ? payload.sessions : [];
+  const sessions = priv.size ? all.filter((s) => !priv.has(s.id)) : all;
+  const allRecords = Array.isArray(payload?.records) ? payload.records : [];
+  const records = priv.size
+    ? allRecords.filter((r) => !(r && r.sessionId && priv.has(r.sessionId)))
+    : allRecords;
   const now = new Date();
 
   // Recent sessions (newest first) — title + project.

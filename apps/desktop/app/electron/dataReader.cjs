@@ -240,7 +240,11 @@ function isHumanPrompt(obj) {
   return true;
 }
 
-function normalizeUsage(obj, projectLabel) {
+// `sessionId` rides on every record so the aggregate and trail builders can
+// exclude a session the member marked private. Without it they only see a
+// project and a timestamp, and a private session's spend and project name end
+// up in the payload no matter what the sessions array says.
+function normalizeUsage(obj, projectLabel, sessionId) {
   const msg = obj.message;
   if (!msg || typeof msg !== 'object' || !msg.usage) return null;
   const model = msg.model;
@@ -250,6 +254,7 @@ function normalizeUsage(obj, projectLabel) {
   const rec = {
     requestId: obj.requestId || null,
     timestamp: obj.timestamp || null,
+    sessionId: sessionId || null,
     model,
     modelName: displayName(model),
     project: projectLabel,
@@ -510,12 +515,12 @@ function readAll() {
         const words = text.split(/\s+/).filter(Boolean).length;
         current.inputChars = chars;
         current.inputWords = words;
-        if (agentKind === 'main' && obj.timestamp) inputs.push({ timestamp: obj.timestamp, chars, words, project });
+        if (agentKind === 'main' && obj.timestamp) inputs.push({ timestamp: obj.timestamp, chars, words, project, sessionId });
         continue;
       }
 
       if (t === 'assistant') {
-        const rec = normalizeUsage(obj, project);
+        const rec = normalizeUsage(obj, project, sessionId);
         if (!rec) continue;
 
         // USAGE is deduped by requestId — Claude Code repeats the same `usage`

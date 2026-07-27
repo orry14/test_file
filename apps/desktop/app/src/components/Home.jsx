@@ -364,7 +364,7 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
         <p>On an alpine rope team, the rope makes the team visible to itself: the strong set anchors the rest can follow, a slip is felt instantly, and nobody falls through the cracks. This app is one climber's harness — and when a team runs it together, the metrics serve the relationships, never the other way round.</p>
         <div className="trust-grid">
           <div className="trust"><b>Local-first.</b> Raw transcripts and prompts physically never leave this machine.</div>
-          <div className="trust"><b>Opt-in, per session.</b> Sharing is off by default; every session has a private toggle.</div>
+          <div className="trust"><b>Opt-out, per session.</b> Every session has a private toggle: its name, prompts and files stay on this machine, and a copy that already synced is deleted.</div>
           <div className="trust"><b>No leaderboards, ever.</b> Tokens are a cost, not a score — you are compared only to your own past.</div>
           <div className="trust"><b>Honest accounting.</b> The app's own AI calls are metered separately and excluded from your totals.</div>
         </div>

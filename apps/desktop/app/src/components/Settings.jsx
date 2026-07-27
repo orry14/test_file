@@ -377,13 +377,14 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
               Your organization has turned on <b>full detail sharing</b>. Alongside session
               titles, spend and the files and commands you touched, your opening prompts are
               shared with your managers — with anything that looks like a password, key or token
-              removed automatically. Sessions you mark private are never shared at all.
+              removed automatically. Sessions you mark private are shared only as a cost in your totals — never their name, prompts or files.
             </>
           ) : (
             <>
               Session titles, spend, and the names of files and commands you touched. Your
               prompts and the conversation itself stay here and are never uploaded. Sessions you
-              mark private are not shared at all.
+              mark private are shared only as a cost in your totals — never their name,
+              prompts or files.
             </>
           )}
         </p>

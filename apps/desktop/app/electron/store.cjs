@@ -51,6 +51,10 @@ const DEFAULT_SETTINGS = {
   autostart: false,
   claudeBannerDismissed: false, // "Claude Code not detected" banner, dismissed once seen
   avatarDataUrl: '',       // the member's own profile photo, a 256px base64 data URL ('' = initials)
+  // Sessions the member marked private. Excluded at source: sync.cjs never puts
+  // them in a payload, and their ids ride along as a forget list so anything
+  // already on the server is deleted.
+  privateSessionIds: [],
   sync: {
     enabled: false,          // sync is OFF by default — opt-in (trust rule #1)
     environment: '',         // '' = follow the team config; else a SYNC_ENVIRONMENTS key
@@ -78,12 +82,21 @@ function readRawSettings() {
     return {
       ...DEFAULT_SETTINGS,
       ...raw,
+      // A hand-edited or half-written file must not hand sync a non-iterable —
+      // it would throw mid-payload, and the safe direction is "still private".
+      privateSessionIds: (Array.isArray(raw.privateSessionIds) ? raw.privateSessionIds : [])
+        .filter((id) => typeof id === 'string' && id),
       sync: { ...DEFAULT_SETTINGS.sync, ...(raw.sync || {}) },
       titling: { ...DEFAULT_SETTINGS.titling, ...(raw.titling || {}) },
       napster: { ...DEFAULT_SETTINGS.napster, ...(raw.napster || {}) },
     };
-  } catch {
-    return { ...DEFAULT_SETTINGS };
+  } catch (err) {
+    // A missing file is a fresh install — nothing has been marked private yet.
+    // A corrupt one is different: we cannot know what the member marked, and
+    // sync can be switched on by remote config regardless of this file, so
+    // falling back to defaults here would quietly share private work.
+    if (err && err.code === 'ENOENT') return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, privateListUnreadable: true };
   }
 }
 
@@ -211,6 +224,24 @@ function setSettings(patch) {
   return getSettings(); // return the overlaid view for the UI
 }
 
+// ---- Private sessions ----
+
+// Toggle one session and return the new id list. Read-modify-write lives here so
+// the renderer never round-trips a whole list it could clobber. Ids from the
+// Claude Code transcript filename are stable across rescans and restarts, so a
+// mark survives both. Ids for transcripts that no longer exist are kept: a
+// transcript can be temporarily unreadable, and dropping an id on that basis
+// would silently un-private a session.
+function setSessionPrivate(id, isPrivate) {
+  const sid = String(id || '').trim();
+  const ids = new Set(readRawSettings().privateSessionIds);
+  if (sid) {
+    if (isPrivate) ids.add(sid); else ids.delete(sid);
+    setSettings({ privateSessionIds: [...ids] });
+  }
+  return [...ids];
+}
+
 // ---- Check-ins ----
 
 // `ts`/`source` are for entries ADOPTED from the server (Edo's save_checkin
@@ -279,6 +310,7 @@ function readJsonl(file, limit) {
 
 module.exports = {
   init, getSettings, setSettings,
+  setSessionPrivate,
   getRemoteConfig, setRemoteConfig,
   addCheckin, listCheckins,
   addCheckinCall, listCheckinCalls,

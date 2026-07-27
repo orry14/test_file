@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
 } from 'recharts';
+import { Lock, LockOpen } from 'lucide-react';
 import { windowStart, fmtUSD, fmtTokens, fmtInt, fmtDuration } from '../lib/aggregate.js';
 
 const MODEL_COLORS = {
@@ -83,10 +84,34 @@ function SessionChart({ s }) {
   );
 }
 
+// Per-session privacy. One control, one sentence, both stated on the row itself:
+// a member who has to open a settings page to learn what is shared will not
+// believe the answer. The wording is deliberately narrow — cost still travels as
+// part of the member's own totals, so promising "nothing leaves" would be a lie.
+function PrivateToggle({ isPrivate, onToggle }) {
+  return (
+    <button
+      className={'fd-private' + (isPrivate ? ' on' : '')}
+      aria-pressed={isPrivate}
+      title={isPrivate
+        ? 'Private — click to start sharing this session with your team'
+        : 'Make private — keep this session on this machine'}
+      onClick={(e) => { e.stopPropagation(); onToggle(); }}
+    >{isPrivate ? <Lock size={12} /> : <LockOpen size={12} />}</button>
+  );
+}
+
+// "asks the server to delete" and not "removes": the client sends the forget list
+// on every batch, but server-side deletion isn't built yet. A promise the product
+// cannot keep is worse than never having made it.
+const PRIVATE_NOTE = 'Private — stays on this machine. Your team sees its cost in your totals, '
+  + 'never its name, prompts or files. If it synced before you marked it, the next sync deletes '
+  + 'that copy and anything written from it.';
+
 // One session in the detailed feed: newest first — summary on top, then the
 // token chart, screenshots, and the stages in DESCENDING order back to the
 // session start.
-function DetailCard({ s, defaultOpen, onSelect }) {
+function DetailCard({ s, defaultOpen, onSelect, isPrivate, onSetPrivate }) {
   const [open, setOpen] = useState(defaultOpen);
   const [collapsed, setCollapsed] = useState(false); // − : title + description only
   const live = (s.sittings || []).some((si) => si.live);
@@ -115,10 +140,12 @@ function DetailCard({ s, defaultOpen, onSelect }) {
             title={collapsed ? 'Expand entry' : 'Collapse to title + description'}
             onClick={(e) => { e.stopPropagation(); setCollapsed((c) => !c); }}
           >{collapsed ? '+' : '−'}</button>
+          <PrivateToggle isPrivate={isPrivate} onToggle={() => onSetPrivate?.(s.id, !isPrivate)} />
           <span className={'chev' + (open ? ' open' : '')}>▸</span>
           <div className="fc-title-wrap">
             <div className="fc-title fd-link" onClick={(e) => { e.stopPropagation(); onSelect?.(s.id); }} title="Open full story">{s.title}</div>
             <div className="fc-meta">
+              {isPrivate && <span className="chip chip-private">Private</span>}
               {s.source === 'cowork' && <span className="chip chip-cowork">Cowork</span>}
               <span className="chip">{s.projectName || s.project}</span>
               {s.models.map((m) => (
@@ -136,6 +163,8 @@ function DetailCard({ s, defaultOpen, onSelect }) {
             <div className="fc-input">✍ {fmtInt(s.inputWords || 0)} words typed · {fmtInt(s.prompts || 0)} prompts</div>
           </div>
         </div>
+
+        {isPrivate && <p className="fd-private-note">{PRIVATE_NOTE}</p>}
 
         {overview && <p className="fc-desc fd-overview">{overview}</p>}
 
@@ -194,7 +223,7 @@ function DetailCard({ s, defaultOpen, onSelect }) {
 
 // The story view: a chronological timeline with LLM narration when available.
 // This is what a manager (or the Manager Agent) reads to understand the work.
-function SessionStory({ s, aiAvailable }) {
+function SessionStory({ s, aiAvailable, isPrivate, onSetPrivate }) {
   const [narrative, setNarrative] = useState(s.narrative || null);
   const [narrating, setNarrating] = useState(false);
   const [narrErr, setNarrErr] = useState(null);
@@ -232,9 +261,11 @@ function SessionStory({ s, aiAvailable }) {
     <>
       <div className="card story-head">
         <div className="fc-head" style={{ cursor: 'default' }}>
+          <PrivateToggle isPrivate={isPrivate} onToggle={() => onSetPrivate?.(s.id, !isPrivate)} />
           <div className="fc-title-wrap">
             <div className="fc-title" style={{ fontSize: 19 }}>{s.title}</div>
             <div className="fc-meta">
+              {isPrivate && <span className="chip chip-private">Private</span>}
               {s.source === 'cowork' && <span className="chip chip-cowork">Cowork</span>}
               <span className="chip">{s.project}</span>
               {s.models.map((m) => (
@@ -251,6 +282,8 @@ function SessionStory({ s, aiAvailable }) {
             </div>
           </div>
         </div>
+
+        {isPrivate && <p className="fd-private-note">{PRIVATE_NOTE}</p>}
 
         {chrono.length > 1 && (
           <div className="spend-strip" title="Spend across the session, in order">
@@ -369,7 +402,8 @@ const FILTERS = [
   { key: 'all', label: 'All time' },
 ];
 
-export default function Feed({ sessions, selectedId, onBack, onSelect, aiAvailable, screenPermission }) {
+export default function Feed({ sessions, selectedId, onBack, onSelect, aiAvailable, screenPermission, privateIds, onSetPrivate }) {
+  const isPrivateId = (id) => !!privateIds && privateIds.has(id);
   const [win, setWin] = useState('all');
   const [date, setDate] = useState('');   // yyyy-mm-dd → overrides the window
   const [query, setQuery] = useState('');
@@ -413,7 +447,7 @@ export default function Feed({ sessions, selectedId, onBack, onSelect, aiAvailab
           <div>
             <button className="feed-back" onClick={onBack}>← All sessions</button>
           </div>
-          <SessionStory s={sel} aiAvailable={aiAvailable} />
+          <SessionStory s={sel} aiAvailable={aiAvailable} isPrivate={isPrivateId(sel.id)} onSetPrivate={onSetPrivate} />
           <div className="card">
             <p className="panel-title">Models used in this session</p>
             <table>
@@ -484,7 +518,7 @@ export default function Feed({ sessions, selectedId, onBack, onSelect, aiAvailab
 
       {!filtered.length && <div className="empty">No sessions match.</div>}
       {filtered.map((s, i) => (
-        <DetailCard key={s.id} s={s} defaultOpen={i === 0} onSelect={onSelect} />
+        <DetailCard key={s.id} s={s} defaultOpen={i === 0} onSelect={onSelect} isPrivate={isPrivateId(s.id)} onSetPrivate={onSetPrivate} />
       ))}
     </div>
   );

@@ -372,6 +372,14 @@ function historyFromMs(settings) {
   return new Date(hf).getTime();
 }
 
+// Sessions the member marked private, straight off the settings the sync layer
+// already receives (store.getSettings() is re-read per tick, so this can't go
+// stale). Same shape as historyFromMs above: a policy field read off `settings`.
+function privateIdsFrom(settings) {
+  const ids = settings && settings.privateSessionIds;
+  return new Set(Array.isArray(ids) ? ids : []);
+}
+
 function buildSessionSummaries(sessions, privateIds = new Set(), records = [], inputs = [], settings = null) {
   const shared = [];
   let privateCount = 0;
@@ -432,6 +440,11 @@ function buildSessionSummaries(sessions, privateIds = new Set(), records = [], i
       .sort((a, b) => b.cost - a.cost),
     privateSessionCount: privateCount,
     privateTotalCostUsd: Number(privateCost.toFixed(2)),
+    // Retroactive privacy: ids only, never content. A session that synced before
+    // it was marked private is already stored server-side, and ingest merges by
+    // sessionId — absence from `sessions` will never remove it. This asks for the
+    // row to be deleted. Sorted so an unchanged list keeps the same contentHash.
+    forgetSessionIds: [...privateIds].sort(),
   };
 }
 
@@ -879,7 +892,7 @@ let lastFullTrailAt = 0;
 
 function heartbeatWithTrail(sessions, records, inputs, settings, { forceFull = false, storyGen = null } = {}) {
   const now = Date.now();
-  const body = { ...buildHeartbeat(sessions) };
+  const body = { ...buildHeartbeat(sessions, privateIdsFrom(settings)) };
   // Generator health (binary found? last outcome?) — tiny, for manager diagnostics.
   if (storyGen) body.storyGen = storyGen;
   const series = buildHourlyTrail(records, inputs, settings);
@@ -898,10 +911,13 @@ function heartbeatWithTrail(sessions, records, inputs, settings, { forceFull = f
   return body;
 }
 
-function buildHeartbeat(sessions) {
+function buildHeartbeat(sessions, privateIds = new Set()) {
   let best = null;
   for (const s of sessions) {
     if ((s.agentKind || 'main') !== 'main') continue;
+    // The live block carries a title, a project and a session id, and it goes up
+    // every ~45s — marking the session you are sitting in private has to stop it.
+    if (privateIds.has(s.id)) continue;
     const si = (s.sittings || [])[0];
     if (!si || !si.endTs) continue;
     if (Date.now() - new Date(si.endTs).getTime() > LIVE_WINDOW_MS) continue;
@@ -1246,23 +1262,45 @@ async function syncProfileNow({ settings, avatarDataUrl }) {
 // unless enabled + endpoint + enrolled. Kept as the direct, un-throttled
 // primitive — `trySync` below is what main.cjs should actually call on
 // every refresh tick.
+// Every payload in a sync pass is built from these three lists, so they are
+// filtered once here rather than teaching each builder about privacy. An audit
+// found the aggregate and trail builders leaking a private session's project
+// name and exact spend precisely because they were reached directly; a builder
+// added later cannot reintroduce that if the data never arrives.
+function withoutPrivate(lists, privateIds) {
+  const { sessions, records, inputs } = lists;
+  if (!privateIds || privateIds.size === 0) return { sessions, records, inputs };
+  const isPrivate = (r) => !!r && !!r.sessionId && privateIds.has(r.sessionId);
+  return {
+    sessions: (sessions || []).filter((s) => !privateIds.has(s.id)),
+    records: (records || []).filter((r) => !isPrivate(r)),
+    inputs: (inputs || []).filter((i) => !isPrivate(i)),
+  };
+}
+
 async function syncOnce({ settings, sessions, checkins, checkinCalls, records, inputs }) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint) return { skipped: 'sync disabled or unconfigured' };
   if (!getIdentity()) return { skipped: 'not enrolled' };
 
+  if (settings.privateListUnreadable) return { skipped: 'private session list unreadable' };
+  const privateIds = privateIdsFrom(settings);
+  const open = withoutPrivate({ sessions, records, inputs }, privateIds);
+
   const results = [];
-  results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(sessions, undefined, records, inputs, settings)));
+  // Gets the unfiltered sessions on purpose: it owns the private aggregate counts
+  // and the forget list, and does its own exclusion.
+  results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(sessions, privateIds, open.records, open.inputs, settings)));
   results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(checkins, settings)));
   if (checkinCalls && checkinCalls.length) {
     results.push(await sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(checkinCalls)));
   }
   // An explicit "sync now" always re-asserts the stage, unlike the throttled loop.
-  results.push(await sendPayload(cfg.endpoint, 'signals', buildSignals(sessions)));
+  results.push(await sendPayload(cfg.endpoint, 'signals', buildSignals(open.sessions)));
   results.push(await sendPayload(
     cfg.endpoint,
     'heartbeat',
-    heartbeatWithTrail(sessions, records, inputs, settings, { forceFull: true }),
+    heartbeatWithTrail(open.sessions, open.records, open.inputs, settings, { forceFull: true }),
   ));
   return { sent: results };
 }
@@ -1286,26 +1324,31 @@ let lastSignalsJson = null;
 async function trySync({ settings, sessions, checkins, checkinCalls, records, inputs, storyGen, reportGen }) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || syncInFlight) return { skipped: true };
+  // Fails closed: a settings file we could not parse tells us nothing about what
+  // is private, and every payload below is built from sessions.
+  if (settings.privateListUnreadable) return { skipped: 'private session list unreadable' };
 
   syncInFlight = true;
   const now = Date.now();
   const results = [];
+  const privateIds = privateIdsFrom(settings);
+  const open = withoutPrivate({ sessions, records, inputs }, privateIds);
   try {
     if (now - lastHeartbeatAt >= HEARTBEAT_THROTTLE_MS) {
       lastHeartbeatAt = now;
       // Full series on the first heartbeat of a run (backfills a fresh
       // enrollee from the team-wide historyFrom date), incremental after.
       // storyGen rides along so managers can see each member's generator health.
-      results.push(await sendPayload(cfg.endpoint, 'heartbeat', heartbeatWithTrail(sessions, records, inputs, settings, { storyGen, reportGen })));
+      results.push(await sendPayload(cfg.endpoint, 'heartbeat', heartbeatWithTrail(open.sessions, open.records, open.inputs, settings, { storyGen, reportGen })));
     }
     if (now - lastBatchAt >= BATCH_THROTTLE_MS) {
       lastBatchAt = now;
-      results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(sessions, undefined, records, inputs, settings)));
+      results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(sessions, privateIds, open.records, open.inputs, settings)));
       results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(checkins, settings)));
       if (checkinCalls && checkinCalls.length) {
         results.push(await sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(checkinCalls)));
       }
-      const signals = buildSignals(sessions);
+      const signals = buildSignals(open.sessions);
       const signalsJson = JSON.stringify(signals);
       if (signalsJson !== lastSignalsJson) {
         results.push(await sendPayload(cfg.endpoint, 'signals', signals));
@@ -1326,5 +1369,5 @@ module.exports = {
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
   fetchTeamDigest, fetchWorkReport, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
   readAudit, contentHash, canonical,
-  buildWindows, historyFromMs,
+  buildWindows, historyFromMs, privateIdsFrom, withoutPrivate,
 };

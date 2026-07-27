@@ -1,0 +1,162 @@
+'use strict';
+
+// Run: npm run test:private
+//
+// The per-session private toggle is the one promise in this app where a bug means
+// data leaves the machine, so the exclusion is pinned rather than trusted: not
+// just "no row in sessions[]" but "no trace in the aggregates that ride along
+// with it" — the model rollup is the easy one to forget, and the heartbeat's live
+// block carries a title and a project every ~45s.
+const test = require('node:test');
+const assert = require('node:assert');
+const { buildSessionSummaries, buildHeartbeat, privateIdsFrom } = require('./sync.cjs');
+
+const iso = (ms) => new Date(ms).toISOString();
+
+/** A session shaped the way dataReader emits them. */
+const session = (id, { cost = 10, model = 'claude-sonnet-4', project = 'api' } = {}) => ({
+  id,
+  title: `work on ${project}`,
+  project,
+  projectName: project,
+  source: 'code',
+  firstTs: iso(Date.now() - 3600e3),
+  lastTs: iso(Date.now() - 60e3),
+  cost,
+  tokens: 1000,
+  requests: 5,
+  subtasks: [{ label: 'a subtask', cost: cost / 2, actions: null }],
+  models: { [model]: { name: model, cost, tokens: 1000, requests: 5 } },
+  sittings: [],
+});
+
+test('a private session contributes nothing to the shared payload', () => {
+  const sessions = [session('keep-me', { cost: 4 }), session('hide-me', { cost: 96 })];
+  const body = buildSessionSummaries(sessions, new Set(['hide-me']), [], [], null);
+
+  assert.deepStrictEqual(body.sessions.map((s) => s.sessionId), ['keep-me']);
+  const json = JSON.stringify(body.sessions);
+  assert.ok(!json.includes('hide-me'), 'the private session id reached sessions[]');
+
+  // The model rollup is the leak that a "no row in sessions[]" assertion misses:
+  // one shared model name whose cost is the shared session's alone.
+  assert.strictEqual(body.models.length, 1);
+  assert.strictEqual(body.models[0].cost, 4, 'private cost leaked into the model rollup');
+  assert.strictEqual(body.models[0].tokens, 1000);
+  assert.strictEqual(body.models[0].requests, 5);
+
+  // What a private session IS allowed to say: how many, and how much they cost.
+  assert.strictEqual(body.privateSessionCount, 1);
+  assert.strictEqual(body.privateTotalCostUsd, 96);
+});
+
+test('every private id travels as a forget list, and nothing else does', () => {
+  const body = buildSessionSummaries([session('a')], new Set(['b', 'a']), [], [], null);
+  assert.deepStrictEqual(body.forgetSessionIds, ['a', 'b'], 'ids missing or unsorted');
+  // Ids only — a forget list that carried content would defeat its own purpose.
+  for (const id of body.forgetSessionIds) assert.strictEqual(typeof id, 'string');
+});
+
+test('an id marked private for a session no longer on disk is still asked to be forgotten', () => {
+  const body = buildSessionSummaries([], new Set(['gone']), [], [], null);
+  assert.deepStrictEqual(body.forgetSessionIds, ['gone']);
+  assert.deepStrictEqual(body.sessions, []);
+});
+
+test('the live heartbeat drops a private session instead of naming it', () => {
+  const live = session('live-one', { project: 'secret-thing' });
+  live.sittings = [{ startTs: iso(Date.now() - 600e3), endTs: iso(Date.now() - 1000), tokens: 50, cost: 1, liveSummary: 'wiring the toggle' }];
+
+  const shared = buildHeartbeat([live]);
+  assert.strictEqual(shared.live.sessionId, 'live-one');
+
+  const hidden = buildHeartbeat([live], new Set(['live-one']));
+  assert.deepStrictEqual(hidden, {}, 'a private session was still announced as live');
+  assert.ok(!JSON.stringify(hidden).includes('secret-thing'));
+});
+
+test('the id set is read off settings, and bad input fails closed to empty', () => {
+  assert.deepStrictEqual([...privateIdsFrom({ privateSessionIds: ['x', 'y'] })], ['x', 'y']);
+  for (const bad of [null, undefined, {}, { privateSessionIds: null }, { privateSessionIds: 'x' }]) {
+    assert.strictEqual(privateIdsFrom(bad).size, 0, `${JSON.stringify(bad)} produced ids`);
+  }
+});
+
+// ── the leaks an audit found after the first pass ──────────────────────────
+//
+// Excluding a session from sessions[] was never enough. A usage record carries a
+// project and a timestamp, so the aggregate and trail builders could not filter
+// private work even in principle until dataReader started tagging each record
+// with its session id. These pin the worst case: a private session that is the
+// ONLY work in its project, where the aggregate IS the session, named and priced.
+
+const { withoutPrivate, buildWindows } = require('./sync.cjs');
+
+const rec = (sessionId, project, cost, model = 'Opus 4') => ({
+  timestamp: iso(Date.now() - 600e3),
+  sessionId,
+  project,
+  cost,
+  totalTokens: 500000,
+  input: 5000,
+  output: 9000,
+  cacheRead: 486000,
+  modelName: model,
+});
+
+test('a private session never names its project in the window aggregates', () => {
+  const records = [rec('hide-me', 'acme-merger-duediligence', 96), rec('keep-me', 'api', 4)];
+  const open = withoutPrivate({ sessions: [], records, inputs: [] }, new Set(['hide-me']));
+  const w = buildWindows(open.records, open.inputs, null);
+
+  const json = JSON.stringify(w);
+  assert.ok(!json.includes('acme-merger-duediligence'), 'private project name reached the windows');
+  assert.ok(!json.includes('hide-me'), 'private session id reached the windows');
+  assert.deepStrictEqual((w.today.projects || []).map((p) => p.name), ['api']);
+  assert.strictEqual(Math.round(w.today.cost), 4, 'private cost leaked into the window total');
+});
+
+test('both model rollups in one payload agree about a private session', () => {
+  const sessions = [session('keep-me', { cost: 4 }), session('hide-me', { cost: 96 })];
+  const records = [rec('hide-me', 'secret', 96, 'Opus 4'), rec('keep-me', 'api', 4, 'Sonnet 4')];
+  const priv = new Set(['hide-me']);
+  const open = withoutPrivate({ sessions, records, inputs: [] }, priv);
+  const body = buildSessionSummaries(sessions, priv, open.records, open.inputs, null);
+
+  // body.models excluded it from the start; body.windows.*.models is the one that
+  // disagreed, and a disagreement between the two is itself the bug.
+  const windowModels = (body.windows.today.models || []).map((m) => m.name).sort();
+  assert.ok(!windowModels.includes('Opus 4'), `private model survived: ${windowModels}`);
+  assert.ok(!JSON.stringify(body.windows).includes('secret'), 'private project reached windows');
+});
+
+test('withoutPrivate filters records and inputs by session id, not by project', () => {
+  const records = [rec('hide-me', 'shared-project', 96), rec('keep-me', 'shared-project', 4)];
+  const inputs = [
+    { timestamp: iso(Date.now()), chars: 10, words: 2, project: 'shared-project', sessionId: 'hide-me' },
+    { timestamp: iso(Date.now()), chars: 10, words: 2, project: 'shared-project', sessionId: 'keep-me' },
+  ];
+  const open = withoutPrivate({ sessions: [], records, inputs }, new Set(['hide-me']));
+
+  // Two sessions in ONE project: filtering by project would take both.
+  assert.deepStrictEqual(open.records.map((r) => r.sessionId), ['keep-me']);
+  assert.deepStrictEqual(open.inputs.map((i) => i.sessionId), ['keep-me']);
+});
+
+test('an untagged record is kept — old data must not vanish from a member own totals', () => {
+  const untagged = { ...rec('x', 'api', 5), sessionId: undefined };
+  const open = withoutPrivate({ sessions: [], records: [untagged], inputs: [] }, new Set(['hide-me']));
+  assert.strictEqual(open.records.length, 1);
+});
+
+test('no private ids means the lists pass through untouched', () => {
+  const records = [rec('a', 'api', 1)];
+  const open = withoutPrivate({ sessions: [], records, inputs: [] }, new Set());
+  assert.strictEqual(open.records, records, 'should not copy when there is nothing to filter');
+});
+
+test('privateIdsFrom ignores a malformed list rather than throwing mid-payload', () => {
+  assert.strictEqual(privateIdsFrom({ privateSessionIds: 'not-an-array' }).size, 0);
+  assert.strictEqual(privateIdsFrom(null).size, 0);
+  assert.strictEqual(privateIdsFrom({ privateSessionIds: ['a', 'b'] }).size, 2);
+});

@@ -43,7 +43,7 @@ export default function Checkin() {
         window.tokenAPI.listCheckins().catch(() => []),
       ]);
       const memberName = (settings.developerName || payload?.developerName || '').trim();
-      const brief = buildActivityBrief(payload, checkins);
+      const brief = buildActivityBrief(payload, checkins, settings.privateSessionIds);
       setCompanionId((settings.napster?.companionId || '').trim());
       setVoiceId((settings.napster?.voiceId || '').trim());
       setInstructions(buildCheckinInstructions({ memberName, brief }));

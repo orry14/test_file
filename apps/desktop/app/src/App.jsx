@@ -264,6 +264,20 @@ function FeedWindow({ payload, reload, initialSession }) {
   // replaces the old cross-window 'select-session' IPC channel now that
   // Feed is just one view within the single window, not its own BrowserWindow.
   useEffect(() => { setSelected(initialSession || null); }, [initialSession]);
+  // Private marks live in main (settings.json). Seeded from the polled payload so
+  // a session marked in an earlier run reads back as private on first paint, then
+  // replaced by the list the toggle returns so the row flips at once instead of
+  // waiting for the next 30s poll.
+  const [privateIds, setPrivateIds] = useState(() => new Set(payload?.privateSessionIds || []));
+  const syncedPrivate = (payload?.privateSessionIds || []).join(',');
+  useEffect(() => {
+    setPrivateIds(new Set(syncedPrivate ? syncedPrivate.split(',') : []));
+  }, [syncedPrivate]);
+  const setPrivate = (id, next) => {
+    window.tokenAPI.setSessionPrivate(id, next)
+      .then((r) => setPrivateIds(new Set((r && r.privateSessionIds) || [])))
+      .catch(() => {}); // write failed — leave the row as it was, which is the truth
+  };
   const updatedStr = payload?.generatedAt ? new Date(payload.generatedAt).toLocaleTimeString() : '—';
   const who = payload?.developerName || 'Developer';
   return (
@@ -282,6 +296,8 @@ function FeedWindow({ payload, reload, initialSession }) {
           onSelect={(id) => setSelected(id)}
           aiAvailable={!!payload?.aiAvailable}
           screenPermission={payload?.screenPermission}
+          privateIds={privateIds}
+          onSetPrivate={setPrivate}
         />
       </main>
     </div>
