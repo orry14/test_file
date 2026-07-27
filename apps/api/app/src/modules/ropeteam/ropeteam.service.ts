@@ -1423,7 +1423,7 @@ export class RopeteamService {
   async getCompanionConfig(_ctx: RopeSyncContext): Promise<{
     napster: { apiKey: string; companionId: string; voiceId: string };
     titling: { apiKey: string };
-    sync: { historyFrom: string };
+    sync: { historyFrom: string; shareFullDetail: boolean };
   }> {
     // Same resolution the rest of the omniagent flow uses: config.ropeteam
     // (coder.json / Azure App Configuration) with ROPETEAM_* env overrides.
@@ -1436,7 +1436,14 @@ export class RopeteamService {
       // Team-wide history start date — served centrally so an admin can move
       // it without shipping a new desktop build (desktop store.cjs already
       // prefers the API-fetched value over the bundled config).
-      sync: { historyFrom: (e.ROPETEAM_HISTORY_FROM ?? '').trim() || c.historyFrom },
+      sync: {
+        historyFrom: (e.ROPETEAM_HISTORY_FROM ?? '').trim() || c.historyFrom,
+        // Off unless the org deliberately turns it on. Served centrally so the
+        // decision is an org's, not a build's — and so revoking it takes effect
+        // on every machine at the next config fetch rather than needing a
+        // rebuild. See buildSessionSummaries on the desktop for what it unlocks.
+        shareFullDetail: (e.ROPETEAM_SHARE_FULL_DETAIL ?? '').trim() === 'true',
+      },
     };
   }
 }
