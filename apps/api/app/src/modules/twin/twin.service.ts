@@ -10,6 +10,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { AppConfigService } from '../config/config.service.js';
 import { BlobService } from '../storage/blob.service.js';
 import { TasksService } from '../tasks/tasks.service.js';
+import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { UsersService } from '../users/users.service.js';
 import { OmniagentClient } from './omniagent.client.js';
@@ -79,7 +80,12 @@ export class TwinService {
   }
 
   /**
-   * Provision (or re-affirm) the leader twin on Omniagent (admin only).
+   * Provision (or re-affirm) the leader twin on Omniagent.
+   *
+   * Staff-only, enforced by `@Roles('owner','admin')` on the route: the whole
+   * endpoint is privileged, so the rule reads off the controller instead of
+   * being buried here behind a `User.role` lookup that is no longer the
+   * per-org answer.
    *
    * Adopt-only, and **self-healing across environments**: it always re-checks
    * the CURRENT platform's agent list, so a stored agent id from a different
@@ -90,10 +96,6 @@ export class TwinService {
    * dashboard" message rather than minting a faceless one.
    */
   async provision(actorId: string): Promise<Twin> {
-    const actor = await this.users.findByIdOrNull(actorId);
-    if (actor?.role !== 'admin')
-      throw new ForbiddenException('Only an admin can provision the twin');
-
     const existing = await this.repo.getTwin(LEADER_TWIN_ID);
     const now = new Date().toISOString();
 
@@ -166,11 +168,11 @@ export class TwinService {
 
   // ── per-person twins ──────────────────────────────────────────────────────
 
-  /** Only self or a platform admin may manage a given person's twin. */
-  private async assertCanManageTwin(actorId: string, targetUserId: string): Promise<void> {
+  /** Only self or org staff may manage a given person's twin. */
+  private assertCanManageTwin(actorId: string, targetUserId: string): void {
     if (actorId === targetUserId) return;
-    const actor = await this.users.findByIdOrNull(actorId);
-    if (actor?.role !== 'admin') {
+    // Per-org staff, not the legacy global User.role — see org-staff.ts.
+    if (!callerIsOrgStaff()) {
       throw new ForbiddenException('Only an admin can manage someone else’s twin');
     }
   }
@@ -477,10 +479,10 @@ export class TwinService {
     return done;
   }
 
-  /** Dashboard read contract: admins/managers see all; members their own. */
+  /** Dashboard read contract: org staff/managers see all; members their own. */
   async listCheckins(actorId: string, q: { memberId?: string; date?: string }): Promise<Checkin[]> {
-    const actor = await this.users.findByIdOrNull(actorId);
-    const staff = actor?.role === 'admin' || (await this.teams.isManagerAnywhere(actorId));
+    // Per-org staff, not the legacy global User.role — see org-staff.ts.
+    const staff = callerIsOrgStaff() || (await this.teams.isManagerAnywhere(actorId));
     const scope = staff ? q : { ...q, memberId: actorId };
     return this.repo.listCheckins(scope);
   }
@@ -492,8 +494,7 @@ export class TwinService {
    * "Summarize, don't measure" — the whole point of the Edo view.
    */
   async buildDigest(actorId: string, date?: string): Promise<CheckinDigest> {
-    const actor = await this.users.findByIdOrNull(actorId);
-    if (actor?.role !== 'admin') {
+    if (!callerIsOrgStaff()) {
       throw new ForbiddenException('Only an admin can view the check-in digest');
     }
     const day = date?.trim() || today();

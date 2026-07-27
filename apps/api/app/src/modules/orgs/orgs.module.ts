@@ -1,7 +1,10 @@
 import { Module } from '@nestjs/common';
+import { TokenModule } from '../auth/token.module.js';
 import { AppConfigService } from '../config/config.service.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { InvitesRepository } from './invites.repository.js';
+import { MeOrgsController, OrgsController } from './orgs.controller.js';
+import { OrgsService } from './orgs.service.js';
 import { PostgresInvitesRepository } from './invites.repository.postgres.js';
 import { MembershipsRepository } from './memberships.repository.js';
 import { PostgresMembershipsRepository } from './memberships.repository.postgres.js';
@@ -11,18 +14,22 @@ import { PostgresOrgsRepository } from './orgs.repository.postgres.js';
 /**
  * The tenancy domain: orgs, their rosters and their invites.
  *
- * Repositories only — no controller, no service. The HTTP surface (create an
- * org, invite, accept, switch) and the guard that turns a request into an
- * `runInOrg()` scope land in later waves; this module exists so they have a
- * storage layer to build on, and so the doc types and key conventions are fixed
- * before anything depends on them.
+ * The three repositories are exported rather than hidden behind OrgsService
+ * because the auth layer needs the membership lookup directly on every request
+ * — before any org-level service could meaningfully run, and without dragging
+ * the whole org surface into the guard's dependency graph.
  *
- * The three repositories are exported rather than hidden behind a service
- * because the auth layer needs the membership lookup directly on every request,
- * before any org-level service could meaningfully run.
+ * TokenModule (not AuthModule) supplies TokenService: creating an org has to
+ * hand back an org token in the same response, because the identity token the
+ * caller used to create it cannot read the org they just made. AuthModule
+ * already imports THIS module, so importing it back would be a cycle — see
+ * token.module.ts.
  */
 @Module({
+  imports: [TokenModule],
+  controllers: [OrgsController, MeOrgsController],
   providers: [
+    OrgsService,
     // Backend chosen by dbDriver() — same factory pattern across every module.
     {
       provide: OrgsRepository,
@@ -45,6 +52,6 @@ import { PostgresOrgsRepository } from './orgs.repository.postgres.js';
       inject: [AppConfigService, PostgresBaseRepository],
     },
   ],
-  exports: [OrgsRepository, MembershipsRepository, InvitesRepository],
+  exports: [OrgsRepository, MembershipsRepository, InvitesRepository, OrgsService],
 })
 export class OrgsModule {}

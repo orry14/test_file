@@ -5,16 +5,25 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { currentOrgId, runInOrg } from '../../common/context/org-context.js';
 import { AppConfigService } from '../config/config.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { TeamsService } from '../teams/teams.service.js';
+import type { OrgRole } from '../orgs/orgs.types.js';
+import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { UsersService } from '../users/users.service.js';
 import { AVATAR_DATA_URL, AVATAR_MAX_LENGTH } from '../users/dto/update-me.dto.js';
 import type { RopeSyncContext } from './device-signature.guard.js';
 import { NapsterClient } from './napster-client.js';
 import { NapsterKbSyncService } from './napster-kb-sync.service.js';
-import { importEd25519PublicKey, randomEnrollToken } from './ropeteam-crypto.util.js';
+import {
+  formatEnrollToken,
+  importEd25519PublicKey,
+  parseEnrollToken,
+  randomEnrollToken,
+} from './ropeteam-crypto.util.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
+import { ToolSessionStore, type ToolSession } from './tool-session.store.js';
 import {
   ACTIVE_WINDOW_MS,
   IDLE_WINDOW_MS,
@@ -356,6 +365,7 @@ export class RopeteamService {
     private readonly kbSync: NapsterKbSyncService,
     private readonly napster: NapsterClient,
     private readonly cfg: AppConfigService,
+    private readonly toolSessions: ToolSessionStore,
   ) {}
 
   // ── enrollment ──────────────────────────────────────────────────────────
@@ -371,17 +381,22 @@ export class RopeteamService {
     actorId: string,
     targetUserId?: string,
   ): Promise<{ token: string; expiresAt: string; emailedTo?: string; emailError?: string }> {
-    const actor = await this.users.findById(actorId);
     const memberId = targetUserId ?? actorId;
-    if (memberId !== actorId && actor.role !== 'admin') {
+    if (memberId !== actorId && !callerIsOrgStaff()) {
       throw new ForbiddenException('Only an admin can issue an enrollment token for someone else');
     }
     const target = await this.users.findById(memberId); // 404s if the target doesn't exist
 
     const now = new Date();
     const expiresAt = new Date(now.getTime() + ENROLL_TOKEN_TTL_MS).toISOString();
+    // This runs inside an authenticated request, so the tenant is already in
+    // scope — the token is minted for the org the issuer is acting in, and
+    // carries that org in its own id so `/enroll` (which arrives with no tenant
+    // at all) knows which partition to look in. See formatEnrollToken.
+    const orgId = currentOrgId();
     const token: RopeEnrollToken = {
-      id: randomEnrollToken(),
+      id: formatEnrollToken(orgId),
+      orgId,
       memberId,
       issuedBy: actorId,
       issuedAt: now.toISOString(),
@@ -433,43 +448,65 @@ export class RopeteamService {
     displayName?: string;
     deviceInfo?: RopeDevice['deviceInfo'];
   }): Promise<{ memberId: string; deviceId: string; name: string; email: string }> {
-    const record = await this.repo.findEnrollToken(input.enrollToken);
-    if (!record) throw new ForbiddenException('Unknown or already-used enrollment token');
-    if (record.usedAt) throw new ForbiddenException('This enrollment token was already used');
-    if (new Date(record.expiresAt).getTime() < Date.now()) {
-      throw new ForbiddenException('This enrollment token has expired');
-    }
+    // The only route in the sync protocol that arrives with no tenant: no
+    // device (this creates it), no session, no signature. The org travels in
+    // the credential itself (`${orgId}.${secret}` — see formatEnrollToken), so
+    // we can enter that partition and let the lookup inside it prove the token
+    // is real. The prefix grants nothing on its own: a fabricated
+    // `${someOrgId}.${guess}` still has to match a stored, unexpired, unused
+    // row. Note we scope to the org named by the token and NOT to any org the
+    // caller asserts — there is no caller here to assert one.
+    const parsed = parseEnrollToken(input.enrollToken);
+    if (!parsed) throw new ForbiddenException('Unknown or already-used enrollment token');
 
-    // Validate the key is actually importable before binding it to a device.
-    importEd25519PublicKey(input.publicKey);
+    return runInOrg(
+      { orgId: parsed.orgId, userId: '', role: 'member' },
+      async (): Promise<{ memberId: string; deviceId: string; name: string; email: string }> => {
+        const record = await this.repo.findEnrollToken(input.enrollToken);
+        if (!record) throw new ForbiddenException('Unknown or already-used enrollment token');
+        if (record.usedAt) throw new ForbiddenException('This enrollment token was already used');
+        if (new Date(record.expiresAt).getTime() < Date.now()) {
+          throw new ForbiddenException('This enrollment token has expired');
+        }
 
-    const deviceId = randomEnrollToken();
-    const device: RopeDevice = {
-      id: deviceId,
-      memberId: record.memberId,
-      deviceId,
-      publicKeyBase64: input.publicKey,
-      status: 'active',
-      enrolledAt: new Date().toISOString(),
-      displayName: input.displayName,
-      deviceInfo: input.deviceInfo,
-    };
-    await this.repo.saveDevice(device);
-    await this.repo.markEnrollTokenUsed(input.enrollToken, new Date().toISOString());
-    await this.ensureSnapshot(record.memberId);
-    this.logger.log(`Device ${deviceId} enrolled for member ${record.memberId}`);
-    // Hand the roster identity back so the desktop can default the member's
-    // display name from the server's record instead of asking them to type it.
-    let name = '';
-    let email = '';
-    try {
-      const user = await this.users.findById(record.memberId);
-      name = user.name ?? '';
-      email = user.email;
-    } catch {
-      /* member deleted between mint and redeem — enrollment still stands */
-    }
-    return { memberId: record.memberId, deviceId, name, email };
+        // Validate the key is actually importable before binding it to a device.
+        importEd25519PublicKey(input.publicKey);
+
+        const deviceId = randomEnrollToken();
+        const device: RopeDevice = {
+          id: deviceId,
+          // Stamped from the STORED token, never from anything the client sent.
+          // This is the field every later request's tenant is derived from, so
+          // it must originate server-side.
+          orgId: record.orgId,
+          memberId: record.memberId,
+          deviceId,
+          publicKeyBase64: input.publicKey,
+          status: 'active',
+          enrolledAt: new Date().toISOString(),
+          displayName: input.displayName,
+          deviceInfo: input.deviceInfo,
+        };
+        await this.repo.saveDevice(device);
+        await this.repo.markEnrollTokenUsed(input.enrollToken, new Date().toISOString());
+        await this.ensureSnapshot(record.memberId);
+        this.logger.log(
+          `Device ${deviceId} enrolled for member ${record.memberId} in org ${record.orgId}`,
+        );
+        // Hand the roster identity back so the desktop can default the member's
+        // display name from the server's record instead of asking them to type it.
+        let name = '';
+        let email = '';
+        try {
+          const user = await this.users.findById(record.memberId);
+          name = user.name ?? '';
+          email = user.email;
+        } catch {
+          /* member deleted between mint and redeem — enrollment still stands */
+        }
+        return { memberId: record.memberId, deviceId, name, email };
+      },
+    );
   }
 
   /** POST /keys/rotate — signed by the CURRENT key (verified by DeviceSignatureGuard). */
@@ -485,8 +522,7 @@ export class RopeteamService {
 
   /** POST /admin/revoke — JWT-authenticated admin action, not device-signed. */
   async revokeDevice(actorId: string, memberId: string, deviceId: string): Promise<{ ok: true }> {
-    const actor = await this.users.findById(actorId);
-    if (actor.role !== 'admin') throw new ForbiddenException('Only an admin can revoke a device');
+    if (!callerIsOrgStaff()) throw new ForbiddenException('Only an admin can revoke a device');
     const device = await this.repo.findDevice(memberId, deviceId);
     if (!device) throw new NotFoundException('Device not found');
     await this.repo.saveDevice({
@@ -501,8 +537,7 @@ export class RopeteamService {
   /** GET /devices — admin-only. Backs the device enrollment admin page: who's
    * enrolled, who isn't, so an admin can mint a token for anyone missing one. */
   async listAllDevices(actorId: string): Promise<RopeDevice[]> {
-    const actor = await this.users.findById(actorId);
-    if (actor.role !== 'admin') throw new ForbiddenException('Only an admin can list devices');
+    if (!callerIsOrgStaff()) throw new ForbiddenException('Only an admin can list devices');
     return this.repo.listAllDevices();
   }
 
@@ -805,10 +840,11 @@ export class RopeteamService {
    * client team switcher only narrows within what's returned here — it never
    * widens it.
    */
-  async getTeamSnapshot(actorId: string): Promise<TeamSnapshot> {
-    const actor = await this.users.findById(actorId);
+  async getTeamSnapshot(actorId: string, explicitRole?: OrgRole): Promise<TeamSnapshot> {
     let all = await this.repo.listAllSnapshots();
-    if (actor.role !== 'admin') {
+    // `explicitRole` is the device door's role (resolved by DeviceSignatureGuard
+    // from the membership); JWT requests omit it and the ambient scope answers.
+    if (!callerIsOrgStaff(explicitRole)) {
       const managed = await this.teams.listManagedBy(actorId);
       const visible = new Set(managed.flatMap((t) => t.members.map((m) => m.userId)));
       visible.add(actorId); // your own card is always yours to see
@@ -875,8 +911,7 @@ export class RopeteamService {
     if (actorId !== userId) {
       // Same scoping as the team snapshot: admins see anyone; a team manager
       // only members of teams they manage.
-      const actor = await this.users.findById(actorId);
-      if (actor.role !== 'admin') {
+      if (!callerIsOrgStaff()) {
         const managed = await this.teams.listManagedBy(actorId);
         const canSee = managed.some((t) => t.members.some((m) => m.userId === userId));
         if (!canSee) {
@@ -918,9 +953,11 @@ export class RopeteamService {
    * control that then 403s on submit instead of never being offered it.
    */
   async getMyRole(ctx: RopeSyncContext): Promise<{ isManager: boolean; isAdmin: boolean }> {
-    const user = await this.users.findById(ctx.device.memberId);
-    const isAdmin = user.role === 'admin';
-    const isManager = isAdmin || (await this.teams.isManagerAnywhere(user.id));
+    // ctx.role is the member's role in the DEVICE's org, resolved by
+    // DeviceSignatureGuard from the membership row — the per-org answer, where
+    // the legacy User.role would say "admin" in every org they touch.
+    const isAdmin = ctx.role === 'owner' || ctx.role === 'admin';
+    const isManager = isAdmin || (await this.teams.isManagerAnywhere(ctx.device.memberId));
     return { isManager, isAdmin };
   }
 
@@ -937,8 +974,7 @@ export class RopeteamService {
     ctx: RopeSyncContext,
     body: Record<string, unknown>,
   ): Promise<{ id: string; name: string; managerId: string | null }> {
-    const actor = await this.users.findById(ctx.device.memberId);
-    if (actor.role !== 'admin') {
+    if (!callerIsOrgStaff()) {
       throw new ForbiddenException('Only an admin can set a member’s manager');
     }
     const targetUserId = body.targetUserId;
@@ -965,7 +1001,7 @@ export class RopeteamService {
    * two doors.
    */
   async getTeamSnapshotForDevice(ctx: RopeSyncContext): Promise<TeamSnapshot> {
-    return this.getTeamSnapshot(ctx.device.memberId);
+    return this.getTeamSnapshot(ctx.device.memberId, ctx.role);
   }
 
   /**
@@ -985,18 +1021,17 @@ export class RopeteamService {
     }[];
   }> {
     const memberId = ctx.device.memberId;
-    const user = await this.users.findById(memberId);
     const teams = await this.teams.listForActor(memberId); // admin: all; else: assigned
+    const staff = ctx.role === 'owner' || ctx.role === 'admin';
     return {
       teams: teams.map((t) => ({
         id: t.id,
         name: t.name,
         memberIds: t.members.map((m) => m.userId),
-        myRole:
-          user.role === 'admin'
-            ? ('admin' as const)
-            : ((t.members.find((m) => m.userId === memberId)?.role ?? 'member') as
-                'manager' | 'member'),
+        myRole: staff
+          ? ('admin' as const)
+          : ((t.members.find((m) => m.userId === memberId)?.role ?? 'member') as
+              'manager' | 'member'),
       })),
     };
   }
@@ -1039,11 +1074,61 @@ export class RopeteamService {
    * check-in call. Fresh from the snapshot (DB), so it never goes stale the
    * way instructions or knowledge files can.
    */
+  /**
+   * Resolve WHO a tool call is about — from the server-minted session, never
+   * from the model's arguments alone.
+   *
+   * The webhook's only transport-level credential is the shared static tool
+   * key, and Napster's explicit-flow HTTP calls carry no session/connection id
+   * of their own — so without this step, "whose data?" is answered by a string
+   * a language model was asked nicely to copy. The session minted in
+   * createCallSession (under the member's own device signature) is the
+   * authority; a memberId in the arguments is only ever cross-checked against
+   * it. Preference order:
+   *   1. `sessionRef` argument — exact, survives two members on calls at once.
+   *   2. An open session for the named memberId — for agents whose tool
+   *      definition predates the ref. Turns "any member, any time" into
+   *      "a member who is on a call right now".
+   * No session either way ⇒ refuse.
+   */
+  private resolveToolSession(
+    args: Record<string, unknown>,
+  ): { session: ToolSession } | { error: string } {
+    const ref = String(args.sessionRef ?? '').trim();
+    const claimed = String(args.memberId ?? '').trim();
+    if (ref) {
+      const session = this.toolSessions.findByRef(ref);
+      if (!session) return { error: 'This call session is no longer valid — end the call.' };
+      if (claimed && claimed !== session.memberId) {
+        this.logger.warn(
+          `Tool call named memberId ${claimed} but the session belongs to ${session.memberId} — refused`,
+        );
+        return { error: 'memberId does not match this call session.' };
+      }
+      return { session };
+    }
+    if (!claimed) return { error: 'memberId is required' };
+    const session = this.toolSessions.findOpenForMember(claimed);
+    if (!session) {
+      this.logger.warn(`Tool call for ${claimed} with no open call session — refused`);
+      return { error: 'No call in progress for this member.' };
+    }
+    return { session };
+  }
+
   async toolMemberContext(body: Record<string, unknown>): Promise<Record<string, unknown>> {
     const args = this.toolArgs(body);
-    const memberId = String(args.memberId ?? '').trim();
-    if (!memberId) return { error: 'memberId is required' };
+    const resolved = this.resolveToolSession(args);
+    if ('error' in resolved) return { error: resolved.error };
+    const { memberId, orgId } = resolved.session;
+    // The tool routes are @Public + tool-key, so no ambient org scope exists —
+    // establish it from the session, which recorded the tenant at call start.
+    return runInOrg({ orgId, userId: memberId, role: 'member' }, () =>
+      this.toolMemberContextScoped(memberId),
+    );
+  }
 
+  private async toolMemberContextScoped(memberId: string): Promise<Record<string, unknown>> {
     let name: string;
     try {
       const user = await this.users.findById(memberId);
@@ -1084,8 +1169,20 @@ export class RopeteamService {
    */
   async toolSaveCheckin(body: Record<string, unknown>): Promise<Record<string, unknown>> {
     const args = this.toolArgs(body);
-    const memberId = String(args.memberId ?? '').trim();
-    if (!memberId) return { error: 'memberId is required' };
+    const resolved = this.resolveToolSession(args);
+    if ('error' in resolved) return { error: resolved.error };
+    const { memberId, orgId } = resolved.session;
+    // Same reasoning as toolMemberContext: the route carries no ambient scope,
+    // and this one WRITES — an unscoped write would throw under Postgres.
+    return runInOrg({ orgId, userId: memberId, role: 'member' }, () =>
+      this.toolSaveCheckinScoped(memberId, args),
+    );
+  }
+
+  private async toolSaveCheckinScoped(
+    memberId: string,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
     try {
       await this.users.findById(memberId);
     } catch {

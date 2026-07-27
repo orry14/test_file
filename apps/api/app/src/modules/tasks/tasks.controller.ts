@@ -22,6 +22,12 @@ import { TasksService } from './tasks.service.js';
 /**
  * Tasks — partnership-board rules on Lead's role model. All routes JWT-guarded
  * (global guard); WHO-sees/edits-WHAT lives in TasksService.
+ *
+ * No `@Roles` here: every route is open to any member of the org and the rules
+ * are per-ROW (own it / created it / manage its owner / are org staff), which a
+ * route-level guard cannot express. What the controller does supply is
+ * `user.role` — the caller's role on their OrgMembership for this org — so the
+ * service never has to reach for the legacy global `User.role`.
  */
 @ApiTags('tasks')
 @ApiBearerAuth()
@@ -32,34 +38,35 @@ export class TasksController {
   @Get()
   @ApiOperation({
     summary:
-      'Role-scoped listing: admins see all; managers their own + their teams’; ' +
-      'members what they own or created. Filters: ownerId, teamId, status, source.',
+      'Role-scoped listing: org owners/admins see all; managers their own + ' +
+      'their teams’; members what they own or created. Filters: ownerId, ' +
+      'teamId, status, source.',
   })
   list(@CurrentUser() user: AuthenticatedUser, @Query() q: ListTasksDto) {
-    return this.tasks.listForActor(user.id, q);
+    return this.tasks.listForActor(user.id, q, user.role);
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'One task (visibility-scoped — 404 when out of scope).' })
   get(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.tasks.getTask(user.id, id);
+    return this.tasks.getTask(user.id, id, user.role);
   }
 
   @Post()
   @ApiOperation({
     summary:
       'Create a task. Defaults: assigned to the caller, source `direct`, P3. ' +
-      'Assigning to someone else requires admin or a manager of their team.',
+      'Assigning to someone else requires org staff or a manager of their team.',
   })
   create(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateTaskDto) {
-    return this.tasks.createTask(user.id, dto);
+    return this.tasks.createTask(user.id, dto, user.role);
   }
 
   @Patch(':id')
   @ApiOperation({
     summary:
       'Edit fields / move status. The assignee can claim delivery with ' +
-      '`submitted`; only the assigner (or an admin) confirms `done` — unless ' +
+      '`submitted`; only the assigner (or org staff) confirms `done` — unless ' +
       'the task is self-assigned.',
   })
   update(
@@ -67,13 +74,13 @@ export class TasksController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateTaskDto,
   ) {
-    return this.tasks.updateTask(user.id, id, dto);
+    return this.tasks.updateTask(user.id, id, dto, user.role);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Soft-delete (assigner or admin). The row is kept for audit.' })
+  @ApiOperation({ summary: 'Soft-delete (assigner or org staff). The row is kept for audit.' })
   async remove(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
-    await this.tasks.deleteTask(user.id, id);
+    await this.tasks.deleteTask(user.id, id, user.role);
   }
 }

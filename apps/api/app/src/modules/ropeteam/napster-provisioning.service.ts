@@ -1,10 +1,24 @@
 import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { UsersService } from '../users/users.service.js';
 import type { RopeSyncContext } from './device-signature.guard.js';
 import { NapsterClient } from './napster-client.js';
 import { NapsterKbSyncService } from './napster-kb-sync.service.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
 import type { RopeNapsterProfile } from './ropeteam.types.js';
+import { ToolSessionStore } from './tool-session.store.js';
+
+/**
+ * The cross-session-memory key for one MEMBERSHIP — sha256(orgId:memberId),
+ * truncated to the 32 chars the platform field allows. Deterministic, so the
+ * bucket follows the person across devices; org-qualified, so the same person
+ * in two orgs is two buckets. (Truncating a SHA-256 to 128 bits keeps
+ * collisions out of practical reach.)
+ */
+export function membershipMemoryKey(orgId: string, memberId: string): string {
+  return createHash('sha256').update(`${orgId}:${memberId}`).digest('hex').slice(0, 32);
+}
 
 /**
  * Lazily provisions each member's Napster resources — their own omniagent
@@ -27,6 +41,7 @@ export class NapsterProvisioningService {
     private readonly users: UsersService,
     private readonly napster: NapsterClient,
     private readonly kbSync: NapsterKbSyncService,
+    private readonly toolSessions: ToolSessionStore,
   ) {}
 
   /**
@@ -150,20 +165,41 @@ export class NapsterProvisioningService {
     const memberId = ctx.device.memberId;
     const profile = await this.ensureMemberAgent(memberId);
     const clientInstructions = typeof body.instructions === 'string' ? body.instructions : '';
+
+    // The tool session is what lets the webhook trust a tool call: it records
+    // — under the member's own device signature — who this call belongs to and
+    // which tenant it runs in. The ref goes to the agent in its instructions;
+    // the webhook resolves it back and refuses anything that disagrees.
+    let email = '';
+    try {
+      email = (await this.users.findById(memberId)).email;
+    } catch {
+      /* member row raced away — the session still pins memberId/org */
+    }
+    const session = this.toolSessions.create({
+      memberId,
+      orgId: ctx.orgId,
+      email,
+      agentId: profile.agentId,
+    });
+
     // Tool guidance is injected HERE, not by the client: the device signature
-    // is the authority on who's calling, so the memberId the agent passes to
-    // tools comes from the server, never from renderer-supplied text.
+    // is the authority on who's calling, so the identifiers the agent passes to
+    // tools come from the server, never from renderer-supplied text.
     const toolBlock =
       `\n\n# Tools\n` +
-      `You have tools available on this call. Whenever a tool takes a memberId, pass exactly ` +
-      `"${memberId}" — never invent or alter it.\n` +
+      `You have tools available on this call. Whenever a tool takes a sessionRef, pass exactly ` +
+      `"${session.ref}"; whenever it takes a memberId, pass exactly "${memberId}". Never invent or alter either.\n` +
       `- Near the start of the call, call get_member_context to ground your questions in their real recent work.\n` +
       `- At the END of the check-in, call save_checkin with one short line per field ('none' where empty), then confirm out loud that it's saved.`;
     const conn = await this.napster.createAgentConnection(profile.agentId, {
       instructions: `${clientInstructions}${toolBlock}`.trim(),
-      // Member-scoped (not device-scoped) so cross-session memory follows the
-      // person across laptops.
-      externalClientId: memberId.replace(/-/g, '').slice(0, 32),
+      // Keyed by the MEMBERSHIP, not the person: one human in two orgs must be
+      // two memory buckets on Napster's side, or a check-in in org A leaks
+      // context into their calls in org B. Hashing (orgId, memberId) together
+      // gives a stable per-membership key that still follows the person across
+      // laptops within an org.
+      externalClientId: membershipMemoryKey(ctx.orgId, memberId),
     });
     return { ...conn, agentId: profile.agentId, memberId };
   }
@@ -179,8 +215,7 @@ export class NapsterProvisioningService {
     actorId: string,
     memberId: string,
   ): Promise<{ ok: true; forgotten: { agentId: string; knowledgeBaseId: string } | null }> {
-    const actor = await this.users.findById(actorId);
-    if (actor.role !== 'admin') {
+    if (!callerIsOrgStaff()) {
       throw new ForbiddenException('Only an admin can re-provision a member agent');
     }
     await this.users.findById(memberId); // 404s if the member doesn't exist

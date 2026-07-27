@@ -3,6 +3,8 @@ import { AccountsStore } from '../gmail/accounts.store.js';
 import { JiraAccountsStore } from '../jira/jira-accounts.store.js';
 import { JiraApiService } from '../jira/jira-api.service.js';
 import { TasksService } from '../tasks/tasks.service.js';
+import { currentOrgContextOrNull } from '../../common/context/org-context.js';
+import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { UsersService } from '../users/users.service.js';
 
@@ -36,7 +38,13 @@ const JIRA_COUNT_CAP = 50;
 @Injectable()
 export class ActivityService {
   private readonly logger = new Logger(ActivityService.name);
-  private cache: { at: number; rows: MemberActivityToday[] } | null = null;
+  /**
+   * Keyed by orgId, because the service instance is process-global while the
+   * rows are tenant data: an unkeyed cache warmed by org A would replay org
+   * A's activity to org B for five minutes — the repositories' org scoping
+   * can't help once the result is memoized above them.
+   */
+  private readonly cache = new Map<string, { at: number; rows: MemberActivityToday[] }>();
 
   constructor(
     private readonly users: UsersService,
@@ -49,13 +57,17 @@ export class ActivityService {
   ) {}
 
   async today(actorId: string): Promise<MemberActivityToday[]> {
-    const actor = await this.users.findByIdOrNull(actorId);
-    const allowed = actor?.role === 'admin' || (await this.teams.isManagerAnywhere(actorId));
+    // Staff = the PER-ORG role (owner/admin in the current org), never the
+    // legacy global User.role — the same person can be staff here and a plain
+    // member in their other org.
+    const allowed = callerIsOrgStaff() || (await this.teams.isManagerAnywhere(actorId));
     if (!allowed) {
       throw new ForbiddenException('Only an admin or a team manager can view this');
     }
 
-    if (this.cache && Date.now() - this.cache.at < CACHE_TTL_MS) return this.cache.rows;
+    const orgId = currentOrgContextOrNull()?.orgId ?? '';
+    const hit = this.cache.get(orgId);
+    if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.rows;
 
     const roster = await this.users.listAssignable();
     const startOfDay = new Date();
@@ -108,7 +120,7 @@ export class ActivityService {
       jira: jiraCounts.get(u.id) ?? 0,
       commits: 0,
     }));
-    this.cache = { at: Date.now(), rows };
+    this.cache.set(orgId, { at: Date.now(), rows });
     return rows;
   }
 }

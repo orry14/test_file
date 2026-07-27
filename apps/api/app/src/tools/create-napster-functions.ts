@@ -52,11 +52,20 @@ async function main(): Promise<void> {
     parameters: {
       type: 'object',
       properties: {
+        sessionRef: {
+          type: 'string',
+          description:
+            'The session reference given in your instructions for this call. Pass it exactly.',
+        },
         memberId: {
           type: 'string',
           description: 'The member id given in your instructions for this call. Pass it exactly.',
         },
       },
+      // sessionRef stays optional at the schema level so agents provisioned
+      // before it existed keep working — the server then falls back to "does
+      // this member have a call open right now", which is weaker but still
+      // refuses cold reads. See RopeteamService.resolveToolSession.
       required: ['memberId'],
     },
     url: `${baseUrl}/api/ropeteam/tools/context`,
@@ -76,6 +85,11 @@ async function main(): Promise<void> {
     parameters: {
       type: 'object',
       properties: {
+        sessionRef: {
+          type: 'string',
+          description:
+            'The session reference given in your instructions for this call. Pass it exactly.',
+        },
         memberId: {
           type: 'string',
           description: 'The member id given in your instructions for this call. Pass it exactly.',

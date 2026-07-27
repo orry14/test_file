@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { AppConfigService } from '../config/config.service.js';
 import { MailModule } from '../mail/mail.module.js';
+import { OrgsModule } from '../orgs/orgs.module.js';
 import { TeamsModule } from '../teams/teams.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { DeviceSignatureGuard } from './device-signature.guard.js';
@@ -15,9 +16,13 @@ import { RopeteamService } from './ropeteam.service.js';
 import { StoryLlmClient } from './story-llm.client.js';
 import { StoryService } from './story.service.js';
 import { ToolKeyGuard } from './tool-key.guard.js';
+import { ToolSessionStore } from './tool-session.store.js';
 
 @Module({
-  imports: [UsersModule, TeamsModule, MailModule],
+  // OrgsModule: DeviceSignatureGuard resolves the member's per-org role from
+  // the membership row after verifying the device signature — the device names
+  // its org, the membership says what the member may do there.
+  imports: [UsersModule, TeamsModule, MailModule, OrgsModule],
   controllers: [RopeteamController],
   providers: [
     RopeteamService,
@@ -27,6 +32,7 @@ import { ToolKeyGuard } from './tool-key.guard.js';
     NapsterKbSyncService,
     NapsterProvisioningService,
     ToolKeyGuard,
+    ToolSessionStore,
     DeviceSignatureGuard,
     // Backend chosen by dbDriver() — same factory pattern across every module.
     {
