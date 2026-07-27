@@ -24,8 +24,16 @@ const MODEL_COLORS = ['#4E6BFF', '#7C90FF', '#6FB5D8', '#7FD1AE', '#D9B96C', '#9
 const TOKEN_COLORS = { input: '#4E6BFF', output: '#7C90FF', cacheWrite: '#6FB5D8', cacheRead: '#3E4666' };
 
 // Accounts that own/operate the check-in companion — the floating check-in bot
-// is hidden for them (they don't check in against their own avatar).
-const CHECKIN_HIDDEN_EMAILS = new Set(['edo@napster.com', 'edo@touchcast.com']);
+// is hidden for them (they don't check in against their own avatar). Named
+// accounts, not a role: other admins and managers still check in like anyone.
+const CHECKIN_HIDDEN_EMAILS = new Set([
+  'abhi@bmuse.com',
+  'edo@napster.com',
+  'edo@touchcast.com',
+  'edosegal@gmail.com',
+]);
+
+const showCheckinBot = (email) => !CHECKIN_HIDDEN_EMAILS.has((email || '').trim().toLowerCase());
 
 // Hidden toggle for the Team view: Cmd/Ctrl+Shift+M reveals the manager's own
 // card (dropped by default). A manager can flip it on to see their own numbers.
@@ -511,7 +519,7 @@ function FeedWindow({ payload, reload, initialSession }) {
           selectedId={selected}
           onBack={() => setSelected(null)}
           onSelect={(id) => setSelected(id)}
-          aiKeyPresent={!!payload?.aiKeyPresent}
+          aiAvailable={!!payload?.aiAvailable}
           screenPermission={payload?.screenPermission}
         />
       </main>
@@ -2288,11 +2296,11 @@ function ManagerTeamView({ teams, isManager, myId }) {
 }
 
 // ---------- Settings window ----------
-function SettingsWindow({ onLoggedOut }) {
+function SettingsWindow({ onLoggedOut, aiAvailable }) {
   return (
     <div className="single-col">
       <WinHeader title="Settings" subtitle="Startup · team sync · AI titling" updatedStr="" />
-      <main className="content"><Settings onLoggedOut={onLoggedOut} /></main>
+      <main className="content"><Settings onLoggedOut={onLoggedOut} aiAvailable={aiAvailable} /></main>
     </div>
   );
 }
@@ -2362,7 +2370,7 @@ function ActivityWindow({ payload, reload, err, loading, focusTick }) {
         refreshMs={REFRESH_MS}
         loading={loading}
         err={err}
-        aiKeyPresent={!!payload?.aiKeyPresent}
+        aiAvailable={!!payload?.aiAvailable}
         claudeCodeDetected={payload?.claudeCodeDetected}
         onManualRefresh={doRefresh}
         onRefreshCheckins={refreshCheckins}
@@ -2397,7 +2405,11 @@ const NAV_ITEMS = [
 // Settings/About; everyone else keeps the personal surface they have today.
 // Overview and Brain appear in neither member list, so nothing manager-only
 // can leak onto a plain member's bar.
-const MANAGER_NAV = ['overview', 'brain', 'team', 'dashboard', 'settings', 'home'];
+//
+// Managers keep Activity and Feed too: they write code on this machine like
+// anyone else, and leaving them off meant that opening Overview stranded them —
+// the bar dropped the tab they arrived on and offered no way back.
+const MANAGER_NAV = ['overview', 'brain', 'activity', 'feed', 'team', 'dashboard', 'settings', 'home'];
 const MEMBER_NAV = ['activity', 'dashboard', 'feed', 'team', 'settings', 'home'];
 // Pages only a manager/admin may see at all — the render gates below refuse to
 // draw them otherwise, and no bar ever shows them to a plain member.
@@ -2583,16 +2595,15 @@ export default function App() {
             : <AnalyticsWindow payload={payload} reload={reload} />
         )}
         {nav.mode === 'feed' && <FeedWindow payload={payload} reload={reload} initialSession={nav.arg} />}
-        {nav.mode === 'settings' && <SettingsWindow onLoggedOut={markLoggedOut} />}
+        {nav.mode === 'settings' && <SettingsWindow onLoggedOut={markLoggedOut} aiAvailable={!!payload?.aiAvailable} />}
         {nav.mode === 'home' && <HomeWindow payload={payload} />}
         {nav.mode === 'team' && <TeamWindow isManager={isManager} mySnapshot={payload?.mySnapshot} myId={payload?.memberId} />}
         {nav.mode === 'overview' && isManager && <OverviewWindow goto={goto} scopeId={nav.arg} isAdmin={isAdmin} />}
         {nav.mode === 'brain' && isManager && <BrainWindow goto={goto} />}
       </div>
-      {/* Edo — the always-available check-in bot, floating over every view.
-          Hidden for the accounts that own/run the companion (they don't do
-          their own check-in against it). */}
-      {!CHECKIN_HIDDEN_EMAILS.has((payload?.userEmail || '').trim().toLowerCase()) && <EdoBot />}
+      {/* Edo — the check-in bot, floating over every view. Members only: see
+          showCheckinBot for who it's hidden from and why. */}
+      {showCheckinBot(payload?.userEmail) && <EdoBot />}
     </div>
   );
 }

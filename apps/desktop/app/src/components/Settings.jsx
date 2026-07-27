@@ -32,7 +32,7 @@ async function fileToAvatarDataUrl(file) {
 // Draft-based settings: edits accumulate locally; the Save button is dim
 // until something changes, blue when there are unsaved edits, and green
 // "Saved ✓" right after a successful save.
-export default function Settings({ onLoggedOut }) {
+export default function Settings({ onLoggedOut, aiAvailable }) {
   const [saved, setSaved] = useState(null);   // last persisted state (flat)
   const [draft, setDraft] = useState(null);   // what the form shows
   const [phase, setPhase] = useState('idle'); // idle | saving | saved
@@ -83,7 +83,6 @@ export default function Settings({ onLoggedOut }) {
     syncEnabled: !!s.sync?.enabled,
     syncEnvironment: s.sync?.environment || '',
     syncDisplayName: s.sync?.displayName || '',
-    apiKey: s.titling?.apiKey || '',
     developerName: s.developerName || '',
     avatarDataUrl: s.avatarDataUrl || '',
   });
@@ -176,7 +175,6 @@ export default function Settings({ onLoggedOut }) {
         environment: draft.syncEnvironment,
         displayName: draft.syncDisplayName.trim(),
       },
-      titling: { apiKey: draft.apiKey.trim() },
       developerName: draft.developerName.trim(),
       avatarDataUrl: draft.avatarDataUrl,
     });
@@ -371,18 +369,18 @@ export default function Settings({ onLoggedOut }) {
       <div className="card">
         <p className="panel-title">AI session titling</p>
         <p className="panel-sub">
-          Subagent and workflow sessions have no native titles. With an Anthropic API key, the app
-          names them using Claude Haiku (cheapest model, one batched call, cached forever locally —
-          fractions of a cent). The key is stored only on this machine and used for nothing else.
+          Subagent and workflow sessions have no native titles, so the app names them — along with
+          live session summaries and progress stories — by running your own Claude Code CLI. No API
+          key, nothing billed: it uses the subscription you're already signed into, and the runs are
+          kept out of your own session metrics.
         </p>
         <div className="set-field">
-          <label>Anthropic API key (optional)</label>
-          <input
-            type="password"
-            placeholder="sk-ant-…"
-            value={draft.apiKey}
-            onChange={(e) => edit({ apiKey: e.target.value })}
-          />
+          <label>Status</label>
+          <p className="set-note">
+            {aiAvailable
+              ? 'Claude Code CLI found — titling and summaries are running.'
+              : 'No Claude Code CLI found on this machine. Install it and titling starts on its own.'}
+          </p>
         </div>
         <div className="set-field" style={{ marginTop: 10 }}>
           <label>Developer name</label>
@@ -399,7 +397,7 @@ export default function Settings({ onLoggedOut }) {
         </div>
         <p className="set-note" style={{ marginTop: 8 }}>
           With a name, narration says “Edo is refactoring…” instead of “The developer”.
-          Without a key, sessions fall back to a readable first-prompt excerpt.
+          Without the CLI, sessions fall back to a readable first-prompt excerpt.
         </p>
       </div>
 

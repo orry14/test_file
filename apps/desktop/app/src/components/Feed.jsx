@@ -194,7 +194,7 @@ function DetailCard({ s, defaultOpen, onSelect }) {
 
 // The story view: a chronological timeline with LLM narration when available.
 // This is what a manager (or the Manager Agent) reads to understand the work.
-function SessionStory({ s, aiKeyPresent }) {
+function SessionStory({ s, aiAvailable }) {
   const [narrative, setNarrative] = useState(s.narrative || null);
   const [narrating, setNarrating] = useState(false);
   const [narrErr, setNarrErr] = useState(null);
@@ -202,7 +202,7 @@ function SessionStory({ s, aiKeyPresent }) {
   useEffect(() => {
     setNarrative(s.narrative || null);
     setNarrErr(null);
-    if (!s.narrative && aiKeyPresent) {
+    if (!s.narrative && aiAvailable) {
       setNarrating(true);
       window.tokenAPI.narrateSession(s.id).then((r) => {
         setNarrating(false);
@@ -286,12 +286,12 @@ function SessionStory({ s, aiKeyPresent }) {
             )}
           </>
         ) : narrating ? (
-          <div className="story-overview dimmed">Writing narrative with Haiku…</div>
-        ) : aiKeyPresent ? (
+          <div className="story-overview dimmed">Writing narrative on your own Claude…</div>
+        ) : aiAvailable ? (
           narrErr && <div className="story-overview dimmed">Narrative unavailable ({narrErr}) — showing raw prompts.</div>
         ) : (
           <div className="story-overview dimmed">
-            Add an Anthropic API key in Settings to get an LLM-written narrative of this session.
+            Install the Claude Code CLI to get a written narrative of this session.
             Showing raw prompts meanwhile.
           </div>
         )}
@@ -369,7 +369,7 @@ const FILTERS = [
   { key: 'all', label: 'All time' },
 ];
 
-export default function Feed({ sessions, selectedId, onBack, onSelect, aiKeyPresent, screenPermission }) {
+export default function Feed({ sessions, selectedId, onBack, onSelect, aiAvailable, screenPermission }) {
   const [win, setWin] = useState('all');
   const [date, setDate] = useState('');   // yyyy-mm-dd → overrides the window
   const [query, setQuery] = useState('');
@@ -413,7 +413,7 @@ export default function Feed({ sessions, selectedId, onBack, onSelect, aiKeyPres
           <div>
             <button className="feed-back" onClick={onBack}>← All sessions</button>
           </div>
-          <SessionStory s={sel} aiKeyPresent={aiKeyPresent} />
+          <SessionStory s={sel} aiAvailable={aiAvailable} />
           <div className="card">
             <p className="panel-title">Models used in this session</p>
             <table>

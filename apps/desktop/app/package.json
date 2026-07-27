@@ -11,7 +11,8 @@
     "dev": "vite build && electron .",
     "test:reader": "node electron/testReader.cjs",
     "test:signals": "node --test electron/signals.test.cjs",
-    "package": "vite build && electron-builder --mac --universal"
+    "package": "vite build && electron-builder --mac --universal",
+    "test:cli": "node --test electron/claude-cli.test.cjs"
   },
   "build": {
     "appId": "com.ropeteam.app",

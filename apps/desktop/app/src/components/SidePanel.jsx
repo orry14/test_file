@@ -116,11 +116,11 @@ export function useTypedText(target) {
 // The single mutable element: a "now" bubble pinned as the last message.
 // Narration streams in word-by-word as the model generates it; revisions
 // backspace the outdated tail and retype — cursor blinking while it edits.
-function LiveBubble({ s, si, aiKeyPresent, stream, onOpen }) {
+function LiveBubble({ s, si, aiAvailable, stream, onOpen }) {
   const dur = fmtDuration(si.startTs, si.endTs);
   const mine = stream && stream.sessionId === s.id;
   const target = (mine && stream.text) || si.liveSummary
-    || (aiKeyPresent ? 'Watching this session…' : si.overview || s.title);
+    || (aiAvailable ? 'Watching this session…' : si.overview || s.title);
   const { shown, editing } = useTypedText(target);
   const cursor = editing || (mine && stream.active);
   const trail = (si.liveTrail || []).slice(-5); // breadcrumbs: prior phases of this sitting
@@ -197,7 +197,7 @@ const IconGear = () => (
   </svg>
 );
 
-export default function SidePanel({ sessions, checkins, records, inputs, pulses, cycleId, refreshMs, loading, err, aiKeyPresent, claudeCodeDetected, onManualRefresh, onRefreshCheckins, onOpenDetailed, onOpenWindow, focusTick }) {
+export default function SidePanel({ sessions, checkins, records, inputs, pulses, cycleId, refreshMs, loading, err, aiAvailable, claudeCodeDetected, onManualRefresh, onRefreshCheckins, onOpenDetailed, onOpenWindow, focusTick }) {
   const [type, setType] = useState('doing');
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -434,7 +434,7 @@ export default function SidePanel({ sessions, checkins, records, inputs, pulses,
           })}
 
           {timeline.live && (
-            <LiveBubble s={timeline.live.s} si={timeline.live.si} aiKeyPresent={aiKeyPresent} stream={liveStream} onOpen={onOpenDetailed} />
+            <LiveBubble s={timeline.live.s} si={timeline.live.si} aiAvailable={aiAvailable} stream={liveStream} onOpen={onOpenDetailed} />
           )}
         </div>
 
@@ -445,10 +445,10 @@ export default function SidePanel({ sessions, checkins, records, inputs, pulses,
         )}
       </div>
 
-      {!aiKeyPresent && (
-        <button className="sp-keyhint" onClick={() => onOpenWindow?.('settings')}>
-          Live session summaries are off — add an Anthropic API key in Settings to narrate work as it happens →
-        </button>
+      {!aiAvailable && (
+        <div className="sp-keyhint sp-keyhint-static">
+          Live session summaries need the Claude Code CLI — install it and they start on their own.
+        </div>
       )}
 
       <div className="sp-composer">

@@ -12,6 +12,7 @@ const capture = require('./capture.cjs');
 const teamhub = require('./teamhub.cjs');
 const syncClient = require('./sync.cjs');
 const storyGen = require('./story-gen.cjs');
+const claudeCli = require('./claude-cli.cjs');
 const napster = require('./napster.cjs');
 app.setName('Ropeteam');
 // Start file logging as early as possible so startup issues are captured too.
@@ -131,7 +132,7 @@ async function buildPayload() {
     userEmail: ident.email || '',
     memberId: ident.memberId || '',
     titlingOverhead: titler.getOverhead(),
-    aiKeyPresent: !!titler.apiKey(settings),
+    aiAvailable: claudeCli.available(),
     developerName: settings.developerName || '',
     screenPermission: process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted',
     generatedAt: new Date().toISOString(),

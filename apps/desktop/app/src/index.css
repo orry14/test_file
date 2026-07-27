@@ -819,6 +819,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 /* ---- Missing-key hint (live summaries disabled) ---- */
 .sp-keyhint { background: rgba(217,185,108,0.08); border: none; border-top: 1px solid rgba(217,185,108,0.22); color: #D9B96C; font-size: 11px; line-height: 1.45; padding: 8px 14px; text-align: left; cursor: pointer; }
 .sp-keyhint:hover { background: rgba(217,185,108,0.13); }
+/* Nothing to click — there's no key to enter any more, just a missing CLI. */
+.sp-keyhint-static { cursor: default; }
+.sp-keyhint-static:hover { background: rgba(217,185,108,0.08); }
 
 /* ---- Transcript stream: immutable step bubbles + context dividers ---- */
 .sp-proj-divider { display: flex; align-items: baseline; gap: 8px; background: transparent; border: none; cursor: pointer; text-align: left; padding: 10px 2px 2px; min-width: 0; }

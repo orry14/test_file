@@ -1,20 +1,23 @@
 'use strict';
 
-// Haiku-powered naming: sessions and agent runs without native Claude Code
-// titles get a readable name AND a 1-2 sentence summary of what the task was.
-// - claude-haiku-4-5, one BATCHED call per refresh, cached forever locally.
-// - The call's own token usage is tracked in an overhead ledger and is
-//   EXCLUDED from all app totals (these calls go straight to the API and never
-//   touch ~/.claude transcripts) — shown separately as tracker overhead.
-// - No API key -> silently does nothing (local fallback titles remain).
+// Naming and narration on the MEMBER'S OWN Claude — no API key anywhere.
+// Sessions and agent runs without native Claude Code titles get a readable name
+// AND a 1-2 sentence summary of what the task was.
+// - One BATCHED call per refresh through the local `claude` CLI, cached forever.
+// - The run happens in the CLI scratch cwd, which dataReader.cjs excludes, so
+//   these tokens never land in the member's own sessions or totals. That's why
+//   there is no overhead ledger to maintain any more — the old API path DID show
+//   up as billable spend, this one doesn't.
+// - No Claude CLI on the machine -> silently does nothing (local fallback
+//   titles remain).
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const cli = require('./claude-cli.cjs');
 
-const MODEL = 'claude-haiku-4-5';
-const IN_RATE = 1 / 1e6;   // $1 per 1M input tokens
-const OUT_RATE = 5 / 1e6;  // $5 per 1M output tokens
+// Fast + cheap for titles and live lines; narration gets the default model.
+const FAST_MODEL = 'haiku';
 const MAX_BATCH = 20;
 const THROTTLE_MS = 2 * 60 * 1000;
 
@@ -38,12 +41,11 @@ function normalizeCache(cache) {
   return cache;
 }
 
-function trackUsage(cache, data) {
-  const u = (data && data.usage) || {};
+// Count calls only. Tokens and cost stay at whatever the old API path recorded:
+// CLI runs bill the member's subscription, not us, and are already excluded from
+// their metrics by the scratch-cwd rule.
+function trackUsage(cache) {
   cache.overhead.calls += 1;
-  cache.overhead.inputTokens += u.input_tokens || 0;
-  cache.overhead.outputTokens += u.output_tokens || 0;
-  cache.overhead.costUsd += (u.input_tokens || 0) * IN_RATE + (u.output_tokens || 0) * OUT_RATE;
 }
 
 // Chronological work items for a session (same ordering the UI uses).
@@ -78,8 +80,7 @@ function applyNarratives(sessions) {
 // On-demand: write a verbose narrative for ONE session (title + timeline lines).
 // One Haiku call; cached by content hash; usage tracked as overhead.
 async function narrateSession(session, settings) {
-  const key = apiKey(settings);
-  if (!key) return { error: 'no-api-key' };
+  if (!cli.available()) return { error: 'no-claude-cli' };
   const cached = getNarrative(session);
   if (cached) return { narrative: cached, cached: true };
 
@@ -116,15 +117,7 @@ async function narrateSession(session, settings) {
 
   const cache = normalizeCache(readCache());
   try {
-    const res = await fetch('https://napps-api.napster.ai/api/proxy/anthropic/messages', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model: MODEL,
-        max_tokens: 2800,
-        messages: [{
-          role: 'user',
-          content:
+    const prompt =
             'Below is a Claude Code work session: the opening request, then the developer\'s prompts in chronological order, each with cost, share of total spend, duration, pacing gaps, token composition (output = generating new work; contextReread = re-reading large context, often debugging or grinding), what was actually done (files, commands, agents), and delegated agent runs.\n\n' +
             'You are writing CODE-REVIEW COMMENTARY on this work session — annotations that let a reviewer (or an AI manager) understand what the developer did and why, WITHOUT reading the diff. If a "developer" name is provided in the data, refer to them by that name instead of "the developer". Think of it as the narration a thoughtful engineer leaves so a teammate can review their work. Ground every claim in the "did" data (files, commands, agents); never invent specifics. Four parts:\n' +
             '"overview" — 3-5 sentences with the real arc: what they set out to build, how the work unfolded, the turning points (pivots, failures, rescues), and where it landed. Name concrete things (features, files, deliverables). Active past tense about the developer.\n' +
@@ -132,15 +125,11 @@ async function narrateSession(session, settings) {
             '"tokenStory" — 2-3 sentences on WHERE THE TOKENS WENT and what the burn pattern reveals: which step(s) dominated spend and why, whether the expensive parts were generation (output-heavy), long-context grinding (contextReread-heavy), or delegation, and whether spend matched value ("the $27 report-generation loop" beats "high cost"). Use shareOfSessionPct + composition; cite real dollar amounts for the big items.\n' +
             '"steps" — one review comment per step, SAME ORDER and SAME COUNT as the steps array. Each reads like an inline review note: state plainly what was done (from the did data), and where useful add the reviewer-relevant "why it matters" or "worth checking". Concise but concrete — 1-2 sentences. Connect causally where the data supports it ("After the packaged build failed silently, traced it to a deleted package.json"). Interpret prompts, never quote them.\n' +
             'Respond with ONLY JSON: {"overview": "...", "reviewSummary": "...", "tokenStory": "...", "steps": ["...", ...]}\n\n' +
-            JSON.stringify(payload),
-        }],
-      }),
-    });
-    if (!res.ok) throw new Error(`narrator: ${res.status}`);
-    const data = await res.json();
-    trackUsage(cache, data);
-    const text = (data.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
-    const parsed = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+            JSON.stringify(payload);
+    const r = await cli.runJson(prompt);
+    if (r.error) throw new Error(`narrator: ${r.error}`);
+    trackUsage(cache);
+    const parsed = r.data || {};
     const narrative = {
       overview: String(parsed.overview || '').slice(0, 1200),
       reviewSummary: String(parsed.reviewSummary || '').slice(0, 900),
@@ -214,8 +203,7 @@ function candidates(sessions, entries) {
 
 // Fire-and-forget: one Haiku batch call for names + summaries.
 async function refreshTitles(sessions, settings) {
-  const key = apiKey(settings);
-  if (!key || inFlight || Date.now() - lastRun < THROTTLE_MS) return { skipped: true };
+  if (!cli.available() || inFlight || Date.now() - lastRun < THROTTLE_MS) return { skipped: true };
 
   const cache = normalizeCache(readCache());
   const pending = candidates(sessions, cache.entries).slice(0, MAX_BATCH);
@@ -224,37 +212,17 @@ async function refreshTitles(sessions, settings) {
   inFlight = true;
   lastRun = Date.now();
   try {
-    const res = await fetch('https://napps-api.napster.ai/api/proxy/anthropic/messages', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${key}`,
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        max_tokens: 2500,
-        messages: [{
-          role: 'user',
-          content:
+    const prompt =
             'Each item below describes a Claude Code work session or agent run (opening prompt + sub-task prompts). ' +
             'For each, write: "title" — a concise 4-8 word name of what was worked on; ' +
             '"summary" — 1-2 plain sentences describing the task and its goal, readable by a teammate. ' +
             'No quotes in values, no trailing periods in titles. ' +
             'Respond with ONLY a JSON object: {"<id>": {"title": "...", "summary": "..."}, ...}\n\n' +
-            JSON.stringify(pending),
-        }],
-      }),
-    });
-    if (!res.ok) throw new Error(`titler: ${res.status}`);
-    const data = await res.json();
-
-    // Overhead ledger: this call's tokens are tracker overhead, excluded from
-    // all usage totals (they never appear in Claude Code transcripts).
-    trackUsage(cache, data);
-
-    const text = (data.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
-    const jsonStr = text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1);
-    const parsed = JSON.parse(jsonStr);
+            JSON.stringify(pending);
+    const r = await cli.runJson(prompt, FAST_MODEL);
+    if (r.error) throw new Error(`titler: ${r.error}`);
+    trackUsage(cache);
+    const parsed = r.data || {};
 
     let saved = 0;
     for (const c of pending) {
@@ -287,6 +255,9 @@ async function refreshTitles(sessions, settings) {
 
 const LIVE_WINDOW_MS = 10 * 60 * 1000; // "live" = activity in the last 10 min
 const LIVE_GATE_MS = 20 * 1000;        // at most one generation pass per 20s
+// A live line is one short sentence — don't let a wedged CLI sit on the refresh
+// loop for the full default timeout.
+const LIVE_RUN_TIMEOUT_MS = 30 * 1000;
 let liveInFlight = false;
 let lastLiveRun = 0;
 
@@ -328,8 +299,7 @@ function applyLiveSummaries(sessions) {
 // handed to `broadcast(channel, payload)` so open windows can paint the
 // narration word-by-word instead of waiting for the next 30s poll.
 async function refreshLiveSummaries(sessions, settings, broadcast) {
-  const key = apiKey(settings);
-  if (!key || liveInFlight || Date.now() - lastLiveRun < LIVE_GATE_MS) return { skipped: true };
+  if (!cli.available() || liveInFlight || Date.now() - lastLiveRun < LIVE_GATE_MS) return { skipped: true };
 
   const now = Date.now();
   const cache = normalizeCache(readCache());
@@ -369,49 +339,20 @@ async function refreshLiveSummaries(sessions, settings, broadcast) {
           } : undefined,
         })),
       };
-      const res = await fetch('https://napps-api.napster.ai/api/proxy/anthropic/messages', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-        body: JSON.stringify({
-          model: MODEL,
-          max_tokens: 120,
-          stream: true,
-          messages: [{
-            role: 'user',
-            content:
+      const prompt =
               'You are the live status line of a developer-activity monitor. Below is the CURRENT, still-in-progress Claude Code working session: the developer\'s recent prompts in chronological order, each with what was actually done (files, commands, tools).\n\n' +
               'Write 2-3 sentences, present tense, describing what the developer is working on RIGHT NOW and how it is unfolding — end with the most recent work. Ground every claim in the did-data; name real files/features; never quote prompts verbatim. ' +
               (name ? `Refer to the developer by name — "${name}" (then he/she/they as natural). ` : '') +
               'Max 45 words. Respond with ONLY the sentences — no JSON, no preamble.\n\n' +
-              JSON.stringify(payload),
-          }],
-        }),
-      });
-      if (!res.ok) throw new Error(`live-summary: ${res.status}`);
-
-      // Parse the SSE stream, forwarding the accumulated text on every delta.
-      let text = '';
-      let usage = { input_tokens: 0, output_tokens: 0 };
-      let buf = '';
-      for await (const chunk of res.body) {
-        buf += Buffer.from(chunk).toString('utf8');
-        let nl;
-        while ((nl = buf.indexOf('\n')) >= 0) {
-          const line = buf.slice(0, nl).trim();
-          buf = buf.slice(nl + 1);
-          if (!line.startsWith('data:')) continue;
-          let ev;
-          try { ev = JSON.parse(line.slice(5)); } catch { continue; }
-          if (ev.type === 'message_start') usage.input_tokens = ev.message?.usage?.input_tokens || 0;
-          if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
-            text += ev.delta.text;
-            send('live:delta', { key: k, sessionId: s.id, startTs: si.startTs, text });
-          }
-          if (ev.type === 'message_delta' && ev.usage) usage.output_tokens = ev.usage.output_tokens || 0;
-        }
-      }
-      trackUsage(cache, { usage });
-      text = text.trim().slice(0, 500);
+              JSON.stringify(payload);
+      // The CLI returns the finished line rather than a token stream, so the
+      // bubble fills in one step instead of typing itself out. Same delta event
+      // either way, so the renderer needs no change.
+      const r = await cli.run(prompt, FAST_MODEL, LIVE_RUN_TIMEOUT_MS);
+      if (r.error) throw new Error(`live-summary: ${r.error}`);
+      trackUsage(cache);
+      let text = (r.text || '').trim().slice(0, 500);
+      if (text) send('live:delta', { key: k, sessionId: s.id, startTs: si.startTs, text });
       if (text) {
         // Breadcrumbs: archive the summary being replaced on a ~4-min cadence,
         // so the trail reads as phases of the sitting, not 30s near-duplicates.
