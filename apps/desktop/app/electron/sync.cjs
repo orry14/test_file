@@ -22,7 +22,7 @@ function init(userDataPath) {
   fs.mkdirSync(dataDir, { recursive: true });
 }
 
-const keyPath = () => path.join(dataDir, 'device-key.pem');       // TODO v1.1: move to Keychain via `security`
+const keyPath = () => path.join(dataDir, 'device-key.pem');       // file-backed, 0600 — not Keychain
 const pubPath = () => path.join(dataDir, 'device-key.pub.pem');
 const seqPath = () => path.join(dataDir, 'sync-seq.json');
 const auditPath = () => path.join(dataDir, 'audit.jsonl');
@@ -293,15 +293,31 @@ function buildWindows(records, inputs) {
   };
 }
 
-function buildSessionSummaries(sessions, privateIds = new Set(), records = [], inputs = []) {
+// Team-wide history floor as epoch ms, or null when unset. The trails already
+// honour it; sessions and check-ins are sent from full local history, so they
+// have to be clipped here too or activity from before it still leaves.
+function historyFromMs(settings) {
+  const hf = settings && settings.sync && settings.sync.historyFrom;
+  if (!hf || Number.isNaN(Date.parse(hf))) return null;
+  return new Date(hf).getTime();
+}
+
+function buildSessionSummaries(sessions, privateIds = new Set(), records = [], inputs = [], settings = null) {
   const shared = [];
   let privateCount = 0;
   let privateCost = 0;
+  const floor = historyFromMs(settings);
+  const beforeFloor = (s) => {
+    if (floor === null) return false;
+    const t = Date.parse(s.firstTs || s.lastTs || '');
+    return !Number.isNaN(t) && t < floor;
+  };
   // Cost/tokens split by Claude model, rolled up across the SHARED sessions only.
   // Tier-1 safe: a model name plus numbers — the same aggregate the Analytics view
   // already computes locally. Private sessions are excluded, like everywhere else.
   const models = {};
   for (const s of sessions) {
+    if (beforeFloor(s)) continue;
     if (privateIds.has(s.id)) {
       privateCount += 1;
       privateCost += s.cost;
@@ -346,13 +362,19 @@ function buildSessionSummaries(sessions, privateIds = new Set(), records = [], i
   };
 }
 
-function buildCheckins(checkins) {
+function buildCheckins(checkins, settings = null) {
   // Entries adopted FROM the server (source 'edo' — written by Edo's
   // save_checkin tool during the call) must not sync back up: the server
   // already has them, and round-tripping would re-ingest near-duplicates.
+  const floor = historyFromMs(settings);
   return {
     checkins: checkins
       .filter((c) => c.source !== 'edo')
+      .filter((c) => {
+        if (floor === null) return true;
+        const t = Date.parse(c.ts || '');
+        return Number.isNaN(t) || t >= floor;
+      })
       .map((c) => ({ ts: c.ts, type: c.type, text: c.text })),
   };
 }
@@ -974,8 +996,8 @@ async function syncOnce({ settings, sessions, checkins, checkinCalls, records, i
   if (!getIdentity()) return { skipped: 'not enrolled' };
 
   const results = [];
-  results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(sessions, undefined, records, inputs)));
-  results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(checkins)));
+  results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(sessions, undefined, records, inputs, settings)));
+  results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(checkins, settings)));
   if (checkinCalls && checkinCalls.length) {
     results.push(await sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(checkinCalls)));
   }
@@ -1022,8 +1044,8 @@ async function trySync({ settings, sessions, checkins, checkinCalls, records, in
     }
     if (now - lastBatchAt >= BATCH_THROTTLE_MS) {
       lastBatchAt = now;
-      results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(sessions, undefined, records, inputs)));
-      results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(checkins)));
+      results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(sessions, undefined, records, inputs, settings)));
+      results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(checkins, settings)));
       if (checkinCalls && checkinCalls.length) {
         results.push(await sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(checkinCalls)));
       }
