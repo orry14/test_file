@@ -211,7 +211,12 @@ function runClaude(prompt, model) {
     child.stderr.on('data', (d) => { err += d.toString(); });
     child.on('error', (e) => finish({ error: `run: ${e && e.message ? e.message : e}` }));
     child.on('close', (code) => {
-      if (code !== 0) return finish({ error: `exit ${code}: ${err.slice(0, 200)}` });
+      // The CLI writes some failures (auth, quota) to stdout, not stderr — fall
+      // back to it, or `exit 1:` arrives with nothing after the colon.
+      if (code !== 0) {
+        const detail = (err.trim() || out.trim() || 'no output').slice(0, 200);
+        return finish({ error: `exit ${code}: ${detail}` });
+      }
       // Preferred: JSON envelope → `.result`. Fallback: treat stdout as text
       // (covers a CLI that ignored/lacked --output-format json).
       let text = '';
