@@ -47,6 +47,12 @@
   @media (max-width: 920px) {
     [data-chip] { display:none !important; }
     [data-nav-links] { display:none !important; }
+    [data-hero-art] { width:100% !important; height:640px !important; object-position:64% top !important; }
+  }
+  /* The 44px clamp floor needs ~430px of line for "Fewer meetings." — small
+     phones clip it. One size down keeps the line whole. */
+  @media (max-width: 460px) {
+    h1 { font-size:36px !important; }
   }
   @media (max-width: 780px) {
     [data-grid] { grid-template-columns:1fr !important; }
@@ -83,7 +89,7 @@
 
   <!-- Hero backdrop: rope-team artwork under the spotlight + dot grid, parallax -->
   <div style="position:absolute; inset:0 0 auto 0; height:1200px; pointer-events:none; z-index:0; overflow:hidden;">
-    <img data-px="0.1" src="assets/rope.jpg" alt="" aria-hidden="true" decoding="async" style="position:absolute; left:50%; top:0; transform:translateX(-50%); width:max(100%, 1400px); max-width:none; height:980px; object-fit:cover; object-position:center 30%; opacity:0.5; -webkit-mask-image:linear-gradient(180deg, #000 0%, rgba(0,0,0,0.85) 52%, transparent 94%); mask-image:linear-gradient(180deg, #000 0%, rgba(0,0,0,0.85) 52%, transparent 94%);">
+    <img data-px="0.1" data-hero-art="1" src="assets/rope.jpg" alt="" aria-hidden="true" decoding="async" style="position:absolute; left:50%; top:0; transform:translateX(-50%); width:max(100%, 1400px); max-width:none; height:980px; object-fit:cover; object-position:center top; opacity:0.5; -webkit-mask-image:linear-gradient(180deg, #000 0%, rgba(0,0,0,0.85) 52%, transparent 94%); mask-image:linear-gradient(180deg, #000 0%, rgba(0,0,0,0.85) 52%, transparent 94%);">
     <div style="position:absolute; inset:0; background:linear-gradient(180deg, rgba(8,9,15,0.66) 0%, rgba(8,9,15,0.45) 26%, rgba(8,9,15,0.55) 62%, #08090F 92%);"></div>
     <div data-px="0.14" style="position:absolute; inset:0; background:radial-gradient(52% 44% at 50% 18%, color-mix(in oklab, var(--accent,#4E6BFF) 13%, transparent) 0%, transparent 70%), radial-gradient(40% 34% at 68% 10%, rgba(138,92,246,0.1) 0%, transparent 70%);"></div>
     <div data-px="0.05" style="position:absolute; inset:0; background-image:radial-gradient(rgba(255,255,255,0.055) 1px, transparent 1.4px); background-size:26px 26px; -webkit-mask-image:radial-gradient(46% 40% at 50% 24%, #000 20%, transparent 100%); mask-image:radial-gradient(46% 40% at 50% 24%, #000 20%, transparent 100%);"></div>
@@ -522,7 +528,7 @@
         <span>© 2026 Ropeteam</span>
       </div>
     </div>
-    <div data-px="0.05" style="text-align:center; font-size:clamp(90px,16vw,220px); font-weight:700; letter-spacing:-0.05em; line-height:0.8; margin-bottom:-0.18em; background:linear-gradient(180deg, rgba(143,162,255,0.13), rgba(143,162,255,0)); -webkit-background-clip:text; background-clip:text; color:transparent; -webkit-text-fill-color:transparent; user-select:none; pointer-events:none;">ropeteam</div>
+    <div style="text-align:center; font-size:clamp(90px,16vw,220px); font-weight:700; letter-spacing:-0.05em; line-height:0.8; margin-bottom:-0.18em; background:linear-gradient(180deg, rgba(143,162,255,0.13), rgba(143,162,255,0)); -webkit-background-clip:text; background-clip:text; color:transparent; -webkit-text-fill-color:transparent; user-select:none; pointer-events:none;">ropeteam</div>
   </footer>
 </div>
 
