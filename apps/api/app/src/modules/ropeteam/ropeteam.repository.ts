@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { forgetSessionsInEventBody } from './ropeteam.types.js';
 import type {
   DevSnapshot,
   ProgressStory,
@@ -98,6 +99,28 @@ export class RopeteamRepository {
     );
   }
 
+  /**
+   * Stored envelopes whose body still names one of these sessions — the 90-day
+   * copy of the content a retraction has to reach into. Bounded: the caller
+   * rewrites the page it gets and asks again until this comes back empty.
+   */
+  async listEventsNamingSessions(
+    memberId: string,
+    sessionIds: string[],
+    limit: number,
+  ): Promise<RopeEvent[]> {
+    const forget = new Set(sessionIds);
+    return this.events
+      .filter((e) => e.memberId === memberId && forgetSessionsInEventBody(e.body, forget) !== null)
+      .slice(0, limit);
+  }
+
+  /** Overwrite a stored envelope's body, keeping the original 90-day expiry. */
+  async saveScrubbedEvent(event: RopeEvent): Promise<void> {
+    const at = this.events.findIndex((e) => e.id === event.id);
+    if (at >= 0) this.events[at] = event;
+  }
+
   // ── snapshots (materialized read model) ──────────────────────────────
   async getSnapshot(memberId: string): Promise<DevSnapshot | null> {
     return this.snapshots.get(memberId) ?? null;
@@ -142,6 +165,16 @@ export class RopeteamRepository {
     return story;
   }
 
+  /** One member's stories across every window — a narrative cites nothing, so
+   *  retroactive privacy has to reach all of them. */
+  async listStoriesForMember(memberId: string): Promise<ProgressStory[]> {
+    return [...this.stories.values()].filter((s) => s.memberId === memberId);
+  }
+
+  async deleteStory(memberId: string, windowFrom: string): Promise<void> {
+    this.stories.delete(`${memberId}:${windowFrom}`);
+  }
+
   // ── work reports (structured, rubric-scored — the story's successor) ──────
   async getReport(memberId: string, windowFrom: string): Promise<WorkReport | null> {
     return this.reports.get(`${memberId}:${windowFrom}`) ?? null;
@@ -161,6 +194,16 @@ export class RopeteamRepository {
     return [...this.reports.values()].filter((r) => r.windowFrom === windowFrom);
   }
 
+  /** One member's reports across every window — how retroactive privacy finds
+   *  the ones citing a session the member has since marked private. */
+  async listReportsForMember(memberId: string): Promise<WorkReport[]> {
+    return [...this.reports.values()].filter((r) => r.memberId === memberId);
+  }
+
+  async deleteReport(memberId: string, windowFrom: string): Promise<void> {
+    this.reports.delete(`${memberId}:${windowFrom}`);
+  }
+
   /** Every stored report — the history the scoping reference is built from. */
   async listAllReports(): Promise<WorkReport[]> {
     return [...this.reports.values()];
@@ -176,6 +219,16 @@ export class RopeteamRepository {
     return digest;
   }
 
+  /** Every window's digest for this org — retroactive privacy has to check each
+   *  one for an item citing the session, not just the current window. */
+  async listAllDigests(): Promise<TeamDigest[]> {
+    return [...this.digests.values()];
+  }
+
+  async deleteDigest(windowFrom: string): Promise<void> {
+    this.digests.delete(windowFrom);
+  }
+
   // ── manager adjustments (score overrides, acknowledgements) ───────────────
   async listAdjustments(): Promise<ManagerAdjustment[]> {
     return [...this.adjustments.values()];
@@ -188,6 +241,10 @@ export class RopeteamRepository {
     return merged;
   }
 
+  async deleteAdjustment(itemKey: string): Promise<void> {
+    this.adjustments.delete(itemKey);
+  }
+
   // ── 1:1 prep cards ────────────────────────────────────────────────────────
   async getPrep(memberId: string, windowFrom: string): Promise<OneOnOnePrep | null> {
     return this.preps.get(`${memberId}:${windowFrom}`) ?? null;
@@ -196,5 +253,15 @@ export class RopeteamRepository {
   async savePrep(prep: OneOnOnePrep): Promise<OneOnOnePrep> {
     this.preps.set(`${prep.memberId}:${prep.windowFrom}`, prep);
     return prep;
+  }
+
+  /** One member's prep cards across every window — prose built from their
+   *  sessions, citing none of them, so retraction reaches all of them. */
+  async listPrepsForMember(memberId: string): Promise<OneOnOnePrep[]> {
+    return [...this.preps.values()].filter((p) => p.memberId === memberId);
+  }
+
+  async deletePrep(memberId: string, windowFrom: string): Promise<void> {
+    this.preps.delete(`${memberId}:${windowFrom}`);
   }
 }

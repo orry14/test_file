@@ -432,6 +432,20 @@ export interface DevSnapshot {
    * against this list, which makes a purge stick. Set by `pnpm rope:purge`.
    */
   excludedProjects?: string[];
+  /**
+   * Fingerprint of the `forgetSessionIds` list this snapshot has already been
+   * purged against (SYNC-PROTOCOL.md §5). A hash, never the ids: every manager
+   * reads this document, and a list of the sessions someone chose to hide is not
+   * theirs to have.
+   *
+   * It exists because the list rides EVERY batch, so it is the only way to tell
+   * "the member just marked something private" from "the same list again, three
+   * minutes later" — and the purge it gates cannot be matched by id. A progress
+   * story is prose with no citation, so retraction means dropping it and letting
+   * it regenerate; doing that on every batch would delete the replacement as
+   * fast as the member's machine wrote it.
+   */
+  forgetHash?: string;
 }
 
 /**
@@ -779,6 +793,22 @@ export const MAX_SESSIONS_KEPT = 75;
 export const MAX_CHECKINS_KEPT = 20;
 export const MAX_CHECKIN_CALLS_KEPT = 20;
 /**
+ * Ids one `session_summaries` body may name for deletion (SYNC-PROTOCOL.md §5).
+ * Deliberately far above any plausible private-session count: the client sends
+ * the same sorted list every batch, so an id past the cap would never be
+ * honoured on any of them — this bounds a pathological payload, it is not a
+ * limit the product is expected to reach.
+ */
+export const MAX_FORGET_SESSION_IDS = 2000;
+/**
+ * How many stored audit envelopes one retraction pass rewrites, and the page it
+ * reads them in. Every batch repeats the whole session list, so a session that
+ * lived for a month is named by thousands of 90-day event bodies — the pass
+ * resumes on the next batch until it comes up empty (see `forgetHash`).
+ */
+export const MAX_FORGET_EVENT_SCRUB = 5000;
+export const FORGET_EVENT_PAGE = 500;
+/**
  * Hourly-bucketed token points. 2000 ≈ 83 days of nonstop hourly activity —
  * in practice (working hours only) months of history from the team-wide
  * `historyFrom` start date the desktop config sets.
@@ -807,6 +837,32 @@ export const emptyUsageWindow = (): UsageWindow => ({
   models: [],
   projects: [],
 });
+
+/**
+ * Strip forgotten sessions out of one stored audit envelope body. Returns the
+ * rewritten body, or null when it never named them — the caller skips the write
+ * on null, which is what makes a repeated retraction free.
+ *
+ * Two payload shapes carry a session id: `session_summaries` holds the whole
+ * list with titles, descriptions and sub-task summaries, and `heartbeat`'s
+ * `live` block holds the working title of the session being sat in. Lives here
+ * with the payload types so both the in-memory repository's predicate and the
+ * rewrite itself answer to one definition of "this body names that session".
+ */
+export function forgetSessionsInEventBody(
+  body: Record<string, unknown>,
+  forget: Set<string>,
+): Record<string, unknown> | null {
+  const named = (v: unknown): boolean =>
+    !!v && typeof v === 'object' && forget.has(String((v as { sessionId?: unknown }).sessionId));
+  let next: Record<string, unknown> | null = null;
+  if (Array.isArray(body.sessions)) {
+    const kept = body.sessions.filter((s) => !named(s));
+    if (kept.length !== body.sessions.length) next = { ...body, sessions: kept };
+  }
+  if (named(body.live)) next = { ...(next ?? body), live: null };
+  return next;
+}
 
 export const emptyWindows = (): Windows => ({
   today: emptyUsageWindow(),

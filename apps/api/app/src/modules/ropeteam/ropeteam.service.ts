@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   BadRequestException,
   ForbiddenException,
@@ -32,11 +33,15 @@ import {
   MAX_CHECKIN_CALL_TURNS,
   MAX_CHECKIN_SUMMARY_CHARS,
   MAX_CHECKIN_TURN_CHARS,
+  FORGET_EVENT_PAGE,
   MAX_DAILY_TRAIL_POINTS,
+  MAX_FORGET_EVENT_SCRUB,
+  MAX_FORGET_SESSION_IDS,
   MAX_SESSIONS_KEPT,
   MAX_TRAIL_POINTS,
   emptyWindows,
   emptyUsageWindow,
+  forgetSessionsInEventBody,
   type Checkin,
   type CheckinCall,
   type CheckinTurn,
@@ -287,6 +292,42 @@ function normalizeSession(raw: Record<string, unknown>): SessionSummary | null {
           }))
       : undefined,
   };
+}
+
+/**
+ * Session ids the member has marked private, carried on every
+ * `session_summaries` body (SYNC-PROTOCOL.md §5). Ids only — no title, no
+ * description, nothing else ever rides along, so this can name a session
+ * without describing it.
+ *
+ * Absent (any client predating the field) normalizes to nothing to forget,
+ * which is the required no-op. Untrusted like the rest of the payload: strings
+ * only, deduped, each clipped, and the list itself capped.
+ */
+function normalizeForgetIds(raw: unknown): Set<string> {
+  const ids = new Set<string>();
+  if (!Array.isArray(raw)) return ids;
+  for (const v of raw) {
+    if (ids.size >= MAX_FORGET_SESSION_IDS) break;
+    if (typeof v !== 'string') continue;
+    const id = v.trim().slice(0, 200);
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
+/**
+ * Fingerprint of what a batch asked us to forget, stored on the snapshot as
+ * `forgetHash`. Answers the one question the list itself cannot: has the
+ * member's private set CHANGED, or is this the same list arriving on the same
+ * three-minute cadence for the twentieth time today? Sorted first, so the
+ * client's ordering can't change the answer.
+ */
+function forgetHashOf(forget: Set<string>): string {
+  return createHash('sha256')
+    .update([...forget].sort().join('\n'))
+    .digest('hex')
+    .slice(0, 32);
 }
 
 function normalizeCheckin(raw: Record<string, unknown>): Checkin | null {
@@ -883,6 +924,14 @@ export class RopeteamService {
           : normalized;
         const byId = new Map(next.sessions.map((s) => [s.sessionId, s]));
         for (const s of admitted) byId.set(s.sessionId, s);
+        // Retroactive privacy. The client excludes a private session at source,
+        // but absence can never remove what a previous batch already stored —
+        // sessions merge by id and nothing here ever pruned them. So the client
+        // names them instead, and they go, whether they arrived in this batch or
+        // months ago. Deleted after the merge, so an id in both lists still loses.
+        const forget = normalizeForgetIds(body.forgetSessionIds);
+        let forgotten = false;
+        for (const id of forget) forgotten = byId.delete(id) || forgotten;
         // The floor is applied to the merged set, not just the incoming batch, so
         // moving the date forward also drops sessions stored under the old one.
         const floor = this.historyFloorMs();
@@ -910,6 +959,58 @@ export class RopeteamService {
           next.privateSessionCount = body.privateSessionCount;
         if (typeof body.privateTotalCostUsd === 'number')
           next.privateTotalCostUsd = body.privateTotalCostUsd;
+        if (forget.size) {
+          // The live sitting and the last screenshot name a session too, and the
+          // one you are sitting in is the likeliest to be marked private. A
+          // heartbeat would clear a live it no longer sends — but only if the app
+          // is still running, so don't wait for it.
+          if (next.live && forget.has(next.live.sessionId)) {
+            next.live = null;
+            forgotten = true;
+          }
+          if (next.lastShot?.sessionId && forget.has(next.lastShot.sessionId)) {
+            next.lastShot = null;
+            forgotten = true;
+          }
+          // Artifacts that cite their sessions are matched exactly, so this runs
+          // on every batch: it is self-limiting (once the report is gone nothing
+          // matches) and it catches a report whose session has since aged past
+          // MAX_SESSIONS_KEPT, which "we deleted something just now" would miss.
+          const retracted = await this.forgetFromReports(memberId, forget);
+          for (const title of await this.forgetFromDigests(forget)) retracted.add(title);
+          await this.forgetAdjustments(memberId, retracted);
+
+          // Everything below is either model prose that cites nothing or an
+          // aggregate the server cannot recompute, so retraction means dropping
+          // it wholesale — safe once per change to the member's private list, and
+          // ruinous every three minutes. `forgetHash` is that "once".
+          const hash = forgetHashOf(forget);
+          if (hash !== next.forgetHash || forgotten) {
+            // Per-project cost and tokens the server can only take on trust: it
+            // never sees the usage records behind them, so it cannot check that
+            // the aggregates arriving beside this list were rebuilt without the
+            // session. Emptied for the same reason the history-floor purge empties
+            // them, and refilled by the next batch three minutes later.
+            next.windows = emptyWindows();
+            // Hourly/daily buckets are token and cost totals that included the
+            // retracted session, and unlike the windows they MERGE rather than
+            // replace — the device only re-asserts the full series on a restart
+            // or its 6-hourly self-heal, so waiting for it would leave the spend
+            // on the charts until then.
+            next.trail = [];
+            if (next.dailyTrail) next.dailyTrail = [];
+            await this.forgetNarratives(memberId);
+            // The member's Napster knowledge base holds session titles and
+            // descriptions verbatim (napster-kb-sync's activityMd). It is rebuilt
+            // from this snapshot, so a resync is what removes the copy that
+            // already left for a third party.
+            this.kbSync.scheduleMemberSync(memberId);
+            // Stamped only once the 90-day envelope copies are actually clean —
+            // an unfinished pass clears the stamp so the next batch resumes it
+            // instead of declaring the retraction done.
+            next.forgetHash = (await this.forgetFromEvents(memberId, forget)) ? hash : undefined;
+          }
+        }
         break;
       }
       case 'checkins': {
@@ -1064,6 +1165,139 @@ export class RopeteamService {
     // this the rows come straight back after a purge.
     next.windows = this.windowsAboveHistoryFloor(next.windows);
     await this.repo.saveSnapshot(next);
+  }
+
+  /**
+   * Drop any cached work report that cites a forgotten session as evidence, and
+   * return the titles of the items that cited it.
+   *
+   * A report is a cache over the snapshot, and both its item prose and its
+   * headline were written from a prompt that carried the session's title and
+   * sub-tasks — so stripping the id out of `evidence.sessionIds` would leave a
+   * description of private work behind while looking clean. Dropping the whole
+   * report is the only version that keeps the promise; it regenerates from the
+   * cleaned evidence on the member's next pass (or the server's, with a key).
+   *
+   * The line drawn here is CITATION, not "any report from that period": items
+   * carry the ids they were derived from by design, and a session the grader
+   * thought worth no item is a session whose content is not in the report.
+   */
+  private async forgetFromReports(memberId: string, forget: Set<string>): Promise<Set<string>> {
+    const titles = new Set<string>();
+    for (const report of await this.repo.listReportsForMember(memberId)) {
+      const cited = report.items.filter((i) =>
+        (i.evidence?.sessionIds ?? []).some((id) => forget.has(id)),
+      );
+      if (cited.length === 0) continue;
+      for (const item of cited) titles.add(item.title);
+      await this.repo.deleteReport(memberId, report.windowFrom);
+      this.logger.log(
+        `Dropped ${memberId}'s work report for ${report.windowFrom} — it cited a session now marked private`,
+      );
+    }
+    return titles;
+  }
+
+  /**
+   * Same, for the team digest — which holds a RE-SCORED copy of the member's
+   * item, complete with its bullets and its share of the spend, and rolls that
+   * cost into `spendByImpact` and `projects` where no edit could unpick it.
+   *
+   * Every window is checked, not just the current one, and the match is on the
+   * session id alone rather than on the item's `memberId`: the id is what was
+   * retracted, and the stamp beside it is model-supplied.
+   */
+  private async forgetFromDigests(forget: Set<string>): Promise<Set<string>> {
+    const titles = new Set<string>();
+    for (const digest of await this.repo.listAllDigests()) {
+      const cited = digest.items.filter((i) =>
+        (i.evidence?.sessionIds ?? []).some((id) => forget.has(id)),
+      );
+      if (cited.length === 0) continue;
+      for (const item of cited) titles.add(item.title);
+      await this.repo.deleteDigest(digest.windowFrom);
+      this.logger.log(
+        `Dropped the team digest for ${digest.windowFrom} — an item cited a session now marked private`,
+      );
+    }
+    return titles;
+  }
+
+  /**
+   * A manager's score override or acknowledgement keeps the item's title, which
+   * is a model's description of the work — so an adjustment on an item that came
+   * from a retracted session outlives every artifact that item appeared in.
+   *
+   * Narrowed to the titles just dropped, not to everything of the member's: this
+   * deletes a clear-time measurement and un-handles a need, which is the right
+   * price for work whose consent was withdrawn and the wrong one for the rest.
+   */
+  private async forgetAdjustments(memberId: string, titles: Set<string>): Promise<void> {
+    if (titles.size === 0) return;
+    for (const adj of await this.repo.listAdjustments()) {
+      if (adj.memberId !== memberId || !titles.has(adj.itemTitle)) continue;
+      await this.repo.deleteAdjustment(adj.itemKey);
+      this.logger.log(
+        `Dropped a manager adjustment on "${adj.itemTitle}" — the work behind it is now private`,
+      );
+    }
+  }
+
+  /**
+   * Drop the member's progress stories and 1:1 prep cards.
+   *
+   * Neither cites a session, and both are written from an evidence block
+   * carrying session titles, descriptions and sub-task summaries — so there is
+   * nothing to match on and no way to excise one sentence about one session from
+   * a paragraph about a fortnight. Wholesale, across every window, and they
+   * regenerate from the cleaned snapshot on the next pass.
+   */
+  private async forgetNarratives(memberId: string): Promise<void> {
+    const stories = await this.repo.listStoriesForMember(memberId);
+    for (const story of stories) await this.repo.deleteStory(memberId, story.windowFrom);
+    const preps = await this.repo.listPrepsForMember(memberId);
+    for (const prep of preps) await this.repo.deletePrep(memberId, prep.windowFrom);
+    if (stories.length || preps.length) {
+      this.logger.log(
+        `Dropped ${stories.length} progress ${stories.length === 1 ? 'story' : 'stories'} and ` +
+          `${preps.length} prep ${preps.length === 1 ? 'card' : 'cards'} for ${memberId} — ` +
+          'narratives cannot be edited around a session that is no longer shared',
+      );
+    }
+  }
+
+  /**
+   * Rewrite the accepted envelopes so the retracted session is gone from the
+   * 90-day audit copy too. That store keeps each body verbatim, and an admin can
+   * read it — "only internal" is not a promise anyone made.
+   *
+   * Returns false when the pass ran out of budget with matches still standing,
+   * which is normal: every batch repeats the whole session list, so one session
+   * can be named by thousands of rows. The caller leaves the snapshot unstamped
+   * on false and the next batch picks up where this left off.
+   */
+  private async forgetFromEvents(memberId: string, forget: Set<string>): Promise<boolean> {
+    const ids = [...forget];
+    let scrubbed = 0;
+    while (scrubbed < MAX_FORGET_EVENT_SCRUB) {
+      const page = await this.repo.listEventsNamingSessions(memberId, ids, FORGET_EVENT_PAGE);
+      if (page.length === 0) return true;
+      let rewritten = 0;
+      for (const event of page) {
+        const body = forgetSessionsInEventBody(event.body, forget);
+        if (!body) continue;
+        await this.repo.saveScrubbedEvent({ ...event, body });
+        rewritten++;
+      }
+      scrubbed += rewritten;
+      this.logger.log(`Scrubbed ${rewritten} stored sync envelopes for ${memberId}`);
+      // A match we cannot rewrite would otherwise re-select forever.
+      if (rewritten === 0) return true;
+    }
+    this.logger.warn(
+      `Stopped after scrubbing ${scrubbed} envelopes for ${memberId} — more remain, resuming on the next batch`,
+    );
+    return false;
   }
 
   // ── reads ───────────────────────────────────────────────────────────────

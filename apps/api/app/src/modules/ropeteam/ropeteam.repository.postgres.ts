@@ -125,6 +125,36 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
     );
   }
 
+  /**
+   * Filtering in SQL, not in Node: a member accumulates an envelope every 45
+   * seconds, so 90 days is six figures of rows and loading them to test a field
+   * is not an option. `pk = $2` rides the (org_id, type, pk) index, and a
+   * rewritten body stops matching — which is what lets the caller page until
+   * this returns nothing and makes a repeated retraction one empty query.
+   */
+  override async listEventsNamingSessions(
+    memberId: string,
+    sessionIds: string[],
+    limit: number,
+  ): Promise<RopeEvent[]> {
+    return this.base.queryDocs<RopeEvent>(
+      `type = $1 AND pk = $2 AND (
+         (jsonb_typeof(doc->'body'->'sessions') = 'array' AND EXISTS (
+            SELECT 1 FROM jsonb_array_elements(doc->'body'->'sessions') s
+            WHERE s->>'sessionId' = ANY($3::text[])))
+         OR doc->'body'->'live'->>'sessionId' = ANY($3::text[])
+       )`,
+      [DOC_TYPE.ROPE_EVENT, memberId, sessionIds],
+      { limit },
+    );
+  }
+
+  override async saveScrubbedEvent(event: RopeEvent): Promise<void> {
+    // No ttlSeconds on purpose: an UPDATE without one PRESERVES expires_at, so
+    // rewriting a body doesn't restart the 90 days it was already counting down.
+    await this.base.upsert(DOC_TYPE.ROPE_EVENT, event.memberId, event);
+  }
+
   // ── snapshots (materialized read model) ──────────────────────────────
   private snapshotDocId(memberId: string): string {
     return `snapshot:${memberId}`;
@@ -214,6 +244,22 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
     return { ...stored, id: `${story.memberId}:${story.windowFrom}` };
   }
 
+  override async listStoriesForMember(memberId: string): Promise<ProgressStory[]> {
+    const docs = await this.base.queryDocs<ProgressStory>(`type = $1 AND doc->>'memberId' = $2`, [
+      DOC_TYPE.ROPE_STORY,
+      memberId,
+    ]);
+    return docs.map((d) => ({ ...d, id: `${d.memberId}:${d.windowFrom}` }));
+  }
+
+  override async deleteStory(memberId: string, windowFrom: string): Promise<void> {
+    await this.base.pointDelete(
+      DOC_TYPE.ROPE_STORY,
+      this.storyDocId(memberId, windowFrom),
+      memberId,
+    );
+  }
+
   // ── work reports (structured, rubric-scored) ──────────────────────────────
   // Same keying as stories: one per (member, window), the window start in the id
   // so an upsert replaces the previous generation. pk = memberId.
@@ -239,11 +285,27 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
   }
 
   override async listReportsForWindow(windowFrom: string): Promise<WorkReport[]> {
-    const docs = await this.base.queryDocs<WorkReport>(
-      `type = $1 AND doc->>'windowFrom' = $2`,
-      [DOC_TYPE.ROPE_REPORT, windowFrom],
-    );
+    const docs = await this.base.queryDocs<WorkReport>(`type = $1 AND doc->>'windowFrom' = $2`, [
+      DOC_TYPE.ROPE_REPORT,
+      windowFrom,
+    ]);
     return docs.map((d) => ({ ...d, id: `${d.memberId}:${d.windowFrom}` }));
+  }
+
+  override async listReportsForMember(memberId: string): Promise<WorkReport[]> {
+    const docs = await this.base.queryDocs<WorkReport>(`type = $1 AND doc->>'memberId' = $2`, [
+      DOC_TYPE.ROPE_REPORT,
+      memberId,
+    ]);
+    return docs.map((d) => ({ ...d, id: `${d.memberId}:${d.windowFrom}` }));
+  }
+
+  override async deleteReport(memberId: string, windowFrom: string): Promise<void> {
+    await this.base.pointDelete(
+      DOC_TYPE.ROPE_REPORT,
+      this.reportDocId(memberId, windowFrom),
+      memberId,
+    );
   }
 
   override async listAllReports(): Promise<WorkReport[]> {
@@ -277,6 +339,15 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
     return { ...stored, id: digest.windowFrom };
   }
 
+  override async listAllDigests(): Promise<TeamDigest[]> {
+    const docs = await this.base.queryDocs<TeamDigest>(`type = $1`, [DOC_TYPE.ROPE_DIGEST]);
+    return docs.map((d) => ({ ...d, id: d.windowFrom }));
+  }
+
+  override async deleteDigest(windowFrom: string): Promise<void> {
+    await this.base.pointDelete(DOC_TYPE.ROPE_DIGEST, this.digestDocId(windowFrom), currentOrgId());
+  }
+
   // ── manager adjustments ───────────────────────────────────────────────────
   // pk = org, like the digest: a correction is a management fact about the work,
   // not a fact about the member it happens to concern.
@@ -298,11 +369,19 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
     });
   }
 
+  override async deleteAdjustment(itemKey: string): Promise<void> {
+    await this.base.pointDelete(DOC_TYPE.ROPE_ADJUSTMENT, `adj:${itemKey}`, currentOrgId());
+  }
+
   // ── 1:1 prep ──────────────────────────────────────────────────────────────
+  private prepDocId(memberId: string, windowFrom: string): string {
+    return `prep:${memberId}:${windowFrom}`;
+  }
+
   override async getPrep(memberId: string, windowFrom: string): Promise<OneOnOnePrep | null> {
     const doc = await this.base.pointRead<OneOnOnePrep>(
       DOC_TYPE.ROPE_PREP,
-      `prep:${memberId}:${windowFrom}`,
+      this.prepDocId(memberId, windowFrom),
       memberId,
     );
     return doc ? { ...doc, id: `${memberId}:${windowFrom}` } : null;
@@ -311,8 +390,20 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
   override async savePrep(prep: OneOnOnePrep): Promise<OneOnOnePrep> {
     const stored = await this.base.upsert(DOC_TYPE.ROPE_PREP, prep.memberId, {
       ...prep,
-      id: `prep:${prep.memberId}:${prep.windowFrom}`,
+      id: this.prepDocId(prep.memberId, prep.windowFrom),
     });
     return { ...stored, id: `${prep.memberId}:${prep.windowFrom}` };
+  }
+
+  override async listPrepsForMember(memberId: string): Promise<OneOnOnePrep[]> {
+    const docs = await this.base.queryDocs<OneOnOnePrep>(`type = $1 AND doc->>'memberId' = $2`, [
+      DOC_TYPE.ROPE_PREP,
+      memberId,
+    ]);
+    return docs.map((d) => ({ ...d, id: `${d.memberId}:${d.windowFrom}` }));
+  }
+
+  override async deletePrep(memberId: string, windowFrom: string): Promise<void> {
+    await this.base.pointDelete(DOC_TYPE.ROPE_PREP, this.prepDocId(memberId, windowFrom), memberId);
   }
 }

@@ -13,7 +13,14 @@ import type { NapsterKbSyncService } from './napster-kb-sync.service.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
 import { RopeteamService } from './ropeteam.service.js';
 import { ToolSessionStore } from './tool-session.store.js';
-import type { RopeDevice } from './ropeteam.types.js';
+import {
+  MAX_FORGET_SESSION_IDS,
+  type OneOnOnePrep,
+  type ProgressStory,
+  type RopeDevice,
+  type TeamDigest,
+  type WorkReport,
+} from './ropeteam.types.js';
 
 function user(id: string, over: Partial<User> = {}): User {
   return {
@@ -58,6 +65,9 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
   let teamsService: TeamsService;
   let service: RopeteamService;
   let toolSessions: ToolSessionStore;
+  let repo: RopeteamRepository;
+  /** Members whose knowledge base ingestion asked to be resynced. */
+  let kbSyncCalls: string[];
 
   beforeEach(async () => {
     usersRepo = new UsersRepository();
@@ -65,25 +75,22 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
     const teams = new TeamsService(new TeamsRepository(), users);
     teamsService = teams;
     const mail = new MailService({} as AppConfigService);
-    // KB sync is a no-op in these tests — only scheduleMemberSync is reachable
-    // (via checkin_calls ingestion), and it exits immediately when unconfigured.
-    const kbSync = { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService;
+    // KB sync does nothing here — only scheduleMemberSync is reachable (from
+    // checkin_calls and from retroactive privacy), and the real one exits
+    // immediately when unconfigured. Recorded so the privacy tests can assert
+    // that the third-party copy is asked to be rebuilt.
+    kbSyncCalls = [];
+    const kbSync = {
+      scheduleMemberSync: (id: string) => kbSyncCalls.push(id),
+    } as unknown as NapsterKbSyncService;
     // Napster/config are only touched by getCompanionConfig, not under test here.
     const napster = {
       env: () => ({ apiKey: '', companionId: '', voiceId: '', provider: '', functionIds: [] }),
     } as unknown as NapsterClient;
     const cfg = { ropeteam: { titlingApiKey: '', historyFrom: '' } } as unknown as AppConfigService;
     toolSessions = new ToolSessionStore();
-    service = new RopeteamService(
-      new RopeteamRepository(),
-      users,
-      teams,
-      mail,
-      kbSync,
-      napster,
-      cfg,
-      toolSessions,
-    );
+    repo = new RopeteamRepository();
+    service = new RopeteamService(repo, users, teams, mail, kbSync, napster, cfg, toolSessions);
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi', { role: 'member' }));
@@ -337,6 +344,378 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       ]);
       const snap = await service.getMemberSnapshot('abhi', 'abhi');
       expect(snap.sessions).toHaveLength(2);
+    });
+  });
+
+  describe('retroactive privacy — forgetSessionIds', () => {
+    // The desktop excludes a private session at source, but that only ever
+    // covers what hasn't been sent yet: sessions merge by id and nothing pruned
+    // them, so one marked private AFTER it synced stayed on the manager's
+    // dashboard forever. The client names those ids (ids only, never content)
+    // and ingest deletes them.
+    const sync = (seq: number, body: Record<string, unknown>) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body,
+        contentHash: 'unused-in-these-tests',
+      });
+
+    const session = (id: string) => ({
+      sessionId: id,
+      title: `${id} title`,
+      project: 'wordambush',
+      startedAt: '2026-07-24T10:00:00.000Z',
+      endedAt: '2026-07-24T12:00:00.000Z',
+      tokens: { total: 10 },
+      costUsd: 0.1,
+    });
+
+    const report = (windowFrom: string, sessionIds: string[]): WorkReport => ({
+      id: `abhi:${windowFrom}`,
+      memberId: 'abhi',
+      windowFrom,
+      windowTo: '2026-07-27T00:00:00.000Z',
+      headline: 'Shipped the tenancy work',
+      items: [
+        {
+          id: 'i1',
+          title: 'Moved org scoping into the repository layer',
+          project: 'wordambush',
+          status: 'shipped',
+          bullets: ['one', 'two'],
+          rubric: {
+            complexity: 4,
+            impact: 4,
+            execution: 4,
+            executionLabel: 'solid',
+            rationale: 'because',
+          },
+          evidence: { sessionIds, costUsd: 1, files: 3, commands: 2 },
+        },
+      ],
+      model: 'test',
+      source: 'device',
+      createdAt: '2026-07-26T00:00:00.000Z',
+    });
+
+    it('removes a stored session named in the forget list', async () => {
+      await sync(1, { sessions: [session('shared'), session('regretted')] });
+      // The next batch excludes the private one at source AND names it.
+      await sync(2, { sessions: [session('shared')], forgetSessionIds: ['regretted'] });
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions.map((s) => s.sessionId)).toEqual(['shared']);
+    });
+
+    it('wins over a session of the same id still present in the batch', async () => {
+      await sync(1, { sessions: [session('regretted')], forgetSessionIds: ['regretted'] });
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions).toEqual([]);
+    });
+
+    it('changes nothing when the field is absent (older client)', async () => {
+      await sync(1, { sessions: [session('a'), session('b')] });
+      await sync(2, { sessions: [session('a'), session('b')] });
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions.map((s) => s.sessionId).sort()).toEqual(['a', 'b']);
+    });
+
+    it('ignores an empty list and non-string entries', async () => {
+      await sync(1, { sessions: [session('a')] });
+      await sync(2, { sessions: [session('a')], forgetSessionIds: [] });
+      expect((await service.getMemberSnapshot('abhi', 'abhi')).sessions).toHaveLength(1);
+      // A malformed list must not throw, and must not take the real id with it.
+      await sync(3, {
+        sessions: [session('a')],
+        forgetSessionIds: [null, 42, { sessionId: 'a' }, '  '],
+      });
+      expect((await service.getMemberSnapshot('abhi', 'abhi')).sessions).toHaveLength(1);
+    });
+
+    it('honours everything up to the cap, and stops there', async () => {
+      const ids = Array.from({ length: MAX_FORGET_SESSION_IDS + 1 }, (_, i) => `id-${i}`);
+      const past = ids[ids.length - 1];
+      await sync(1, { sessions: [session('id-0'), session(past)] });
+      await sync(2, { sessions: [], forgetSessionIds: ids });
+      // An id beyond the cap is NOT honoured — the cap bounds a pathological
+      // payload, and it sits far above any real private-session count for
+      // exactly this reason (see MAX_FORGET_SESSION_IDS).
+      expect(
+        (await service.getMemberSnapshot('abhi', 'abhi')).sessions.map((s) => s.sessionId),
+      ).toEqual([past]);
+    });
+
+    it('clears a live sitting and a screenshot naming the forgotten session', async () => {
+      await service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 1,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'heartbeat',
+        body: { live: { project: 'wordambush', sessionId: 'regretted', text: 'raw prompt text' } },
+        contentHash: 'unused-in-these-tests',
+      });
+      const stored = await repo.getSnapshot('abhi');
+      await repo.saveSnapshot({
+        ...stored!,
+        lastShot: { ts: '2026-07-24T12:00:00.000Z', sessionId: 'regretted', caption: 'a screen' },
+      });
+
+      await sync(2, { sessions: [], forgetSessionIds: ['regretted'] });
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.live).toBeNull();
+      expect(snap.lastShot).toBeNull();
+    });
+
+    it('drops a cached work report that cited the forgotten session', async () => {
+      await sync(1, { sessions: [session('shared'), session('regretted')] });
+      await repo.saveReport(report('2026-07-20T00:00:00.000Z', ['shared', 'regretted']));
+      await repo.saveReport(report('1970-01-01T00:00:00.000Z', ['shared']));
+
+      await sync(2, { sessions: [session('shared')], forgetSessionIds: ['regretted'] });
+
+      // The report quoting it is gone whole — its headline and bullets were
+      // written from a prompt that carried that session's title.
+      expect(await repo.getReport('abhi', '2026-07-20T00:00:00.000Z')).toBeNull();
+      // One that only ever cited shared work is untouched.
+      expect(await repo.getReport('abhi', '1970-01-01T00:00:00.000Z')).not.toBeNull();
+    });
+
+    it('drops a report citing a session already aged off the snapshot', async () => {
+      // The reason this is not gated on "we deleted a session just now": a report
+      // outlives the MAX_SESSIONS_KEPT window its evidence came from.
+      await repo.saveReport(report('2026-07-20T00:00:00.000Z', ['long-gone']));
+      await sync(1, { sessions: [], forgetSessionIds: ['long-gone'] });
+      expect(await repo.getReport('abhi', '2026-07-20T00:00:00.000Z')).toBeNull();
+    });
+
+    it('rebuilds the knowledge base only on the batch that removed something', async () => {
+      // activityMd ships session titles and descriptions to a third party, and it
+      // is rebuilt from this snapshot. The forget list rides every batch, so
+      // without the gate this would rewrite an external KB every three minutes.
+      await sync(1, { sessions: [session('regretted')] });
+      kbSyncCalls.length = 0;
+      await sync(2, { sessions: [], forgetSessionIds: ['regretted'] });
+      expect(kbSyncCalls).toEqual(['abhi']);
+      await sync(3, { sessions: [], forgetSessionIds: ['regretted'] });
+      expect(kbSyncCalls).toEqual(['abhi']);
+    });
+
+    it('leaves another member’s report alone', async () => {
+      await repo.saveReport({
+        ...report('2026-07-20T00:00:00.000Z', ['regretted']),
+        memberId: 'edo',
+      });
+      await sync(1, { sessions: [], forgetSessionIds: ['regretted'] });
+      expect(await repo.getReport('edo', '2026-07-20T00:00:00.000Z')).not.toBeNull();
+    });
+
+    // ── derived data ───────────────────────────────────────────────────────
+    // Deleting the session row is the easy half. Everything below held a copy.
+
+    const spend = { cost: 9, tokens: 4000, requests: 20, words: 300, prompts: 6 };
+    const windowsWith = (over: Record<string, unknown> = {}) => ({
+      today: { ...spend, projects: [{ name: 'wordambush', cost: 9, tokens: 4000 }] },
+      yesterday: spend,
+      week: spend,
+      month: spend,
+      ...over,
+    });
+
+    const digest = (windowFrom: string, sessionIds: string[]): TeamDigest => ({
+      id: windowFrom,
+      orgId: 'org-test',
+      windowFrom,
+      windowTo: '2026-07-27T00:00:00.000Z',
+      headline: 'The team shipped the tenancy work',
+      needs: [],
+      items: [
+        {
+          ...report(windowFrom, sessionIds).items[0],
+          memberId: 'abhi',
+          memberName: 'Abhi',
+        },
+      ],
+      spendByImpact: { high: 1, medium: 0, low: 0, churn: 0 },
+      projects: [
+        { name: 'wordambush', costUsd: 1, memberIds: ['abhi'], shipped: 1, trend: 'converging' },
+      ],
+      coveredMemberIds: ['abhi'],
+      model: 'test',
+      source: 'device',
+      generatedByUserId: 'edo',
+      createdAt: '2026-07-26T00:00:00.000Z',
+    });
+
+    const story = (memberId: string, windowFrom: string): ProgressStory => ({
+      id: `${memberId}:${windowFrom}`,
+      memberId,
+      generatedByUserId: memberId,
+      windowFrom,
+      windowTo: '2026-07-27T00:00:00.000Z',
+      narrative: 'Spent the week on the JSONL parser rewrite, which is now merged.',
+      model: 'test',
+      createdAt: '2026-07-26T00:00:00.000Z',
+    });
+
+    const prep = (memberId: string, windowFrom: string): OneOnOnePrep => ({
+      id: `${memberId}:${windowFrom}`,
+      memberId,
+      windowFrom,
+      opener: 'Ask about the parser rewrite',
+      wins: ['Landed the dedup pass'],
+      blockers: [],
+      questions: [],
+      model: 'test',
+      source: 'server',
+      createdAt: '2026-07-26T00:00:00.000Z',
+    });
+
+    it('empties the window aggregates and the trail, which it cannot recompute', async () => {
+      await sync(1, { sessions: [session('regretted')], windows: windowsWith() });
+      const stored = await repo.getSnapshot('abhi');
+      await repo.saveSnapshot({
+        ...stored!,
+        trail: [{ t: '2026-07-24T10:00:00.000Z', tok: 4000, cost: 9 }],
+        dailyTrail: [{ t: '2026-07-24T00:00:00.000Z', tok: 4000, cost: 9 }],
+      });
+
+      // The device clamps these at source, but the server cannot check that it
+      // did — and a window still counting retracted spend is the failure the
+      // history-floor purge already answers this way. They repopulate on the
+      // next batch; the trail on the device's next full series.
+      await sync(2, { sessions: [], windows: windowsWith(), forgetSessionIds: ['regretted'] });
+
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.windows.today.cost).toBe(0);
+      expect(snap.windows.today.projects).toEqual([]);
+      expect(snap.windows.month.tokens).toBe(0);
+      expect(snap.trail).toEqual([]);
+      expect(snap.dailyTrail).toEqual([]);
+    });
+
+    it('leaves the aggregates alone on a batch that forgets nothing', async () => {
+      await sync(1, { sessions: [session('shared')], windows: windowsWith() });
+      await sync(2, { sessions: [session('shared')], windows: windowsWith() });
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.windows.today.cost).toBe(9);
+    });
+
+    it('drops a team digest whose item cited the forgotten session', async () => {
+      await repo.saveDigest(digest('2026-07-20T00:00:00.000Z', ['shared', 'regretted']));
+      await repo.saveDigest(digest('1970-01-01T00:00:00.000Z', ['shared']));
+
+      await sync(1, { sessions: [], forgetSessionIds: ['regretted'] });
+
+      // Not editable: the re-scored item carries its own bullets and its share of
+      // the spend, and that cost is already rolled into spendByImpact and the
+      // project table where no surgical edit could unpick it.
+      expect(await repo.getDigest('2026-07-20T00:00:00.000Z')).toBeNull();
+      expect(await repo.getDigest('1970-01-01T00:00:00.000Z')).not.toBeNull();
+    });
+
+    it('drops the member’s stories and prep cards, and nobody else’s', async () => {
+      await repo.saveStory(story('abhi', '2026-07-20T00:00:00.000Z'));
+      await repo.saveStory(story('abhi', '1970-01-01T00:00:00.000Z'));
+      await repo.saveStory(story('edo', '2026-07-20T00:00:00.000Z'));
+      await repo.savePrep(prep('abhi', '2026-07-20T00:00:00.000Z'));
+      await repo.savePrep(prep('edo', '2026-07-20T00:00:00.000Z'));
+
+      await sync(1, { sessions: [session('regretted')], forgetSessionIds: ['regretted'] });
+
+      // Wholesale, across every window: a narrative cites no session, so there is
+      // nothing to match on and no way to excise one sentence about one session
+      // from a paragraph about a fortnight.
+      expect(await repo.getStory('abhi', '2026-07-20T00:00:00.000Z')).toBeNull();
+      expect(await repo.getStory('abhi', '1970-01-01T00:00:00.000Z')).toBeNull();
+      expect(await repo.getPrep('abhi', '2026-07-20T00:00:00.000Z')).toBeNull();
+      expect(await repo.getStory('edo', '2026-07-20T00:00:00.000Z')).not.toBeNull();
+      expect(await repo.getPrep('edo', '2026-07-20T00:00:00.000Z')).not.toBeNull();
+    });
+
+    it('lets a story written after the retraction stand', async () => {
+      // The trap the whole `forgetHash` stamp exists for: the same list rides
+      // every batch, so an unconditional wholesale drop would delete the
+      // replacement narrative as fast as the member's machine wrote it.
+      await sync(1, { sessions: [session('regretted')], forgetSessionIds: ['regretted'] });
+      await repo.saveStory(story('abhi', '2026-07-20T00:00:00.000Z'));
+      await sync(2, { sessions: [], forgetSessionIds: ['regretted'] });
+      expect(await repo.getStory('abhi', '2026-07-20T00:00:00.000Z')).not.toBeNull();
+    });
+
+    it('purges a story again when a NEW session is marked private', async () => {
+      await sync(1, { sessions: [session('a'), session('b')], forgetSessionIds: ['a'] });
+      await repo.saveStory(story('abhi', '2026-07-20T00:00:00.000Z'));
+      await sync(2, { sessions: [], forgetSessionIds: ['a', 'b'] });
+      expect(await repo.getStory('abhi', '2026-07-20T00:00:00.000Z')).toBeNull();
+    });
+
+    it('drops a manager adjustment on the retracted item, keeping the others', async () => {
+      const adj = (memberId: string, itemTitle: string) => ({
+        id: `${memberId}:${itemTitle}`,
+        orgId: 'org-test',
+        itemKey: `${memberId}:${itemTitle}`,
+        memberId,
+        itemTitle,
+        impact: 5 as const,
+        adjustedByUserId: 'edo',
+        updatedAt: '2026-07-26T00:00:00.000Z',
+      });
+      const retracted = 'Moved org scoping into the repository layer';
+      await repo.saveAdjustment(adj('abhi', retracted));
+      await repo.saveAdjustment(adj('abhi', 'Something else entirely'));
+      await repo.saveAdjustment(adj('edo', retracted));
+      await repo.saveReport(report('2026-07-20T00:00:00.000Z', ['regretted']));
+
+      await sync(1, { sessions: [], forgetSessionIds: ['regretted'] });
+
+      // An override keeps the item's title, which is a description of the work —
+      // so it outlives every artifact the item appeared in unless it goes too.
+      const keys = (await repo.listAdjustments()).map((a) => a.itemKey);
+      expect(keys).toEqual([`abhi:Something else entirely`, `edo:${retracted}`]);
+    });
+
+    it('scrubs the forgotten session out of the stored audit envelopes', async () => {
+      await sync(1, { sessions: [session('shared'), session('regretted')] });
+      await sync(2, { sessions: [], forgetSessionIds: ['regretted'] });
+
+      // The envelope store keeps every accepted body verbatim for 90 days and an
+      // admin can read it, so the deletion has to reach in there too.
+      const kept = await repo.findEvent('abhi', 'abhi-device', 1);
+      expect((kept!.body.sessions as { sessionId: string }[]).map((s) => s.sessionId)).toEqual([
+        'shared',
+      ]);
+    });
+
+    it('clears the live block out of a stored heartbeat envelope', async () => {
+      await service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 1,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'heartbeat',
+        body: { live: { project: 'wordambush', sessionId: 'regretted', text: 'raw prompt text' } },
+        contentHash: 'unused-in-these-tests',
+      });
+      await sync(2, { sessions: [], forgetSessionIds: ['regretted'] });
+      expect((await repo.findEvent('abhi', 'abhi-device', 1))!.body.live).toBeNull();
+    });
+
+    it('touches no derived data when the field is absent', async () => {
+      await repo.saveDigest(digest('2026-07-20T00:00:00.000Z', ['regretted']));
+      await repo.saveStory(story('abhi', '2026-07-20T00:00:00.000Z'));
+      await repo.savePrep(prep('abhi', '2026-07-20T00:00:00.000Z'));
+
+      await sync(1, { sessions: [session('regretted')], windows: windowsWith() });
+
+      expect(await repo.getDigest('2026-07-20T00:00:00.000Z')).not.toBeNull();
+      expect(await repo.getStory('abhi', '2026-07-20T00:00:00.000Z')).not.toBeNull();
+      expect(await repo.getPrep('abhi', '2026-07-20T00:00:00.000Z')).not.toBeNull();
+      expect((await service.getMemberSnapshot('abhi', 'abhi')).windows.today.cost).toBe(9);
+      expect((await repo.findEvent('abhi', 'abhi-device', 1))!.body.sessions).toHaveLength(1);
     });
   });
 
