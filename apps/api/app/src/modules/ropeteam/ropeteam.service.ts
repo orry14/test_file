@@ -1059,6 +1059,10 @@ export class RopeteamService {
     }
 
     next.status = statusFromLastActivity(next.lastActivity);
+    // Also applied on read, but that only hides these — a client too old to clamp
+    // its own aggregates re-uploads pre-floor spend on every heartbeat, so without
+    // this the rows come straight back after a purge.
+    next.windows = this.windowsAboveHistoryFloor(next.windows);
     await this.repo.saveSnapshot(next);
   }
 
