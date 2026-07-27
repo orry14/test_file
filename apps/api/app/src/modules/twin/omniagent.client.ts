@@ -48,8 +48,8 @@ export class OmniagentClient {
   private assertConfigured(): void {
     if (!this.isConfigured()) {
       throw new ServiceUnavailableException(
-        'Twin platform is not configured — set twinPlatform.baseUrl in coder.json ' +
-          'and TWIN_PLATFORM_API_KEY in the environment.',
+        'Twin platform is not configured — set TWIN_PLATFORM_BASE_URL and ' +
+          'TWIN_PLATFORM_API_KEY in the environment.',
       );
     }
   }

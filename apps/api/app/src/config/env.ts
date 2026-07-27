@@ -238,6 +238,12 @@ function buildEnvOverlay(): { overlay: JsonObject; supplied: string[] } {
   put('RESEND_API_KEY', 'mail.resend.apiKey', str(env.RESEND_API_KEY));
   put('RESEND_WEBHOOK_SECRET', 'mail.resend.webhookSecret', str(env.RESEND_WEBHOOK_SECRET));
 
+  // Napster Omniagent (companion/twin vendor). The API key stays env-only
+  // (TWIN_PLATFORM_API_KEY, read directly by the client); the base URL is
+  // ordinary config and was previously reachable only through a JSON file,
+  // which no hosted deployment has.
+  put('TWIN_PLATFORM_BASE_URL', 'twinPlatform.baseUrl', str(env.TWIN_PLATFORM_BASE_URL));
+
   return { overlay, supplied };
 }
 
@@ -268,6 +274,7 @@ const ENV_VAR_BY_PATH: Record<string, string> = {
   'mail.fromName': 'MAIL_FROM_NAME',
   'mail.resend.apiKey': 'RESEND_API_KEY',
   'mail.resend.webhookSecret': 'RESEND_WEBHOOK_SECRET',
+  'twinPlatform.baseUrl': 'TWIN_PLATFORM_BASE_URL',
 };
 
 function envVarHint(path: string): string {
