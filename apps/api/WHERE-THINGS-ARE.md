@@ -54,7 +54,10 @@ desktop app.
 ## What runs where
 
 - **Member work reports + progress stories** — generated on that member's own
-  machine by their own Claude, pushed up. No server key.
+  machine by their own Claude, pushed up. No server key needed. When
+  `ROPETEAM_STORY_API_KEY` IS set, the server also generates them in the
+  background whenever a member's machine hasn't — so the whole product works with
+  no desktop app at all.
 - **Team digest + 1:1 prep** — generated on any manager/admin machine that is
   running. Falls back to the server when none is, if `ROPETEAM_STORY_API_KEY` is
   set.

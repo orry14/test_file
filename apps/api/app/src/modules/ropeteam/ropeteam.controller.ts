@@ -315,7 +315,11 @@ export class RopeteamController {
       'member themself. Never generates: reports are produced on the member\'s own machine.',
   })
   memberReport(@CurrentUser() user: AuthenticatedUser, @Body() dto: ReportRequestDto) {
-    return this.report.getReport(user.id, dto.memberId, dto.from);
+    return this.report.getReport(user.id, dto.memberId, dto.from, {
+      from: dto.from,
+      to: dto.to,
+      label: dto.window,
+    });
   }
 
   @Post('team-digest')
@@ -415,6 +419,11 @@ export class RopeteamController {
       ctx.device.memberId,
       memberId,
       typeof b.from === 'string' ? b.from : undefined,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
     );
   }
 

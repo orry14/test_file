@@ -362,9 +362,57 @@ export class ReportService {
     actorId: string,
     memberId: string,
     from: string | undefined,
+    window: ReportWindow = {},
   ): Promise<WorkReport | null> {
-    await this.ropeteam.getMemberSnapshot(actorId, memberId);
-    return this.repo.getReport(memberId, from || EPOCH);
+    const snap = await this.ropeteam.getMemberSnapshot(actorId, memberId);
+    const resolvedFrom = from || EPOCH;
+    const cached = await this.repo.getReport(memberId, resolvedFrom);
+
+    // Fall back to the server when the member's own machine hasn't produced one.
+    // Progress stories already had this; reports did not, which is why a story
+    // could appear while the report above it stayed empty. It also matters for
+    // the long game: if generation ever moves off member machines entirely, this
+    // is the path that has to already work.
+    if (!cached || hasActivitySince(cached.createdAt, snap)) {
+      void this.refreshReportInBackground(actorId, memberId, {
+        ...window,
+        from: resolvedFrom,
+      });
+    }
+    return cached;
+  }
+
+  /**
+   * Generate one member's report server-side. Fire-and-forget so a page load
+   * never waits on a model call — the next poll picks up the result.
+   *
+   * No-ops without a key, which is the normal keyless deployment where the
+   * member's own machine does this instead.
+   */
+  private async refreshReportInBackground(
+    actorId: string,
+    memberId: string,
+    window: ReportWindow,
+  ): Promise<void> {
+    if (!this.llm.isConfigured()) return;
+    const key = `report:${memberId}:${window.from ?? EPOCH}`;
+    if (this.digestInFlight.has(key)) return;
+    this.digestInFlight.add(key);
+    try {
+      const prep = await this.prepareReport(actorId, memberId, window);
+      if (prep.status !== 'ok') return;
+      const json = await this.llm.generateJson(prep.prompt, this.llm.reportMaxTokens);
+      await this.saveReport(actorId, memberId, window, json, undefined, 'server');
+      this.logger.log(`Work report regenerated server-side for ${memberId} (${window.from})`);
+    } catch (err) {
+      // The caller already has whatever was cached; a failed refresh is not their
+      // problem and must never surface as an error on the page.
+      this.logger.warn(
+        `Server-side report refresh failed for ${memberId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      this.digestInFlight.delete(key);
+    }
   }
 
   // ── team digest ───────────────────────────────────────────────────────────

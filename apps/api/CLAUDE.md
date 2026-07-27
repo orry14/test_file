@@ -34,7 +34,10 @@ managers get one live picture.
 model call runs on the machine of whoever benefits from it, through their own
 `claude` CLI on their own subscription:
 
-- **Member work reports + progress stories** — that member's machine.
+- **Member work reports + progress stories** — that member's machine, with a
+  server-side fallback when `ROPETEAM_STORY_API_KEY` is set (added late: stories
+  had this from the start, reports did not, which is why a story could appear
+  while the report above it stayed empty).
 - **Team digest + 1:1 prep** — any manager/admin machine that is running. Falls
   back to the server only if `ROPETEAM_STORY_API_KEY` is set.
 - **Insights, deltas, clear-time, scoping, the one-pager** — pure server-side
