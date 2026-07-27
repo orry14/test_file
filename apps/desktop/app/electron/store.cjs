@@ -40,14 +40,11 @@ function setRemoteConfig(cfg) {
   return cfg;
 }
 
-// Manager Agent endpoints by environment — mirrors team-management-ui's host
-// mapping (config.ts resolveApiBaseUrl). The Settings dropdown and the config's
+// Sync endpoints by environment. The Settings dropdown and the config's
 // `sync.environment` both resolve through this map; nobody types URLs.
 const SYNC_ENVIRONMENTS = {
   local: 'http://localhost:3000/api/ropeteam',
-  development: 'https://team-management-api.napsterai.dev/api/ropeteam',
-  stage: 'https://team-management-api.napsteraistage.com/api/ropeteam',
-  production: 'https://team-management-api.napster.ai/api/ropeteam',
+  production: 'https://api.ropeteam.ai/api/ropeteam',
 };
 
 const DEFAULT_SETTINGS = {
