@@ -60,9 +60,6 @@ const fmtWhen = (iso: string): string => {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 };
 
-const fmtUsd = (n: number): string =>
-  n >= 100 ? `$${Math.round(n)}` : `$${n.toFixed(2).replace(/\.00$/, '')}`;
-
 /** A session title that is a hash or random string tells a manager nothing. */
 const looksLikeGibberish = (title: string): boolean => {
   const t = title.trim();
@@ -99,7 +96,11 @@ export const TeamFeed: React.FC<{
           memberId: id,
           memberName: name,
           initials,
-          title: raw && !looksLikeGibberish(raw) ? raw : s.project || 'a session',
+          title:
+            raw && !looksLikeGibberish(raw) && !/^(Session|Subagent|Workflow) · /.test(raw)
+              ? raw
+              : (s.description ?? '').trim().slice(0, 80) ||
+                (s.project ? `something in ${s.project}` : 'a session'),
           detail: s.description,
           project: s.project,
           costUsd: s.costUsd,
@@ -121,7 +122,13 @@ export const TeamFeed: React.FC<{
         });
       }
     }
-    return out.sort((a, b) => b.at.localeCompare(a.at));
+    const sorted = out.sort((a, b) => b.at.localeCompare(a.at));
+    // The same person, same title, back to back is one effort split across
+    // sittings. Repeating the line adds nothing and pushes real news down.
+    return sorted.filter(
+      (e, i) =>
+        i === 0 || e.memberId !== sorted[i - 1].memberId || e.title !== sorted[i - 1].title,
+    );
   }, [devices, memberIds]);
 
   const shown = useMemo(
@@ -204,9 +211,6 @@ export const TeamFeed: React.FC<{
                 <div className="flex shrink-0 items-center gap-2.5 n-label-regular text-text-dim">
                   {e.project && e.kind === 'session' && (
                     <span className="hidden font-mono sm:inline">{e.project}</span>
-                  )}
-                  {typeof e.costUsd === 'number' && e.costUsd > 0 && (
-                    <span className="hidden sm:inline">{fmtUsd(e.costUsd)}</span>
                   )}
                   <meta.Icon size={12} className={meta.className} />
                   <span className="w-14 text-right">{fmtWhen(e.at)}</span>
