@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getAnalyticsMember } from '@data/analyticsMembers';
-import { closurePct, isResolvedBlocker } from '@data/ropeteamDerive';
+import { belayStatus, closurePct, isResolvedBlocker } from '@data/ropeteamDerive';
 import { fmtTokens, fmtLeverage } from '@data/format';
+import type { MemberStatus } from '@appTypes/models';
 import {
   Area,
   AreaChart,
@@ -26,7 +27,7 @@ import {
 } from '@services/api';
 import { useAppSelector } from '@store/store';
 import { selectIsDemo } from '@store/slices/appMetaSlice';
-import { CheckinTypeBadge } from '@components/Dashboard';
+import { CHECKIN_TYPE_COLOR, CheckinTypeBadge, STATUS_META, timeAgo } from '@components/Dashboard';
 import { LoadingState } from '@components/Feedback/LoadingState';
 
 /**
@@ -59,6 +60,16 @@ const AXIS = cssVar('--color-text-secondary', '#9BA2BC');
 
 const fmtUsd = (n: number) => `$${n.toFixed(2)}`;
 const fmtInt = (n: number) => Math.round(n).toLocaleString();
+
+/** "14 Jul, 21:59" — the compact session timestamp the Recent card uses. */
+const sessionWhen = (iso?: string): string => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString(
+    [],
+    { hour: '2-digit', minute: '2-digit' },
+  )}`;
+};
 
 /* ------------------------------------------------------------------ sample --
  * Demo mode only. Until a member's desktop app syncs, the page shows sample
@@ -648,6 +659,51 @@ export const MemberAnalytics: React.FC = () => {
     return groups;
   }, [visibleCheckins]);
 
+  // ---- "Recent" card data — the deleted profile modal's "who is this, right
+  // now" content, now living on the page. Same snapshot the rest of the page
+  // reads (nothing extra fetched), and deliberately unwindowed: recent means
+  // latest known, whatever tab the tiles are on. ----
+
+  // Status in the dashboard's shared vocabulary (STATUS_META): a live belay
+  // alert wins, an active device reads on-track, a same-day check-in without
+  // one reads checked-in, and anything else is honestly "no signal".
+  const recentStatus: MemberStatus = useMemo(() => {
+    if (!snap) return 'idle';
+    if (belayStatus(snap).blocked) return 'blocked';
+    if (snap.status === 'active') return 'on-track';
+    const today = new Date().toDateString();
+    if ((snap.checkins ?? []).some((c) => new Date(c.ts).toDateString() === today))
+      return 'checked-in';
+    return 'idle';
+  }, [snap]);
+
+  const recentCheckins = useMemo(
+    () =>
+      [...(snap?.checkins ?? [])].sort((a, b) => (b.ts ?? '').localeCompare(a.ts ?? '')).slice(0, 4),
+    [snap],
+  );
+
+  const recentSessions = useMemo(
+    () =>
+      [...(snap?.sessions ?? [])]
+        .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''))
+        .slice(0, 3),
+    [snap],
+  );
+
+  // Projects derived from the live sitting + session set, as the modal did.
+  const recentProjects = useMemo(() => {
+    const set = new Set<string>();
+    if (snap?.live?.project) set.add(snap.live.project);
+    for (const s of snap?.sessions ?? []) if (s.project) set.add(s.project);
+    return [...set].slice(0, 6);
+  }, [snap]);
+
+  const lastCall = useMemo(
+    () => [...(snap?.checkinCalls ?? [])].sort((a, b) => (b.ts ?? '').localeCompare(a.ts ?? ''))[0],
+    [snap],
+  );
+
   if (loading) {
     return <LoadingState label="Loading their analytics…" />;
   }
@@ -655,6 +711,14 @@ export const MemberAnalytics: React.FC = () => {
   const w: ApiRopeUsageWindow | undefined = windowFor(snap?.windows, win);
   const winLabel = WINDOWS.find((o) => o.k === win)?.label ?? '';
   const chartBucketLabel = usesDailyTrail ? 'bucketed daily' : 'bucketed hourly';
+
+  // Today's work line for the Recent card — the live sitting when there is
+  // one, else today's synced totals; nothing when the day is genuinely quiet.
+  const todayWin = snap?.windows?.today;
+  const todayHasWork = Boolean(
+    todayWin && (todayWin.cost > 0 || todayWin.prompts > 0 || todayWin.tokens > 0),
+  );
+  const recentMeta = STATUS_META[recentStatus];
 
   // Real per-project Requests/Input/Output/Cache-read/Cost, windowed the same
   // as the KPI tiles — matches the desktop app's own Top-projects table
@@ -818,6 +882,114 @@ export const MemberAnalytics: React.FC = () => {
                 />
               </div>
             )}
+          </div>
+
+          {/* Recent — the old profile modal's content as a proper section:
+              current status, today's work, the latest check-ins and sessions.
+              Everything reads the snapshot already fetched above. */}
+          <div className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-5 md:p-6">
+            <p className="eyebrow">Recent</p>
+
+            {/* Status line + today's work */}
+            <div className="flex flex-col gap-2">
+              <p className="flex items-center gap-2">
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ background: recentMeta.color }}
+                />
+                <span className="n-p3-medium text-text-primary">{recentMeta.label}</span>
+                <span className="n-label-regular text-text-muted">
+                  · last active {snap?.lastActivity ? timeAgo(snap.lastActivity) : 'never'}
+                </span>
+              </p>
+              {snap?.live ? (
+                <p className="n-p3 text-text-secondary">
+                  Right now — {snap.live.text}
+                  {snap.live.project && (
+                    <span className="text-text-muted"> ({snap.live.project})</span>
+                  )}
+                </p>
+              ) : todayHasWork && todayWin ? (
+                <p className="n-p3 text-text-secondary">
+                  Today — {fmtUsd(todayWin.cost)} · {fmtInt(todayWin.prompts)} prompts ·{' '}
+                  {fmtTokens(todayWin.tokens)} tokens
+                </p>
+              ) : null}
+            </div>
+
+            <div className="grid grid-cols-1 gap-x-6 gap-y-4 lg:grid-cols-2">
+              {/* Latest check-ins + the last recorded check-in call */}
+              <div className="flex flex-col gap-2">
+                <p className="n-label-semibold uppercase tracking-wide text-text-muted">
+                  Check-ins
+                </p>
+                {recentCheckins.length === 0 ? (
+                  <p className="n-label-regular text-text-dim">No check-ins yet.</p>
+                ) : (
+                  recentCheckins.map((c, i) => (
+                    <p key={i} className="flex items-center gap-2">
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{
+                          background: CHECKIN_TYPE_COLOR[c.type] ?? CHECKIN_TYPE_COLOR.note,
+                        }}
+                      />
+                      <span className="min-w-0 flex-1 truncate n-p3 text-text-secondary">
+                        {c.text}
+                      </span>
+                      <span className="shrink-0 n-label-regular tabular-nums text-text-dim">
+                        {timeAgo(c.ts)}
+                      </span>
+                    </p>
+                  ))
+                )}
+                {lastCall && (
+                  <p className="line-clamp-2 n-label-regular text-text-muted">
+                    Last check-in call · {timeAgo(lastCall.ts)}
+                    {lastCall.summary ? ` — ${lastCall.summary}` : ''}
+                  </p>
+                )}
+              </div>
+
+              {/* Latest sessions + the projects they touch */}
+              <div className="flex flex-col gap-2">
+                <p className="n-label-semibold uppercase tracking-wide text-text-muted">
+                  Sessions
+                </p>
+                {recentSessions.length === 0 ? (
+                  <p className="n-label-regular text-text-dim">No sessions synced yet.</p>
+                ) : (
+                  recentSessions.map((s) => (
+                    <p key={s.sessionId} className="flex items-baseline gap-3">
+                      <span className="min-w-0 flex-1 truncate n-p3 text-text-secondary">
+                        {s.private ? 'Private session' : (s.title ?? 'Untitled session')}
+                      </span>
+                      <span className="flex shrink-0 items-baseline gap-3 n-label-regular tabular-nums text-text-dim">
+                        {s.project && <span>{s.project}</span>}
+                        {(s.startedAt ?? s.endedAt) && (
+                          <span>{sessionWhen(s.startedAt ?? s.endedAt)}</span>
+                        )}
+                        <span className="n-label-medium" style={{ color: GREEN }}>
+                          {fmtUsd(s.costUsd)}
+                        </span>
+                      </span>
+                    </p>
+                  ))
+                )}
+                {recentProjects.length > 0 && (
+                  <div className="mt-0.5 flex flex-wrap gap-1.5">
+                    {recentProjects.map((p) => (
+                      <span
+                        key={p}
+                        className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 n-label-regular text-text-secondary"
+                      >
+                        {p}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
 
           {/* Cost over time / Your input over time — side by side, matching
