@@ -126,16 +126,44 @@ function safeDescription(s) {
   return s.aiSummary || undefined;
 }
 
-/** "What was done" from tool-call metadata (files/commands) — never the sub-task's own prompt text. */
+/**
+ * "What was done" from tool-call metadata — never the sub-task's own prompt text.
+ *
+ * Names, not just counts. "3 files" tells a report generator nothing; "auth.service.ts,
+ * jwt.guard.ts, otp.store.ts · npm test, git commit" lets it say what the work actually
+ * was. This is the same material the app's own narration is told to ground itself in,
+ * and it is metadata about the work rather than any of its content.
+ *
+ * Two deliberate reductions keep it that way: files are reduced to BASENAMES (a full
+ * path leaks directory structure, and on client work that can mean client names), and
+ * commands to the EXECUTABLE only (arguments carry paths, hostnames and occasionally
+ * secrets). Both are capped so one enormous session cannot dominate a payload.
+ */
+const FILES_SENT = 8;
+const CMDS_SENT = 6;
+
 function safeSubtaskSummary(st) {
   const a = st.actions;
   if (!a) return undefined;
   const parts = [];
-  const fileCount = (a.files || []).length;
-  const cmdCount = (a.cmds || []).length;
-  if (fileCount) parts.push(`${fileCount} file${fileCount === 1 ? '' : 's'}`);
-  if (cmdCount) parts.push(`${cmdCount} command${cmdCount === 1 ? '' : 's'}`);
-  if (parts.length) return parts.join(', ');
+
+  const files = (a.files || [])
+    .map((f) => String(f).split('/').pop())
+    .filter(Boolean);
+  if (files.length) {
+    const shown = files.slice(0, FILES_SENT).join(', ');
+    parts.push(files.length > FILES_SENT ? `${shown} +${files.length - FILES_SENT}` : shown);
+  }
+
+  const cmds = [
+    ...new Set((a.cmds || []).map((c) => String(c).trim().split(/\s+/)[0]).filter(Boolean)),
+  ];
+  if (cmds.length) {
+    const shown = cmds.slice(0, CMDS_SENT).join(', ');
+    parts.push(cmds.length > CMDS_SENT ? `${shown} +${cmds.length - CMDS_SENT}` : shown);
+  }
+
+  if (parts.length) return parts.join(' · ');
   const toolCount = Object.values(a.tools || {}).reduce((sum, n) => sum + n, 0);
   return toolCount ? `${toolCount} tool call${toolCount === 1 ? '' : 's'}` : undefined;
 }
