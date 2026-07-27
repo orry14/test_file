@@ -18,7 +18,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ChevronLeft, Radio, RefreshCw } from 'lucide-react';
+import { ChevronLeft, ListChecks, Radio, RefreshCw, X } from 'lucide-react';
 import {
   ropeteamApi,
   type ApiDevSnapshot,
@@ -475,8 +475,10 @@ export const MemberAnalytics: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const orgMember = getAnalyticsMember(memberId);
-  const passedName =
-    orgMember?.name ?? (location.state as { name?: string } | null)?.name ?? undefined;
+  const navState = location.state as { name?: string; team?: string } | null;
+  const passedName = orgMember?.name ?? navState?.name ?? undefined;
+  // Teams passes the team it navigated from, so the back link can name where it goes.
+  const fromTeam = Boolean(navState?.team);
   const isDemo = useAppSelector(selectIsDemo);
   const [snap, setSnap] = useState<ApiDevSnapshot | null>(null);
   const [isSample, setIsSample] = useState(false);
@@ -486,6 +488,7 @@ export const MemberAnalytics: React.FC = () => {
   const [lastRefreshedAt, setLastRefreshedAt] = useState<number | null>(null);
   // Feeds start collapsed to the most recent FEED_LIMIT rows; these expand them.
   const [showAllSessions, setShowAllSessions] = useState(false);
+  const [activitiesOpen, setActivitiesOpen] = useState(false);
   const [showAllCheckins, setShowAllCheckins] = useState(false);
   const cancelledRef = useRef(false);
 
@@ -778,10 +781,12 @@ export const MemberAnalytics: React.FC = () => {
         ) : (
           <button
             type="button"
+            // navigate(-1) rather than a /teams link: it keeps whichever team was
+            // selected there, which a fresh route load would drop.
             onClick={() => navigate(-1)}
             className="flex w-fit items-center gap-1.5 n-label-medium text-text-secondary transition-colors hover:text-text-primary"
           >
-            <ChevronLeft size={14} /> Back
+            <ChevronLeft size={14} /> {fromTeam ? 'Back to Team' : 'Back'}
           </button>
         )}
         <div className="flex flex-wrap items-center gap-4">
@@ -819,6 +824,15 @@ export const MemberAnalytics: React.FC = () => {
               {isSample ? 'Sample data' : snap ? 'Live' : 'Not synced yet'}
               {lastRefreshedAt && ` · ${new Date(lastRefreshedAt).toLocaleTimeString()}`}
             </span>
+            {sessions.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setActivitiesOpen(true)}
+                className="flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 n-label-medium text-text-secondary transition-colors hover:bg-white/[0.09] hover:text-text-primary"
+              >
+                <ListChecks size={13} /> Activities
+              </button>
+            )}
             <button
               type="button"
               onClick={loadSnapshot}
@@ -1564,6 +1578,115 @@ export const MemberAnalytics: React.FC = () => {
           )}
         </>
       )}
+
+      {activitiesOpen && (
+        <ActivitiesDialog
+          name={snap?.name ?? passedName ?? 'Member'}
+          windowLabel={winLabel}
+          sessions={sessions}
+          onClose={() => setActivitiesOpen(false)}
+        />
+      )}
+    </div>
+  );
+};
+
+/**
+ * The sessions feed as a popup — the same summaries the Sessions panel lists,
+ * reachable from the header without scrolling the page.
+ */
+const ActivitiesDialog: React.FC<{
+  name: string;
+  windowLabel: string;
+  sessions: ApiDevSnapshot['sessions'];
+  onClose: () => void;
+}> = ({ name, windowLabel, sessions, onClose }) => {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4 backdrop-blur-sm"
+      onClick={onClose}
+      role="presentation"
+    >
+      <div
+        className="flex max-h-[80vh] w-full max-w-2xl flex-col rounded-2xl border border-white/10 bg-card-elevated shadow-[0_24px_60px_rgba(0,0,0,0.55)]"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${name} activities`}
+      >
+        <div className="flex items-start justify-between gap-4 border-b border-white/[0.07] p-5">
+          <div>
+            <p className="eyebrow">Activities</p>
+            <h2 className="n-h4 text-text-primary">{name}</h2>
+            <p className="n-label-regular mt-0.5 text-text-muted">
+              {sessions.length} session{sessions.length === 1 ? '' : 's'} · {windowLabel} ·
+              summaries only, never prompts or transcripts
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-text-secondary transition-colors hover:text-text-primary"
+          >
+            <X size={15} />
+          </button>
+        </div>
+        <div className="flex flex-col gap-2 overflow-y-auto p-5">
+          {sessions.length === 0 ? (
+            <p className="n-p3 text-text-muted">No sessions in this window.</p>
+          ) : (
+            sessions.map((s) => (
+              <div
+                key={s.sessionId}
+                className="flex flex-col gap-1.5 rounded-xl border border-white/[0.07] bg-white/[0.03] p-3.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate n-p3-medium text-text-primary">
+                      {s.title ?? 'Untitled session'}
+                    </span>
+                    {s.project && (
+                      <span
+                        className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium leading-none"
+                        style={{ background: `${BLUE}22`, color: BLUE }}
+                      >
+                        {s.project}
+                      </span>
+                    )}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-3 n-label-regular text-text-muted">
+                    {s.tokens?.total ? <span>{fmtTokens(s.tokens.total)} tok</span> : null}
+                    <span className="n-label-medium" style={{ color: GREEN }}>
+                      {fmtUsd(s.costUsd)}
+                    </span>
+                  </span>
+                </div>
+                {s.description && <p className="n-p3 text-text-secondary">{s.description}</p>}
+                {s.startedAt && (
+                  <p className="n-label-regular text-text-dim">
+                    {new Date(s.startedAt).toLocaleString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                    {s.subTasks?.length ? ` · ${s.subTasks.length} sub-tasks` : ''}
+                  </p>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
     </div>
   );
 };

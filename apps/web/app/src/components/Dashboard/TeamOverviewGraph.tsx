@@ -595,6 +595,18 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
                   setHovered(m);
                 }}
                 onMouseLeave={scheduleDismiss}
+                // The bar itself is the shortcut the hover card's button offers —
+                // the cursor already promised it was clickable.
+                onClick={() => navigate(`/analytics/${m.id}`, { state: { name: m.name } })}
+                role="button"
+                tabIndex={0}
+                aria-label={`Open ${m.name}'s analytics`}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    navigate(`/analytics/${m.id}`, { state: { name: m.name } });
+                  }
+                }}
                 className="relative flex h-full min-w-[7px] flex-1 cursor-pointer flex-col items-center justify-end"
                 style={{ zIndex: emphasize ? 20 : undefined, maxWidth: namesVisible ? 72 : 44 }}
               >
