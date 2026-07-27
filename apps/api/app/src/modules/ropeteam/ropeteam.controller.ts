@@ -23,6 +23,7 @@ import { PurgeDataDto } from './dto/purge-data.dto.js';
 import { RevokeDeviceDto } from './dto/revoke-device.dto.js';
 import { RotateKeyDto } from './dto/rotate-key.dto.js';
 import { StoryRequestDto } from './dto/story-request.dto.js';
+import { ReportRequestDto, TeamDigestRequestDto } from './dto/report-request.dto.js';
 import { SyncEnvelopeDto } from './dto/sync-envelope.dto.js';
 import { RopeSync } from './rope-sync.decorator.js';
 import type { RopeSyncContext } from './device-signature.guard.js';
@@ -30,6 +31,7 @@ import { NapsterKbSyncService } from './napster-kb-sync.service.js';
 import { NapsterProvisioningService } from './napster-provisioning.service.js';
 import { RopeteamService } from './ropeteam.service.js';
 import { StoryService } from './story.service.js';
+import { ReportService } from './report.service.js';
 import { KB_DOC_TYPES, type KbDocType } from './ropeteam.types.js';
 import { ToolKeyGuard } from './tool-key.guard.js';
 
@@ -46,6 +48,7 @@ export class RopeteamController {
     private readonly napsterProvisioning: NapsterProvisioningService,
     private readonly kbSync: NapsterKbSyncService,
     private readonly story: StoryService,
+    private readonly report: ReportService,
   ) {}
 
   // ── enrollment ──────────────────────────────────────────────────────────
@@ -297,6 +300,121 @@ export class RopeteamController {
       ctx.device.memberId,
       memberId,
       typeof b.from === 'string' ? b.from : undefined,
+    );
+  }
+
+  @Post('report')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      "Read a member's structured work report for a window — project-grouped items, each with a " +
+      'complexity/impact/execution rubric and the sessions it came from. Admin/manager, or the ' +
+      'member themself. Never generates: reports are produced on the member\'s own machine.',
+  })
+  memberReport(@CurrentUser() user: AuthenticatedUser, @Body() dto: ReportRequestDto) {
+    return this.report.getReport(user.id, dto.memberId, dto.from);
+  }
+
+  @Post('team-digest')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Read the team digest for a window — every member\'s items re-scored on one scale, plus what ' +
+      'needs the manager. Admin or team manager only. Returns the cached digest immediately and ' +
+      'kicks a server-side refresh when it is stale and a key is configured; a manager device ' +
+      'refreshes it otherwise.',
+  })
+  teamDigest(@CurrentUser() user: AuthenticatedUser, @Body() dto: TeamDigestRequestDto) {
+    return this.report.getDigest(
+      user.id,
+      { from: dto.from, to: dto.to, label: dto.window },
+      user.role,
+    );
+  }
+
+  @Post('report-evidence')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Prepare the calling member's OWN work report for on-device generation — returns the exact " +
+      'prompt to run on their Claude Code CLI, or a skip verdict (up_to_date / insufficient). ' +
+      "Window params ride in the signed envelope's body (from, to, window).",
+  })
+  reportEvidenceForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.prepareReport(ctx.device.memberId, ctx.device.memberId, {
+      from: typeof b.from === 'string' ? b.from : undefined,
+      to: typeof b.to === 'string' ? b.to : undefined,
+      label: typeof b.window === 'string' ? b.window : undefined,
+    });
+  }
+
+  @Post('report-push')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Store a work report the calling member's device generated. A device may push only its OWN " +
+      "member's report. The report JSON rides in the signed envelope's body under `report`.",
+  })
+  reportPushForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.saveReport(
+      ctx.device.memberId,
+      ctx.device.memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      b.report,
+      typeof b.model === 'string' ? b.model : undefined,
+    );
+  }
+
+  @Post('digest-evidence')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Prepare the TEAM digest for on-device generation. Manager/admin devices only — the digest ' +
+      'spans members a plain member cannot see, so the service refuses to build a prompt for one. ' +
+      'This is the device half of the device-first/server-fallback pair.',
+  })
+  digestEvidenceForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.prepareDigest(
+      ctx.device.memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      ctx.role,
+    );
+  }
+
+  @Post('digest-push')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Store a team digest a manager's device generated (see digest-evidence). The digest JSON " +
+      "rides in the signed envelope's body under `digest`.",
+  })
+  digestPushForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.saveDigest(
+      ctx.device.memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      b.digest,
+      typeof b.model === 'string' ? b.model : undefined,
+      ctx.role,
     );
   }
 

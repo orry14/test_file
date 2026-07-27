@@ -1,0 +1,47 @@
+import { IsISO8601, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+
+/**
+ * Body for POST /api/ropeteam/report (web/JWT) — read one member's structured
+ * work report for a window. Devices carry these same fields inside their signed
+ * envelope's `body` instead.
+ */
+export class ReportRequestDto {
+  @IsString()
+  @MinLength(1)
+  memberId!: string;
+
+  /** Inclusive window start (ISO). Omitted = all time. */
+  @IsOptional()
+  @IsISO8601()
+  from?: string;
+
+  /** Window end (ISO). Omitted = now. */
+  @IsOptional()
+  @IsISO8601()
+  to?: string;
+
+  /** Human label for the timeframe (e.g. "This Week"). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  window?: string;
+}
+
+/**
+ * Body for POST /api/ropeteam/team-digest (web/JWT) — the manager-facing read.
+ * No memberId: the digest spans everyone the caller is allowed to see.
+ */
+export class TeamDigestRequestDto {
+  @IsOptional()
+  @IsISO8601()
+  from?: string;
+
+  @IsOptional()
+  @IsISO8601()
+  to?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  window?: string;
+}

@@ -50,6 +50,10 @@ export const DOC_TYPE = {
   ROPE_NAPSTER_PROFILE: 'rope_napster_profile',
   /** A generated Individual Progress Story — a manager-facing member summary for a time window. */
   ROPE_STORY: 'rope_story',
+  /** A structured work report — one member's items for a window, each rubric-scored. */
+  ROPE_REPORT: 'rope_report',
+  /** The team digest — every member's items re-scored by one grader, plus what needs the manager. */
+  ROPE_DIGEST: 'rope_digest',
   /** One in-app notification for a single recipient — powers the top-bar bell. */
   NOTIFICATION: 'notification',
   /** A tenant — the organization record itself (name, slug, plan, auto-join domains). */

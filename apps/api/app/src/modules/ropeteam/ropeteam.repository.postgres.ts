@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DOC_TYPE } from '../storage/doc-types.js';
+import { currentOrgId } from '../../common/context/org-context.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
 import type {
@@ -10,6 +11,8 @@ import type {
   RopeEvent,
   RopeNapsterProfile,
   RopeSeqCounter,
+  TeamDigest,
+  WorkReport,
 } from './ropeteam.types.js';
 
 /** Raw Tier-1 events expire after 90 days per SYNC-PROTOCOL.md §6. */
@@ -207,5 +210,63 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
       id: this.storyDocId(story.memberId, story.windowFrom),
     });
     return { ...stored, id: `${story.memberId}:${story.windowFrom}` };
+  }
+
+  // ── work reports (structured, rubric-scored) ──────────────────────────────
+  // Same keying as stories: one per (member, window), the window start in the id
+  // so an upsert replaces the previous generation. pk = memberId.
+  private reportDocId(memberId: string, windowFrom: string): string {
+    return `report:${memberId}:${windowFrom}`;
+  }
+
+  override async getReport(memberId: string, windowFrom: string): Promise<WorkReport | null> {
+    const doc = await this.base.pointRead<WorkReport>(
+      DOC_TYPE.ROPE_REPORT,
+      this.reportDocId(memberId, windowFrom),
+      memberId,
+    );
+    return doc ? { ...doc, id: `${memberId}:${windowFrom}` } : null;
+  }
+
+  override async saveReport(report: WorkReport): Promise<WorkReport> {
+    const stored = await this.base.upsert(DOC_TYPE.ROPE_REPORT, report.memberId, {
+      ...report,
+      id: this.reportDocId(report.memberId, report.windowFrom),
+    });
+    return { ...stored, id: `${report.memberId}:${report.windowFrom}` };
+  }
+
+  override async listReportsForWindow(windowFrom: string): Promise<WorkReport[]> {
+    const docs = await this.base.queryDocs<WorkReport>(
+      `type = $1 AND doc->>'windowFrom' = $2`,
+      [DOC_TYPE.ROPE_REPORT, windowFrom],
+    );
+    return docs.map((d) => ({ ...d, id: `${d.memberId}:${d.windowFrom}` }));
+  }
+
+  // ── team digest (one per org per window) ──────────────────────────────────
+  // pk is the org itself rather than a member: the digest belongs to the tenant,
+  // not to any one person, and nothing about it is per-member addressable.
+  private digestDocId(windowFrom: string): string {
+    return `digest:${windowFrom}`;
+  }
+
+  override async getDigest(windowFrom: string): Promise<TeamDigest | null> {
+    const orgId = currentOrgId();
+    const doc = await this.base.pointRead<TeamDigest>(
+      DOC_TYPE.ROPE_DIGEST,
+      this.digestDocId(windowFrom),
+      orgId,
+    );
+    return doc ? { ...doc, id: windowFrom } : null;
+  }
+
+  override async saveDigest(digest: TeamDigest): Promise<TeamDigest> {
+    const orgId = currentOrgId();
+    const stored = await this.base.upsert(DOC_TYPE.ROPE_DIGEST, orgId, {
+      ...digest,
+      id: this.digestDocId(digest.windowFrom),
+    });
+    return { ...stored, id: digest.windowFrom };
   }
 }

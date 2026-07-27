@@ -15,6 +15,8 @@ import { PostgresRopeteamRepository } from './ropeteam.repository.postgres.js';
 import { RopeteamService } from './ropeteam.service.js';
 import { StoryLlmClient } from './story-llm.client.js';
 import { StoryService } from './story.service.js';
+import { ReportLlmClient } from './report-llm.client.js';
+import { ReportService } from './report.service.js';
 import { ToolKeyGuard } from './tool-key.guard.js';
 import { ToolSessionStore } from './tool-session.store.js';
 
@@ -28,6 +30,8 @@ import { ToolSessionStore } from './tool-session.store.js';
     RopeteamService,
     StoryService,
     StoryLlmClient,
+    ReportService,
+    ReportLlmClient,
     NapsterClient,
     NapsterKbSyncService,
     NapsterProvisioningService,

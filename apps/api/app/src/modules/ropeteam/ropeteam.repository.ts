@@ -7,6 +7,8 @@ import type {
   RopeEvent,
   RopeNapsterProfile,
   RopeSeqCounter,
+  TeamDigest,
+  WorkReport,
 } from './ropeteam.types.js';
 
 /**
@@ -23,6 +25,8 @@ export class RopeteamRepository {
   private readonly snapshots = new Map<string, DevSnapshot>(); // by memberId
   private readonly napsterProfiles = new Map<string, RopeNapsterProfile>(); // by memberId
   private readonly stories = new Map<string, ProgressStory>(); // `${memberId}:${windowFrom}`
+  private readonly reports = new Map<string, WorkReport>(); // `${memberId}:${windowFrom}`
+  private readonly digests = new Map<string, TeamDigest>(); // by windowFrom (one org per scope)
 
   // ── devices ───────────────────────────────────────────────────────────
   async findDevice(memberId: string, deviceId: string): Promise<RopeDevice | null> {
@@ -132,5 +136,34 @@ export class RopeteamRepository {
   async saveStory(story: ProgressStory): Promise<ProgressStory> {
     this.stories.set(`${story.memberId}:${story.windowFrom}`, story);
     return story;
+  }
+
+  // ── work reports (structured, rubric-scored — the story's successor) ──────
+  async getReport(memberId: string, windowFrom: string): Promise<WorkReport | null> {
+    return this.reports.get(`${memberId}:${windowFrom}`) ?? null;
+  }
+
+  async saveReport(report: WorkReport): Promise<WorkReport> {
+    this.reports.set(`${report.memberId}:${report.windowFrom}`, report);
+    return report;
+  }
+
+  /**
+   * Every member's report for one window — the digest's raw material. This is
+   * the one cross-member read in the file; it stays tenant-scoped like every
+   * other query because the org predicate is applied inside the base repository.
+   */
+  async listReportsForWindow(windowFrom: string): Promise<WorkReport[]> {
+    return [...this.reports.values()].filter((r) => r.windowFrom === windowFrom);
+  }
+
+  // ── team digest (one per org per window) ──────────────────────────────────
+  async getDigest(windowFrom: string): Promise<TeamDigest | null> {
+    return this.digests.get(windowFrom) ?? null;
+  }
+
+  async saveDigest(digest: TeamDigest): Promise<TeamDigest> {
+    this.digests.set(digest.windowFrom, digest);
+    return digest;
   }
 }

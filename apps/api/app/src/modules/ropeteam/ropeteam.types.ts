@@ -442,6 +442,163 @@ export interface ProgressStory {
   createdAt: string;
 }
 
+/**
+ * Where a work item stands. `blocked` is the only status that carries an
+ * obligation for the manager, which is why it gets its own field rather than
+ * being inferred from prose.
+ */
+export type WorkItemStatus = 'shipped' | 'in_progress' | 'blocked';
+
+/** 1–5, low to high. Ordinal labels, never averaged into a single figure. */
+export type RubricScore = 1 | 2 | 3 | 4 | 5;
+
+/**
+ * How cleanly the item was solved. Kept alongside the numeric score because the
+ * word is what a manager acts on — "still churning" starts a conversation, "2"
+ * does not.
+ */
+export type ExecutionLabel = 'clean solve' | 'solid' | 'hard-won' | 'still churning' | 'stalled';
+
+/**
+ * The scoring attached to one work item.
+ *
+ * `rationale` is required by design: a bare number on someone's work reads as an
+ * accusation, and a manager can't audit a score they can't see the reasoning
+ * for. There is deliberately no combined/overall score — averaging the three
+ * axes destroys the only thing that makes them actionable.
+ */
+export interface WorkItemRubric {
+  /** How hard it was to build: 1 mechanical → 5 architectural. */
+  complexity: RubricScore;
+  /** What it changes for the product or the team: 1 cosmetic → 5 critical path. */
+  impact: RubricScore;
+  /** How cleanly it was solved: 1 stalled → 5 clean solve. */
+  execution: RubricScore;
+  executionLabel: ExecutionLabel;
+  /** One line citing the evidence behind these scores. Never empty. */
+  rationale: string;
+}
+
+/**
+ * One unit of work a manager would recognise as a thing — "moved tenant scoping
+ * into the repository layer", not "worked on auth". Items are derived from
+ * sessions and check-ins, and always carry the session ids they came from so
+ * every claim can be checked against the underlying activity.
+ */
+export interface WorkItem {
+  /** Stable within a report; used for cross-referencing, not persisted elsewhere. */
+  id: string;
+  title: string;
+  project: string;
+  status: WorkItemStatus;
+  /** 2–4 specific, evidence-grounded lines. */
+  bullets: string[];
+  rubric: WorkItemRubric;
+  /** The receipts — what the UI links to so a manager can verify the claim. */
+  evidence: {
+    sessionIds: string[];
+    costUsd: number;
+    files: number;
+    commands: number;
+  };
+  /** Present only when status is 'blocked'. The member's own words, plus the way out. */
+  blocker?: {
+    text: string;
+    since: string;
+    suggestedAction?: string;
+  };
+}
+
+/**
+ * A structured work report for one member over one window — the successor to
+ * ProgressStory's single paragraph. Cached per (member, windowFrom) exactly like
+ * a story, and generated the same way: on the member's own machine, from a
+ * server-owned prompt.
+ */
+export interface WorkReport {
+  id: string;
+  memberId: string;
+  windowFrom: string;
+  windowTo: string;
+  windowLabel?: string;
+  /** The one-paragraph read-this-first summary that opens the report. */
+  headline: string;
+  items: WorkItem[];
+  model: string;
+  /** Which machine produced it — a member device, or the server fallback. */
+  source: 'device' | 'server';
+  evidence?: { sessions: number; checkins: number; checkinCalls: number };
+  createdAt: string;
+}
+
+/** Something that needs the manager, ranked so the top of the list is the next action. */
+export interface TeamNeed {
+  /** blocker: someone is stuck. collision: two people building the same thing.
+   *  churn: spend accumulating with nothing shipped. */
+  kind: 'blocker' | 'collision' | 'churn';
+  severity: 'high' | 'medium';
+  /** How long it has been true, in hours — drives the ranking and the age pill. */
+  ageHours: number;
+  text: string;
+  /** The smallest thing the manager can do about it. */
+  action: string;
+  /** Who it concerns. Used to link through, never to rank people. */
+  memberIds: string[];
+}
+
+/** An item in the digest, stamped with whose it is. */
+export interface TeamDigestItem extends WorkItem {
+  memberId: string;
+  memberName: string;
+}
+
+/**
+ * The team digest — one org-wide report per window.
+ *
+ * Every item here is RE-SCORED in a single pass by one grader, because member
+ * reports are scored by each member's own Claude and those scores are not
+ * calibrated against each other. Comparing them across people without
+ * re-scoring would be meaningless.
+ *
+ * Generated on a manager/admin device when one is running, and by the server
+ * otherwise — `source` records which, and `createdAt` lets the UI be honest
+ * about how fresh it is.
+ */
+export interface TeamDigest {
+  id: string;
+  orgId: string;
+  windowFrom: string;
+  windowTo: string;
+  windowLabel?: string;
+  /** The paragraph a manager reads before anything else. */
+  headline: string;
+  /** Ranked; the first entry is what to do next. */
+  needs: TeamNeed[];
+  items: TeamDigestItem[];
+  /** Cost bucketed by what it produced. Never broken down per person. */
+  spendByImpact: {
+    high: number;
+    medium: number;
+    low: number;
+    /** Spend on items flagged as churning — the bucket worth a conversation. */
+    churn: number;
+  };
+  projects: {
+    name: string;
+    costUsd: number;
+    memberIds: string[];
+    shipped: number;
+    trend: 'converging' | 'steady' | 'churning';
+  }[];
+  /** Members whose reports fed this digest — lets the UI say who was missing. */
+  coveredMemberIds: string[];
+  model: string;
+  source: 'device' | 'server';
+  /** The device/user that produced it, for auditability. */
+  generatedByUserId: string;
+  createdAt: string;
+}
+
 export interface Anchor {
   sessionId: string;
   devId: string;

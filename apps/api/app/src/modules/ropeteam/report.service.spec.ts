@@ -1,0 +1,518 @@
+import { beforeEach, describe, expect, it } from '@jest/globals';
+import { runInOrg } from '../../common/context/org-context.js';
+import type { AppConfigService } from '../config/config.service.js';
+import { MailService } from '../mail/mail.service.js';
+import type { OrgRole } from '../orgs/orgs.types.js';
+import { TeamsRepository } from '../teams/teams.repository.js';
+import { TeamsService } from '../teams/teams.service.js';
+import { UsersRepository } from '../users/users.repository.js';
+import { UsersService } from '../users/users.service.js';
+import type { User } from '../users/users.types.js';
+import type { NapsterClient } from './napster-client.js';
+import type { NapsterKbSyncService } from './napster-kb-sync.service.js';
+import { ReportLlmClient } from './report-llm.client.js';
+import { ReportService } from './report.service.js';
+import { RopeteamRepository } from './ropeteam.repository.js';
+import { RopeteamService } from './ropeteam.service.js';
+import { ToolSessionStore } from './tool-session.store.js';
+import type { DevSnapshot } from './ropeteam.types.js';
+
+function user(id: string, over: Partial<User> = {}): User {
+  return {
+    id,
+    email: `${id}@napster.com`,
+    role: 'member',
+    status: 'active',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    ...over,
+  };
+}
+
+/** A minimal snapshot with just enough for the evidence builder and staleness. */
+function snapshot(id: string, over: Partial<DevSnapshot> = {}): DevSnapshot {
+  return {
+    id,
+    name: id,
+    role: 'member',
+    initials: id.slice(0, 2).toUpperCase(),
+    status: 'active',
+    lastActivity: '2026-07-27T10:00:00.000Z',
+    windows: {} as DevSnapshot['windows'],
+    live: null,
+    trail: [],
+    lastShot: null,
+    sessions: [],
+    checkins: [],
+    ...over,
+  } as DevSnapshot;
+}
+
+const TEST_ORG = 'org-test';
+
+/**
+ * Every request in production runs inside a tenant scope (OrgScopeInterceptor
+ * establishes it from the token or the device signature). The digest stamps its
+ * org onto the stored document, so its tests have to run in that scope too.
+ */
+const inOrg = <T>(actorId: string, role: OrgRole, fn: () => Promise<T>): Promise<T> =>
+  runInOrg({ orgId: TEST_ORG, userId: actorId, role }, fn);
+
+/** A model reply as the device would push it back. */
+const REPORT_PAYLOAD = {
+  headline: 'Shipped the tenant scoping work; one blocker needs infra.',
+  items: [
+    {
+      title: 'Moved tenant scoping into the repository layer',
+      project: 'ropeteam-api',
+      status: 'shipped',
+      bullets: ['Org filter injected at the storage chokepoint', '43 isolation assertions'],
+      rubric: {
+        complexity: 5,
+        impact: 5,
+        execution: 5,
+        executionLabel: 'clean solve',
+        rationale: '31 files across 6 sessions, committed, tests green',
+      },
+      evidence: { sessionIds: ['s1', 's2'], costUsd: 310.5, files: 31, commands: 14 },
+    },
+    {
+      title: 'Level-pack generator rewrite',
+      project: 'wordambush',
+      status: 'in_progress',
+      bullets: ['Third structural approach this week'],
+      rubric: {
+        complexity: 3,
+        impact: 2,
+        execution: 2,
+        executionLabel: 'still churning',
+        rationale: 'two approaches abandoned, cost climbing with no closure',
+      },
+      evidence: { sessionIds: ['s3'], costUsd: 240, files: 12, commands: 3 },
+    },
+  ],
+};
+
+describe('ReportService — structured work reports and the team digest', () => {
+  let usersRepo: UsersRepository;
+  let repo: RopeteamRepository;
+  let teams: TeamsService;
+  let service: ReportService;
+
+  beforeEach(async () => {
+    usersRepo = new UsersRepository();
+    const users = new UsersService(usersRepo, {} as AppConfigService);
+    teams = new TeamsService(new TeamsRepository(), users);
+    const mail = new MailService({} as AppConfigService);
+    const kbSync = { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService;
+    const napster = {
+      env: () => ({ apiKey: '', companionId: '', voiceId: '', provider: '', functionIds: [] }),
+    } as unknown as NapsterClient;
+    const cfg = {
+      ropeteam: { titlingApiKey: '', historyFrom: '', storyApiKey: '' },
+      isStoryConfigured: () => false,
+    } as unknown as AppConfigService;
+    repo = new RopeteamRepository();
+    const ropeteam = new RopeteamService(
+      repo,
+      users,
+      teams,
+      mail,
+      kbSync,
+      napster,
+      cfg,
+      new ToolSessionStore(),
+    );
+    service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams);
+
+    await usersRepo.create(user('edo', { role: 'admin' }));
+    await usersRepo.create(user('abhi'));
+    await usersRepo.create(user('rajeesh'));
+  });
+
+  const saveFor = (memberId: string, payload: unknown = REPORT_PAYLOAD) =>
+    service.saveReport(memberId, memberId, { from: '2026-07-27T00:00:00.000Z' }, payload);
+
+  describe('work report — storing what a device generated', () => {
+    it('normalizes and stores a pushed report', async () => {
+      const saved = await saveFor('abhi');
+      expect(saved.items).toHaveLength(2);
+      expect(saved.items[0].title).toBe('Moved tenant scoping into the repository layer');
+      expect(saved.items[0].rubric.complexity).toBe(5);
+      expect(saved.source).toBe('device');
+    });
+
+    it('clamps out-of-range scores instead of storing them', async () => {
+      const saved = await saveFor('abhi', {
+        headline: 'x',
+        items: [
+          {
+            title: 'Something',
+            project: 'p',
+            status: 'shipped',
+            rubric: { complexity: 99, impact: -4, execution: 0, rationale: 'r' },
+            evidence: {},
+          },
+        ],
+      });
+      expect(saved.items[0].rubric.complexity).toBe(5);
+      expect(saved.items[0].rubric.impact).toBe(1);
+      expect(saved.items[0].rubric.execution).toBe(1);
+    });
+
+    it('forces the execution label to agree with the execution score', async () => {
+      // A mismatch would make the UI state something the score contradicts.
+      const saved = await saveFor('abhi', {
+        headline: 'x',
+        items: [
+          {
+            title: 'Something',
+            project: 'p',
+            status: 'shipped',
+            rubric: {
+              complexity: 3,
+              impact: 3,
+              execution: 2,
+              executionLabel: 'clean solve',
+              rationale: 'r',
+            },
+            evidence: {},
+          },
+        ],
+      });
+      expect(saved.items[0].rubric.executionLabel).toBe('still churning');
+    });
+
+    it('drops a blocker on an item that is not blocked', async () => {
+      const saved = await saveFor('abhi', {
+        headline: 'x',
+        items: [
+          {
+            title: 'Shipped thing',
+            project: 'p',
+            status: 'shipped',
+            rubric: { complexity: 2, impact: 2, execution: 4, rationale: 'r' },
+            evidence: {},
+            blocker: { text: 'should not survive', since: '2026-07-27T00:00:00.000Z' },
+          },
+        ],
+      });
+      expect(saved.items[0].blocker).toBeUndefined();
+    });
+
+    it('keeps a blocker with its own words on a blocked item', async () => {
+      const saved = await saveFor('abhi', {
+        headline: 'x',
+        items: [
+          {
+            title: 'OTP fix',
+            project: 'api',
+            status: 'blocked',
+            rubric: { complexity: 3, impact: 4, execution: 3, rationale: 'r' },
+            evidence: {},
+            blocker: {
+              text: 'staging SMS quota exhausted',
+              since: '2026-07-26T09:00:00.000Z',
+              suggestedAction: 'approve the quota bump',
+            },
+          },
+        ],
+      });
+      expect(saved.items[0].blocker?.text).toBe('staging SMS quota exhausted');
+      expect(saved.items[0].blocker?.suggestedAction).toBe('approve the quota bump');
+    });
+
+    it('refuses a payload with neither a headline nor items', async () => {
+      await expect(saveFor('abhi', { headline: '   ', items: [] })).rejects.toThrow(
+        /neither a headline nor items/i,
+      );
+    });
+
+    it('ignores items with no title rather than storing a blank row', async () => {
+      const saved = await saveFor('abhi', {
+        headline: 'x',
+        items: [{ project: 'p', status: 'shipped' }, REPORT_PAYLOAD.items[0]],
+      });
+      expect(saved.items).toHaveLength(1);
+    });
+  });
+
+  describe('work report — preparation for the member device', () => {
+    it('says insufficient when the member has no activity in the window', async () => {
+      await repo.saveSnapshot(snapshot('abhi'));
+      const prep = await service.prepareReport('abhi', 'abhi', {
+        from: '2026-07-27T00:00:00.000Z',
+      });
+      expect(prep.status).toBe('insufficient');
+    });
+
+    it('returns up_to_date when the stored report is newer than the last activity', async () => {
+      await repo.saveSnapshot(snapshot('abhi', { lastActivity: '2026-07-27T10:00:00.000Z' }));
+      await saveFor('abhi');
+      const prep = await service.prepareReport('abhi', 'abhi', {
+        from: '2026-07-27T00:00:00.000Z',
+      });
+      expect(prep.status).toBe('up_to_date');
+    });
+
+    it('returns a prompt carrying the session ids the items must cite', async () => {
+      await repo.saveSnapshot(
+        snapshot('abhi', {
+          lastActivity: '2026-07-28T10:00:00.000Z',
+          sessions: [
+            {
+              sessionId: 'sess-42',
+              title: 'Tenant scoping',
+              project: 'ropeteam-api',
+              startedAt: '2026-07-27T09:00:00.000Z',
+              endedAt: '2026-07-27T11:00:00.000Z',
+              costUsd: 12,
+              tokens: { total: 100 },
+            },
+          ] as DevSnapshot['sessions'],
+        }),
+      );
+      const prep = await service.prepareReport('abhi', 'abhi', {
+        from: '2026-07-27T00:00:00.000Z',
+        label: 'This Week',
+      });
+      expect(prep.status).toBe('ok');
+      if (prep.status !== 'ok') return;
+      expect(prep.prompt).toContain('sess-42');
+      expect(prep.prompt).toContain('complexity');
+      expect(prep.evidence.sessions).toBe(1);
+    });
+  });
+
+  describe('team digest — who may read it', () => {
+    it('refuses a plain member', async () => {
+      await expect(
+        inOrg('abhi', 'member', () => service.getDigest('abhi', {}, 'member')),
+      ).rejects.toThrow(/admin or a team manager/i);
+    });
+
+    it('allows org staff', async () => {
+      await expect(
+        inOrg('edo', 'admin', () => service.getDigest('edo', {}, 'admin')),
+      ).resolves.toBeNull();
+    });
+
+    it('allows a team manager', async () => {
+      const t = await teams.createTeam('edo', { name: 'Platform', memberIds: ['abhi'] });
+      await teams.setMemberRole('edo', t.id, 'abhi', 'manager');
+      await expect(
+        inOrg('abhi', 'member', () => service.getDigest('abhi', {}, 'member')),
+      ).resolves.toBeNull();
+    });
+  });
+
+  describe('team digest — assembly', () => {
+    const WINDOW = { from: '2026-07-27T00:00:00.000Z', label: 'This Week' };
+
+    beforeEach(async () => {
+      await repo.saveSnapshot(snapshot('abhi', { name: 'Abhi' }));
+      await repo.saveSnapshot(snapshot('rajeesh', { name: 'Rajeesh' }));
+    });
+
+    it('says insufficient when nobody has produced a report yet', async () => {
+      const prep = await inOrg('edo', 'admin', () => service.prepareDigest('edo', WINDOW, 'admin'));
+      expect(prep.status).toBe('insufficient');
+    });
+
+    it('builds a prompt from every visible member and lists who it covers', async () => {
+      await saveFor('abhi');
+      await saveFor('rajeesh');
+      const prep = await inOrg('edo', 'admin', () => service.prepareDigest('edo', WINDOW, 'admin'));
+      expect(prep.status).toBe('ok');
+      if (prep.status !== 'ok') return;
+      expect(prep.coveredMemberIds.sort()).toEqual(['abhi', 'rajeesh']);
+      expect(prep.prompt).toContain('RE-SCORE');
+      expect(prep.prompt).toContain('wordambush');
+    });
+
+    it('scopes a team manager to the members of teams they manage', async () => {
+      const t = await teams.createTeam('edo', { name: 'Platform', memberIds: ['abhi'] });
+      await teams.setMemberRole('edo', t.id, 'abhi', 'manager');
+      await saveFor('abhi');
+      await saveFor('rajeesh');
+      const prep = await inOrg('abhi', 'member', () =>
+        service.prepareDigest('abhi', WINDOW, 'member'),
+      );
+      expect(prep.status).toBe('ok');
+      if (prep.status !== 'ok') return;
+      // rajeesh is on no team abhi manages, so his report must not be in scope.
+      expect(prep.coveredMemberIds).toEqual(['abhi']);
+    });
+
+    it('computes spend by impact from the items rather than trusting the model', async () => {
+      const digest = await inOrg('edo', 'admin', () =>
+        service.saveDigest(
+          'edo',
+          WINDOW,
+          {
+            headline: 'A week',
+            items: [
+              {
+                memberId: 'abhi',
+                title: 'High impact thing',
+                project: 'api',
+                status: 'shipped',
+                rubric: { complexity: 4, impact: 5, execution: 5, rationale: 'r' },
+                evidence: { costUsd: 100 },
+              },
+              {
+                memberId: 'rajeesh',
+                title: 'Churning thing',
+                project: 'wordambush',
+                status: 'in_progress',
+                rubric: { complexity: 3, impact: 2, execution: 2, rationale: 'r' },
+                evidence: { costUsd: 40 },
+              },
+              {
+                memberId: 'abhi',
+                title: 'Middling thing',
+                project: 'ui',
+                status: 'shipped',
+                rubric: { complexity: 2, impact: 3, execution: 4, rationale: 'r' },
+                evidence: { costUsd: 25 },
+              },
+            ],
+          },
+          undefined,
+          'admin',
+        ),
+      );
+      // Churn is counted by execution, independent of its impact tier.
+      expect(digest.spendByImpact).toEqual({ high: 100, medium: 25, low: 0, churn: 40 });
+    });
+
+    it('derives project rollups and marks a spending project with nothing shipped as churning', async () => {
+      const digest = await inOrg('edo', 'admin', () =>
+        service.saveDigest(
+          'edo',
+          WINDOW,
+          {
+            headline: 'A week',
+            items: [
+              {
+                memberId: 'rajeesh',
+                title: 'Rewrite',
+                project: 'wordambush',
+                status: 'in_progress',
+                rubric: { complexity: 3, impact: 2, execution: 2, rationale: 'r' },
+                evidence: { costUsd: 240 },
+              },
+              {
+                memberId: 'abhi',
+                title: 'Scoping',
+                project: 'api',
+                status: 'shipped',
+                rubric: { complexity: 5, impact: 5, execution: 5, rationale: 'r' },
+                evidence: { costUsd: 310 },
+              },
+            ],
+          },
+          undefined,
+          'admin',
+        ),
+      );
+      const byName = Object.fromEntries(digest.projects.map((p) => [p.name, p]));
+      expect(byName.wordambush.trend).toBe('churning');
+      expect(byName.wordambush.shipped).toBe(0);
+      expect(byName.api.trend).toBe('converging');
+      // Ordered by spend, so the biggest line is first.
+      expect(digest.projects[0].name).toBe('api');
+    });
+
+    it('ranks needs by severity then age', async () => {
+      const digest = await inOrg('edo', 'admin', () =>
+        service.saveDigest(
+          'edo',
+          WINDOW,
+          {
+            headline: 'A week',
+            items: [REPORT_PAYLOAD.items[0]],
+            needs: [
+              { kind: 'churn', severity: 'medium', ageHours: 300, text: 'old churn', action: 'a' },
+              { kind: 'blocker', severity: 'high', ageHours: 5, text: 'new blocker', action: 'b' },
+              {
+                kind: 'blocker',
+                severity: 'high',
+                ageHours: 26,
+                text: 'older blocker',
+                action: 'c',
+              },
+            ],
+          },
+          undefined,
+          'admin',
+        ),
+      );
+      expect(digest.needs.map((n) => n.text)).toEqual([
+        'older blocker',
+        'new blocker',
+        'old churn',
+      ]);
+    });
+
+    it('stamps member names onto digest items so the UI never shows a bare id', async () => {
+      const digest = await inOrg('edo', 'admin', () =>
+        service.saveDigest(
+          'edo',
+          WINDOW,
+          {
+            headline: 'A week',
+            items: [
+              {
+                memberId: 'rajeesh',
+                title: 'Thing',
+                project: 'api',
+                status: 'shipped',
+                rubric: { complexity: 2, impact: 2, execution: 4, rationale: 'r' },
+                evidence: { costUsd: 1 },
+              },
+            ],
+          },
+          undefined,
+          'admin',
+        ),
+      );
+      expect(digest.items[0].memberName).toBe('Rajeesh');
+      expect(digest.coveredMemberIds).toEqual(['rajeesh']);
+    });
+  });
+
+  describe('team digest — device-first, server-fallback', () => {
+    const WINDOW = { from: '2026-07-27T00:00:00.000Z' };
+
+    it('serves the cached digest immediately without generating', async () => {
+      await repo.saveSnapshot(snapshot('abhi'));
+      await inOrg('edo', 'admin', () =>
+        service.saveDigest('edo', WINDOW, { headline: 'cached', items: [] }, undefined, 'admin'),
+      );
+      const got = await inOrg('edo', 'admin', () => service.getDigest('edo', WINDOW, 'admin'));
+      expect(got?.headline).toBe('cached');
+    });
+
+    it('reports a stale digest as needing regeneration when a member worked after it', async () => {
+      await inOrg('edo', 'admin', () =>
+        service.saveDigest('edo', WINDOW, { headline: 'old', items: [] }, undefined, 'admin'),
+      );
+      // Activity newer than the digest — a device asking to prepare must not be
+      // told it is up to date.
+      await repo.saveSnapshot(snapshot('abhi', { lastActivity: '2099-01-01T00:00:00.000Z' }));
+      await saveFor('abhi');
+      const prep = await inOrg('edo', 'admin', () => service.prepareDigest('edo', WINDOW, 'admin'));
+      expect(prep.status).toBe('ok');
+    });
+
+    it('tells a manager device it is up to date when nothing has changed since', async () => {
+      await repo.saveSnapshot(snapshot('abhi', { lastActivity: '2026-07-27T09:00:00.000Z' }));
+      await saveFor('abhi');
+      await inOrg('edo', 'admin', () =>
+        service.saveDigest('edo', WINDOW, { headline: 'fresh', items: [] }, undefined, 'admin'),
+      );
+      const prep = await inOrg('edo', 'admin', () => service.prepareDigest('edo', WINDOW, 'admin'));
+      expect(prep.status).toBe('up_to_date');
+    });
+  });
+});

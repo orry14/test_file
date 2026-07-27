@@ -1,0 +1,768 @@
+import { ForbiddenException, Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
+import { RopeteamRepository } from './ropeteam.repository.js';
+import { RopeteamService } from './ropeteam.service.js';
+import { ReportLlmClient } from './report-llm.client.js';
+import { TeamsService } from '../teams/teams.service.js';
+import { callerIsOrgStaff } from '../teams/org-staff.js';
+import { currentOrgId } from '../../common/context/org-context.js';
+import type { OrgRole } from '../orgs/orgs.types.js';
+import type {
+  Checkin,
+  DevSnapshot,
+  ExecutionLabel,
+  RubricScore,
+  SessionSummary,
+  TeamDigest,
+  TeamDigestItem,
+  TeamNeed,
+  WorkItem,
+  WorkItemStatus,
+  WorkReport,
+} from './ropeteam.types.js';
+
+export interface ReportWindow {
+  from?: string;
+  to?: string;
+  label?: string;
+}
+
+/**
+ * What the member's desktop should do about their report for this window.
+ * A union rather than thrown errors, so the device's proactive loop treats
+ * "nothing to do" as a quiet skip — same contract as StoryPreparation.
+ */
+export type ReportPreparation =
+  | {
+      status: 'ok';
+      prompt: string;
+      model: string;
+      from: string;
+      to: string;
+      windowLabel?: string;
+      evidence: { sessions: number; checkins: number; checkinCalls: number };
+    }
+  | { status: 'up_to_date'; report: WorkReport }
+  | { status: 'insufficient' };
+
+/** Same contract for the team digest, prepared only for manager/admin devices. */
+export type DigestPreparation =
+  | {
+      status: 'ok';
+      prompt: string;
+      model: string;
+      from: string;
+      to: string;
+      windowLabel?: string;
+      coveredMemberIds: string[];
+    }
+  | { status: 'up_to_date'; digest: TeamDigest }
+  | { status: 'insufficient' };
+
+const EPOCH = '1970-01-01T00:00:00.000Z';
+const MAX_ITEMS = 24;
+const MAX_BULLETS = 6;
+const MAX_NEEDS = 12;
+
+const EXECUTION_LABELS: ExecutionLabel[] = [
+  'stalled',
+  'still churning',
+  'hard-won',
+  'solid',
+  'clean solve',
+];
+
+const clampScore = (v: unknown): RubricScore => {
+  const n = typeof v === 'number' ? Math.round(v) : Number.NaN;
+  if (!Number.isFinite(n)) return 3;
+  return Math.min(5, Math.max(1, n)) as RubricScore;
+};
+
+const str = (v: unknown, max: number): string =>
+  typeof v === 'string' ? v.trim().slice(0, max) : '';
+
+const num = (v: unknown): number =>
+  typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0;
+
+const asStatus = (v: unknown): WorkItemStatus =>
+  v === 'shipped' || v === 'blocked' ? v : 'in_progress';
+
+/** The label must agree with the score — a mismatch would make the UI lie. */
+const labelForScore = (score: RubricScore, given: unknown): ExecutionLabel => {
+  const canonical = EXECUTION_LABELS[score - 1];
+  return typeof given === 'string' && EXECUTION_LABELS.includes(given as ExecutionLabel)
+    ? canonical
+    : canonical;
+};
+
+/**
+ * Turn whatever the model returned into a WorkItem we are willing to store.
+ * Everything is clamped and truncated: this input came from a model running on
+ * someone else's machine, so it is treated as untrusted.
+ */
+function normalizeItem(raw: unknown, index: number): WorkItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const title = str(r.title, 140);
+  if (!title) return null;
+  const rubricRaw = (r.rubric ?? {}) as Record<string, unknown>;
+  const execution = clampScore(rubricRaw.execution);
+  const evidenceRaw = (r.evidence ?? {}) as Record<string, unknown>;
+  const status = asStatus(r.status);
+  const blockerRaw = (r.blocker ?? null) as Record<string, unknown> | null;
+
+  const item: WorkItem = {
+    id: `i${index + 1}`,
+    title,
+    project: str(r.project, 80) || 'unassigned',
+    status,
+    bullets: Array.isArray(r.bullets)
+      ? r.bullets
+          .map((b) => str(b, 300))
+          .filter(Boolean)
+          .slice(0, MAX_BULLETS)
+      : [],
+    rubric: {
+      complexity: clampScore(rubricRaw.complexity),
+      impact: clampScore(rubricRaw.impact),
+      execution,
+      executionLabel: labelForScore(execution, rubricRaw.executionLabel),
+      rationale: str(rubricRaw.rationale, 400),
+    },
+    evidence: {
+      sessionIds: Array.isArray(evidenceRaw.sessionIds)
+        ? evidenceRaw.sessionIds
+            .map((s) => str(s, 80))
+            .filter(Boolean)
+            .slice(0, 40)
+        : [],
+      costUsd: Number(num(evidenceRaw.costUsd).toFixed(2)),
+      files: Math.floor(num(evidenceRaw.files)),
+      commands: Math.floor(num(evidenceRaw.commands)),
+    },
+  };
+
+  // A blocker only means anything on a blocked item, and only with real text.
+  if (status === 'blocked' && blockerRaw) {
+    const text = str(blockerRaw.text, 400);
+    if (text) {
+      item.blocker = {
+        text,
+        since: str(blockerRaw.since, 40) || new Date().toISOString(),
+        ...(str(blockerRaw.suggestedAction, 300)
+          ? { suggestedAction: str(blockerRaw.suggestedAction, 300) }
+          : {}),
+      };
+    }
+  }
+  return item;
+}
+
+function normalizeItems(raw: unknown): WorkItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, MAX_ITEMS)
+    .map((r, i) => normalizeItem(r, i))
+    .filter((i): i is WorkItem => i !== null);
+}
+
+function normalizeNeeds(raw: unknown): TeamNeed[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, MAX_NEEDS)
+    .map((n): TeamNeed | null => {
+      if (!n || typeof n !== 'object') return null;
+      const r = n as Record<string, unknown>;
+      const text = str(r.text, 400);
+      if (!text) return null;
+      const kind = r.kind === 'collision' || r.kind === 'churn' ? r.kind : 'blocker';
+      return {
+        kind,
+        severity: r.severity === 'medium' ? 'medium' : 'high',
+        ageHours: Math.max(0, Math.floor(num(r.ageHours))),
+        text,
+        action: str(r.action, 300),
+        memberIds: Array.isArray(r.memberIds)
+          ? r.memberIds
+              .map((m) => str(m, 80))
+              .filter(Boolean)
+              .slice(0, 12)
+          : [],
+      };
+    })
+    .filter((n): n is TeamNeed => n !== null)
+    // Highest severity first, then oldest — the top of this list is the next action.
+    .sort((a, b) => {
+      if (a.severity !== b.severity) return a.severity === 'high' ? -1 : 1;
+      return b.ageHours - a.ageHours;
+    });
+}
+
+/** Newer activity than the artifact means it no longer reflects the work. */
+function hasActivitySince(createdAt: string, snap: DevSnapshot): boolean {
+  const last = snap.lastActivity ? Date.parse(snap.lastActivity) : NaN;
+  const made = Date.parse(createdAt);
+  if (Number.isNaN(last) || Number.isNaN(made)) return false;
+  return last > made;
+}
+
+function displayName(snap: DevSnapshot): string {
+  const raw = (snap.name ?? '').trim();
+  if (raw && !raw.includes('@')) return raw;
+  const email = (snap.email ?? raw ?? '').trim();
+  if (email.includes('@')) {
+    const pretty = email
+      .split('@')[0]
+      .split(/[._+-]+/)
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(' ');
+    if (pretty) return pretty;
+  }
+  return raw || 'This contributor';
+}
+
+/**
+ * Builds the structured work report for one member, and the team digest that
+ * re-scores every member's items on one scale.
+ *
+ * Both are generated device-first: the server owns the evidence and the prompt,
+ * a machine runs the model, and the result is pushed back. The difference is
+ * what happens when no machine is available — a member report simply stays as it
+ * was, but the digest falls back to server-side generation when a key is
+ * configured, because a manager opening Overview on Monday morning cannot
+ * depend on whose laptop happens to be awake.
+ */
+@Injectable()
+export class ReportService {
+  private readonly logger = new Logger(ReportService.name);
+  /** Guards the background server-side digest refresh against pile-up. */
+  private digestInFlight = new Set<string>();
+
+  constructor(
+    private readonly ropeteam: RopeteamService,
+    private readonly repo: RopeteamRepository,
+    private readonly llm: ReportLlmClient,
+    private readonly teams: TeamsService,
+  ) {}
+
+  // ── member work report ────────────────────────────────────────────────────
+
+  /**
+   * What the member's own device should do for this window. Authorization and
+   * evidence both come from getMemberSnapshot, which throws unless the caller is
+   * the member, their team manager, or org staff.
+   */
+  async prepareReport(
+    actorId: string,
+    memberId: string,
+    window: ReportWindow,
+  ): Promise<ReportPreparation> {
+    const snap = await this.ropeteam.getMemberSnapshot(actorId, memberId);
+    const from = window.from || EPOCH;
+    const to = window.to || new Date().toISOString();
+
+    const cached = await this.repo.getReport(memberId, from);
+    if (cached && !hasActivitySince(cached.createdAt, snap)) {
+      return { status: 'up_to_date', report: cached };
+    }
+
+    const name = displayName(snap);
+    const { text, counts } = this.buildReportEvidence(snap, name, from, to);
+    if (counts.sessions === 0 && counts.checkins === 0 && counts.checkinCalls === 0) {
+      return { status: 'insufficient' };
+    }
+
+    const timeframe =
+      from === EPOCH ? 'all time' : `${from.slice(0, 10)} to ${to.slice(0, 10)}`;
+    return {
+      status: 'ok',
+      prompt: this.llm.buildReportPrompt({
+        personName: name,
+        timeframe: window.label ? `${window.label} (${timeframe})` : timeframe,
+        evidence: text,
+      }),
+      model: this.llm.model,
+      from,
+      to,
+      windowLabel: window.label,
+      evidence: counts,
+    };
+  }
+
+  /** Store what a device generated. The payload is untrusted and fully normalized. */
+  async saveReport(
+    actorId: string,
+    memberId: string,
+    window: ReportWindow,
+    payload: unknown,
+    model?: string,
+    source: 'device' | 'server' = 'device',
+  ): Promise<WorkReport> {
+    await this.ropeteam.getMemberSnapshot(actorId, memberId);
+    const from = window.from || EPOCH;
+    const to = window.to || new Date().toISOString();
+    const body = (payload ?? {}) as Record<string, unknown>;
+    const headline = str(body.headline, 2000);
+    const items = normalizeItems(body.items);
+    if (!headline && items.length === 0) {
+      throw new UnprocessableEntityException('Pushed report has neither a headline nor items.');
+    }
+
+    return this.repo.saveReport({
+      id: `${memberId}:${from}`,
+      memberId,
+      windowFrom: from,
+      windowTo: to,
+      windowLabel: window.label,
+      headline,
+      items,
+      model: str(model, 60) || `${this.llm.model} (member device)`,
+      source,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  /** The web read. Never generates — returns whatever the last generation produced. */
+  async getReport(
+    actorId: string,
+    memberId: string,
+    from: string | undefined,
+  ): Promise<WorkReport | null> {
+    await this.ropeteam.getMemberSnapshot(actorId, memberId);
+    return this.repo.getReport(memberId, from || EPOCH);
+  }
+
+  // ── team digest ───────────────────────────────────────────────────────────
+
+  /**
+   * The manager-facing read, and the place the device-first/server-fallback
+   * decision actually lands.
+   *
+   * It never blocks on generation: the cached digest comes back immediately with
+   * its own `createdAt` so the UI can be honest about freshness, and a stale one
+   * kicks a background server-side refresh when a key is configured. When no key
+   * is set, a manager or admin device produces it on its next tick instead.
+   */
+  async getDigest(
+    actorId: string,
+    window: ReportWindow,
+    actorRole?: OrgRole,
+  ): Promise<TeamDigest | null> {
+    await this.assertCanReadDigest(actorId, actorRole);
+    const from = window.from || EPOCH;
+    const cached = await this.repo.getDigest(from);
+
+    if (await this.digestIsStale(cached, actorId, actorRole)) {
+      void this.refreshDigestInBackground(actorId, { ...window, from }, actorRole);
+    }
+    return cached;
+  }
+
+  /**
+   * What a manager/admin DEVICE should do for the team digest. Plain members
+   * never get a prompt — the digest spans people they cannot see.
+   */
+  async prepareDigest(
+    actorId: string,
+    window: ReportWindow,
+    actorRole?: OrgRole,
+  ): Promise<DigestPreparation> {
+    await this.assertCanReadDigest(actorId, actorRole);
+    const from = window.from || EPOCH;
+    const to = window.to || new Date().toISOString();
+
+    const cached = await this.repo.getDigest(from);
+    if (cached && !(await this.digestIsStale(cached, actorId, actorRole))) {
+      return { status: 'up_to_date', digest: cached };
+    }
+
+    const built = await this.buildDigestPrompt(actorId, from, to, window.label, actorRole);
+    if (!built) return { status: 'insufficient' };
+    return {
+      status: 'ok',
+      prompt: built.prompt,
+      model: this.llm.model,
+      from,
+      to,
+      windowLabel: window.label,
+      coveredMemberIds: built.coveredMemberIds,
+    };
+  }
+
+  /** Store a digest a manager's device generated. */
+  async saveDigest(
+    actorId: string,
+    window: ReportWindow,
+    payload: unknown,
+    model?: string,
+    actorRole?: OrgRole,
+    source: 'device' | 'server' = 'device',
+  ): Promise<TeamDigest> {
+    await this.assertCanReadDigest(actorId, actorRole);
+    const from = window.from || EPOCH;
+    const to = window.to || new Date().toISOString();
+    return this.persistDigest(actorId, from, to, window.label, payload, model, source);
+  }
+
+  // ── internals ─────────────────────────────────────────────────────────────
+
+  /**
+   * Org staff see the whole org; a team manager sees the members of teams they
+   * manage. A plain member has no digest at all — there is no version of it
+   * scoped small enough to be theirs.
+   */
+  private async assertCanReadDigest(actorId: string, actorRole?: OrgRole): Promise<void> {
+    if (callerIsOrgStaff(actorRole)) return;
+    if (await this.teams.isManagerAnywhere(actorId)) return;
+    throw new ForbiddenException('Only an admin or a team manager can read the team digest');
+  }
+
+  /** The member ids this actor's digest may cover. */
+  private async visibleMemberIds(actorId: string, actorRole?: OrgRole): Promise<string[] | null> {
+    if (callerIsOrgStaff(actorRole)) return null; // null = everyone in the org
+    const managed = await this.teams.listManagedBy(actorId);
+    const ids = new Set<string>();
+    for (const t of managed) for (const m of t.members) ids.add(m.userId);
+    return [...ids];
+  }
+
+  /**
+   * Stale when any covered member has synced work, or produced a report, since
+   * the digest was written. Absent digest is always stale.
+   */
+  private async digestIsStale(
+    digest: TeamDigest | null,
+    actorId: string,
+    actorRole?: OrgRole,
+  ): Promise<boolean> {
+    if (!digest) return true;
+    const made = Date.parse(digest.createdAt);
+    if (Number.isNaN(made)) return true;
+    const visible = await this.visibleMemberIds(actorId, actorRole);
+    const snapshots = await this.repo.listAllSnapshots();
+    return snapshots.some((s) => {
+      if (visible && !visible.includes(s.id)) return false;
+      const last = s.lastActivity ? Date.parse(s.lastActivity) : NaN;
+      return !Number.isNaN(last) && last > made;
+    });
+  }
+
+  /**
+   * Assemble the digest prompt from every visible member's report. Returns null
+   * when nobody has produced a report yet — there is nothing to re-score, and
+   * the honest answer is to show no digest rather than invent one.
+   */
+  private async buildDigestPrompt(
+    actorId: string,
+    from: string,
+    to: string,
+    label: string | undefined,
+    actorRole?: OrgRole,
+  ): Promise<{ prompt: string; coveredMemberIds: string[] } | null> {
+    const visible = await this.visibleMemberIds(actorId, actorRole);
+    const reports = (await this.repo.listReportsForWindow(from)).filter(
+      (r) => !visible || visible.includes(r.memberId),
+    );
+    if (reports.length === 0) return null;
+
+    const snapshots = await this.repo.listAllSnapshots();
+    const nameOf = new Map(snapshots.map((s) => [s.id, displayName(s)]));
+
+    // Only the fields the grader needs — no raw prompts, no transcripts.
+    const memberItems = reports.map((r) => ({
+      memberId: r.memberId,
+      memberName: nameOf.get(r.memberId) ?? r.memberId,
+      items: r.items.map((i) => ({
+        title: i.title,
+        project: i.project,
+        status: i.status,
+        bullets: i.bullets,
+        priorScores: i.rubric,
+        evidence: i.evidence,
+        ...(i.blocker ? { blocker: i.blocker } : {}),
+      })),
+    }));
+
+    const contextLines: string[] = [];
+    const byProject = new Map<string, { cost: number; members: Set<string> }>();
+    for (const r of reports) {
+      for (const i of r.items) {
+        const cur = byProject.get(i.project) ?? { cost: 0, members: new Set<string>() };
+        cur.cost += i.evidence.costUsd;
+        cur.members.add(nameOf.get(r.memberId) ?? r.memberId);
+        byProject.set(i.project, cur);
+      }
+    }
+    contextLines.push(`Members with reports this window: ${reports.length}`);
+    contextLines.push(
+      'Projects (cost across the team, who is on them):\n' +
+        [...byProject.entries()]
+          .sort((a, b) => b[1].cost - a[1].cost)
+          .map(([n, v]) => `- ${n}: $${v.cost.toFixed(2)} — ${[...v.members].join(', ')}`)
+          .join('\n'),
+    );
+    const openBlockers = reports.flatMap((r) =>
+      r.items
+        .filter((i) => i.status === 'blocked' && i.blocker)
+        .map(
+          (i) =>
+            `- ${nameOf.get(r.memberId) ?? r.memberId} on "${i.title}": ${i.blocker?.text ?? ''} (since ${i.blocker?.since ?? 'unknown'})`,
+        ),
+    );
+    if (openBlockers.length) contextLines.push('Open blockers:\n' + openBlockers.join('\n'));
+
+    const timeframe = from === EPOCH ? 'all time' : `${from.slice(0, 10)} to ${to.slice(0, 10)}`;
+    return {
+      prompt: this.llm.buildDigestPrompt({
+        timeframe: label ? `${label} (${timeframe})` : timeframe,
+        memberItems: JSON.stringify(memberItems),
+        teamContext: contextLines.join('\n\n'),
+      }),
+      coveredMemberIds: reports.map((r) => r.memberId),
+    };
+  }
+
+  /**
+   * Normalize a digest payload and store it. Derived sections (spend by impact,
+   * project rollups) are computed HERE rather than trusted from the model — they
+   * are arithmetic over the items, and arithmetic is not something to ask a
+   * language model for.
+   */
+  private async persistDigest(
+    actorId: string,
+    from: string,
+    to: string,
+    label: string | undefined,
+    payload: unknown,
+    model: string | undefined,
+    source: 'device' | 'server',
+  ): Promise<TeamDigest> {
+    const body = (payload ?? {}) as Record<string, unknown>;
+    const headline = str(body.headline, 3000);
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    const snapshots = await this.repo.listAllSnapshots();
+    const nameOf = new Map(snapshots.map((s) => [s.id, displayName(s)]));
+
+    const items: TeamDigestItem[] = normalizeItems(rawItems).map((item, idx) => {
+      const src = (rawItems[idx] ?? {}) as Record<string, unknown>;
+      const memberId = str(src.memberId, 80);
+      return {
+        ...item,
+        memberId,
+        memberName: nameOf.get(memberId) ?? memberId,
+      };
+    });
+
+    if (!headline && items.length === 0) {
+      throw new UnprocessableEntityException('Pushed digest has neither a headline nor items.');
+    }
+
+    // Spend bucketed by what it produced. Churn is counted separately from its
+    // impact tier — an expensive item going nowhere is the point of the chart.
+    const spendByImpact = { high: 0, medium: 0, low: 0, churn: 0 };
+    for (const i of items) {
+      const cost = i.evidence.costUsd;
+      if (i.rubric.execution <= 2) spendByImpact.churn += cost;
+      else if (i.rubric.impact >= 4) spendByImpact.high += cost;
+      else if (i.rubric.impact === 3) spendByImpact.medium += cost;
+      else spendByImpact.low += cost;
+    }
+    for (const k of Object.keys(spendByImpact) as (keyof typeof spendByImpact)[]) {
+      spendByImpact[k] = Number(spendByImpact[k].toFixed(2));
+    }
+
+    // Project rollups: arithmetic from the items, trend from the model when it
+    // offered one, otherwise inferred from whether anything shipped.
+    const trendByName = new Map<string, TeamDigest['projects'][number]['trend']>();
+    if (Array.isArray(body.projects)) {
+      for (const p of body.projects as Record<string, unknown>[]) {
+        const n = str(p?.name, 80);
+        const t = p?.trend;
+        if (n && (t === 'converging' || t === 'steady' || t === 'churning')) trendByName.set(n, t);
+      }
+    }
+    const projAcc = new Map<
+      string,
+      { costUsd: number; memberIds: Set<string>; shipped: number; churning: number }
+    >();
+    for (const i of items) {
+      const cur =
+        projAcc.get(i.project) ?? { costUsd: 0, memberIds: new Set<string>(), shipped: 0, churning: 0 };
+      cur.costUsd += i.evidence.costUsd;
+      if (i.memberId) cur.memberIds.add(i.memberId);
+      if (i.status === 'shipped') cur.shipped += 1;
+      if (i.rubric.execution <= 2) cur.churning += 1;
+      projAcc.set(i.project, cur);
+    }
+    const projects = [...projAcc.entries()]
+      .map(([name, v]) => ({
+        name,
+        costUsd: Number(v.costUsd.toFixed(2)),
+        memberIds: [...v.memberIds],
+        shipped: v.shipped,
+        trend:
+          trendByName.get(name) ??
+          ((v.shipped === 0 && v.churning > 0
+            ? 'churning'
+            : v.shipped > 0
+              ? 'converging'
+              : 'steady') as TeamDigest['projects'][number]['trend']),
+      }))
+      .sort((a, b) => b.costUsd - a.costUsd);
+
+    return this.repo.saveDigest({
+      id: from,
+      orgId: currentOrgId(),
+      windowFrom: from,
+      windowTo: to,
+      windowLabel: label,
+      headline,
+      needs: normalizeNeeds(body.needs),
+      items,
+      spendByImpact,
+      projects,
+      coveredMemberIds: [...new Set(items.map((i) => i.memberId).filter(Boolean))],
+      model: str(model, 60) || `${this.llm.model} (${source})`,
+      source,
+      generatedByUserId: actorId,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  /**
+   * The fallback: generate the digest on the server when it is stale and no
+   * device has refreshed it. Fire-and-forget so a manager opening Overview never
+   * waits on a model call; the next poll picks up the result.
+   *
+   * Silently does nothing without a configured key — that is the normal keyless
+   * deployment, where manager devices do this work instead.
+   */
+  private async refreshDigestInBackground(
+    actorId: string,
+    window: ReportWindow,
+    actorRole?: OrgRole,
+  ): Promise<void> {
+    if (!this.llm.isConfigured()) return;
+    const from = window.from || EPOCH;
+    const orgId = currentOrgId();
+    const key = `${orgId}:${from}`;
+    if (this.digestInFlight.has(key)) return;
+    this.digestInFlight.add(key);
+
+    const to = window.to || new Date().toISOString();
+    try {
+      const built = await this.buildDigestPrompt(actorId, from, to, window.label, actorRole);
+      if (!built) return;
+      const json = await this.llm.generateJson(built.prompt, this.llm.digestMaxTokens);
+      await this.persistDigest(actorId, from, to, window.label, json, undefined, 'server');
+      this.logger.log(`Team digest regenerated server-side for org ${orgId} (${from})`);
+    } catch (err) {
+      // A failed refresh must never surface to the caller — they already have
+      // the cached digest, and a device may produce a fresher one at any moment.
+      this.logger.warn(
+        `Server-side digest refresh failed for org ${orgId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      this.digestInFlight.delete(key);
+    }
+  }
+
+  /**
+   * The evidence block for one member's report. Differs from the story's in one
+   * important way: every session carries its ID, because each work item has to
+   * cite the sessions it came from so a manager can click through and check.
+   */
+  private buildReportEvidence(
+    snap: DevSnapshot,
+    name: string,
+    from: string,
+    to: string,
+  ): { text: string; counts: { sessions: number; checkins: number; checkinCalls: number } } {
+    const fromMs = Date.parse(from);
+    const toMs = Date.parse(to);
+    const inWindow = (iso?: string): boolean => {
+      if (!iso) return true;
+      const t = Date.parse(iso);
+      return Number.isNaN(t) ? true : t >= fromMs && t <= toMs;
+    };
+
+    const DETAIL_CAP = 40;
+    const windowSessions = (snap.sessions ?? []).filter(
+      (s: SessionSummary) => !s.private && inWindow(s.endedAt || s.startedAt),
+    );
+    const significance = (s: SessionSummary): number =>
+      (s.costUsd || 0) + (s.subTasks?.length ?? 0) * 0.25;
+    const detailed = [...windowSessions]
+      .sort((a, b) => significance(b) - significance(a))
+      .slice(0, DETAIL_CAP)
+      .sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
+    const checkins = (snap.checkins ?? [])
+      .filter((c: Checkin) => inWindow(c.ts))
+      .sort((a, b) => (a.ts || '').localeCompare(b.ts || ''))
+      .slice(0, 40);
+    const calls = (snap.checkinCalls ?? []).filter((c) => inWindow(c.ts)).slice(0, 10);
+
+    const lines: string[] = [];
+    lines.push(`Member: ${name}${snap.role ? ` (${snap.role})` : ''}`);
+
+    const blockers = checkins.filter((c) => c.type === 'blocker');
+    if (blockers.length) {
+      lines.push(
+        '\nOPEN BLOCKERS (each is a candidate for a blocked item):\n' +
+          blockers
+            .map((c) => `- ${(c.text || '').trim().slice(0, 300)} (raised ${c.ts ?? 'unknown'})`)
+            .join('\n'),
+      );
+    }
+
+    if (detailed.length) {
+      lines.push(
+        windowSessions.length > detailed.length
+          ? `\nWORK SESSIONS (top ${detailed.length} of ${windowSessions.length} by significance, newest first).`
+          : '\nWORK SESSIONS (newest first).',
+      );
+      lines.push('Cite these sessionIds on the items you derive from them.');
+      for (const s of detailed) {
+        const files = (s.subTasks ?? []).length;
+        lines.push(
+          `- sessionId: ${s.sessionId} | project: ${s.project ?? 'unknown'} | ` +
+            `cost: $${(s.costUsd ?? 0).toFixed(2)} | started: ${s.startedAt?.slice(0, 10) ?? '?'}` +
+            (s.title ? `\n  title: ${s.title.slice(0, 160)}` : ''),
+        );
+        if (s.description) lines.push(`  summary: ${s.description.slice(0, 300)}`);
+        if (files) lines.push(`  sub-tasks: ${files}`);
+        for (const st of (s.subTasks ?? []).slice(0, 6)) {
+          if (st.summary) lines.push(`  · ${st.summary.slice(0, 160)}`);
+        }
+      }
+    }
+
+    if (checkins.length) {
+      lines.push('\nCHECK-INS (the member\'s own words — use for status and blockers):');
+      for (const c of checkins) {
+        lines.push(`- [${c.type ?? 'note'}] ${(c.text || '').trim().slice(0, 300)} (${c.ts ?? ''})`);
+      }
+    }
+
+    if (snap.signals) {
+      const s = snap.signals;
+      const bits: string[] = [];
+      if (typeof s.closureRate === 'number')
+        bits.push(`closure rate ${Math.round(s.closureRate * 100)}%`);
+      if (s.climbStage) bits.push(`stage: ${s.climbStage}`);
+      if (bits.length)
+        lines.push(
+          `\nSIGNALS (device-computed, use for the execution axis): ${bits.join(' · ')}`,
+        );
+    }
+
+    return {
+      text: lines.join('\n'),
+      counts: {
+        sessions: windowSessions.length,
+        checkins: checkins.length,
+        checkinCalls: calls.length,
+      },
+    };
+  }
+}
