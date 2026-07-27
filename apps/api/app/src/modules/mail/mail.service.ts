@@ -50,6 +50,54 @@ export interface EmailMessage {
  * replacements introduce. Quotes are included because these values land inside
  * attributes (`href="…"`) as well as in text nodes.
  */
+/**
+ * The shared shell every Ropeteam email sits in.
+ *
+ * Email is not the web: no backdrop-filter, no custom properties, and Outlook
+ * still needs tables. So the brand's frosted panel becomes a solid tinted card
+ * on the dark page — same palette, same hairline border, same accent, achieved
+ * with the only tools that survive a mail client. Everything is inline; the
+ * `bgcolor` attributes are the fallback for clients that strip CSS entirely.
+ *
+ * `preheader` is the grey line a client shows next to the subject in the list.
+ * Left unset it leaks whatever text comes first, which for a code email is the
+ * code itself — visible in a notification on a lock screen.
+ */
+function emailShell(opts: {
+  preheader: string;
+  heading: string;
+  body: string;
+  footer?: string;
+}): string {
+  return [
+    '<!doctype html><html><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width,initial-scale=1">',
+    '<meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark">',
+    '</head>',
+    '<body style="margin:0;padding:0;background:#06070F;">',
+    `<div style="display:none;font-size:1px;color:#06070F;max-height:0;overflow:hidden">${escapeHtml(opts.preheader)}</div>`,
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#06070F" style="background:#06070F;">',
+    '<tr><td align="center" style="padding:40px 16px;">',
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:460px;">',
+    // Wordmark
+    '<tr><td style="padding:0 4px 22px;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;font-size:17px;font-weight:600;letter-spacing:-0.02em;color:#EEF0F8;">',
+    'ropeteam',
+    '</td></tr>',
+    // The card
+    '<tr><td bgcolor="#0D0F1A" style="background:#0D0F1A;border:1px solid rgba(186,197,255,0.14);border-radius:16px;padding:32px 28px;">',
+    '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;">',
+    `<div style="font-size:20px;font-weight:600;letter-spacing:-0.02em;color:#EEF0F8;margin:0 0 10px;">${opts.heading}</div>`,
+    opts.body,
+    '</div>',
+    '</td></tr>',
+    // Footer
+    '<tr><td style="padding:20px 4px 0;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:#5E657E;">',
+    opts.footer ?? 'Scaffolding for your team — never surveillance.',
+    '</td></tr>',
+    '</table></td></tr></table></body></html>',
+  ].join('');
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -175,12 +223,28 @@ export class MailService implements OnModuleDestroy {
     const textBody =
       `Your Ropeteam sign-in code is: ${mail.otp}\n\n` +
       `It expires in ${expiresMin} minutes. If you didn't request this, you can ignore this email.\n`;
-    const htmlBody =
-      '<!doctype html><html><body style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;color:#111">' +
-      '<p>Your Ropeteam sign-in code is:</p>' +
-      `<p style="font-size:28px;font-weight:600;letter-spacing:4px;margin:16px 0">${mail.otp}</p>` +
-      `<p style="color:#666;font-size:14px">It expires in ${expiresMin} minutes. If you didn't request this, you can ignore this email.</p>` +
-      '</body></html>';
+    const code = escapeHtml(mail.otp);
+    const htmlBody = emailShell({
+      // Deliberately does NOT contain the code: a preheader shows up in
+      // notifications, and a sign-in code on a lock screen defeats the point.
+      preheader: 'Your one-time sign-in code is inside.',
+      heading: 'Your sign-in code',
+      body: [
+        '<p style="margin:0 0 22px;font-size:14px;line-height:1.6;color:#9BA2BC;">',
+        'Enter this to finish signing in.',
+        '</p>',
+        // Table-wrapped so Outlook honours the fill; letter-spaced and mono so a
+        // 6-digit code is easy to read off a screen and hard to mistype.
+        '<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">',
+        '<tr><td align="center" bgcolor="#131628" style="background:#131628;border:1px solid rgba(186,197,255,0.16);border-radius:12px;padding:20px 12px;">',
+        `<span style="font-family:'SF Mono',SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;font-weight:600;letter-spacing:10px;color:#EEF0F8;">${code}</span>`,
+        '</td></tr></table>',
+        `<p style="margin:22px 0 0;font-size:13px;line-height:1.6;color:#5E657E;">Expires in ${expiresMin} minutes and can be used once.</p>`,
+        '<p style="margin:8px 0 0;font-size:13px;line-height:1.6;color:#5E657E;">',
+        'If you didn\'t ask for it, ignore this email — nobody can sign in without the code.',
+        '</p>',
+      ].join(''),
+    });
     return { to: mail.to, subject, textBody, htmlBody };
   }
 
@@ -210,16 +274,19 @@ export class MailService implements OnModuleDestroy {
       'confirm your email with a one-time code before you join.\n\n' +
       "If you weren't expecting this, you can ignore this email — nothing happens until " +
       'you open the link.\n';
-    const htmlBody =
-      '<!doctype html><html><body style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;color:#111">' +
-      `<p><strong>${inviter}</strong> has invited you to join <strong>${org}</strong> on Ropeteam.</p>` +
-      `<p style="margin:24px 0"><a href="${url}" style="background:#111;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;display:inline-block;font-weight:600">Accept the invitation</a></p>` +
-      `<p style="color:#666;font-size:14px">Or paste this link into your browser:<br><span style="word-break:break-all">${url}</span></p>` +
-      `<p style="color:#666;font-size:14px">This link works once and expires in ${days} ${plural}. ` +
-      "You'll be asked to confirm your email with a one-time code before you join.</p>" +
-      '<p style="color:#666;font-size:14px">If you weren\'t expecting this, you can ignore this ' +
-      'email — nothing happens until you open the link.</p>' +
-      '</body></html>';
+    const htmlBody = emailShell({
+      preheader: `${inviter} invited you to ${org}.`,
+      heading: `Join ${org} on Ropeteam`,
+      body: [
+        `<p style="margin:0 0 22px;font-size:14px;line-height:1.6;color:#9BA2BC;"><span style="color:#EEF0F8">${inviter}</span> has invited you to join <span style="color:#EEF0F8">${org}</span>.</p>`,
+        '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#4E6BFF" style="background:#4E6BFF;border-radius:10px;">',
+        `<a href="${url}" style="display:inline-block;padding:12px 22px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;">Accept the invitation</a>`,
+        '</td></tr></table>',
+        `<p style="margin:22px 0 0;font-size:13px;line-height:1.6;color:#5E657E;">Or paste this into your browser:<br><span style="word-break:break-all;color:#8FA2FF">${url}</span></p>`,
+        `<p style="margin:16px 0 0;font-size:13px;line-height:1.6;color:#5E657E;">Works once, expires in ${days} ${plural}. You'll confirm your email with a one-time code before you join.</p>`,
+        '<p style="margin:8px 0 0;font-size:13px;line-height:1.6;color:#5E657E;">Not expecting this? Ignore it — nothing happens until you open the link.</p>',
+      ].join(''),
+    });
     return { to: mail.to, subject, textBody, htmlBody };
   }
 
