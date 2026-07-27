@@ -121,14 +121,26 @@ Also shipped unprompted, because a manager needs them:
 - [x] **Knowledge spread** — someone doing real work in an area new to them. A positive
       signal, deliberately: not every row should be a problem.
 
-Ideas worth building next, in rough value order:
-- [ ] **Blocker clear-time trend** — how long the team takes to unblock, from the handled
-      timestamps we now record. The one metric that measures the MANAGER, which is exactly
-      why it belongs.
-- [ ] **Scoping reference** — "work like this has historically cost $X and taken Y days", from
-      completed items grouped by complexity. Turns the rubric into an estimating aid.
-- [ ] **Digest email on Monday** — the one-pager delivered rather than fetched. Managers live
-      in inboxes; a dashboard nobody opens is worth nothing.
+- [x] **Blocker clear-time trend** — median hours to clear, last 30 days vs the 30 before.
+      Measured from the manager's own handled clicks; also lands in the one-pager.
+- [x] **Scoping reference** — median cost of shipped work by complexity, deduplicated across
+      overlapping windows so the same item is not counted three times.
+- [x] **Glass surfaces** — `.glass` for content panels, `.glass-overlay` for modals, plus the
+      ambient accent bloom the frosting works against. Matched from wope.com's actual computed
+      values: content cards are FLAT glass; only floating panels get blur + a shadow in the
+      page colour rather than black.
+
+Still to do from this round:
+- [ ] **Team feed for managers** — the app's per-member Feed, but across the whole team. The
+      manager surface has no equivalent today.
+- [ ] **Web/app manager-view parity audit** — the desktop Overview and the web Overview have
+      drifted; they should show the same thing.
+- [ ] **Glass on the desktop app** — the tokens exist in the web app only; `ropeteam-app`'s
+      index.css needs the same treatment.
+- [ ] **Digest email on Monday** — the one-pager delivered rather than fetched. Needs Resend
+      plus a scheduler; nothing else here depends on it.
+- [ ] **Surface clear-time and scoping in the UI** — both are computed and returned on the
+      digest payload but nothing renders them yet.
 - [ ] **Per-project owner view** — the digest sliced by project rather than by person, for
       leads who think in surfaces rather than headcount.
 - [ ] **Deliberate NON-goals** — no wellbeing or burnout inference from activity, no
