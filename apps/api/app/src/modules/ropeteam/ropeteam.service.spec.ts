@@ -277,6 +277,39 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       expect(snap.checkins.map((c) => c.text)).toEqual(['after the floor']);
     });
 
+    it('hides pre-floor sessions on read even when the device never syncs again', async () => {
+      // The case that bit us in production: a member closes their laptop, so no
+      // session_summaries payload ever arrives to trigger the ingest prune, and
+      // their old activity sat on everyone's dashboard.
+      await sendSessions(1, [
+        session('stale', '2026-07-19T10:00:00.000Z'),
+        session('fresh', '2026-07-24T10:00:00.000Z'),
+      ]);
+      process.env.ROPETEAM_HISTORY_FROM = FLOOR;
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions.map((s) => s.sessionId)).toEqual(['fresh']);
+    });
+
+    it('keeps a local-midnight daily bucket that sits just below a UTC floor', async () => {
+      // IST starts the day 05:30 ahead of UTC, so 23 July IST is stamped
+      // 2026-07-22T18:30Z — before a UTC-midnight floor, despite holding only
+      // post-floor work. Dropping it would delete day one for the whole team.
+      const istDayOne = { t: '2026-07-22T18:30:00.000Z', tok: 1000, cost: 1, words: 10 };
+      const genuinelyOld = { t: '2026-07-19T18:30:00.000Z', tok: 500, cost: 0.5, words: 5 };
+      await service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 1,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'heartbeat',
+        body: { trail: [], trailFull: true, dailyTrail: [genuinelyOld, istDayOne] },
+        contentHash: 'unused-in-these-tests',
+      });
+      process.env.ROPETEAM_HISTORY_FROM = FLOOR;
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.dailyTrail?.map((p) => p.t)).toEqual([istDayOne.t]);
+    });
+
     it('keeps everything when no floor is configured', async () => {
       await sendSessions(1, [
         session('ancient', '2020-01-01T00:00:00.000Z'),

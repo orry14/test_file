@@ -567,6 +567,48 @@ export class RopeteamService {
   }
 
   /**
+   * Same floor, for the hour- and day-bucketed trails. Their keys are the
+   * member's LOCAL bucket start, so a bucket holding only post-floor work can
+   * still be stamped before it — an IST day starts 05:30 ahead of UTC, which put
+   * every member's first legitimate day one point below a naive comparison. Keep
+   * a bucket when any part of the day it covers is on or after the floor.
+   */
+  private bucketsAboveHistoryFloor<T extends { t: string }>(items: T[]): T[] {
+    const floor = this.historyFloorMs();
+    if (floor === null) return items;
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    return items.filter((p) => {
+      const t = Date.parse(p.t);
+      return Number.isNaN(t) || t + DAY_MS > floor;
+    });
+  }
+
+  /**
+   * Apply the floor to a snapshot on the way OUT.
+   *
+   * Ingest-time pruning only fires when a device syncs, so a member who closed
+   * their laptop keeps pre-floor activity on everyone else's dashboard
+   * indefinitely. Clipping the read makes the floor a guarantee about what the
+   * product SHOWS rather than a hope about who syncs. Because ingest reads
+   * through here too, the clip also persists on that member's next write.
+   */
+  private clipToHistoryFloor(snap: DevSnapshot): DevSnapshot {
+    if (this.historyFloorMs() === null) return snap;
+    return {
+      ...snap,
+      sessions: this.aboveHistoryFloor(snap.sessions, (s) => s.startedAt ?? s.endedAt),
+      checkins: this.aboveHistoryFloor(snap.checkins, (c) => c.ts),
+      checkinCalls: snap.checkinCalls
+        ? this.aboveHistoryFloor(snap.checkinCalls, (c) => c.ts)
+        : snap.checkinCalls,
+      trail: this.bucketsAboveHistoryFloor(snap.trail),
+      dailyTrail: snap.dailyTrail
+        ? this.bucketsAboveHistoryFloor(snap.dailyTrail)
+        : snap.dailyTrail,
+    };
+  }
+
+  /**
    * Delete synced activity from a member's snapshot — a project, a date range,
    * or both. Admin-only. Used by the hidden purge panel and `pnpm rope:purge`.
    *
@@ -746,7 +788,7 @@ export class RopeteamService {
 
   private async ensureSnapshot(memberId: string): Promise<DevSnapshot> {
     const existing = await this.repo.getSnapshot(memberId);
-    if (existing) return existing;
+    if (existing) return this.clipToHistoryFloor(existing);
     const user = await this.users.findById(memberId);
     const fresh: DevSnapshot = {
       id: memberId,
@@ -1001,7 +1043,7 @@ export class RopeteamService {
       // Name/email are refreshed from the User record too: the snapshot's
       // name froze at creation, before many members set a display name.
       const snap: DevSnapshot = withLeverageRatio({
-        ...raw,
+        ...this.clipToHistoryFloor(raw),
         status: statusFromLastActivity(raw.lastActivity),
       });
       try {
