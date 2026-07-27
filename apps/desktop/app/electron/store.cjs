@@ -57,6 +57,7 @@ const DEFAULT_SETTINGS = {
     endpoint: '',
     displayName: '',
     historyFrom: '',         // ISO date — activity before this never leaves the machine
+    shareFullDetail: false,  // org opt-in: share redacted prompt text as well as summaries
   },
   titling: {
     apiKey: '',              // Anthropic key for Haiku session titling (local only)
@@ -187,6 +188,9 @@ function getSettings() {
         displayName: firstFilled(s.sync.displayName, developerName),
         // Team-wide history floor for the activity backfill (config-managed).
         historyFrom: firstFilled(rs.historyFrom, cs.historyFrom, s.sync.historyFrom),
+        // Org-level and server-served: a member cannot switch this on for
+        // themselves, and revoking it lands on every machine at the next fetch.
+        shareFullDetail: rs.shareFullDetail === true || cs.shareFullDetail === true,
       };
     })(),
   };

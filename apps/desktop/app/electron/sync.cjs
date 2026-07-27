@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { buildSignals } = require('./signals.cjs');
+const { redact } = require('./redact.cjs');
 
 // v2 folds the org into the signed bytes (server: SYNC_PROTOCOL_VERSION).
 const SYNC_PROTOCOL_VERSION = 2;
@@ -121,9 +122,28 @@ function safeTitle(s) {
   return `${kind} · ${s.project}`; // generic placeholder until a real title exists
 }
 
-/** Only ever the Haiku-generated summary — dataReader's `description` is raw prompt text, always. */
-function safeDescription(s) {
-  return s.aiSummary || undefined;
+/**
+ * The session's description.
+ *
+ * By default this is ONLY the locally-generated summary — dataReader's own
+ * `description` is raw prompt text, always, and that stays on this machine.
+ *
+ * An org can opt in to sharing the fuller detail (`sync.shareFullDetail`, served
+ * centrally so revoking it takes effect everywhere at the next config fetch). When
+ * they have, the opening prompt is sent too — but only after `redact()`, because
+ * prompt text is where credentials actually live. The summary is still preferred
+ * when one exists: it is better material for a report than a raw first message.
+ */
+function safeDescription(s, settings) {
+  if (s.aiSummary) return s.aiSummary;
+  if (!shareFullDetail(settings)) return undefined;
+  const raw = redact(s.description || s.seedText || '');
+  return raw ? raw.slice(0, 600) : undefined;
+}
+
+/** Whether this org has opted in to sharing full prompt detail. Default: no. */
+function shareFullDetail(settings) {
+  return !!(settings && settings.sync && settings.sync.shareFullDetail);
 }
 
 /**
@@ -142,10 +162,15 @@ function safeDescription(s) {
 const FILES_SENT = 8;
 const CMDS_SENT = 6;
 
-function safeSubtaskSummary(st) {
+function safeSubtaskSummary(st, settings) {
   const a = st.actions;
-  if (!a) return undefined;
   const parts = [];
+  // The label IS the sub-task's prompt, so it only travels for an opted-in org.
+  if (shareFullDetail(settings) && st.label) {
+    const label = redact(String(st.label)).slice(0, 200);
+    if (label) parts.push(label);
+  }
+  if (!a) return parts.length ? parts.join(' · ') : undefined;
 
   const files = (a.files || [])
     .map((f) => String(f).split('/').pop())
@@ -364,7 +389,7 @@ function buildSessionSummaries(sessions, privateIds = new Set(), records = [], i
     shared.push({
       sessionId: s.id,
       title: safeTitle(s),
-      description: safeDescription(s),
+      description: safeDescription(s, settings),
       project: s.project,
       source: s.source, // 'code' | 'cowork' — drives the Cowork tag in the UI
       startedAt: s.firstTs,
@@ -372,7 +397,7 @@ function buildSessionSummaries(sessions, privateIds = new Set(), records = [], i
       tokens: { total: s.tokens },
       costUsd: Number(s.cost.toFixed(4)),
       subTasks: s.subtasks.map((st) => ({
-        summary: safeSubtaskSummary(st),
+        summary: safeSubtaskSummary(st, settings),
         costUsd: Number(st.cost.toFixed(4)),
       })),
     });
