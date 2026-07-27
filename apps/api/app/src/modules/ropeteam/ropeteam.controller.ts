@@ -23,7 +23,7 @@ import { PurgeDataDto } from './dto/purge-data.dto.js';
 import { RevokeDeviceDto } from './dto/revoke-device.dto.js';
 import { RotateKeyDto } from './dto/rotate-key.dto.js';
 import { StoryRequestDto } from './dto/story-request.dto.js';
-import { ReportRequestDto, TeamDigestRequestDto } from './dto/report-request.dto.js';
+import { AdjustItemDto, ReportRequestDto, TeamDigestRequestDto } from './dto/report-request.dto.js';
 import { SyncEnvelopeDto } from './dto/sync-envelope.dto.js';
 import { RopeSync } from './rope-sync.decorator.js';
 import type { RopeSyncContext } from './device-signature.guard.js';
@@ -330,6 +330,48 @@ export class RopeteamController {
       { from: dto.from, to: dto.to, label: dto.window },
       user.role,
     );
+  }
+
+  @Post('adjust-item')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      "Override a work item's impact score, acknowledge it as a win, or mark a need handled. " +
+      'Admin or team manager. Overrides win on read and are fed back into later digest prompts, ' +
+      "so the rubric calibrates to this org's idea of what matters.",
+  })
+  adjustItem(@CurrentUser() user: AuthenticatedUser, @Body() dto: AdjustItemDto) {
+    return this.report.adjustItem(user.id, dto, user.role);
+  }
+
+  @Post('one-pager')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'The team digest as forwardable markdown — the update a manager sends upward, already ' +
+      'written. Deterministic: no model call, no new spend.',
+  })
+  onePager(@CurrentUser() user: AuthenticatedUser, @Body() dto: TeamDigestRequestDto) {
+    return this.report.getOnePager(
+      user.id,
+      { from: dto.from, to: dto.to, label: dto.window },
+      user.role,
+    );
+  }
+
+  @Post('one-on-one')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      "A 1:1 prep card for one member — their wins, their blockers in their own words, and open " +
+      'questions worth asking. Admin/manager, or the member themself. Never a performance readout.',
+  })
+  oneOnOne(@CurrentUser() user: AuthenticatedUser, @Body() dto: ReportRequestDto) {
+    return this.report.getPrep(user.id, dto.memberId, {
+      from: dto.from,
+      to: dto.to,
+      label: dto.window,
+    });
   }
 
   @Post('report-evidence')

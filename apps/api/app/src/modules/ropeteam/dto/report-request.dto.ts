@@ -1,4 +1,14 @@
-import { IsISO8601, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsISO8601,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 
 /**
  * Body for POST /api/ropeteam/report (web/JWT) — read one member's structured
@@ -44,4 +54,42 @@ export class TeamDigestRequestDto {
   @IsString()
   @MaxLength(60)
   window?: string;
+}
+
+/**
+ * Body for POST /api/ropeteam/adjust-item — a manager correcting a score or
+ * clearing something off their list. The item is addressed by (member, title)
+ * rather than by id, so a correction survives the next regeneration.
+ */
+export class AdjustItemDto {
+  @IsString()
+  @MinLength(1)
+  memberId!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(140)
+  itemTitle!: string;
+
+  /** The manager's impact score, replacing the model's. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  impact?: number;
+
+  /** Recognise a win so it stops being suggested. */
+  @IsOptional()
+  @IsBoolean()
+  acknowledge?: boolean;
+
+  /** Mark a need dealt with so it stops nagging. */
+  @IsOptional()
+  @IsBoolean()
+  handled?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  note?: string;
 }

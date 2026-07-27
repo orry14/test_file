@@ -7,6 +7,8 @@ import type {
   RopeEvent,
   RopeNapsterProfile,
   RopeSeqCounter,
+  ManagerAdjustment,
+  OneOnOnePrep,
   TeamDigest,
   WorkReport,
 } from './ropeteam.types.js';
@@ -27,6 +29,8 @@ export class RopeteamRepository {
   private readonly stories = new Map<string, ProgressStory>(); // `${memberId}:${windowFrom}`
   private readonly reports = new Map<string, WorkReport>(); // `${memberId}:${windowFrom}`
   private readonly digests = new Map<string, TeamDigest>(); // by windowFrom (one org per scope)
+  private readonly adjustments = new Map<string, ManagerAdjustment>(); // by itemKey
+  private readonly preps = new Map<string, OneOnOnePrep>(); // `${memberId}:${windowFrom}`
 
   // ── devices ───────────────────────────────────────────────────────────
   async findDevice(memberId: string, deviceId: string): Promise<RopeDevice | null> {
@@ -165,5 +169,27 @@ export class RopeteamRepository {
   async saveDigest(digest: TeamDigest): Promise<TeamDigest> {
     this.digests.set(digest.windowFrom, digest);
     return digest;
+  }
+
+  // ── manager adjustments (score overrides, acknowledgements) ───────────────
+  async listAdjustments(): Promise<ManagerAdjustment[]> {
+    return [...this.adjustments.values()];
+  }
+
+  async saveAdjustment(adj: ManagerAdjustment): Promise<ManagerAdjustment> {
+    const existing = this.adjustments.get(adj.itemKey);
+    const merged = existing ? { ...existing, ...adj } : adj;
+    this.adjustments.set(adj.itemKey, merged);
+    return merged;
+  }
+
+  // ── 1:1 prep cards ────────────────────────────────────────────────────────
+  async getPrep(memberId: string, windowFrom: string): Promise<OneOnOnePrep | null> {
+    return this.preps.get(`${memberId}:${windowFrom}`) ?? null;
+  }
+
+  async savePrep(prep: OneOnOnePrep): Promise<OneOnOnePrep> {
+    this.preps.set(`${prep.memberId}:${prep.windowFrom}`, prep);
+    return prep;
   }
 }

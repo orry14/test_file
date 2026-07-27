@@ -11,6 +11,8 @@ import type {
   RopeEvent,
   RopeNapsterProfile,
   RopeSeqCounter,
+  ManagerAdjustment,
+  OneOnOnePrep,
   TeamDigest,
   WorkReport,
 } from './ropeteam.types.js';
@@ -268,5 +270,44 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
       id: this.digestDocId(digest.windowFrom),
     });
     return { ...stored, id: digest.windowFrom };
+  }
+
+  // ── manager adjustments ───────────────────────────────────────────────────
+  // pk = org, like the digest: a correction is a management fact about the work,
+  // not a fact about the member it happens to concern.
+  override async listAdjustments(): Promise<ManagerAdjustment[]> {
+    return this.base.queryDocs<ManagerAdjustment>(`type = $1`, [DOC_TYPE.ROPE_ADJUSTMENT]);
+  }
+
+  override async saveAdjustment(adj: ManagerAdjustment): Promise<ManagerAdjustment> {
+    const orgId = currentOrgId();
+    const existing = await this.base.pointRead<ManagerAdjustment>(
+      DOC_TYPE.ROPE_ADJUSTMENT,
+      `adj:${adj.itemKey}`,
+      orgId,
+    );
+    return this.base.upsert(DOC_TYPE.ROPE_ADJUSTMENT, orgId, {
+      ...(existing ?? {}),
+      ...adj,
+      id: `adj:${adj.itemKey}`,
+    });
+  }
+
+  // ── 1:1 prep ──────────────────────────────────────────────────────────────
+  override async getPrep(memberId: string, windowFrom: string): Promise<OneOnOnePrep | null> {
+    const doc = await this.base.pointRead<OneOnOnePrep>(
+      DOC_TYPE.ROPE_PREP,
+      `prep:${memberId}:${windowFrom}`,
+      memberId,
+    );
+    return doc ? { ...doc, id: `${memberId}:${windowFrom}` } : null;
+  }
+
+  override async savePrep(prep: OneOnOnePrep): Promise<OneOnOnePrep> {
+    const stored = await this.base.upsert(DOC_TYPE.ROPE_PREP, prep.memberId, {
+      ...prep,
+      id: `prep:${prep.memberId}:${prep.windowFrom}`,
+    });
+    return { ...stored, id: `${prep.memberId}:${prep.windowFrom}` };
   }
 }

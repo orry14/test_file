@@ -6,14 +6,18 @@ import { TeamsService } from '../teams/teams.service.js';
 import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { currentOrgId } from '../../common/context/org-context.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
+import { buildInsights, buildOnePager } from './insights.js';
 import type {
   Checkin,
   DevSnapshot,
   ExecutionLabel,
+  ManagerAdjustment,
+  OneOnOnePrep,
   RubricScore,
   SessionSummary,
   TeamDigest,
   TeamDigestItem,
+  TeamInsights,
   TeamNeed,
   WorkItem,
   WorkItemStatus,
@@ -59,6 +63,20 @@ export type DigestPreparation =
   | { status: 'insufficient' };
 
 const EPOCH = '1970-01-01T00:00:00.000Z';
+
+/**
+ * The start of the window before this one, so week-over-week movement can be
+ * measured. Uses the window's own length rather than a fixed step, which keeps
+ * it correct for every label the UI offers — and returns EPOCH for the
+ * open-ended "All Time" window, which has no predecessor to compare against.
+ */
+function previousWindowFrom(from: string, to: string): string {
+  const fromMs = Date.parse(from);
+  const toMs = Date.parse(to);
+  if (Number.isNaN(fromMs) || Number.isNaN(toMs) || fromMs <= 0) return EPOCH;
+  const span = Math.max(toMs - fromMs, 24 * 60 * 60 * 1000);
+  return new Date(fromMs - span).toISOString();
+}
 const MAX_ITEMS = 24;
 const MAX_BULLETS = 6;
 const MAX_NEEDS = 12;
@@ -347,7 +365,7 @@ export class ReportService {
     actorId: string,
     window: ReportWindow,
     actorRole?: OrgRole,
-  ): Promise<TeamDigest | null> {
+  ): Promise<(TeamDigest & TeamInsights) | null> {
     await this.assertCanReadDigest(actorId, actorRole);
     const from = window.from || EPOCH;
     const cached = await this.repo.getDigest(from);
@@ -355,7 +373,140 @@ export class ReportService {
     if (await this.digestIsStale(cached, actorId, actorRole)) {
       void this.refreshDigestInBackground(actorId, { ...window, from }, actorRole);
     }
-    return cached;
+    if (!cached) return null;
+
+    // Insights are computed at READ time, never baked into the stored digest:
+    // a blocker ages, work goes quiet, and a manager acknowledges a win long
+    // after the model last ran. Recomputing costs nothing and is always current.
+    const adjustments = await this.repo.listAdjustments();
+    const withOverrides = this.applyAdjustments(cached, adjustments);
+    const previous = await this.repo.getDigest(previousWindowFrom(from, cached.windowTo));
+    const insights = buildInsights({
+      digest: withOverrides,
+      previous,
+      reports: [],
+      snapshots: await this.repo.listAllSnapshots(),
+      acknowledged: new Set(
+        adjustments.filter((a) => a.acknowledgedAt).map((a) => a.itemKey),
+      ),
+      now: Date.now(),
+    });
+    return { ...withOverrides, ...insights };
+  }
+
+  /**
+   * A manager's correction to an item's impact, or their acknowledgement of a
+   * win / a handled need. Overrides are applied on read AND fed into later
+   * digest prompts, so the rubric drifts toward what this org means by
+   * "important" rather than staying at a generic definition.
+   */
+  async adjustItem(
+    actorId: string,
+    input: { memberId: string; itemTitle: string; impact?: number; acknowledge?: boolean; handled?: boolean; note?: string },
+    actorRole?: OrgRole,
+  ): Promise<ManagerAdjustment> {
+    await this.assertCanReadDigest(actorId, actorRole);
+    const itemKey = `${input.memberId}:${input.itemTitle}`;
+    const now = new Date().toISOString();
+    return this.repo.saveAdjustment({
+      id: itemKey,
+      orgId: currentOrgId(),
+      itemKey,
+      memberId: input.memberId,
+      itemTitle: input.itemTitle,
+      ...(typeof input.impact === 'number'
+        ? { impact: Math.min(5, Math.max(1, Math.round(input.impact))) as RubricScore }
+        : {}),
+      ...(input.acknowledge ? { acknowledgedAt: now } : {}),
+      ...(input.handled ? { handledAt: now } : {}),
+      ...(input.note ? { note: str(input.note, 400) } : {}),
+      adjustedByUserId: actorId,
+      updatedAt: now,
+    });
+  }
+
+  /**
+   * The 1:1 prep card. Generated on the SERVER when a key is configured (it is
+   * small and a manager wants it on demand, not on someone else's tick), and
+   * served from cache otherwise.
+   */
+  async getPrep(
+    actorId: string,
+    memberId: string,
+    window: ReportWindow,
+  ): Promise<OneOnOnePrep | null> {
+    const snap = await this.ropeteam.getMemberSnapshot(actorId, memberId);
+    const from = window.from || EPOCH;
+    const cached = await this.repo.getPrep(memberId, from);
+    if (cached && !hasActivitySince(cached.createdAt, snap)) return cached;
+    if (!this.llm.isConfigured()) return cached;
+
+    const name = displayName(snap);
+    const to = window.to || new Date().toISOString();
+    const { text } = this.buildReportEvidence(snap, name, from, to);
+    try {
+      const json = (await this.llm.generateJson(
+        this.llm.buildPrepPrompt({
+          personName: name,
+          timeframe: window.label ?? `${from.slice(0, 10)} to ${to.slice(0, 10)}`,
+          evidence: text,
+        }),
+        this.llm.prepMaxTokens,
+      )) as Record<string, unknown>;
+      const list = (v: unknown): string[] =>
+        Array.isArray(v) ? v.map((x) => str(x, 300)).filter(Boolean).slice(0, 6) : [];
+      return this.repo.savePrep({
+        id: `${memberId}:${from}`,
+        memberId,
+        windowFrom: from,
+        windowLabel: window.label,
+        opener: str(json.opener, 400),
+        wins: list(json.wins),
+        blockers: list(json.blockers),
+        questions: list(json.questions),
+        model: this.llm.model,
+        source: 'server',
+        createdAt: new Date().toISOString(),
+      });
+    } catch {
+      // A prep card is a convenience — never fail the page over it.
+      return cached;
+    }
+  }
+
+  /** The digest as forwardable markdown — the manager's own status report. */
+  async getOnePager(
+    actorId: string,
+    window: ReportWindow,
+    actorRole?: OrgRole,
+  ): Promise<{ markdown: string } | null> {
+    const digest = await this.getDigest(actorId, window, actorRole);
+    if (!digest) return null;
+    return { markdown: buildOnePager(digest, digest) };
+  }
+
+  /**
+   * A manager's overrides replace the model's scores on read. The model is a
+   * good first pass at "how important is this"; the manager is the authority.
+   */
+  private applyAdjustments(digest: TeamDigest, adjustments: ManagerAdjustment[]): TeamDigest {
+    const byKey = new Map(adjustments.map((a) => [a.itemKey, a]));
+    if (byKey.size === 0) return digest;
+    return {
+      ...digest,
+      items: digest.items.map((i) => {
+        const adj = byKey.get(`${i.memberId}:${i.title}`);
+        if (!adj || adj.impact === undefined) return i;
+        return {
+          ...i,
+          rubric: {
+            ...i.rubric,
+            impact: adj.impact,
+            rationale: `${i.rubric.rationale} · impact set by a manager`,
+          },
+        };
+      }),
+    };
   }
 
   /**

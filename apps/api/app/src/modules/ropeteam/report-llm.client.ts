@@ -211,6 +211,49 @@ export class ReportLlmClient {
   }
 
   /**
+   * The 1:1 prep prompt. Deliberately built from the member's OWN words rather
+   * than from charts about them: a manager opening a 1:1 with "your closure rate
+   * dropped" starts an interrogation, one opening with "you mentioned the deploy
+   * was fighting you" starts a conversation.
+   *
+   * Divergence between what someone said and what their work shows is included
+   * as a QUESTION, never as a finding — the difference matters.
+   */
+  buildPrepPrompt(input: { personName?: string; timeframe?: string; evidence: string }): string {
+    const name = (input.personName ?? '').trim();
+    return [
+      `You are preparing a manager for a 1:1 with ${name || 'a team member'} about this period:`,
+      `${input.timeframe ?? 'the selected period'}.`,
+      '',
+      'This is not a performance review and not a metrics readout. The manager wants to walk in',
+      "knowing what to acknowledge, where to offer help, and what to ask about.",
+      '',
+      'RULES',
+      "  Use the person's own words wherever possible — quote their check-ins, not the telemetry.",
+      '  Wins must be SPECIFIC: name the thing they built, not "good progress".',
+      '  Never present a signal as an accusation. If what they said and what the work shows point',
+      '  in different directions, that becomes an open QUESTION, never a conclusion.',
+      '  Ask about workload and obstacles, never about hours or activity levels.',
+      '  If there is nothing real to say in a section, return an empty array rather than filler.',
+      '',
+      'OUTPUT — respond with ONLY a JSON object in this shape:',
+      '{',
+      '  "opener": "one warm, specific sentence to start the conversation with",',
+      '  "wins": ["specific things worth acknowledging, in the manager\'s voice"],',
+      '  "blockers": ["what is in their way, in their words"],',
+      '  "questions": ["2-4 open questions worth asking, phrased to invite rather than probe"]',
+      '}',
+      '',
+      'EVIDENCE:',
+      input.evidence,
+    ].join('\n');
+  }
+
+  get prepMaxTokens(): number {
+    return 1500;
+  }
+
+  /**
    * Server-side generation — the fallback for when no manager device is running.
    * Only reachable when a story key is configured; callers check `isConfigured()`
    * first and degrade to a cached read otherwise.

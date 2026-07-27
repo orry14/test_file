@@ -599,6 +599,98 @@ export interface TeamDigest {
   createdAt: string;
 }
 
+/**
+ * A pattern the server found in the stored reports — not a model judgement.
+ * Every one of these is arithmetic over structured data, so it is always
+ * current, costs nothing, and cannot be invented.
+ */
+export interface TeamInsight {
+  kind:
+    | 'aging-blocker'
+    | 'quiet-risk'
+    | 'systemic-churn'
+    | 'concentration'
+    | 'model-fit'
+    | 'unacknowledged-win';
+  severity: 'high' | 'medium';
+  title: string;
+  detail: string;
+  /** The smallest thing the manager can do about it. */
+  action: string;
+  memberIds: string[];
+  ageHours?: number;
+}
+
+/**
+ * The computed layer over a digest: what the numbers say, how they moved, and
+ * whether the manager can safely skip the page today.
+ */
+export interface TeamInsights {
+  insights: TeamInsight[];
+  deltas: {
+    shipped: number;
+    spend: number;
+    blocked: number;
+    churnSpend: number;
+    /** False when there is no comparable prior window to measure against. */
+    hasPrevious: boolean;
+    shippedPrev?: number;
+    spendPrev?: number;
+    blockedPrev?: number;
+    churnSpendPrev?: number;
+  };
+  /** Nothing needs the manager. Only trustworthy if the detectors are quiet. */
+  allClear: boolean;
+}
+
+/**
+ * A manager's correction to a model-assigned score, and the acknowledgement of
+ * a win. Stored per org so the whole management layer sees the same picture.
+ *
+ * Overrides matter for more than display: they are fed back into later digest
+ * prompts as calibration examples, so the rubric drifts toward what THIS
+ * organization means by "important" rather than a generic definition.
+ */
+export interface ManagerAdjustment {
+  id: string;
+  orgId: string;
+  /** Identifies the item across regenerations — memberId + title. */
+  itemKey: string;
+  memberId: string;
+  itemTitle: string;
+  /** The manager's impact score, replacing the model's. */
+  impact?: RubricScore;
+  /** Set when a win has been recognised, so it stops being suggested. */
+  acknowledgedAt?: string;
+  /** Set when a need has been dealt with, so it stops nagging. */
+  handledAt?: string;
+  note?: string;
+  adjustedByUserId: string;
+  updatedAt: string;
+}
+
+/**
+ * Everything a manager wants in front of them for a 1:1 — built from the
+ * member's own words rather than from charts about them.
+ */
+export interface OneOnOnePrep {
+  id: string;
+  memberId: string;
+  windowFrom: string;
+  windowLabel?: string;
+  /** What to open with. */
+  opener: string;
+  /** Specific things worth recognising, in the manager's own reading. */
+  wins: string[];
+  /** Where they are stuck, in their words. */
+  blockers: string[];
+  /** Open questions where the signals and their check-ins diverge. */
+  questions: string[];
+  model: string;
+  source: 'device' | 'server';
+  createdAt: string;
+}
+
 export interface Anchor {
   sessionId: string;
   devId: string;

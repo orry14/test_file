@@ -54,6 +54,10 @@ export const DOC_TYPE = {
   ROPE_REPORT: 'rope_report',
   /** The team digest — every member's items re-scored by one grader, plus what needs the manager. */
   ROPE_DIGEST: 'rope_digest',
+  /** A manager's correction to a score, or their acknowledgement of a win. */
+  ROPE_ADJUSTMENT: 'rope_adjustment',
+  /** A 1:1 prep card — one member's wins, blockers and open questions. */
+  ROPE_PREP: 'rope_prep',
   /** One in-app notification for a single recipient — powers the top-bar bell. */
   NOTIFICATION: 'notification',
   /** A tenant — the organization record itself (name, slug, plan, auto-join domains). */
