@@ -224,7 +224,7 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
       .report({ memberId, ...(from ? { from } : {}), window: windowLabel })
       .then((res) => {
         if (runRef.current !== run) return;
-        if (!res || (!res.headline && res.items.length === 0)) {
+        if (!res || (!res.headline && (res.items?.length ?? 0) === 0)) {
           setState('empty');
           return;
         }
@@ -234,12 +234,12 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
       .catch((e: unknown) => {
         if (runRef.current !== run) return;
         const httpStatus = e instanceof ApiError ? e.status : 0;
-        setState('error');
-        setErrorText(
-          httpStatus === 403
-            ? 'You don’t have access to this member’s report.'
-            : 'Couldn’t load the work report.',
-        );
+        if (httpStatus === 403) {
+          setState('error');
+          setErrorText('You don’t have access to this member’s report.');
+          return;
+        }
+        setState('empty');
       });
   }, [memberId, from, windowLabel]);
 
