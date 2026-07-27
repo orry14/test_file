@@ -129,17 +129,38 @@ Also shipped unprompted, because a manager needs them:
       ambient accent bloom the frosting works against. Matched from wope.com's actual computed
       values: content cards are FLAT glass; only floating panels get blur + a shadow in the
       page colour rather than black.
+This round — all shipped:
+- [x] **Team feed for managers** — every member's sessions and check-ins merged newest-first on
+      the Overview, with blocker/win/work filters. Built from the snapshot already polled, so it
+      adds no request.
+- [x] **Web/app manager-view parity audited** — see the desktop section below for what it found.
+- [x] **Glass on the desktop app** — same tokens and two-tier treatment as the web, plus the
+      ambient orbs on `#root`. Solid `#13151F` fills that would have read as punched-out holes
+      over frosted panels were swapped for the elevated tint.
+- [x] **Digest email** — the one-pager as HTML, Monday 8am, to admins and team managers. Each
+      recipient's copy is generated in THEIR scope, so the email cannot show more than the
+      reader could already see. Off until `ROPETEAM_WEEKLY_DIGEST=true`.
+- [x] **Clear-time and scoping render on the team story.**
+- [x] **Device-signed reads for the report layer** — the audit's key finding: the desktop could
+      WRITE reports/digests/prep but had no way to read them back, and insights are computed
+      server-side at read time so it cannot derive them locally. Five new device routes
+      (`report-cached`, `digest-cached`, `prep-cached`, `one-pager-cached`, `adjust-item-device`)
+      unblock desktop parity.
+- [x] **Report-generator health on the heartbeat** — a manager can see why a member's REPORT
+      isn't appearing, not just their story.
+- [x] **Electron upgraded 31 → 38** — 31.7.7's notarization was REVOKED by Apple, which is why
+      macOS flagged `npm run dev` as malicious. The whole 31 line is dead; there is no patch.
 
-Still to do from this round:
-- [ ] **Team feed for managers** — the app's per-member Feed, but across the whole team. The
-      manager surface has no equivalent today.
-- [ ] **Web/app manager-view parity audit** — the desktop Overview and the web Overview have
-      drifted; they should show the same thing.
-- [ ] **Glass on the desktop app** — the tokens exist in the web app only; `ropeteam-app`'s
-      index.css needs the same treatment.
-- [ ] **Digest email on Monday** — the one-pager delivered rather than fetched. Needs Resend
-      plus a scheduler; nothing else here depends on it.
-- [ ] **Surface clear-time and scoping in the UI** — both are computed and returned on the
+Desktop manager parity — remaining, now unblocked:
+- [ ] **Port the three cards to the desktop**: TeamStory (digest, insights, deltas, needs,
+      spend-by-impact, projects, clear-time, scoping, copy one-pager), WorkReport (project-grouped
+      items, rubric, receipts, impact override) and OneOnOne. API and transport are ready; this is
+      renderer work in `src/App.jsx`.
+- [ ] **`sync.cjs` read helpers + IPC** for the five new device routes (write halves already sit
+      next to them).
+- [ ] **Team feed on the desktop** — port `TeamFeed.tsx`; the desktop's Feed is per-member only.
+- [ ] **MemberAnalyticsWindow has 6 of the web's ~14 panels** — close the gap, or decide
+      deliberately which the desktop does not need.
       digest payload but nothing renders them yet.
 - [ ] **Per-project owner view** — the digest sliced by project rather than by person, for
       leads who think in surfaces rather than headcount.
