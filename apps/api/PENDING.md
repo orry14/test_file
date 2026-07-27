@@ -92,3 +92,20 @@ Ordered roughly by what blocks whom.
       processed on their infrastructure, and that must be disclosed to customers.
 - [ ] Persona/likeness: "Edo" still appears in the macOS microphone permission string and a
       shipped photo. Decide what replaces it, or get a signed release.
+
+## Work reports + team digest — what's next
+
+- [ ] **Manager score override** — let a manager bump an item's impact up/down; feed
+      corrections into later prompts so the rubric calibrates to this org's idea of
+      "important". The panel called this the thing that keeps the scores honest.
+- [ ] **1:1 prep card** — per member, built from their own words (check-ins, call
+      excerpts) plus suggested questions. Private to that member's page, never the digest.
+- [ ] **Unacknowledged wins queue** — shipped hard-won items and "won" check-ins the
+      manager hasn't reacted to since last week.
+- [ ] **Systemic churn detector** — several people churning on LOW-complexity items at
+      once is a broken platform (stale CLAUDE.md, flaky env), not eight underperformers.
+- [ ] **Model-fit** — premium-model spend sitting on complexity-1/2 items; a routing
+      default fixes it without asking anyone to change behaviour.
+- [ ] **Monday one-pager export** — the digest as a forwardable leadership update.
+- [ ] **Item lifelines** — age since first session vs where sessions actually clustered;
+      finds zombie items that are "in progress" but died two weeks ago.
