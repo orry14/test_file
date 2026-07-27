@@ -19,6 +19,7 @@ import { DeviceSignatureGuard } from './device-signature.guard.js';
 import { EnrollDto } from './dto/enroll.dto.js';
 import { IssueEnrollTokenDto } from './dto/issue-enroll-token.dto.js';
 import { ReprovisionDto } from './dto/reprovision.dto.js';
+import { PurgeDataDto } from './dto/purge-data.dto.js';
 import { RevokeDeviceDto } from './dto/revoke-device.dto.js';
 import { RotateKeyDto } from './dto/rotate-key.dto.js';
 import { StoryRequestDto } from './dto/story-request.dto.js';
@@ -84,6 +85,17 @@ export class RopeteamController {
   @ApiOperation({ summary: 'Revoke a device immediately (admin only) — e.g. a lost laptop.' })
   revoke(@CurrentUser() user: AuthenticatedUser, @Body() dto: RevokeDeviceDto) {
     return this.ropeteam.revokeDevice(user.id, dto.memberId, dto.deviceId);
+  }
+
+  @Post('admin/purge')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      "Delete a member's synced activity by project and/or date (admin only). A project purge " +
+      'also keeps that project out of future syncs, since sessions merge by id on every sync.',
+  })
+  purge(@CurrentUser() user: AuthenticatedUser, @Body() dto: PurgeDataDto) {
+    return this.ropeteam.purgeMemberData(user.id, dto);
   }
 
   @Post('admin/reprovision')

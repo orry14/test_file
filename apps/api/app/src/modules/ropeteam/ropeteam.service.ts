@@ -540,6 +540,93 @@ export class RopeteamService {
     return { ok: true };
   }
 
+  /**
+   * Delete synced activity from a member's snapshot — a project, a date range,
+   * or both. Admin-only. Used by the hidden purge panel and `pnpm rope:purge`.
+   *
+   * `excludeFuture` is what makes a project purge stick: sessions merge by id on
+   * every sync and the desktop resends its whole since-historyFrom series on the
+   * first heartbeat of a run, so a plain delete reappears within minutes.
+   * Ingestion filters against `excludedProjects` (see the session_summaries
+   * case), so the name has to go on that list to stay gone.
+   *
+   * Window totals are computed on the member's machine, so they keep counting
+   * the removed work until that device syncs again — reported back to the caller
+   * rather than silently glossed over.
+   */
+  async purgeMemberData(
+    actorId: string,
+    input: { memberId: string; project?: string; before?: string; excludeFuture?: boolean },
+  ): Promise<{
+    ok: true;
+    removed: { sessions: number; checkins: number; calls: number; trail: number };
+    excludedProjects: string[];
+    windowsStale: boolean;
+  }> {
+    if (!callerIsOrgStaff()) throw new ForbiddenException('Only an admin can purge member data');
+    if (!input.project && !input.before) {
+      throw new BadRequestException('Pass a project, a date, or both — nothing to purge otherwise');
+    }
+    const snap = await this.repo.getSnapshot(input.memberId);
+    if (!snap) throw new NotFoundException('That member has no synced data yet');
+
+    const beforeMs = input.before ? new Date(input.before).getTime() : null;
+    if (input.before && Number.isNaN(beforeMs)) {
+      throw new BadRequestException(`"${input.before}" is not a readable date`);
+    }
+    const projectKey = input.project?.trim().toLowerCase();
+    const isProject = (p?: string) => !!projectKey && (p ?? '').toLowerCase() === projectKey;
+    const isOlder = (iso?: string | null) =>
+      beforeMs !== null && !!iso && new Date(iso).getTime() < beforeMs;
+
+    const sessions = snap.sessions.filter(
+      (s) => !isProject(s.project) && !isOlder(s.startedAt ?? s.endedAt),
+    );
+    const checkins =
+      beforeMs === null ? snap.checkins : snap.checkins.filter((c) => !isOlder(c.ts));
+    const checkinCalls =
+      beforeMs === null || !snap.checkinCalls
+        ? snap.checkinCalls
+        : snap.checkinCalls.filter((c) => !isOlder(c.ts));
+    const trail = beforeMs === null ? snap.trail : snap.trail.filter((t) => !isOlder(t.t));
+    const dailyTrail =
+      beforeMs === null || !snap.dailyTrail
+        ? snap.dailyTrail
+        : snap.dailyTrail.filter((t) => !isOlder(t.t));
+
+    const excluded = new Set(snap.excludedProjects ?? []);
+    if (projectKey && input.excludeFuture !== false) excluded.add(projectKey);
+
+    const removed = {
+      sessions: snap.sessions.length - sessions.length,
+      checkins: snap.checkins.length - checkins.length,
+      calls: (snap.checkinCalls?.length ?? 0) - (checkinCalls?.length ?? 0),
+      trail: snap.trail.length - trail.length,
+    };
+
+    await this.repo.saveSnapshot({
+      ...snap,
+      sessions,
+      checkins,
+      checkinCalls,
+      trail,
+      dailyTrail,
+      excludedProjects: excluded.size ? [...excluded] : undefined,
+    });
+    this.logger.log(
+      `Purge by admin ${actorId} on ${input.memberId}: ` +
+        `${removed.sessions} sessions, ${removed.checkins} check-ins` +
+        (projectKey ? ` (project "${projectKey}")` : '') +
+        (input.before ? ` (before ${input.before})` : ''),
+    );
+    return {
+      ok: true,
+      removed,
+      excludedProjects: [...excluded],
+      windowsStale: removed.sessions > 0,
+    };
+  }
+
   /** GET /devices — admin-only. Backs the device enrollment admin page: who's
    * enrolled, who isn't, so an admin can mint a token for anyone missing one. */
   async listAllDevices(actorId: string): Promise<RopeDevice[]> {
@@ -671,8 +758,13 @@ export class RopeteamService {
         const normalized = rawSessions
           .map(normalizeSession)
           .filter((s): s is SessionSummary => s !== null);
+        // Excluded projects never enter the snapshot — see DevSnapshot.excludedProjects.
+        const excluded = new Set(next.excludedProjects ?? []);
+        const admitted = excluded.size
+          ? normalized.filter((s) => !s.project || !excluded.has(s.project.toLowerCase()))
+          : normalized;
         const byId = new Map(next.sessions.map((s) => [s.sessionId, s]));
-        for (const s of normalized) byId.set(s.sessionId, s);
+        for (const s of admitted) byId.set(s.sessionId, s);
         const merged = [...byId.values()].sort((a, b) =>
           (b.startedAt ?? '').localeCompare(a.startedAt ?? ''),
         );

@@ -407,6 +407,14 @@ export interface DevSnapshot {
   models?: ModelUsage[];
   privateSessionCount?: number;
   privateTotalCostUsd?: number;
+  /**
+   * Project names to keep out of this member's snapshot, lowercased. Sessions
+   * are merged by id on every sync and the desktop resends its whole
+   * since-historyFrom series on the first heartbeat of a run, so a one-off
+   * delete would reappear minutes later. Ingestion drops matching sessions
+   * against this list, which makes a purge stick. Set by `pnpm rope:purge`.
+   */
+  excludedProjects?: string[];
 }
 
 /**
