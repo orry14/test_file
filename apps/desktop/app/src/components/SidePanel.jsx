@@ -3,11 +3,11 @@ import { fmtUSD, fmtTokens, fmtInt, fmtDuration } from '../lib/aggregate.js';
 import appIcon from '../assets/landing/appicon.png';
 
 const TYPES = [
-  { key: 'ask', label: 'Ask', color: '#c9a2ff' },
-  { key: 'doing', label: 'Doing', color: '#7c9cff' },
-  { key: 'blocker', label: 'Blocker', color: '#fb7185' },
-  { key: 'win', label: 'Win', color: '#4ade80' },
-  { key: 'note', label: 'Note', color: '#fbbf24' },
+  { key: 'ask', label: 'Ask', color: '#7C90FF' },
+  { key: 'doing', label: 'Doing', color: '#4E6BFF' },
+  { key: 'blocker', label: 'Blocker', color: '#FF6B6B' },
+  { key: 'win', label: 'Win', color: '#7FD1AE' },
+  { key: 'note', label: 'Note', color: '#D9B96C' },
 ];
 const typeMeta = (k) => TYPES.find((t) => t.key === k) || TYPES.find((t) => t.key === 'note') || TYPES[0];
 
@@ -157,7 +157,7 @@ function RefreshRing({ cycleId, refreshMs, onClick }) {
   return (
     <button className="sp-ring" onClick={onClick} title="Refresh cycle — click to refresh now">
       <svg width="22" height="22" viewBox="0 0 22 22" key={cycleId}>
-        <circle cx="11" cy="11" r={R} fill="none" stroke="#232c42" strokeWidth="2.5" />
+        <circle cx="11" cy="11" r={R} fill="none" stroke="rgba(255,255,255,0.10)" strokeWidth="2.5" />
         <circle
           cx="11" cy="11" r={R} fill="none"
           stroke="var(--accent)" strokeWidth="2.5" strokeLinecap="round"

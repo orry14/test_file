@@ -18,8 +18,8 @@ import {
 } from 'lucide-react';
 
 const REFRESH_MS = 30000;
-const MODEL_COLORS = ['#7c9cff', '#c9a2ff', '#22d3ee', '#4ade80', '#fbbf24', '#f472b6', '#fb7185'];
-const TOKEN_COLORS = { input: '#7c9cff', output: '#c9a2ff', cacheWrite: '#22d3ee', cacheRead: '#3b4a6b' };
+const MODEL_COLORS = ['#4E6BFF', '#7C90FF', '#6FB5D8', '#7FD1AE', '#D9B96C', '#9D8CFF', '#FF6B6B'];
+const TOKEN_COLORS = { input: '#4E6BFF', output: '#7C90FF', cacheWrite: '#6FB5D8', cacheRead: '#3E4666' };
 
 // Accounts that own/operate the check-in companion — the floating check-in bot
 // is hidden for them (they don't check in against their own avatar).
@@ -118,7 +118,7 @@ function AnalyticsWindow({ payload, reload }) {
         <section className="kpis">
           <KPICard label="Total cost" value={fmtUSD(t.cost)} sub={`${fmtInt(t.requests)} requests`} color="var(--green)" />
           <KPICard label="AI tokens out" value={fmtTokens(t.totalTokens)} sub={`Output ${fmtTokens(t.output)}`} color="var(--accent)" />
-          <KPICard label="Words you typed" value={fmtInt(inp.words)} sub={`${fmtInt(inp.prompts)} prompts`} color="#4ade80" />
+          <KPICard label="Words you typed" value={fmtInt(inp.words)} sub={`${fmtInt(inp.prompts)} prompts`} color="#7FD1AE" />
           <KPICard label="Leverage" value={leverage ? `${fmtInt(leverage)}×` : '—'} sub="AI tokens per word typed" color="var(--accent2)" />
         </section>
 
@@ -138,37 +138,37 @@ function AnalyticsWindow({ payload, reload }) {
                 <AreaChart data={chartAgg.series} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
                   <defs>
                     <linearGradient id="gCost" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#7c9cff" stopOpacity={0.55} />
-                      <stop offset="100%" stopColor="#7c9cff" stopOpacity={0.03} />
+                      <stop offset="0%" stopColor="#4E6BFF" stopOpacity={0.55} />
+                      <stop offset="100%" stopColor="#4E6BFF" stopOpacity={0.03} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid stroke="#1c2540" vertical={false} />
+                  <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
                   <XAxis
                     dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
                     tickFormatter={(v) => bucketLabel(v, chartWin)}
-                    tick={{ fill: '#8b96ad', fontSize: 11 }} tickLine={false} axisLine={{ stroke: '#232c42' }} minTickGap={42}
+                    tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.10)' }} minTickGap={42}
                   />
-                  <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: '#8b96ad', fontSize: 11 }} tickLine={false} axisLine={false} width={52} />
+                  <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={false} width={52} />
                   <Tooltip content={<CostTooltip />} />
-                  <Area type="monotone" dataKey="cost" stroke="#7c9cff" strokeWidth={1.6} dot={false} fill="url(#gCost)" />
+                  <Area type="monotone" dataKey="cost" stroke="#4E6BFF" strokeWidth={1.6} dot={false} fill="url(#gCost)" />
                 </AreaChart>
               </ResponsiveContainer>
             )}
           </div>
 
           <div className="card">
-            <p className="panel-title">Your input over time <span style={{ color: '#4ade80', fontWeight: 400 }}>· words you typed</span></p>
+            <p className="panel-title">Your input over time <span style={{ color: '#7FD1AE', fontWeight: 400 }}>· words you typed</span></p>
             <p className="panel-sub">{WINDOWS.find((w) => w.key === chartWin)?.label} · bucketed by {chartAgg.gran} · {fmtInt(chartAgg.input.words)} words · {fmtInt(chartAgg.input.prompts)} prompts</p>
             {chartAgg.input.words === 0 ? <div className="empty">No typed input in this range.</div> : (
               <ResponsiveContainer width="100%" height={200}>
                 <BarChart data={chartAgg.series} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid stroke="#1c2540" vertical={false} />
+                  <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
                   <XAxis
                     dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
                     tickFormatter={(v) => bucketLabel(v, chartWin)}
-                    tick={{ fill: '#8b96ad', fontSize: 11 }} tickLine={false} axisLine={{ stroke: '#232c42' }} minTickGap={42}
+                    tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.10)' }} minTickGap={42}
                   />
-                  <YAxis tickFormatter={(v) => fmtInt(v)} tick={{ fill: '#8b96ad', fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
+                  <YAxis tickFormatter={(v) => fmtInt(v)} tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
                   <Tooltip content={({ active, payload }) => {
                     if (!active || !payload?.length) return null;
                     const p = payload[0].payload;
@@ -181,7 +181,7 @@ function AnalyticsWindow({ payload, reload }) {
                       </div>
                     );
                   }} />
-                  <Bar dataKey="words" fill="#4ade80" radius={[2, 2, 0, 0]} maxBarSize={22} />
+                  <Bar dataKey="words" fill="#7FD1AE" radius={[2, 2, 0, 0]} maxBarSize={22} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -197,7 +197,7 @@ function AnalyticsWindow({ payload, reload }) {
                     <Pie data={agg.models} dataKey="cost" nameKey="name" cx="50%" cy="50%" innerRadius={52} outerRadius={82} paddingAngle={2} stroke="none">
                       {agg.models.map((m, i) => <Cell key={m.name} fill={MODEL_COLORS[i % MODEL_COLORS.length]} />)}
                     </Pie>
-                    <Tooltip formatter={(v, n) => [fmtUSD(v), n]} contentStyle={{ background: '#0e1422', border: '1px solid #232c42', borderRadius: 10 }} />
+                    <Tooltip formatter={(v, n) => [fmtUSD(v), n]} contentStyle={{ background: '#13151F', border: '1px solid rgba(255,255,255,0.10)', borderRadius: 10 }} />
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="legend">
@@ -221,10 +221,10 @@ function AnalyticsWindow({ payload, reload }) {
             {tokenTypeData.length === 0 ? <div className="empty">No usage in this window.</div> : (
               <ResponsiveContainer width="100%" height={220}>
                 <BarChart data={tokenTypeData} layout="vertical" margin={{ left: 20, right: 20 }}>
-                  <CartesianGrid stroke="#1c2540" horizontal={false} />
-                  <XAxis type="number" tickFormatter={fmtTokens} tick={{ fill: '#8b96ad', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis type="category" dataKey="name" tick={{ fill: '#c3ccdf', fontSize: 12 }} axisLine={false} tickLine={false} width={90} />
-                  <Tooltip formatter={(v) => fmtInt(v) + ' tokens'} contentStyle={{ background: '#0e1422', border: '1px solid #232c42', borderRadius: 10 }} cursor={{ fill: '#ffffff08' }} />
+                  <CartesianGrid stroke="rgba(255,255,255,0.07)" horizontal={false} />
+                  <XAxis type="number" tickFormatter={fmtTokens} tick={{ fill: '#9BA2BC', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis type="category" dataKey="name" tick={{ fill: '#C1C7DB', fontSize: 12 }} axisLine={false} tickLine={false} width={90} />
+                  <Tooltip formatter={(v) => fmtInt(v) + ' tokens'} contentStyle={{ background: '#13151F', border: '1px solid rgba(255,255,255,0.10)', borderRadius: 10 }} cursor={{ fill: '#ffffff08' }} />
                   <Bar dataKey="value" radius={[0, 6, 6, 0]}>
                     {tokenTypeData.map((d) => <Cell key={d.key} fill={TOKEN_COLORS[d.key]} />)}
                   </Bar>
@@ -367,7 +367,7 @@ function MemberAnalyticsWindow({ memberId, goto }) {
         <section className="kpis">
           <KPICard label="Total cost" value={fmtUSD(t.cost)} color="var(--green)" />
           <KPICard label="AI tokens" value={fmtTokens(t.totalTokens)} color="var(--accent)" />
-          <KPICard label="Words typed" value={fmtInt(inp.words)} color="#4ade80" />
+          <KPICard label="Words typed" value={fmtInt(inp.words)} color="#7FD1AE" />
           <KPICard label="Leverage" value={leverage ? `${fmtInt(leverage)}×` : '—'} sub="AI tokens per word typed" color="var(--accent2)" />
         </section>
 
@@ -387,37 +387,37 @@ function MemberAnalyticsWindow({ memberId, goto }) {
                 <AreaChart data={chartAgg.series} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
                   <defs>
                     <linearGradient id="gCostM" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#7c9cff" stopOpacity={0.55} />
-                      <stop offset="100%" stopColor="#7c9cff" stopOpacity={0.03} />
+                      <stop offset="0%" stopColor="#4E6BFF" stopOpacity={0.55} />
+                      <stop offset="100%" stopColor="#4E6BFF" stopOpacity={0.03} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid stroke="#1c2540" vertical={false} />
+                  <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
                   <XAxis
                     dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
                     tickFormatter={(v) => bucketLabel(v, chartWin)}
-                    tick={{ fill: '#8b96ad', fontSize: 11 }} tickLine={false} axisLine={{ stroke: '#232c42' }} minTickGap={42}
+                    tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.10)' }} minTickGap={42}
                   />
-                  <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: '#8b96ad', fontSize: 11 }} tickLine={false} axisLine={false} width={52} />
+                  <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={false} width={52} />
                   <Tooltip content={<CostTooltip />} />
-                  <Area type="monotone" dataKey="cost" stroke="#7c9cff" strokeWidth={1.6} dot={false} fill="url(#gCostM)" />
+                  <Area type="monotone" dataKey="cost" stroke="#4E6BFF" strokeWidth={1.6} dot={false} fill="url(#gCostM)" />
                 </AreaChart>
               </ResponsiveContainer>
             )}
           </div>
 
           <div className="card">
-            <p className="panel-title">Input over time <span style={{ color: '#4ade80', fontWeight: 400 }}>· words typed</span></p>
+            <p className="panel-title">Input over time <span style={{ color: '#7FD1AE', fontWeight: 400 }}>· words typed</span></p>
             <p className="panel-sub">{WINDOWS.find((w) => w.key === chartWin)?.label} · bucketed by {chartAgg.gran} · {fmtInt(chartAgg.input.words)} words</p>
             {chartAgg.input.words === 0 ? <div className="empty">No typed input in this range.</div> : (
               <ResponsiveContainer width="100%" height={200}>
                 <BarChart data={chartAgg.series} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid stroke="#1c2540" vertical={false} />
+                  <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
                   <XAxis
                     dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
                     tickFormatter={(v) => bucketLabel(v, chartWin)}
-                    tick={{ fill: '#8b96ad', fontSize: 11 }} tickLine={false} axisLine={{ stroke: '#232c42' }} minTickGap={42}
+                    tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.10)' }} minTickGap={42}
                   />
-                  <YAxis tickFormatter={(v) => fmtInt(v)} tick={{ fill: '#8b96ad', fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
+                  <YAxis tickFormatter={(v) => fmtInt(v)} tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
                   <Tooltip content={({ active, payload }) => {
                     if (!active || !payload?.length) return null;
                     const p = payload[0].payload;
@@ -429,7 +429,7 @@ function MemberAnalyticsWindow({ memberId, goto }) {
                       </div>
                     );
                   }} />
-                  <Bar dataKey="words" fill="#4ade80" radius={[2, 2, 0, 0]} maxBarSize={22} />
+                  <Bar dataKey="words" fill="#7FD1AE" radius={[2, 2, 0, 0]} maxBarSize={22} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -445,7 +445,7 @@ function MemberAnalyticsWindow({ memberId, goto }) {
                     <Pie data={models} dataKey="cost" nameKey="name" cx="50%" cy="50%" innerRadius={52} outerRadius={82} paddingAngle={2} stroke="none">
                       {models.map((m, i) => <Cell key={m.name} fill={MODEL_COLORS[i % MODEL_COLORS.length]} />)}
                     </Pie>
-                    <Tooltip formatter={(v, n) => [fmtUSD(v), n]} contentStyle={{ background: '#0e1422', border: '1px solid #232c42', borderRadius: 10 }} />
+                    <Tooltip formatter={(v, n) => [fmtUSD(v), n]} contentStyle={{ background: '#13151F', border: '1px solid rgba(255,255,255,0.10)', borderRadius: 10 }} />
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="legend">
@@ -783,7 +783,7 @@ function DevCard({ dev, liveText, onSelect }) {
               <XAxis
                 dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
                 tickFormatter={(v) => devClock(v)}
-                tick={{ fill: '#5c6784', fontSize: 9 }} tickLine={false} axisLine={false} minTickGap={70} height={14}
+                tick={{ fill: '#5E657E', fontSize: 9 }} tickLine={false} axisLine={false} minTickGap={70} height={14}
               />
               <YAxis hide domain={[0, 'dataMax']} />
               <Tooltip content={({ active, payload }) => {
@@ -797,11 +797,11 @@ function DevCard({ dev, liveText, onSelect }) {
                 );
               }} />
               <Area
-                type="monotone" dataKey="tok" stroke="#4ade80" strokeWidth={1.5}
+                type="monotone" dataKey="tok" stroke="#7FD1AE" strokeWidth={1.5}
                 // Sparse days: draw visible dots so one or two buckets read as
                 // activity rather than an invisible speck.
-                dot={chart.length <= 4 ? { r: 2.5, fill: '#4ade80', strokeWidth: 0 } : false}
-                fill="#4ade8022"
+                dot={chart.length <= 4 ? { r: 2.5, fill: '#7FD1AE', strokeWidth: 0 } : false}
+                fill="#7FD1AE22"
               />
             </AreaChart>
           </ResponsiveContainer>
@@ -903,7 +903,7 @@ function OverviewMemberContent({ dev, goto }) {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 14 }}>
           {dev.signals?.climbStage && <span className="chip">climb: {dev.signals.climbStage}</span>}
           {belay.blocked && (
-            <span className="chip" style={{ background: 'rgba(251,113,133,0.12)', borderColor: 'rgba(251,113,133,0.35)', color: 'var(--coral)' }}>
+            <span className="chip" style={{ background: 'rgba(255,107,107,0.12)', borderColor: 'rgba(255,107,107,0.35)', color: 'var(--coral)' }}>
               needs a belay{belay.reason ? ` — ${belay.reason}` : ''}
             </span>
           )}
@@ -944,10 +944,10 @@ function OverviewMemberContent({ dev, goto }) {
       {activity.length > 0 && (
         <>
           <div className="md-sec-title" style={{ marginTop: 16 }}>Activity</div>
-          <div style={{ marginTop: 6, border: '1px solid #1a2133', borderRadius: 10, padding: '8px 4px', background: 'rgba(255,255,255,0.02)' }}>
+          <div style={{ marginTop: 6, border: '1px solid rgba(255,255,255,0.06)', borderRadius: 10, padding: '8px 4px', background: 'rgba(255,255,255,0.02)' }}>
             <ResponsiveContainer width="100%" height={52}>
               <AreaChart data={activity} margin={{ top: 2, right: 2, left: 2, bottom: 0 }}>
-                <Area type="monotone" dataKey="value" stroke="#6f9bf5" strokeWidth={1.5} fill="#6f9bf522" dot={false} isAnimationActive={false} />
+                <Area type="monotone" dataKey="value" stroke="#4E6BFF" strokeWidth={1.5} fill="#4E6BFF22" dot={false} isAnimationActive={false} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -979,7 +979,7 @@ function OverviewMemberContent({ dev, goto }) {
         {showUsage && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
             {[['Today', W.today], ['Yesterday', W.yesterday], ['This week', W.week], ['This month', W.month]].map(([label, w]) => (
-              <div key={label} style={{ border: '1px solid #1a2133', borderRadius: 8, padding: '8px 10px', background: 'var(--bg-elev)' }}>
+              <div key={label} style={{ border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8, padding: '8px 10px', background: 'var(--bg-elev)' }}>
                 <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{label}</div>
                 <div style={{ fontSize: 13, fontWeight: 600, marginTop: 2 }}>{fmtUSD(w?.cost || 0)}</div>
                 <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 1 }}>{fmtTokens(w?.tokens || 0)} tok · {fmtInt(w?.prompts || 0)} prompts</div>
@@ -1658,7 +1658,7 @@ function OverviewWindow({ goto, scopeId, isAdmin }) {
                   <p className="set-note">Members</p>
                   <p style={{ fontSize: 17, fontWeight: 750, marginTop: 2 }}>{scoped.length}</p>
                 </div>
-                <div className="card" style={{ margin: 0, padding: '10px 14px', borderColor: 'rgba(251,113,133,0.35)', background: 'rgba(251,113,133,0.08)' }}>
+                <div className="card" style={{ margin: 0, padding: '10px 14px', borderColor: 'rgba(255,107,107,0.35)', background: 'rgba(255,107,107,0.08)' }}>
                   <p className="set-note" style={{ color: 'var(--coral)' }}>Need a belay</p>
                   <p style={{ fontSize: 17, fontWeight: 750, marginTop: 2, color: 'var(--coral)' }}>{belayList.length}</p>
                 </div>
@@ -1767,7 +1767,7 @@ function OverviewWindow({ goto, scopeId, isAdmin }) {
                     <DevAvatar dev={hovered} className="" style={{
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
                       width: 22, height: 22, borderRadius: '50%', flexShrink: 0, fontSize: 10, fontWeight: 700,
-                      background: 'linear-gradient(135deg, #22345f, #1a2234)', border: '1px solid #33416b', color: 'var(--accent)',
+                      background: 'linear-gradient(135deg, rgba(78,107,255,0.28), rgba(255,255,255,0.06))', border: '1px solid rgba(78,107,255,0.35)', color: 'var(--accent)',
                     }} />
                     {hovered.displayName}
                     {hovered.team && (
@@ -1781,7 +1781,7 @@ function OverviewWindow({ goto, scopeId, isAdmin }) {
                   <div
                     style={{
                       marginTop: 6, borderRadius: 8, padding: '5px 8px', fontSize: 12,
-                      background: hovered.blocked ? 'rgba(251,113,133,0.12)' : 'rgba(74,222,128,0.12)',
+                      background: hovered.blocked ? 'rgba(255,107,107,0.12)' : 'rgba(127,209,174,0.12)',
                       color: hovered.blocked ? 'var(--coral)' : 'var(--green)',
                     }}
                   >
@@ -1822,7 +1822,7 @@ function OverviewWindow({ goto, scopeId, isAdmin }) {
                           <DevAvatar dev={m} className="" style={{
                             display: 'flex', alignItems: 'center', justifyContent: 'center',
                             width: 24, height: 24, borderRadius: '50%', flexShrink: 0, fontSize: 10, fontWeight: 700,
-                            background: 'linear-gradient(135deg, #22345f, #1a2234)', border: '1px solid #33416b', color: 'var(--accent)',
+                            background: 'linear-gradient(135deg, rgba(78,107,255,0.28), rgba(255,255,255,0.06))', border: '1px solid rgba(78,107,255,0.35)', color: 'var(--accent)',
                           }} />
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.displayName}</span>
                         </span>

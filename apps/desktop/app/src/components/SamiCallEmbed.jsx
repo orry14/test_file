@@ -158,7 +158,7 @@ export default function SamiCallEmbed({ instructions, companionId, voiceId, post
             // Our poster photo covers the whole connect phase — the SDK's own
             // loader just paints a black "CONNECTING…" screen over it.
             showSDKLoader: { enabled: false },
-            waveform: { enabled: true, color: '#DD52CB' },
+            waveform: { enabled: true, color: '#4E6BFF' },
           },
           style: { width: '100%', height: '100%', borderRadius: '12px' },
           onReady: () => { if (!cancelled) setStatus('live'); },

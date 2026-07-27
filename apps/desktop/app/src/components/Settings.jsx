@@ -235,7 +235,7 @@ export default function Settings({ onLoggedOut }) {
             style={{
               width: 72, height: 72, borderRadius: '50%', overflow: 'hidden', flexShrink: 0,
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              background: 'rgba(255,255,255,0.08)', fontSize: 26, fontWeight: 600, color: '#cdd3e0',
+              background: 'rgba(255,255,255,0.08)', fontSize: 26, fontWeight: 600, color: '#C1C7DB',
             }}
           >
             {draft.avatarDataUrl
@@ -258,7 +258,7 @@ export default function Settings({ onLoggedOut }) {
             />
           </div>
         </div>
-        {avatarErr && <p className="set-note" style={{ color: '#e05a5a', marginTop: 8 }}>{avatarErr}</p>}
+        {avatarErr && <p className="set-note" style={{ color: '#FF6B6B', marginTop: 8 }}>{avatarErr}</p>}
         {!syncStatus?.enrolled && (
           <p className="set-note" style={{ marginTop: 8 }}>
             You're not enrolled yet — your photo is saved on this Mac and will sync to the team once
@@ -316,7 +316,7 @@ export default function Settings({ onLoggedOut }) {
             <p className="set-note">Checking…</p>
           ) : syncStatus.enrolled ? (
             <>
-              <p className="set-note" style={{ color: '#4caf7d' }}>
+              <p className="set-note" style={{ color: '#7FD1AE' }}>
                 ✓ Enrolled — member {syncStatus.memberId.slice(0, 8)}…, device {syncStatus.deviceId.slice(0, 8)}…
               </p>
               <div style={{ marginTop: 8 }}>
@@ -356,7 +356,7 @@ export default function Settings({ onLoggedOut }) {
             </>
           )}
           {enrollMsg && (
-            <p className="set-note" style={{ color: enrollMsg.ok ? '#4caf7d' : '#e05a5a', marginTop: 6 }}>
+            <p className="set-note" style={{ color: enrollMsg.ok ? '#7FD1AE' : '#FF6B6B', marginTop: 6 }}>
               {enrollMsg.text}
             </p>
           )}
@@ -414,12 +414,12 @@ export default function Settings({ onLoggedOut }) {
           {companion === null ? (
             <p className="set-note">Checking…</p>
           ) : companion.configured ? (
-            <p className="set-note" style={{ color: '#4caf7d' }}>
+            <p className="set-note" style={{ color: '#7FD1AE' }}>
               ✓ Ready — companion configured centrally
               {syncStatus?.enrolled ? ' (kept up to date from the API)' : ' (from the bundled config)'}.
             </p>
           ) : (
-            <p className="set-note" style={{ color: '#e0a24a' }}>
+            <p className="set-note" style={{ color: '#D9B96C' }}>
               Not configured yet. Enroll this device (above) to fetch the shared companion keys from
               the API, or ask your admin to add them to the app config.
             </p>

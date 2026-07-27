@@ -5,10 +5,10 @@ import {
 import { windowStart, fmtUSD, fmtTokens, fmtInt, fmtDuration } from '../lib/aggregate.js';
 
 const MODEL_COLORS = {
-  'Opus 4.8': '#7c9cff', 'Opus 4.7': '#8b8bff', 'Opus 4.6': '#a5a2ff',
-  'Sonnet 4.6': '#22d3ee', 'Haiku 4.5': '#4ade80', 'Fable 5': '#f472b6',
+  'Opus 4.8': '#4E6BFF', 'Opus 4.7': '#6F83FF', 'Opus 4.6': '#8F9EFF',
+  'Sonnet 4.6': '#6FB5D8', 'Haiku 4.5': '#7FD1AE', 'Fable 5': '#9D8CFF',
 };
-function modelColor(name) { return MODEL_COLORS[name] || '#c9a2ff'; }
+function modelColor(name) { return MODEL_COLORS[name] || '#7C90FF'; }
 
 function relTime(iso) {
   if (!iso) return '';
@@ -55,15 +55,15 @@ function SessionChart({ s }) {
         <AreaChart data={data} margin={{ top: 4, right: 4, left: 4, bottom: 0 }}>
           <defs>
             <linearGradient id={'g' + s.id.slice(0, 6)} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#7c9cff" stopOpacity={0.5} />
-              <stop offset="100%" stopColor="#7c9cff" stopOpacity={0.02} />
+              <stop offset="0%" stopColor="#4E6BFF" stopOpacity={0.5} />
+              <stop offset="100%" stopColor="#4E6BFF" stopOpacity={0.02} />
             </linearGradient>
           </defs>
-          <CartesianGrid stroke="#161f36" vertical={false} />
+          <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
           <XAxis
             dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
             tickFormatter={(v) => new Date(v).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-            tick={{ fill: '#5c6784', fontSize: 9.5 }} tickLine={false} axisLine={false} minTickGap={60} height={16}
+            tick={{ fill: '#5E657E', fontSize: 9.5 }} tickLine={false} axisLine={false} minTickGap={60} height={16}
           />
           <YAxis hide domain={[0, 'dataMax']} />
           <Tooltip content={({ active, payload }) => {
@@ -76,7 +76,7 @@ function SessionChart({ s }) {
               </div>
             );
           }} />
-          <Area type="monotone" dataKey="tok" stroke="#7c9cff" strokeWidth={1.6} dot={false} fill={`url(#g${s.id.slice(0, 6)})`} />
+          <Area type="monotone" dataKey="tok" stroke="#4E6BFF" strokeWidth={1.6} dot={false} fill={`url(#g${s.id.slice(0, 6)})`} />
         </AreaChart>
       </ResponsiveContainer>
     </div>

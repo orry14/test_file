@@ -35,9 +35,11 @@
       ],
       "icon": "buildres/icon.icns",
       "category": "public.app-category.developer-tools",
-      "identity": null,
-      "hardenedRuntime": false,
+      "hardenedRuntime": true,
       "gatekeeperAssess": false,
+      "entitlements": "buildres/entitlements.mac.plist",
+      "entitlementsInherit": "buildres/entitlements.mac.plist",
+      "notarize": true,
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Ropeteam uses your microphone for the daily check-in call with Edo.",
         "NSCameraUsageDescription": "Ropeteam can show your camera during check-in calls."
