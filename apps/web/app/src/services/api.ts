@@ -1057,6 +1057,10 @@ export interface ApiTeamDigest {
     blockedPrev?: number;
     churnSpendPrev?: number;
   };
+  /** How long blockers take to clear — the figure that measures the manager. */
+  clearTime: { cleared: number; medianHours?: number; priorMedianHours?: number };
+  /** What shipped work of each difficulty has historically cost. */
+  scoping: { complexity: number; shipped: number; medianCostUsd: number }[];
   /** Nothing needs the manager — the most useful thing this page can say. */
   allClear: boolean;
 }

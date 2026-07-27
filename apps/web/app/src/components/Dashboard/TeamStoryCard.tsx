@@ -414,6 +414,70 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
             )}
           </div>
 
+          {(digest.clearTime.cleared > 0 || digest.scoping.length > 0) && (
+            <div className="grid gap-4 border-t border-white/[0.06] pt-4 lg:grid-cols-2">
+              {digest.clearTime.cleared > 0 && typeof digest.clearTime.medianHours === 'number' && (
+                <div>
+                  <p className="n-label-medium text-text-secondary">Time to unblock</p>
+                  <p className="n-label-regular mt-0.5 text-text-dim">
+                    How long the team waits — measured from when you clear them
+                  </p>
+                  <p className="mt-2 flex items-baseline gap-2">
+                    <span className="n-h4 text-text-primary">
+                      {Math.round(digest.clearTime.medianHours)}h
+                    </span>
+                    <span className="n-label-regular text-text-dim">median</span>
+                    {typeof digest.clearTime.priorMedianHours === 'number' && (
+                      <span className="n-label-regular">
+                        <Delta
+                          current={digest.clearTime.medianHours}
+                          previous={digest.clearTime.priorMedianHours}
+                          invert
+                        />
+                      </span>
+                    )}
+                  </p>
+                  <p className="n-label-regular mt-1 text-text-dim">
+                    across {digest.clearTime.cleared} cleared
+                  </p>
+                </div>
+              )}
+
+              {digest.scoping.length > 0 && (
+                <div>
+                  <p className="n-label-medium text-text-secondary">What work like this costs</p>
+                  <p className="n-label-regular mt-0.5 text-text-dim">
+                    Median spend on shipped work, by difficulty — use it to scope the next one
+                  </p>
+                  <div className="mt-2 flex flex-col gap-1">
+                    {digest.scoping.map((row) => (
+                      <div
+                        key={row.complexity}
+                        className="flex items-center gap-3 n-label-regular"
+                      >
+                        <span className="w-20 shrink-0 text-text-secondary">
+                          complexity {row.complexity}
+                        </span>
+                        <span className="inline-flex gap-[3px]">
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <span
+                              key={n}
+                              className={`h-1.5 w-1.5 rounded-full ${n <= row.complexity ? 'bg-text-secondary' : 'bg-white/15'}`}
+                            />
+                          ))}
+                        </span>
+                        <span className="text-text-primary">{fmtUsd(row.medianCostUsd)}</span>
+                        <span className="text-text-dim">
+                          from {row.shipped} shipped
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <p className="flex flex-wrap items-center gap-x-2 n-label-regular text-text-dim">
             <Users size={12} />
             {digest.coveredMemberIds.length} member
