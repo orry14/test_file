@@ -97,6 +97,13 @@ safety net, not a guarantee, which is why the default is off and why the desktop
 Settings screen states the active mode in plain language. Do not enable it without
 telling the team.
 
+Enabling it contradicts copy that already exists in three places, and they must be
+updated first: the desktop About page (`ropeteam-app/app/src/components/Home.jsx:366`
+— "Local-first. Raw transcripts and prompts physically never leave this machine",
+which is ORIGINAL project copy, present in the initial commit, not written by us),
+the web homepage trust section, and the homepage FAQ answer to "Is this
+surveillance?". A stale promise left in place is worse than never having made it.
+
 The desktop's own Feed shows the member their full local history including raw
 prompts — that is their own machine and never syncs. **Nothing on screen says so,
 which is the single most important open item.** A member who cannot tell what is
