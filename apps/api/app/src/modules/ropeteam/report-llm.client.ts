@@ -264,7 +264,7 @@ export class ReportLlmClient {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'x-api-key': this.cfg.ropeteam.storyApiKey,
+        'x-api-key': this.cfg.storyApiKey,
         'anthropic-version': ANTHROPIC_VERSION,
       },
       body: JSON.stringify({
