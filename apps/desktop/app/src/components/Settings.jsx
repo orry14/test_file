@@ -1,0 +1,458 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+
+// Profile photos are downscaled to a 256px square before they're stored/synced,
+// so the base64 stays tiny (~15–30 KB) — well under the backend's avatar cap and
+// the Cosmos document limit. Cover-crop (fill the square, center the overflow) so
+// non-square uploads don't get squished.
+const AVATAR_PX = 256;
+async function fileToAvatarDataUrl(file) {
+  const dataUrl = await new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(fr.result);
+    fr.onerror = () => reject(fr.error || new Error('Could not read that file.'));
+    fr.readAsDataURL(file);
+  });
+  const img = await new Promise((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.onerror = () => reject(new Error('That file is not a readable image.'));
+    im.src = dataUrl;
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = AVATAR_PX;
+  canvas.height = AVATAR_PX;
+  const ctx = canvas.getContext('2d');
+  const scale = Math.max(AVATAR_PX / img.width, AVATAR_PX / img.height);
+  const w = img.width * scale;
+  const h = img.height * scale;
+  ctx.drawImage(img, (AVATAR_PX - w) / 2, (AVATAR_PX - h) / 2, w, h);
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+
+// Draft-based settings: edits accumulate locally; the Save button is dim
+// until something changes, blue when there are unsaved edits, and green
+// "Saved ✓" right after a successful save.
+export default function Settings({ onLoggedOut }) {
+  const [saved, setSaved] = useState(null);   // last persisted state (flat)
+  const [draft, setDraft] = useState(null);   // what the form shows
+  const [phase, setPhase] = useState('idle'); // idle | saving | saved
+  const savedTimer = useRef(null);
+
+  // Enrollment is an immediate action, not part of the draft/save flow above
+  // (there's nothing to "undo" — it either binds this device or it doesn't).
+  const [syncStatus, setSyncStatus] = useState(null);   // { enrolled, memberId, deviceId } | null while loading
+  const [enrollToken, setEnrollToken] = useState('');
+  const [enrolling, setEnrolling] = useState(false);
+  const [enrollMsg, setEnrollMsg] = useState(null);      // { ok: bool, text: string } | null
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const loadSyncStatus = () => window.tokenAPI.syncStatus().then(setSyncStatus);
+
+  // The check-in companion keys are shared (bundled config / fetched from the
+  // API once enrolled), not per-person — so we show their status read-only
+  // rather than an editable field.
+  const [companion, setCompanion] = useState(null); // { configured, source }
+
+  // Environment → endpoint map from the main process (store.cjs
+  // SYNC_ENVIRONMENTS) plus the config-resolved endpoint, for previewing what
+  // the dropdown selection points at. Users pick an environment; URLs are
+  // never typed.
+  const [syncEnvs, setSyncEnvs] = useState({});
+  const [configEndpoint, setConfigEndpoint] = useState('');
+  const [version, setVersion] = useState('');
+  const [logMsg, setLogMsg] = useState('');
+
+  const openLogs = async () => {
+    try {
+      const r = await window.tokenAPI.openLogs();
+      setLogMsg(r?.ok ? `Opened ${r.path}` : `Couldn't open the log${r?.error ? `: ${r.error}` : ''}.`);
+    } catch (e) { setLogMsg(`Couldn't open the log: ${String(e?.message || e)}`); }
+  };
+  const revealLogs = async () => {
+    try {
+      const r = await window.tokenAPI.revealLogs();
+      setLogMsg(r?.ok ? `Revealed ${r.path}` : `Couldn't reveal the log${r?.error ? `: ${r.error}` : ''}.`);
+    } catch (e) { setLogMsg(`Couldn't reveal the log: ${String(e?.message || e)}`); }
+  };
+
+  const [avatarErr, setAvatarErr] = useState('');
+  const fileInputRef = useRef(null);
+
+  const flatten = (s) => ({
+    autostart: !!s.autostart,
+    syncEnabled: !!s.sync?.enabled,
+    syncEnvironment: s.sync?.environment || '',
+    syncDisplayName: s.sync?.displayName || '',
+    apiKey: s.titling?.apiKey || '',
+    developerName: s.developerName || '',
+    avatarDataUrl: s.avatarDataUrl || '',
+  });
+
+  const pickAvatar = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = ''; // allow re-picking the same file
+    if (!file) return;
+    setAvatarErr('');
+    try {
+      const dataUrl = await fileToAvatarDataUrl(file);
+      edit({ avatarDataUrl: dataUrl });
+    } catch (err) {
+      setAvatarErr(String(err.message || err));
+    }
+  };
+
+  const removeAvatar = () => {
+    setAvatarErr('');
+    edit({ avatarDataUrl: '' });
+  };
+
+  useEffect(() => {
+    window.tokenAPI.getSettings().then((s) => {
+      const flat = flatten(s);
+      setSaved(flat);
+      setDraft(flat);
+      setSyncEnvs(s.syncEnvironments || {});
+      setConfigEndpoint(s.sync?.endpoint || '');
+      setVersion(s.appVersion || '');
+      setCompanion({
+        configured: !!(s.napster && s.napster.apiKey),
+        companionId: s.napster?.companionId || '',
+        voiceId: s.napster?.voiceId || '',
+      });
+    });
+    loadSyncStatus();
+    return () => clearTimeout(savedTimer.current);
+  }, []);
+
+  const doEnroll = async () => {
+    if (!enrollToken.trim() || enrolling) return;
+    setEnrolling(true);
+    setEnrollMsg(null);
+    try {
+      const result = await window.tokenAPI.syncEnroll({ enrollToken: enrollToken.trim() });
+      if (result.ok) {
+        setEnrollMsg({ ok: true, text: `Enrolled — device ${result.deviceId.slice(0, 8)}…` });
+        setEnrollToken('');
+        await loadSyncStatus();
+      } else {
+        setEnrollMsg({ ok: false, text: result.error || 'Enrollment failed' });
+      }
+    } catch (e) {
+      setEnrollMsg({ ok: false, text: String(e.message || e) });
+    } finally {
+      setEnrolling(false);
+    }
+  };
+
+  const doLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await window.tokenAPI.syncLogout();
+      onLoggedOut?.(); // App.jsx drops back to the Onboarding gate
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+
+  const dirty = useMemo(
+    () => !!saved && !!draft && Object.keys(saved).some((k) => saved[k] !== draft[k]),
+    [saved, draft]
+  );
+
+  const edit = (patch) => {
+    setDraft((d) => ({ ...d, ...patch }));
+    setPhase('idle'); // editing again clears the green state
+  };
+
+  const saveAll = async () => {
+    if (!dirty || phase === 'saving') return;
+    setPhase('saving');
+    const avatarChanged = saved?.avatarDataUrl !== draft.avatarDataUrl;
+    const merged = await window.tokenAPI.setSettings({
+      autostart: draft.autostart,
+      sync: {
+        enabled: draft.syncEnabled,
+        environment: draft.syncEnvironment,
+        displayName: draft.syncDisplayName.trim(),
+      },
+      titling: { apiKey: draft.apiKey.trim() },
+      developerName: draft.developerName.trim(),
+      avatarDataUrl: draft.avatarDataUrl,
+    });
+    // Push the (now-persisted) photo to the backend so the manager web app
+    // renders it. Best-effort — a sync failure shouldn't block saving locally.
+    if (avatarChanged) {
+      try {
+        const r = await window.tokenAPI.syncProfile();
+        if (r && r.error) setAvatarErr(`Saved locally, but couldn't sync to the team: ${r.error}`);
+      } catch (err) {
+        setAvatarErr(`Saved locally, but couldn't sync to the team: ${String(err.message || err)}`);
+      }
+    }
+    const flat = flatten(merged);
+    setSaved(flat);
+    setDraft(flat);
+    setConfigEndpoint(merged.sync?.endpoint || '');
+    setPhase('saved');
+    clearTimeout(savedTimer.current);
+    savedTimer.current = setTimeout(() => setPhase('idle'), 2200);
+  };
+
+  if (!draft) return <div className="empty">Loading settings…</div>;
+
+  const btnClass = phase === 'saved' ? 'save-btn saved' : dirty ? 'save-btn dirty' : 'save-btn';
+  const btnLabel = phase === 'saved' ? 'Saved ✓' : phase === 'saving' ? 'Saving…' : 'Save';
+
+  const nameForInitials = (draft.developerName || draft.syncDisplayName || '').trim();
+  const avatarInitials = nameForInitials
+    ? nameForInitials.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
+    : '?';
+
+  return (
+    <div className="settings">
+      <div className="card">
+        <p className="panel-title">Startup</p>
+        <p className="panel-sub">Run the tracker agent automatically when this Mac starts.</p>
+        <label className="set-row">
+          <input
+            type="checkbox"
+            checked={draft.autostart}
+            onChange={(e) => edit({ autostart: e.target.checked })}
+          />
+          <span>Start at login <span className="set-note">(installs a LaunchAgent; the app lives in the menu bar)</span></span>
+        </label>
+      </div>
+
+      <div className="card">
+        <p className="panel-title">Profile photo</p>
+        <p className="panel-sub">
+          A picture teammates and your manager see next to your name. It's shrunk to a small 256px
+          square on this machine, then synced to the team on save. Without one, your initials show.
+        </p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div
+            style={{
+              width: 72, height: 72, borderRadius: '50%', overflow: 'hidden', flexShrink: 0,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              background: 'rgba(255,255,255,0.08)', fontSize: 26, fontWeight: 600, color: '#cdd3e0',
+            }}
+          >
+            {draft.avatarDataUrl
+              ? <img src={draft.avatarDataUrl} alt="Your profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              : <span>{avatarInitials}</span>}
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button className="save-btn" type="button" style={{ cursor: 'pointer' }} onClick={() => fileInputRef.current?.click()}>
+              {draft.avatarDataUrl ? 'Change photo' : 'Choose photo'}
+            </button>
+            {draft.avatarDataUrl && (
+              <button className="save-btn" type="button" style={{ cursor: 'pointer' }} onClick={removeAvatar}>Remove</button>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/gif,image/webp"
+              style={{ display: 'none' }}
+              onChange={pickAvatar}
+            />
+          </div>
+        </div>
+        {avatarErr && <p className="set-note" style={{ color: '#e05a5a', marginTop: 8 }}>{avatarErr}</p>}
+        {!syncStatus?.enrolled && (
+          <p className="set-note" style={{ marginTop: 8 }}>
+            You're not enrolled yet — your photo is saved on this Mac and will sync to the team once
+            you enroll this device (below) with sharing on.
+          </p>
+        )}
+      </div>
+
+      <div className="card">
+        <p className="panel-title">Team sync — Rope Team Protocol v1</p>
+        <p className="panel-sub">
+          Off by default. When enabled, only Tier-1 summaries leave this machine — session titles,
+          descriptions, sub-task summaries, spend, and your check-ins. Raw transcripts and prompts
+          physically cannot be uploaded. Every payload is Ed25519-signed and logged locally.
+        </p>
+        <label className="set-row">
+          <input
+            type="checkbox"
+            checked={draft.syncEnabled}
+            onChange={(e) => edit({ syncEnabled: e.target.checked })}
+          />
+          <span>Share my summaries with the team's Manager Agent</span>
+        </label>
+        <div className="set-field">
+          <label>Environment</label>
+          <select
+            value={draft.syncEnvironment}
+            onChange={(e) => edit({ syncEnvironment: e.target.value })}
+          >
+            <option value="">Team default</option>
+            {Object.keys(syncEnvs).map((env) => (
+              <option key={env} value={env}>
+                {env.charAt(0).toUpperCase() + env.slice(1)}
+              </option>
+            ))}
+          </select>
+          <p className="set-note" style={{ marginTop: 4 }}>
+            Manager Agent endpoint:{' '}
+            <code>{syncEnvs[draft.syncEnvironment] || configEndpoint || '(not configured)'}</code>
+            {!draft.syncEnvironment && ' — following the team config.'}
+          </p>
+        </div>
+        <div className="set-field">
+          <label>Display name</label>
+          <input
+            type="text"
+            placeholder="Your name as teammates see it"
+            value={draft.syncDisplayName}
+            onChange={(e) => edit({ syncDisplayName: e.target.value })}
+          />
+        </div>
+        <div className="set-field" style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+          <label>Device enrollment</label>
+          {syncStatus === null ? (
+            <p className="set-note">Checking…</p>
+          ) : syncStatus.enrolled ? (
+            <>
+              <p className="set-note" style={{ color: '#4caf7d' }}>
+                ✓ Enrolled — member {syncStatus.memberId.slice(0, 8)}…, device {syncStatus.deviceId.slice(0, 8)}…
+              </p>
+              <div style={{ marginTop: 8 }}>
+                <button className="save-btn dirty" onClick={doLogout} disabled={loggingOut} type="button">
+                  {loggingOut ? 'Logging out…' : 'Log out'}
+                </button>
+                <p className="set-note" style={{ marginTop: 4 }}>
+                  Unlinks this device and returns to sign-in. Your synced history stays on the
+                  Manager Agent; ask an admin to revoke this device from Team settings if it's
+                  being retired for good.
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="set-note">
+                Not enrolled — paste a one-time enrollment token (minted by your admin, or by yourself
+                via <code>POST /api/ropeteam/enroll-tokens</code>) to bind this device.
+              </p>
+              <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                <input
+                  type="text"
+                  placeholder="enrollment token"
+                  value={enrollToken}
+                  onChange={(e) => setEnrollToken(e.target.value)}
+                  style={{ flex: 1 }}
+                />
+                <button
+                  className="save-btn dirty"
+                  onClick={doEnroll}
+                  disabled={!enrollToken.trim() || enrolling}
+                  type="button"
+                >
+                  {enrolling ? 'Enrolling…' : 'Enroll'}
+                </button>
+              </div>
+            </>
+          )}
+          {enrollMsg && (
+            <p className="set-note" style={{ color: enrollMsg.ok ? '#4caf7d' : '#e05a5a', marginTop: 6 }}>
+              {enrollMsg.text}
+            </p>
+          )}
+        </div>
+        <p className="set-note" style={{ marginTop: 8 }}>
+          Once enrolled, syncing runs automatically (heartbeat every ~45s, a full session/check-in
+          batch every ~3 min) whenever "Share my summaries" above is on — no separate start/stop
+          button. See docs/SYNC-PROTOCOL.md.
+        </p>
+      </div>
+
+      <div className="card">
+        <p className="panel-title">AI session titling</p>
+        <p className="panel-sub">
+          Subagent and workflow sessions have no native titles. With an Anthropic API key, the app
+          names them using Claude Haiku (cheapest model, one batched call, cached forever locally —
+          fractions of a cent). The key is stored only on this machine and used for nothing else.
+        </p>
+        <div className="set-field">
+          <label>Anthropic API key (optional)</label>
+          <input
+            type="password"
+            placeholder="sk-ant-…"
+            value={draft.apiKey}
+            onChange={(e) => edit({ apiKey: e.target.value })}
+          />
+        </div>
+        <div className="set-field" style={{ marginTop: 10 }}>
+          <label>Developer name</label>
+          <input
+            type="text"
+            placeholder="auto-detected"
+            value={draft.developerName}
+            onChange={(e) => edit({ developerName: e.target.value })}
+          />
+          <p className="set-note" style={{ marginTop: 4 }}>
+            Auto-detected from the team roster (once enrolled) or your Claude account — edit to
+            override.
+          </p>
+        </div>
+        <p className="set-note" style={{ marginTop: 8 }}>
+          With a name, narration says “Edo is refactoring…” instead of “The developer”.
+          Without a key, sessions fall back to a readable first-prompt excerpt.
+        </p>
+      </div>
+
+      <div className="card">
+        <p className="panel-title">Check-in companion</p>
+        <p className="panel-sub">
+          The daily check-in call with Edo runs through the Napster Companion API. These keys are
+          shared across the team and managed centrally — you don't need to set anything up here.
+        </p>
+        <div className="set-field">
+          <label>Status</label>
+          {companion === null ? (
+            <p className="set-note">Checking…</p>
+          ) : companion.configured ? (
+            <p className="set-note" style={{ color: '#4caf7d' }}>
+              ✓ Ready — companion configured centrally
+              {syncStatus?.enrolled ? ' (kept up to date from the API)' : ' (from the bundled config)'}.
+            </p>
+          ) : (
+            <p className="set-note" style={{ color: '#e0a24a' }}>
+              Not configured yet. Enroll this device (above) to fetch the shared companion keys from
+              the API, or ask your admin to add them to the app config.
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="card">
+        <p className="panel-title">Diagnostics</p>
+        <p className="panel-sub">
+          If something misbehaves — a hang, a check-in that won't connect, a blank screen — open the
+          log and send it over. It records what the app is doing (connections, sync, errors) with no
+          prompt text or transcript content.
+        </p>
+        <div className="set-field" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button className="diag-btn" type="button" onClick={openLogs}>Open log file</button>
+          <button className="diag-btn" type="button" onClick={revealLogs}>Show in Finder</button>
+        </div>
+        {logMsg && <p className="set-note" style={{ marginTop: 6 }}>{logMsg}</p>}
+      </div>
+
+      <div className="save-bar">
+        <button className={btnClass} onClick={saveAll} disabled={!dirty || phase === 'saving'}>
+          {btnLabel}
+        </button>
+        {dirty && <span className="save-hint">Unsaved changes</span>}
+      </div>
+
+      {version && (
+        <p className="set-note" style={{ textAlign: 'center', marginTop: 18, opacity: 0.7 }}>
+          Ropeteam v{version}
+        </p>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,718 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { costOf, displayName } = require('./pricing.cjs');
+
+// Primary/default transcript store — kept for backward-compat exports and as the
+// fallback root when a file can't be matched to a more specific root.
+const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects');
+
+// Unique marker in the throwaway working-dir basename that story-gen.cjs runs
+// the member's own Claude from when generating a Progress Story. Claude Code
+// encodes the cwd into the transcript's project-dir name (slashes → dashes), so
+// this alphanumeric token survives intact as a substring of every such file's
+// path. Those runs are the tracker's OWN overhead (generating a summary), NOT
+// the member's work — excluding them here keeps story generation invisible to
+// the sessions/tokens/activity metrics. story-gen.cjs imports this so the
+// producer and the filter can never drift.
+const STORY_SCRATCH_MARKER = 'ropeteamStoryScratch';
+
+// Claude Code doesn't always write to ~/.claude/projects. It honors
+// CLAUDE_CONFIG_DIR, and when it runs inside a sandboxed macOS app the home dir
+// is redirected into ~/Library/Containers/<bundle>/Data. A reader hard-coded to
+// os.homedir() misses those, which shows up as "connected but no activity" for
+// teammates who drive Claude from the desktop app instead of the terminal.
+// resolveProjectDirs() collects every existing candidate root so all of them
+// get scanned.
+function resolveProjectDirs() {
+  const roots = [];
+  const seen = new Set();
+  const add = (dir) => {
+    if (!dir) return;
+    let real;
+    try {
+      real = fs.realpathSync(dir);
+    } catch {
+      return; // doesn't exist / not accessible
+    }
+    if (seen.has(real)) return;
+    seen.add(real);
+    roots.push(real);
+  };
+
+  // 1. Explicit override wins first.
+  if (process.env.CLAUDE_CONFIG_DIR) {
+    add(path.join(process.env.CLAUDE_CONFIG_DIR, 'projects'));
+  }
+  // 2. Default home store.
+  add(PROJECTS_DIR);
+  // 3. Sandboxed macOS app containers: ~/Library/Containers/<bundle>/Data/.claude/projects
+  const containers = path.join(os.homedir(), 'Library', 'Containers');
+  let entries = [];
+  try {
+    entries = fs.readdirSync(containers, { withFileTypes: true });
+  } catch {
+    entries = [];
+  }
+  for (const e of entries) {
+    if (!e.isDirectory()) continue;
+    add(path.join(containers, e.name, 'Data', '.claude', 'projects'));
+  }
+
+  return roots.length ? roots : [PROJECTS_DIR];
+}
+
+// ---- Claude Cowork (local-agent-mode) ----
+// Cowork is a SEPARATE product from Claude Code, but under the hood it RUNS
+// Claude Code: each Cowork session stores a nested `.claude/projects` tree — a
+// standard Claude Code layout (main transcript + subagents, same JSONL usage
+// schema) — under ~/Library/Application Support/Claude/local-agent-mode-sessions.
+// So rather than special-casing Cowork, we DISCOVER those nested project roots
+// and feed them through the exact same pipeline as ~/.claude/projects: main/
+// subagent detection, parent-folding, project labels and cost all work for free.
+// (The sibling audit.jsonl lives outside `.claude/projects`, so it's never seen.)
+const COWORK_SEGMENTS = ['Library', 'Application Support', 'Claude', 'local-agent-mode-sessions'];
+
+function coworkBaseDirs() {
+  const bases = [path.join(os.homedir(), ...COWORK_SEGMENTS)];
+  const containers = path.join(os.homedir(), 'Library', 'Containers');
+  let entries = [];
+  try { entries = fs.readdirSync(containers, { withFileTypes: true }); } catch { entries = []; }
+  for (const e of entries) {
+    if (e.isDirectory()) bases.push(path.join(containers, e.name, 'Data', ...COWORK_SEGMENTS));
+  }
+  return bases;
+}
+
+// Walk each Cowork base dir and collect every nested `.claude/projects` root.
+// We stop descending once we find one (the Claude Code layout below it is scanned
+// by listJsonlFiles), which also keeps this from walking the deep transcript tree.
+function resolveCoworkDirs() {
+  const roots = [];
+  const seen = new Set();
+  const walk = (dir, depth) => {
+    if (depth > 8) return;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      const full = path.join(dir, e.name);
+      if (e.name === 'projects' && path.basename(dir) === '.claude') {
+        let real;
+        try { real = fs.realpathSync(full); } catch { continue; }
+        if (!seen.has(real)) { seen.add(real); roots.push(real); }
+      } else {
+        walk(full, depth + 1);
+      }
+    }
+  };
+  for (const base of coworkBaseDirs()) walk(base, 0);
+  return roots;
+}
+
+// Roots active for the current read pass. Refreshed at the start of each
+// readAll()/readAllUsage()/hasClaudeCodeData() so a newly-appeared container,
+// Cowork session, or env change is picked up without a restart. rootForPath()
+// maps a transcript back to the root it came from so the relative-path helpers
+// stay correct. COWORK_ROOTS tracks which roots are Cowork so sessions from them
+// can be tagged source:'cowork'.
+let ACTIVE_ROOTS = [PROJECTS_DIR];
+let COWORK_ROOTS = new Set();
+
+function refreshRoots() {
+  const codeRoots = resolveProjectDirs();
+  const coworkRoots = resolveCoworkDirs();
+  COWORK_ROOTS = new Set(coworkRoots);
+  ACTIVE_ROOTS = [...codeRoots, ...coworkRoots];
+  return ACTIVE_ROOTS;
+}
+
+function rootForPath(filePath) {
+  for (const root of ACTIVE_ROOTS) {
+    const rel = path.relative(root, filePath);
+    if (!rel.startsWith('..') && !path.isAbsolute(rel)) return root;
+  }
+  return PROJECTS_DIR;
+}
+
+// Injection markers: user-role entries that are NOT human prompts (skill/system
+// injections, reminders, command wrappers). These must not start a subtask.
+const INJECTION_MARKERS = [
+  'Base directory for this skill',
+  '<system-reminder>',
+  '<command-name>',
+  '<command-message>',
+  '<local-command',
+  'Caveat: The messages below',
+  'The user opened the file',
+  'This session is being continued',
+  '<task-notification>',
+];
+
+function listJsonlFiles(dir) {
+  const out = [];
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) out.push(...listJsonlFiles(full));
+    else if (e.isFile() && e.name.endsWith('.jsonl')) out.push(full);
+  }
+  return out;
+}
+
+function projectLabelFromPath(filePath) {
+  // The first segment under the projects root is the encoded project dir,
+  // even for nested subagent/workflow transcripts.
+  const rel = path.relative(rootForPath(filePath), filePath);
+  const segs = rel.split(path.sep);
+  const encoded = segs[0] || '';
+  const cleaned = encoded.replace(/^-/, '');
+  const parts = cleaned.split('-');
+  const label = parts[parts.length - 1] || encoded;
+  let kind = 'main';
+  if (rel.includes(`${path.sep}workflows${path.sep}`)) kind = 'workflow';
+  else if (rel.includes(`${path.sep}subagents${path.sep}`)) kind = 'subagent';
+  return { label, kind };
+}
+
+// Agent transcripts live under <project>/<parentSessionId>/subagents/… —
+// resolve the parent so agent runs fold into their session (like Claude Code's recents).
+function parentSessionIdFromPath(filePath) {
+  const rel = path.relative(rootForPath(filePath), filePath);
+  const segs = rel.split(path.sep);
+  const i = segs.indexOf('subagents');
+  if (i >= 2) return segs[i - 1];
+  return null;
+}
+
+// Pull human-readable text out of a user message's content.
+function userText(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    const texts = content
+      .filter((b) => b && b.type === 'text' && typeof b.text === 'string')
+      .map((b) => b.text);
+    return texts.join('\n');
+  }
+  return '';
+}
+
+function hasToolResult(content) {
+  return Array.isArray(content) && content.some((b) => b && b.type === 'tool_result');
+}
+
+// Cowork prepends an <uploaded_files>…</uploaded_files> block (file attachments)
+// to the human prompt. It's not typed text — it just makes session titles read
+// "<uploaded_files> <file><file_path>…". Strip it so the title falls to the
+// actual prompt ("can you implement …"), and so word/char counts reflect what
+// the human really typed.
+function cleanPromptText(s) {
+  if (!s) return '';
+  return s
+    .replace(/<uploaded_files>[\s\S]*?<\/uploaded_files>/g, ' ') // paired block
+    .replace(/<\/?uploaded_files>/g, ' ') // stray/truncated tag
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isInjection(text) {
+  const head = text.slice(0, 80);
+  return INJECTION_MARKERS.some((m) => head.includes(m));
+}
+
+// Decide whether a user entry is a genuine human prompt (a subtask boundary).
+function isHumanPrompt(obj) {
+  if (obj.isSidechain) return false; // subagent-internal
+  const msg = obj.message;
+  if (!msg || typeof msg !== 'object') return false;
+  const c = msg.content;
+  if (hasToolResult(c)) return false;
+  const text = userText(c).trim();
+  if (!text) return false;
+  if (isInjection(text)) return false;
+  return true;
+}
+
+function normalizeUsage(obj, projectLabel) {
+  const msg = obj.message;
+  if (!msg || typeof msg !== 'object' || !msg.usage) return null;
+  const model = msg.model;
+  if (!model || model === '<synthetic>') return null;
+  const u = msg.usage;
+  const cc = u.cache_creation || {};
+  const rec = {
+    requestId: obj.requestId || null,
+    timestamp: obj.timestamp || null,
+    model,
+    modelName: displayName(model),
+    project: projectLabel,
+    input: u.input_tokens || 0,
+    output: u.output_tokens || 0,
+    cacheWrite5m: cc.ephemeral_5m_input_tokens || 0,
+    cacheWrite1h: cc.ephemeral_1h_input_tokens || 0,
+    cacheRead: u.cache_read_input_tokens || 0,
+  };
+  if (!rec.cacheWrite5m && !rec.cacheWrite1h && u.cache_creation_input_tokens) {
+    rec.cacheWrite5m = u.cache_creation_input_tokens;
+  }
+  rec.totalTokens = rec.input + rec.output + rec.cacheWrite5m + rec.cacheWrite1h + rec.cacheRead;
+  rec.cost = costOf(rec);
+  return rec;
+}
+
+// Summarize what Claude DID in an assistant turn: tools used, files touched,
+// commands run. This powers per-step explainability in the timeline.
+//
+// `closure` (optional, session-scoped) accumulates the raw evidence that a
+// session LANDED its work rather than trailing off — the two facts a transcript
+// records but the per-subtask `actions` throws away: whether the final to-do
+// list came out fully checked, and whether a commit was made. signals.cjs turns
+// this observation into the `closureRate` verdict; here we only observe.
+function collectActions(actions, content, seenBlocks, closure) {
+  if (!Array.isArray(content)) return;
+  for (const b of content) {
+    if (!b || b.type !== 'tool_use') continue;
+    // Each tool call is counted once, by its own id — the caller now feeds us
+    // every line of a response, and a replayed line must not double-count.
+    if (seenBlocks && b.id) {
+      if (seenBlocks.has(b.id)) continue;
+      seenBlocks.add(b.id);
+    }
+    let name = String(b.name || 'tool');
+    if (name.startsWith('mcp__')) name = name.split('__').pop();
+    actions.tools[name] = (actions.tools[name] || 0) + 1;
+    const inp = b.input || {};
+    if (closure) {
+      // Blocks arrive in chronological order, so the LAST TodoWrite we see is the
+      // session's final to-do state — last write wins. A list that ends fully
+      // completed is the strongest honest signal that the work was finished.
+      if (name === 'TodoWrite' && Array.isArray(inp.todos)) {
+        closure.finalTodos = {
+          total: inp.todos.length,
+          completed: inp.todos.filter((td) => td && td.status === 'completed').length,
+        };
+      }
+      // A commit is a developer explicitly landing the work. Reads the RAW
+      // command (cmds holds the human description, which rarely says "git commit").
+      if (name === 'Bash' && inp.command && /\bgit\s+commit\b/.test(String(inp.command))) {
+        closure.committed = true;
+      }
+    }
+    if (inp.file_path && actions.files.size < 10) {
+      actions.files.add(String(inp.file_path).split('/').pop());
+    }
+    const desc = inp.description || (inp.command ? String(inp.command).slice(0, 60) : null);
+    if ((name === 'Bash' || name === 'BashOutput') && desc && actions.cmds.length < 8) {
+      actions.cmds.push(String(desc).slice(0, 70));
+    }
+    // Build detection reads the RAW command (cmds holds the human description,
+    // which never contains "vite build" etc.) — powers build screenshots.
+    if (name === 'Bash' && inp.command && actions.builds.length < 3) {
+      const m = String(inp.command).match(/\b(vite build|npm run (?:build|dev)|yarn (?:build|dev)|pnpm (?:build|dev)|electron-builder|next (?:build|dev)|webpack|tsc -b|cargo build|xcodebuild)\b/i);
+      if (m) actions.builds.push(m[1]);
+    }
+    if ((name === 'Task' || name === 'Agent' || name === 'Workflow') && inp.description && actions.agents.length < 6) {
+      actions.agents.push(String(inp.description).slice(0, 70));
+    }
+    // WHICH skill and WHICH subagent — not just that one ran. The tool counter
+    // above says "a Skill fired", which cannot distinguish /code-review from
+    // /dataviz; the climb ladder's top floor turns on exactly that difference.
+    if (name === 'Skill' && inp.skill && actions.skills.length < 8) {
+      actions.skills.push(String(inp.skill).slice(0, 40));
+    }
+    if ((name === 'Task' || name === 'Agent') && inp.subagent_type && actions.subagents.length < 8) {
+      actions.subagents.push(String(inp.subagent_type).slice(0, 40));
+    }
+  }
+}
+
+function newActions() {
+  return { tools: {}, files: new Set(), cmds: [], agents: [], builds: [], skills: [], subagents: [] };
+}
+
+function serializeActions(a) {
+  return {
+    tools: a.tools,
+    files: [...a.files],
+    cmds: a.cmds,
+    agents: a.agents,
+    builds: a.builds,
+    skills: a.skills,
+    subagents: a.subagents,
+  };
+}
+
+function truncate(s, n) {
+  if (!s) return '';
+  const clean = s.replace(/\s+/g, ' ').trim();
+  return clean.length > n ? clean.slice(0, n - 1) + '…' : clean;
+}
+
+// Split a session's chronological work into "sittings" — continuous working
+// periods separated by a real break (default gap ≥ 90 min). A developer who
+// works 3h, stops, and resumes the next day produces two sittings, even inside
+// one Claude Code session file. Each sitting keeps its own ordered steps so the
+// UI can show a verbose account of what was done in that sitting.
+const SITTING_GAP_MS = 90 * 60 * 1000;
+
+function computeSittings(subtasks) {
+  const withTs = subtasks
+    .filter((s) => s.ts && s.requests > 0)
+    .sort((a, b) => (a.ts || '').localeCompare(b.ts || ''));
+  const sittings = [];
+  let cur = null;
+  for (const st of withTs) {
+    const startMs = new Date(st.ts).getTime();
+    if (!cur || startMs - cur._lastMs > SITTING_GAP_MS) {
+      cur = { startTs: st.ts, endTs: st.lastTs || st.ts, cost: 0, tokens: 0, requests: 0, inputWords: 0, inputChars: 0, prompts: 0, steps: [], tokenTrail: [], _lastMs: 0, _n: 0, _firstLabel: st.label };
+      sittings.push(cur);
+    }
+    cur.cost += st.cost;
+    cur.tokens += st.tokens;
+    cur.requests += st.requests;
+    cur.endTs = st.lastTs || st.ts;
+    cur._lastMs = new Date(st.lastTs || st.ts).getTime();
+    cur._n += 1;
+    cur.inputWords += st.inputWords || 0;
+    cur.inputChars += st.inputChars || 0;
+    if (st.inputWords != null) cur.prompts += 1;
+    // Slim, UNCAPPED series for charting consumption over the sitting:
+    // every step's tokens with a short label, so chart tooltips can say
+    // what a spike actually was.
+    cur.tokenTrail.push({ t: st.ts, e: st.lastTs || st.ts, tok: st.tokens, cost: st.cost, label: st.label.slice(0, 90) });
+    // Rolling window of the LAST 30 steps — a live session must always show its
+    // newest prompts; keeping the first 30 would freeze long sessions in the past.
+    cur.steps.push({
+      label: st.label,
+      ts: st.ts,
+      lastTs: st.lastTs || st.ts,
+      cost: st.cost,
+      tokens: st.tokens,
+      requests: st.requests,
+      inputWords: st.inputWords || 0,
+      actions: st._actions ? serializeActions(st._actions) : null,
+    });
+    if (cur.steps.length > 30) cur.steps.shift();
+  }
+  for (const s of sittings) {
+    s.stepCount = s._n;
+    s.overview = s._firstLabel || ''; // first prompt = what this sitting set out to do
+    delete s._lastMs;
+    delete s._n;
+    delete s._firstLabel;
+  }
+  // newest sitting first
+  sittings.sort((a, b) => (b.startTs || '').localeCompare(a.startTs || ''));
+  return sittings;
+}
+
+// Build the meaningful-subtask list for a session.
+function finalizeSubtasks(subtasks, sessionCost) {
+  const withUsage = subtasks.filter((s) => s.requests > 0);
+  withUsage.sort((a, b) => b.cost - a.cost);
+  // "Meaningful" = at least 2% of the session's cost, or top 3, capped at 12.
+  const threshold = Math.max(0.01, sessionCost * 0.02);
+  const kept = [];
+  for (let i = 0; i < withUsage.length; i++) {
+    const s = withUsage[i];
+    if (i < 3 || s.cost >= threshold) kept.push(s);
+    if (kept.length >= 12) break;
+  }
+  for (const k of kept) {
+    if (k._actions) { k.actions = serializeActions(k._actions); delete k._actions; }
+  }
+  return kept;
+}
+
+// Read everything once: flat usage records (dashboard) + clustered sessions (feed).
+function readAll() {
+  // Claude Code roots + discovered Cowork project roots, each file tagged with
+  // its source. Cowork roots ARE Claude Code layouts, so they parse identically.
+  const files = refreshRoots().flatMap((root) =>
+    listJsonlFiles(root).map((file) => ({ file, source: COWORK_ROOTS.has(root) ? 'cowork' : 'code' })),
+  );
+  const seen = new Set();       // requestIds whose USAGE has been counted
+  const seenBlocks = new Set(); // tool_use block ids whose ACTION has been counted
+  const records = [];
+  const sessions = [];
+  const inputs = []; // human keyboard input: one entry per typed prompt (main sessions)
+
+  for (const { file, source } of files) {
+    // Never count the app's own story-generation runs (see STORY_SCRATCH_MARKER):
+    // they'd otherwise show up as phantom sessions/tokens/activity for the member.
+    if (file.includes(STORY_SCRATCH_MARKER)) continue;
+    const { label: project, kind: agentKind } = projectLabelFromPath(file);
+    let content;
+    try {
+      content = fs.readFileSync(file, 'utf8');
+    } catch {
+      continue;
+    }
+
+    const sessionId = path.basename(file).replace(/\.jsonl$/, '');
+    let aiTitle = null;
+    let customTitle = null;
+    let description = null;
+    let seedText = null;
+    let cwd = null;
+    let firstTs = null;
+    let lastTs = null;
+    let cost = 0;
+    let tokens = 0;
+    let requests = 0;
+    const models = {};
+    const subtasks = [];
+    // Session-scoped closure evidence (see collectActions). Not per-subtask:
+    // finalizeSubtasks keeps only the ~12 costliest subtasks, and the subtask
+    // that actually closed the work is often a cheap one that would be dropped.
+    const closure = { finalTodos: null, committed: false };
+    let current = null; // current subtask being accumulated
+
+    const startSubtask = (label, ts) => {
+      current = { label: truncate(label, 150), cost: 0, tokens: 0, requests: 0, output: 0, cacheRead: 0, ts, _actions: newActions() };
+      subtasks.push(current);
+    };
+
+    for (const line of content.split('\n')) {
+      if (!line.trim()) continue;
+      let obj;
+      try {
+        obj = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const t = obj.type;
+
+      if (!cwd && obj.cwd) cwd = obj.cwd; // real working dir → project display name
+
+      if (t === 'ai-title' && obj.aiTitle) aiTitle = obj.aiTitle;
+      else if (t === 'custom-title' && obj.customTitle) customTitle = obj.customTitle;
+
+      if (t === 'user' && !seedText && obj.message) {
+        const raw = cleanPromptText(userText(obj.message.content));
+        if (raw) seedText = raw.slice(0, 600);
+      }
+
+      if (t === 'user' && isHumanPrompt(obj)) {
+        const text = cleanPromptText(userText(obj.message.content));
+        if (!description) description = text;
+        startSubtask(text, obj.timestamp || null);
+        // The developer's own words typed INTO Claude Code — the human-input
+        // counterpart to AI token output. Counted before truncation.
+        const chars = text.length;
+        const words = text.split(/\s+/).filter(Boolean).length;
+        current.inputChars = chars;
+        current.inputWords = words;
+        if (agentKind === 'main' && obj.timestamp) inputs.push({ timestamp: obj.timestamp, chars, words, project });
+        continue;
+      }
+
+      if (t === 'assistant') {
+        const rec = normalizeUsage(obj, project);
+        if (!rec) continue;
+
+        // USAGE is deduped by requestId — Claude Code repeats the same `usage`
+        // object on every line of one response, and counting it twice would
+        // inflate the bill. ACTIONS are not: those lines carry DIFFERENT
+        // tool_use blocks, so skipping the whole record threw away every tool
+        // call after the first line of each response — 71% of them, including
+        // most Bash and Edit calls, and every Skill invocation. Split the two:
+        // count usage once, collect actions from every line, and let the block's
+        // own id keep a genuinely replayed line from double-counting.
+        const dupRequest = Boolean(rec.requestId) && seen.has(rec.requestId);
+        if (rec.requestId) seen.add(rec.requestId);
+
+        if (!current) startSubtask('(session start / tooling)', rec.timestamp);
+        collectActions(current._actions, obj.message && obj.message.content, seenBlocks, closure);
+
+        if (dupRequest) continue; // usage already counted for this request
+        records.push(rec);
+
+        current.cost += rec.cost;
+        current.tokens += rec.totalTokens;
+        current.output += rec.output;
+        current.cacheRead += rec.cacheRead;
+        current.requests += 1;
+        if (rec.timestamp) current.lastTs = rec.timestamp;
+
+        cost += rec.cost;
+        tokens += rec.totalTokens;
+        requests += 1;
+        const mn = rec.modelName;
+        (models[mn] ||= { name: mn, cost: 0, tokens: 0, requests: 0 });
+        models[mn].cost += rec.cost;
+        models[mn].tokens += rec.totalTokens;
+        models[mn].requests += 1;
+
+        if (rec.timestamp) {
+          if (!firstTs || rec.timestamp < firstTs) firstTs = rec.timestamp;
+          if (!lastTs || rec.timestamp > lastTs) lastTs = rec.timestamp;
+        }
+      }
+    }
+
+    if (requests === 0) continue; // skip sessions with no billable usage
+
+    let title = customTitle || aiTitle;
+    const needsTitle = !title;
+    if (!title) {
+      const kindLabel = agentKind === 'workflow' ? 'Workflow agent' : agentKind === 'subagent' ? 'Subagent' : 'Session';
+      // First substantive line: skip markdown headers, delimiters, and stubs.
+      const substantive = (seedText || description || '')
+        .split('\n')
+        .map((l) => l.replace(/^[=#\-*>\s]+|[=\s]+$/g, '').trim())
+        .find((l) => l.split(/\s+/).length >= 4);
+      if (description) title = truncate(description, 60);
+      else if (substantive) title = truncate(substantive, 60);
+      else title = `${kindLabel} · ${project}`;
+    }
+    const humanSubs = subtasks.filter((st) => st.inputWords != null);
+    const inputWords = humanSubs.reduce((a, st) => a + (st.inputWords || 0), 0);
+    const inputChars = humanSubs.reduce((a, st) => a + (st.inputChars || 0), 0);
+    const prompts = humanSubs.length;
+    sessions.push({
+      id: sessionId,
+      source, // 'code' | 'cowork' — for future UI differentiation; merged for now
+      inputWords,
+      inputChars,
+      prompts,
+      project,
+      projectName: cwd ? path.basename(cwd) : project,
+      projectPath: cwd || null,
+      agentKind,
+      parentId: agentKind === 'main' ? null : parentSessionIdFromPath(file),
+      needsTitle,
+      seedText: seedText ? seedText.slice(0, 400) : null,
+      title,
+      description: truncate(description || '', 320),
+      firstTs,
+      lastTs,
+      cost,
+      tokens,
+      requests,
+      models: Object.values(models).sort((a, b) => b.cost - a.cost),
+      // Raw evidence that this session landed its work; signals.cjs judges it.
+      closure,
+      sittings: computeSittings(subtasks), // computed before finalize (reads _actions)
+      subtasks: finalizeSubtasks(subtasks, cost),
+    });
+  }
+
+  records.sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''));
+
+  // ---- Fold agent/workflow runs into their parent session ----
+  // Mirrors Claude Code's recents (agents are internal to a session). The
+  // parent absorbs their tokens/cost; each run stays visible as a nested item.
+  const byId = new Map(sessions.map((s2) => [s2.id, s2]));
+  // Fallback parent: the newest 'main' session per project. Agent/workflow runs
+  // whose exact parent session isn't present (e.g. it lived under a different
+  // project path, or a session was resumed under a new id) fold here instead of
+  // cluttering the project as standalone fragments.
+  const newestMainByProject = {};
+  for (const s2 of sessions) {
+    if (s2.agentKind !== 'main') continue;
+    const cur = newestMainByProject[s2.project];
+    if (!cur || (s2.lastTs || '') > (cur.lastTs || '')) newestMainByProject[s2.project] = s2;
+  }
+  const topLevel = [];
+  for (const s2 of sessions) {
+    let parent = s2.parentId ? byId.get(s2.parentId) : null;
+    if (!parent && s2.agentKind !== 'main') parent = newestMainByProject[s2.project] || null;
+    if (!parent || parent === s2) {
+      s2.agentRuns = s2.agentRuns || [];
+      s2.agentCost = s2.agentCost || 0;
+      s2.agentTokens = s2.agentTokens || 0;
+      topLevel.push(s2);
+      continue;
+    }
+    parent.agentRuns = parent.agentRuns || [];
+    parent.agentRuns.push({
+      id: s2.id,
+      kind: s2.agentKind,
+      title: s2.title,
+      needsTitle: s2.needsTitle,
+      seedText: s2.seedText,
+      cost: s2.cost,
+      tokens: s2.tokens,
+      requests: s2.requests,
+      firstTs: s2.firstTs,
+      lastTs: s2.lastTs,
+    });
+    parent.agentCost = (parent.agentCost || 0) + s2.cost;
+    parent.agentTokens = (parent.agentTokens || 0) + s2.tokens;
+    parent.cost += s2.cost;
+    parent.tokens += s2.tokens;
+    parent.requests += s2.requests;
+    if (s2.lastTs && (!parent.lastTs || s2.lastTs > parent.lastTs)) parent.lastTs = s2.lastTs;
+  }
+  for (const s2 of topLevel) {
+    if (s2.agentRuns.length) s2.agentRuns.sort((a, b) => b.cost - a.cost);
+  }
+  topLevel.sort((a, b) => (b.lastTs || '').localeCompare(a.lastTs || ''));
+  inputs.sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''));
+  return { records, sessions: topLevel, inputs };
+}
+
+// Cheap metadata-only fingerprint of the transcript tree: file count, total
+// bytes, and newest mtime. Transcripts are append-only, so any real change
+// moves at least one of these. statSync reads inode metadata only (no file
+// content), so this is orders of magnitude cheaper than readAll's full parse.
+function scanSignature() {
+  let fileCount = 0;
+  let totalSize = 0;
+  let maxMtimeMs = 0;
+  for (const root of refreshRoots()) {
+    for (const file of listJsonlFiles(root)) {
+      let st;
+      try { st = fs.statSync(file); } catch { continue; }
+      fileCount += 1;
+      totalSize += st.size;
+      if (st.mtimeMs > maxMtimeMs) maxMtimeMs = st.mtimeMs;
+    }
+  }
+  return `${fileCount}:${totalSize}:${maxMtimeMs}`;
+}
+
+// Cached readAll — the hot path (usage refresh + tray tick, every few seconds).
+// Without this the whole tree was re-read and re-parsed on every tick, burning
+// CPU/RAM even when nothing changed. Now an unchanged tree returns the previous
+// result after only a metadata scan; a full parse runs solely when a file
+// actually changed, was added, or was removed.
+let _scanCache = null; // { sig, result }
+function readAllCached() {
+  try {
+    const sig = scanSignature();
+    if (_scanCache && _scanCache.sig === sig) return _scanCache.result;
+    const result = readAll();
+    _scanCache = { sig, result };
+    return result;
+  } catch {
+    // If the metadata scan itself fails for any reason, fall back to a direct
+    // read rather than returning nothing.
+    return readAll();
+  }
+}
+
+// Backwards-compatible flat reader (used by the dashboard test script).
+function readAllUsage() {
+  return readAll().records;
+}
+
+// Whether Claude Code has EVER written a transcript on this machine — distinct
+// from "no activity today." A member with zero session files has almost
+// certainly never run Claude Code here (wrong device, or it's not installed),
+// which is a different, more specific problem than just being quiet today.
+function hasClaudeCodeData() {
+  // refreshRoots() now includes Cowork project roots, so a Cowork-only user
+  // (no ~/.claude/projects) still counts as "detected".
+  return refreshRoots().some((root) => listJsonlFiles(root).length > 0);
+}
+
+module.exports = { readAll, readAllCached, readAllUsage, hasClaudeCodeData, PROJECTS_DIR, STORY_SCRATCH_MARKER, resolveProjectDirs, resolveCoworkDirs };

@@ -1,0 +1,181 @@
+'use strict';
+
+// Build-event screenshots: when a live session runs a build/dev command
+// (vite build, npm run build, electron-builder, …), capture a screenshot of
+// the app being developed and attach it to the session's feed with a caption
+// of what was just updated.
+//
+// Window matching is conservative — we only capture a window whose title
+// looks like the project being built (project name, localhost/dev-server,
+// or the app's product name). If nothing matches, we skip: never grab an
+// unrelated window. Requires macOS Screen Recording permission (the first
+// attempt registers the app in System Settings → Privacy → Screen Recording).
+
+const fs = require('fs');
+const path = require('path');
+const { desktopCapturer, systemPreferences, dialog, shell } = require('electron');
+
+const BUILD_RE = /\b(vite build|npm run build|npm run dev|yarn (?:build|dev)|pnpm (?:build|dev)|electron-builder|next (?:build|dev)|webpack|tsc -b|cargo build|xcodebuild)\b/i;
+const LIVE_WINDOW_MS = 10 * 60 * 1000;
+const COOLDOWN_MS = 5 * 60 * 1000;     // max one shot per session per 5 min
+const RECENT_CMD_MS = 6 * 60 * 1000;   // build must be recent to matter
+
+let dataDir = null;
+let inFlight = false;
+
+function init(userDataPath) {
+  dataDir = path.join(userDataPath, 'screenshots');
+  fs.mkdirSync(dataDir, { recursive: true });
+}
+
+const ledgerPath = () => path.join(dataDir, 'ledger.json');
+function readLedger() {
+  try { return JSON.parse(fs.readFileSync(ledgerPath(), 'utf8')); } catch { return { shots: [] }; }
+}
+function writeLedger(l) { fs.writeFileSync(ledgerPath(), JSON.stringify(l, null, 2)); }
+
+// Attach existing screenshots to their sessions (sync, no capture).
+function applyVisuals(sessions) {
+  const shots = readLedger().shots;
+  if (!shots.length) return sessions;
+  const bySession = {};
+  for (const sh of shots) (bySession[sh.sessionId] ||= []).push(sh);
+  for (const s of sessions) {
+    if (bySession[s.id]) s.visuals = bySession[s.id].sort((a, b) => (a.ts || '').localeCompare(b.ts || ''));
+  }
+  return sessions;
+}
+
+// Score a window title against the project being built.
+function scoreWindow(title, projectName, productName) {
+  const t = (title || '').toLowerCase();
+  if (!t) return 0;
+  const proj = (projectName || '').toLowerCase();
+  let score = 0;
+  if (proj && t.includes(proj)) score += 10;
+  // common dev-server signals in browser window titles
+  if (/localhost|127\.0\.0\.1|:\d{4}\b/.test(t)) score += 6;
+  if (/vite|webpack|next\.js/.test(t)) score += 3;
+  // the product under development (e.g. an Electron app window)
+  if (productName && t.includes(productName.toLowerCase())) score += 4;
+  return score;
+}
+
+// Find live sessions with a recent build command and capture at most one shot.
+async function maybeCapture(sessions, opts = {}) {
+  if (!dataDir || inFlight) return { skipped: 'busy' };
+  if (process.platform === 'darwin') {
+    const status = systemPreferences.getMediaAccessStatus('screen');
+    if (status === 'denied' || status === 'restricted') return { skipped: 'no-permission' };
+  }
+
+  const now = Date.now();
+  const ledger = readLedger();
+  const lastBySession = {};
+  for (const sh of ledger.shots) {
+    const t = new Date(sh.ts).getTime();
+    if (!lastBySession[sh.sessionId] || t > lastBySession[sh.sessionId]) lastBySession[sh.sessionId] = t;
+  }
+
+  // Find the most recent build step across live sessions.
+  let target = null;
+  for (const s of sessions) {
+    if ((s.agentKind || 'main') !== 'main') continue;
+    const si = (s.sittings || [])[0];
+    if (!si || !si.endTs || now - new Date(si.endTs).getTime() > LIVE_WINDOW_MS) continue;
+    if (lastBySession[s.id] && now - lastBySession[s.id] < COOLDOWN_MS) continue;
+    for (const st of [...(si.steps || [])].reverse()) {
+      const a = st.actions || {};
+      const hit = (a.builds && a.builds[0]) || (a.cmds || []).find((c) => BUILD_RE.test(c));
+      if (hit && now - new Date(st.lastTs || st.ts).getTime() < RECENT_CMD_MS) {
+        if (!target || (st.lastTs || '') > (target.st.lastTs || '')) target = { s, si, st, cmd: hit };
+        break;
+      }
+    }
+  }
+  if (!target) return { skipped: 'no-build-event' };
+
+  inFlight = true;
+  try {
+    const sources = await desktopCapturer.getSources({
+      types: ['window'],
+      thumbnailSize: { width: 1280, height: 900 },
+      fetchWindowIcons: false,
+    });
+    // Require an identity signal (project OR product name in the title) — not a
+    // bare localhost match — so the on-screen promise "only the app you built"
+    // is actually TRUE, never a stray window.
+    const proj = (target.s.projectName || '').toLowerCase();
+    const prod = (opts.productName || '').toLowerCase();
+    const scored = sources
+      .map((src) => ({ src, score: scoreWindow(src.name, target.s.projectName, opts.productName) }))
+      .filter((x) => {
+        const t = (x.src.name || '').toLowerCase();
+        const nameMatch = (proj && t.includes(proj)) || (prod && t.includes(prod));
+        return x.score >= 4 && nameMatch;
+      })
+      .sort((a, b) => b.score - a.score);
+    if (!scored.length) return { skipped: 'no-window-match' };
+
+    const best = scored[0];
+    const png = best.src.thumbnail.toPNG();
+    if (!png || png.length < 4000) return { skipped: 'empty-thumbnail' }; // black frame = no permission yet
+
+    const fname = `${target.s.id.slice(0, 8)}-${now}.png`;
+    fs.writeFileSync(path.join(dataDir, fname), png);
+    ledger.shots.push({
+      sessionId: target.s.id,
+      ts: new Date().toISOString(),
+      path: path.join(dataDir, fname),
+      windowTitle: best.src.name,
+      caption: `After: “${target.st.label.slice(0, 120)}” — built via \`${target.cmd.slice(0, 60)}\``,
+    });
+    // keep the newest 200 shots; remove files that fell off
+    while (ledger.shots.length > 200) {
+      const old = ledger.shots.shift();
+      try { fs.unlinkSync(old.path); } catch {}
+    }
+    writeLedger(ledger);
+    return { captured: fname, window: best.src.name };
+  } catch (e) {
+    return { error: String(e.message || e) };
+  } finally {
+    inFlight = false;
+  }
+}
+
+// Ask for Screen Recording permission with a popup.
+// - status 'not-determined': one tiny getSources call triggers the native
+//   macOS prompt ("…would like to record this computer's screen").
+// - status 'denied': macOS never re-prompts, so we show our own dialog with a
+//   deep link into System Settings → Privacy & Security → Screen Recording.
+async function ensurePermission() {
+  if (process.platform !== 'darwin') return 'granted';
+  const status = systemPreferences.getMediaAccessStatus('screen');
+  if (status === 'granted') return 'granted';
+
+  if (status === 'not-determined') {
+    try { await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1, height: 1 } }); } catch {}
+    return 'os-prompted';
+  }
+
+  const { response } = await dialog.showMessageBox({
+    type: 'info',
+    title: 'Enable build screenshots',
+    message: 'Allow this app to capture build screenshots?',
+    detail:
+      'When a session builds an app, a screenshot of what was built is saved into the activity feed — visual history of the work.\n\n' +
+      'macOS requires Screen Recording permission for this. Enable it in System Settings → Privacy & Security → Screen Recording ' +
+      '(the app appears as “Electron” when run from source, “Ropeteam” when installed), then relaunch.',
+    buttons: ['Open System Settings…', 'Not Now'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response === 0) {
+    shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+    return 'opened-settings';
+  }
+  return 'dismissed';
+}
+
+module.exports = { init, applyVisuals, maybeCapture, scoreWindow, ensurePermission };

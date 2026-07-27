@@ -1,0 +1,60 @@
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('tokenAPI', {
+  getUsage: () => ipcRenderer.invoke('usage:get'),
+  addCheckin: (data) => ipcRenderer.invoke('checkin:add', data),
+  listCheckins: () => ipcRenderer.invoke('checkin:list'),
+  addCheckinCall: (data) => ipcRenderer.invoke('checkin:addCall', data),
+  listCheckinCalls: () => ipcRenderer.invoke('checkin:listCalls'),
+  finalizeCheckinCall: (data) => ipcRenderer.invoke('checkin:finalizeCall', data),
+  narrateSession: (id) => ipcRenderer.invoke('narrate:session', id),
+  generateStory: (args) => ipcRenderer.invoke('story:generate', args),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+  openWindow: (mode, arg) => ipcRenderer.invoke('window:open', mode, arg),
+  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  openLogs: () => ipcRenderer.invoke('logs:open'),
+  revealLogs: () => ipcRenderer.invoke('logs:reveal'),
+  logsPath: () => ipcRenderer.invoke('logs:path'),
+  logClient: (level, text) => ipcRenderer.send('log:renderer', { level, text }),
+  syncStatus: () => ipcRenderer.invoke('sync:status'),
+  syncEnroll: (data) => ipcRenderer.invoke('sync:enroll', data),
+  requestOtp: (data) => ipcRenderer.invoke('auth:requestOtp', data),
+  enrollWithOtp: (data) => ipcRenderer.invoke('auth:enrollWithOtp', data),
+  syncAuditLog: () => ipcRenderer.invoke('sync:auditLog'),
+  syncLogout: () => ipcRenderer.invoke('sync:logout'),
+  syncMyRole: () => ipcRenderer.invoke('sync:myRole'),
+  syncTeamSnapshot: () => ipcRenderer.invoke('sync:teamSnapshot'),
+  syncMyTeams: () => ipcRenderer.invoke('sync:myTeams'),
+  syncSetManager: (targetUserId, managerId) => ipcRenderer.invoke('sync:setManager', { targetUserId, managerId }),
+  syncProfile: () => ipcRenderer.invoke('sync:profile'),
+  // Single-window navigation: main process sends { mode, arg } whenever the
+  // tray menu (or anything else) wants the app to switch views in-place.
+  // Replaces the old per-window 'navigate'/'select-session' channels from
+  // when each view was its own BrowserWindow.
+  onGoto: (cb) => {
+    const handler = (_e, data) => cb(data);
+    ipcRenderer.on('goto', handler);
+    return () => ipcRenderer.removeListener('goto', handler);
+  },
+  onLiveDelta: (cb) => {
+    const handler = (_e, data) => cb(data);
+    ipcRenderer.on('live:delta', handler);
+    return () => ipcRenderer.removeListener('live:delta', handler);
+  },
+  onLiveDone: (cb) => {
+    const handler = (_e, data) => cb(data);
+    ipcRenderer.on('live:done', handler);
+    return () => ipcRenderer.removeListener('live:done', handler);
+  },
+});
+
+// Practice call bridge. The companion-napp's Sami embed calls
+// `window.app.napsterCreateConnection(...)`, so we expose the same shape here
+// and route it to the main process (which holds the Napster API key).
+contextBridge.exposeInMainWorld('app', {
+  napsterCreateConnection: (input) => ipcRenderer.invoke('napster:createConnection', input),
+  napsterListCompanions: () => ipcRenderer.invoke('napster:listCompanions'),
+});

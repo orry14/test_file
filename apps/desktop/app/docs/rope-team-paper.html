@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Rope Team — Measuring AI Amplification Without Killing the Signal</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --paper: #FCF9F3;
+    --paper2: #F6F0E5;
+    --ink: #221c14;
+    --dim: #6d6152;
+    --faint: #a2957f;
+    --orange: #E8590C;
+    --orange-deep: #9A3412;
+    --hairline: #E7DECD;
+    --card: #FFFFFF;
+  }
+
+  html, body { background: var(--paper); color: var(--ink); }
+  body {
+    font-family: "Charter", "Iowan Old Style", Georgia, serif;
+    font-size: 10.1pt;
+    line-height: 1.55;
+  }
+
+  .page {
+    width: 210mm;
+    padding: 16mm 19mm 16mm;
+    page-break-after: always;
+    position: relative;
+    background: var(--paper);
+  }
+  .page:last-child { page-break-after: auto; }
+
+  /* ---------- Cover ---------- */
+  .cover { min-height: 297mm; display: flex; flex-direction: column; }
+  .pill-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8mm; }
+  .pill {
+    width: 34px; height: 18px; border-radius: 10px;
+    background: linear-gradient(135deg, #F97316, var(--orange));
+    box-shadow: 0 3px 10px rgba(232,89,12,0.35);
+  }
+  .pill-label { font-family: "SF Mono", Menlo, monospace; font-size: 8pt; letter-spacing: 2.5px; text-transform: uppercase; color: var(--dim); }
+  .cover h1 {
+    font-family: "Iowan Old Style", Palatino, Georgia, serif;
+    font-size: 45pt; line-height: 1.06; font-weight: 400; letter-spacing: -0.5px;
+    margin: 10mm 0 8mm;
+  }
+  .cover h1 em { font-style: italic; color: var(--orange); }
+  .cover .standfirst {
+    font-size: 13pt; line-height: 1.65; color: var(--dim); max-width: 138mm;
+    font-style: italic;
+  }
+  .cover .metablock { margin-top: auto; border-top: 1.5px solid var(--ink); padding-top: 6mm; display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 8mm; }
+  .metablock .m .k { font-family: "SF Mono", Menlo, monospace; font-size: 7pt; letter-spacing: 1.8px; text-transform: uppercase; color: var(--faint); margin-bottom: 2mm; }
+  .metablock .m .v { font-size: 10.5pt; }
+
+  /* ---------- Sections ---------- */
+  .eyebrow {
+    font-family: "SF Mono", Menlo, monospace; font-size: 8pt; letter-spacing: 2.5px;
+    text-transform: uppercase; color: var(--orange-deep); margin-bottom: 4mm;
+  }
+  .eyebrow::before { content: ""; display: inline-block; width: 18px; height: 9px; border-radius: 5px; background: var(--orange); margin-right: 8px; vertical-align: -1px; }
+  h2 {
+    font-family: "Iowan Old Style", Palatino, Georgia, serif;
+    font-size: 22pt; font-weight: 400; line-height: 1.12; margin-bottom: 4.5mm; letter-spacing: -0.3px;
+  }
+  h2 em { font-style: italic; color: var(--orange); }
+  h3 {
+    font-family: "Iowan Old Style", Palatino, Georgia, serif;
+    font-size: 12.5pt; font-weight: 600; margin: 5mm 0 2mm;
+  }
+  p { margin-bottom: 2.7mm; }
+  p.lead { font-size: 11.2pt; line-height: 1.58; }
+  strong { font-weight: 700; }
+  .cols { column-count: 2; column-gap: 8mm; }
+  .cols p, .cols h3, .cols .avoid { break-inside: avoid-column; }
+
+  .pull {
+    border-left: 3px solid var(--orange);
+    padding: 2.5mm 0 2.5mm 6mm; margin: 3.5mm 0;
+    font-family: "Iowan Old Style", Palatino, Georgia, serif;
+    font-size: 12.5pt; font-style: italic; line-height: 1.45; color: var(--orange-deep);
+    break-inside: avoid;
+  }
+  .pull .attr { display: block; font-size: 9pt; font-style: normal; font-family: "SF Mono", Menlo, monospace; letter-spacing: 1px; text-transform: uppercase; color: var(--faint); margin-top: 2mm; }
+
+  .twin {
+    background: var(--paper2); border-radius: 4mm; padding: 3.2mm 5mm; margin: 2.5mm 0 3mm;
+    font-style: italic; color: #4a4033; break-inside: avoid;
+  }
+  .twin::before { content: "THE TWIN"; display: block; font-style: normal; font-family: "SF Mono", Menlo, monospace; font-size: 6.5pt; letter-spacing: 2px; color: var(--orange-deep); margin-bottom: 1.5mm; }
+
+  /* ---------- Survey bars ---------- */
+  .bars { margin: 6mm 0; }
+  .bar-row { display: grid; grid-template-columns: 34mm 1fr 12mm; align-items: center; gap: 4mm; margin-bottom: 2.4mm; break-inside: avoid; }
+  .bar-name { font-size: 10pt; font-weight: 700; text-align: right; }
+  .bar-name small { display: block; font-weight: 400; color: var(--faint); font-size: 8pt; }
+  .bar-track { height: 7.5mm; background: var(--paper2); border-radius: 2mm; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 2mm; background: linear-gradient(90deg, #F97316, var(--orange)); }
+  .bar-fill.minor { background: linear-gradient(90deg, #d8c7ab, #c4ad87); }
+  .bar-n { font-family: "SF Mono", Menlo, monospace; font-size: 10pt; color: var(--dim); }
+
+  /* ---------- Cards ---------- */
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; margin: 5mm 0; }
+  .card {
+    background: var(--card); border: 1px solid var(--hairline); border-radius: 3.5mm;
+    padding: 4.2mm 5mm; break-inside: avoid;
+  }
+  .card .c-k { font-family: "SF Mono", Menlo, monospace; font-size: 7pt; letter-spacing: 1.8px; text-transform: uppercase; color: var(--orange-deep); margin-bottom: 2mm; }
+  .card h4 { font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 12.5pt; font-weight: 600; margin-bottom: 2mm; }
+  .card p { font-size: 9.6pt; line-height: 1.55; color: #4a4033; margin: 0; }
+
+  /* ---------- Rhythm timeline ---------- */
+  .rhythm { margin: 5mm 0; }
+  .r-row { display: grid; grid-template-columns: 26mm 1fr; gap: 5mm; padding: 2.8mm 0; border-top: 1px solid var(--hairline); break-inside: avoid; }
+  .r-day { font-family: "SF Mono", Menlo, monospace; font-size: 9pt; letter-spacing: 1px; text-transform: uppercase; color: var(--orange-deep); padding-top: 1mm; }
+  .r-body { font-size: 10pt; line-height: 1.6; }
+
+  /* ---------- Tables ---------- */
+  table { width: 100%; border-collapse: collapse; margin: 4mm 0; font-size: 9pt; }
+  th { font-family: "SF Mono", Menlo, monospace; font-size: 7pt; letter-spacing: 1.5px; text-transform: uppercase; color: var(--faint); text-align: left; padding: 2mm 3mm; border-bottom: 1.5px solid var(--ink); }
+  td { padding: 2.1mm 2.6mm; border-bottom: 1px solid var(--hairline); vertical-align: top; line-height: 1.5; }
+  tr { break-inside: avoid; }
+  td.vec { font-weight: 700; white-space: nowrap; }
+  td .kill { font-family: "SF Mono", Menlo, monospace; font-size: 7.5pt; color: var(--orange-deep); }
+
+  /* ---------- Curve ---------- */
+  .curve { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 3mm; margin: 6mm 0 4mm; align-items: end; }
+  .stage { text-align: center; break-inside: avoid; }
+  .stage .block { border-radius: 2.5mm 2.5mm 0 0; background: linear-gradient(180deg, #F97316, var(--orange)); margin-bottom: 2.5mm; opacity: 0.55; }
+  .stage:nth-child(1) .block { height: 10mm; opacity: 0.35; }
+  .stage:nth-child(2) .block { height: 18mm; opacity: 0.55; }
+  .stage:nth-child(3) .block { height: 26mm; opacity: 0.8; }
+  .stage:nth-child(4) .block { height: 34mm; opacity: 1; }
+  .stage .s-name { font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 11.5pt; font-weight: 600; }
+  .stage .s-desc { font-size: 8.2pt; color: var(--dim); line-height: 1.45; margin-top: 1mm; }
+
+  /* ---------- Basket ---------- */
+  .basket { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4mm; margin: 5mm 0; }
+  .basket .card h4 { font-size: 11pt; }
+
+  /* ---------- Roadmap ---------- */
+  .phases { margin: 5mm 0; }
+  .phase { display: grid; grid-template-columns: 16mm 1fr; gap: 5mm; padding: 2.8mm 0; border-top: 1px solid var(--hairline); break-inside: avoid; }
+  .phase .p-v { font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 16pt; color: var(--orange); font-style: italic; }
+  .phase .p-b h4 { font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 12pt; font-weight: 600; margin-bottom: 1mm; }
+  .phase .p-b p { font-size: 9.6pt; color: #4a4033; margin: 0; }
+
+  /* ---------- Footer / closing ---------- */
+  .pagefoot {
+    position: absolute; bottom: 9mm; left: 19mm; right: 19mm;
+    display: flex; justify-content: space-between;
+    font-family: "SF Mono", Menlo, monospace; font-size: 7pt; letter-spacing: 1.5px;
+    text-transform: uppercase; color: var(--faint);
+    border-top: 1px solid var(--hairline); padding-top: 2.5mm;
+  }
+  .closing { min-height: 297mm; display: flex; flex-direction: column; justify-content: center; }
+  .closing .big {
+    font-family: "Iowan Old Style", Palatino, Georgia, serif;
+    font-size: 26pt; line-height: 1.35; font-weight: 400; max-width: 155mm;
+  }
+  .closing .big em { color: var(--orange); }
+  .rule-list { margin: 4mm 0 4mm 5mm; }
+  .rule-list li { margin-bottom: 2.5mm; padding-left: 2mm; }
+  ul, ol { margin: 2.5mm 0 3mm 6mm; }
+  li { margin-bottom: 1.3mm; }
+</style>
+</head>
+<body>
+
+<!-- ============ COVER ============ -->
+<div class="page cover">
+  <div class="pill-row"><div class="pill"></div><div class="pill-label">You On AI &nbsp;·&nbsp; Team Systems</div></div>
+  <h1>The Rope Team<br><span style="font-size:21pt; color:var(--dim);">Measuring AI amplification<br>without <em>killing the signal</em></span></h1>
+  <p class="standfirst">A team of thirty-four, one digital twin, and a telemetry layer built from what Claude Code already writes to disk — overlaid with the survey the team answered, the connection Edo actually wants, and a defense against the oldest law of measurement.</p>
+  <div class="metablock">
+    <div class="m"><div class="k">Property</div><div class="v">Ropeteam</div></div>
+    <div class="m"><div class="k">Owner</div><div class="v">Edo Segal</div></div>
+    <div class="m"><div class="k">Status</div><div class="v">Concept for Review</div></div>
+    <div class="m"><div class="k">Document</div><div class="v">MEMO-RT-001</div></div>
+  </div>
+</div>
+
+<!-- ============ 01 EXEC SUMMARY ============ -->
+<div class="page">
+  <div class="eyebrow">§ 01 — Executive Summary</div>
+  <h2>One rope. Thirty-four <em>climbers</em>.</h2>
+  <p class="lead">Every team member runs the Ropeteam — a local app that turns their Claude Code activity into a feed of sessions: what they worked on, what they asked for, and how much AI leverage each thing consumed. Shared with consent, summaries only, those feeds become two things at once.</p>
+  <div class="cards">
+    <div class="card"><div class="c-k">Consumer 01</div><h4>The digital twin's context</h4><p>A nightly ~500-token digest per person flows into Edo's twin. All thirty-four people fit in ~17K tokens — the whole team in one context window. When anyone talks to the twin, it already knows what everyone is climbing.</p></div>
+    <div class="card"><div class="c-k">Consumer 02</div><h4>The rope-team view</h4><p>A shared feed where the team sees, together, where each person is in using AI to amplify themselves. Roped in: the strong set anchors for the rest, a slip is caught while it's still small, nobody falls through the cracks.</p></div>
+  </div>
+  <p>The raw material already exists. Claude Code writes a transcript of every session to disk; the tracker parses it locally into session titles, opening prompts, per-prompt sub-tasks, tokens, dollars, timestamps, models, projects. No new logging, no cloud capture — the telemetry is a thin consented layer over what the tool already records.</p>
+  <p>This memo overlays three things: the survey the team answered about what should be measured; the rope-team system that answers it; and — because the team's own instincts flagged it — <strong>Goodhart's law</strong>, the reason token counting will corrupt itself the moment it becomes a status signal, and the measurement architecture that gets ahead of it.</p>
+  <div class="pull">"When a measure becomes a target, it ceases to be a good measure."<span class="attr">Goodhart's law — Strathern's phrasing</span></div>
+  <p>The book this team is built around gives the escape route. <em>You on AI</em> describes the post-threshold world as one of <em>abundance of computation and scarcity of judgment</em>. Tokens measure computation — the abundant, cheap, gameable side. Amplification lives in judgment. The system below measures movement toward judgment, and uses token volume only as context, never as a score.</p>
+  <div class="pagefoot"><span>The Rope Team</span><span>MEMO-RT-001 · 02</span></div>
+</div>
+
+<!-- ============ 02 SURVEY ============ -->
+<div class="page">
+  <div class="eyebrow">§ 02 — What the Team Said</div>
+  <h2>Thirty-four answers, three <em>themes</em>.</h2>
+  <p>Asked what a system like this should surface, the team's ~34 responses cluster decisively. Growth is the single most repeated word — nearly half the team put it first. Performance almost always arrives paired with it. Blockers is third — and it is the most actionable of the three, the one thing Edo can concretely intervene on the same day.</p>
+  <div class="bars">
+    <div class="bar-row"><div class="bar-name">Growth</div><div class="bar-track"><div class="bar-fill" style="width:100%"></div></div><div class="bar-n">~13</div></div>
+    <div class="bar-row"><div class="bar-name">Performance</div><div class="bar-track"><div class="bar-fill" style="width:77%"></div></div><div class="bar-n">~10</div></div>
+    <div class="bar-row"><div class="bar-name">Blockers <small>red flags</small></div><div class="bar-track"><div class="bar-fill" style="width:62%"></div></div><div class="bar-n">~8</div></div>
+    <div class="bar-row"><div class="bar-name">Planning</div><div class="bar-track"><div class="bar-fill minor" style="width:54%"></div></div><div class="bar-n">~7</div></div>
+    <div class="bar-row"><div class="bar-name">Time / speed</div><div class="bar-track"><div class="bar-fill minor" style="width:46%"></div></div><div class="bar-n">~6</div></div>
+    <div class="bar-row"><div class="bar-name">Productivity</div><div class="bar-track"><div class="bar-fill minor" style="width:46%"></div></div><div class="bar-n">~6</div></div>
+    <div class="bar-row"><div class="bar-name">Wellness <small>happiness · stress · sentiment</small></div><div class="bar-track"><div class="bar-fill minor" style="width:38%"></div></div><div class="bar-n">~5</div></div>
+  </div>
+  <p>The wellness cluster deserves a note: it never broke the top tier, but it came from several people independently — a quiet, distributed signal rather than a loud one.</p>
+  <h3>The answer that stands apart</h3>
+  <p>One response described what Edo actually wants rather than a metric to track. Janaki's answer: knowing people individually, managing everyone without anyone falling through the cracks, and getting the team talking to each other.</p>
+  <p><strong>That reframes the whole system.</strong> Growth, Performance and Blockers are the <em>lens</em>, not the destination. A dashboard that ranks people fails this test. A system that gives Edo a reason to reach out to the right person at the right moment passes it. Everything that follows is designed against that standard: the metrics serve the relationships, never the other way round.</p>
+  <div class="pagefoot"><span>The Rope Team</span><span>MEMO-RT-001 · 03</span></div>
+</div>
+
+<!-- ============ 03 OVERLAY ============ -->
+<div class="page">
+  <div class="eyebrow">§ 03 — The Overlay</div>
+  <h2>Each theme, mapped to a <em>signal</em>.</h2>
+  <p>The transcripts offer a narrow, specific set of raw materials: session titles, opening prompts, sub-task prompts, per-sub-task tokens and cost, timestamps, models, projects. Here is where the survey meets the data.</p>
+
+  <h3>Growth — trajectory of ambition</h3>
+  <p>Are someone's sessions getting bigger over time? The shift from $0.40 one-question sessions to $455 multi-day builds is a visible growth curve nobody has to self-report: cost per session, sub-tasks per session, the ratio of quick questions to delegated workstreams.</p>
+  <div class="twin">"Maya's sessions doubled in scope this month — she's moved from asking Claude questions to delegating whole workstreams."</div>
+
+  <h3>Performance — leverage, not grades</h3>
+  <p>Transcripts can't judge quality, but they show what AI carried: sessions shipped per week, spend distribution across projects, which model carries the load — Opus on hard problems and Haiku on boilerplate is itself a skill signature. One hard rule, established early and defended in § 05: <strong>tokens are a cost, not an achievement.</strong></p>
+
+  <h3>Blockers — the most computable theme of all</h3>
+  <p>Being stuck has a token signature: repeated sub-task prompts circling one topic ("still failing," "try again"), cost climbing without closure, sessions abandoned and reopened under near-identical titles — or the opposite, a rope gone slack: usage flatlining while teammates accelerate.</p>
+  <div class="twin">"Ana has burned $80 across three sessions on the same deploy error — someone who's touched that pipeline should reach out today."</div>
+  <p>Growth and Performance are slow curves the app charts. Blockers support same-day intervention — which is exactly what a rope team is for.</p>
+
+  <h3>The runners-up</h3>
+  <ul>
+    <li><strong>Planning:</strong> opening prompts <em>are</em> plans. Spec-shaped openers correlate with fewer corrective sub-tasks.</li>
+    <li><strong>Time / speed:</strong> timestamps give session duration and stall gaps — cross-referenced with the blocker signal to tell background work from a wall.</li>
+    <li><strong>Productivity:</strong> active sessions per day across projects — shown as context, never a ranking.</li>
+    <li><strong>Wellness:</strong> computed <strong>locally, shown only to the individual</strong>, who chooses what to share. Edo never receives derived wellness data. Care delivered by a surveillance system reads as monitoring wearing a sweater; care chosen by the person is real.</li>
+  </ul>
+  <div class="pagefoot"><span>The Rope Team</span><span>MEMO-RT-001 · 04</span></div>
+</div>
+
+<!-- ============ 04 ROPE TEAM ============ -->
+<div class="page">
+  <div class="eyebrow">§ 04 — The Rope Team</div>
+  <h2>The metaphor, taken <em>seriously</em>.</h2>
+  <p>On an alpine rope team the rope does three things: it makes the team's position visible to itself, it transmits a slip instantly, and it means the strongest climber's progress pulls the others upward. Anchors placed by whoever leads turn one person's route into a path everyone behind can follow.</p>
+  <div class="cards">
+    <div class="card"><div class="c-k">The rope</div><h4>The shared feed</h4><p>Every teammate's sessions — titles, summaries, spend — visible to the whole team. Not surveillance: tension on a shared line. You feel where everyone is.</p></div>
+    <div class="card"><div class="c-k">The anchors</div><h4>Top climbers' sessions</h4><p>A $455 synthetic-data build is a placed anchor: a documented route — prompts, sub-tasks, approach — that a teammate on similar terrain clips into instead of free-climbing.</p></div>
+    <div class="card"><div class="c-k">The belay</div><h4>Blocker detection</h4><p>The slip caught while it's still small: circling prompts, cost without closure, or a rope gone slack. Routed as a private nudge first — never as public judgment.</p></div>
+    <div class="card"><div class="c-k">The guide</div><h4>The digital twin</h4><p>It has walked with every climber. It knows each person's terrain, style and history — so every conversation, Edo's included, starts already-informed.</p></div>
+  </div>
+  <h3>The weekly rhythm</h3>
+  <div class="rhythm">
+    <div class="r-row"><div class="r-day">Monday</div><div class="r-body">The twin briefs Edo — per person: what they climbed last week, one anchor worth sharing with the team, one possible slip. A briefing, not a scorecard.</div></div>
+    <div class="r-row"><div class="r-day">Midweek</div><div class="r-body">Two or three outreaches <em>because of something specific</em>. Not "how's it going" but "I saw you fought that data pipeline Tuesday — Priya solved almost the same thing last week, want an intro?" The metric buys the specificity; the specificity makes the conversation real.</div></div>
+    <div class="r-row"><div class="r-day">Friday</div><div class="r-body">The rope view celebrates anchors placed — sessions that became routes for others — and the twin quietly flags any rope slack two weeks running, so nobody drifts out of view.</div></div>
+  </div>
+  <p><strong>The meta-rule</strong> — because Janaki also named the failure mode: telemetry must never substitute for the conversations it exists to trigger. The twin's primary output is <em>prompts for Edo to go talk to a human</em> — never answers that make talking unnecessary.</p>
+  <div class="pagefoot"><span>The Rope Team</span><span>MEMO-RT-001 · 05</span></div>
+</div>
+
+<!-- ============ 05 TRUST ============ -->
+<div class="page">
+  <div class="eyebrow">§ 05 — Trust Design</div>
+  <h2>Four <em>non-negotiables</em>.</h2>
+  <p>An adversarial review ranked everything that could kill adoption. These four rules defuse the top risks — and they are architecture, not policy: enforced by what the code can and cannot do.</p>
+  <div class="cards">
+    <div class="card"><div class="c-k">Rule 01</div><h4>Local-first, opt-in, per-session</h4><p>Raw transcripts physically never leave the machine — the sync layer has no code path for prompt bodies. Sharing is off by default. Every session card carries a "private" toggle and an editable summary before anything ships. A visible "what left my machine" log.</p></div>
+    <div class="card"><div class="c-k">Rule 02</div><h4>Edo shares first</h4><p>His full feed goes to the team before anyone else is asked to share anything. Asymmetry in his direction, publicly. The person with the most power carries the most exposure.</p></div>
+    <div class="card"><div class="c-k">Rule 03</div><h4>No leaderboard, ever</h4><p>Each person sees themselves against their own trailing baseline, plus an anonymized team distribution. "I'm stuck, pair with me" is a flag you raise yourself. The rope is something you grab, not something that drags you.</p></div>
+    <div class="card"><div class="c-k">Rule 04</div><h4>Per-viewer twin scoping</h4><p>The twin loads only what the asker is entitled to see: their own data plus team-shared summaries. Edo's view is broader but bounded by the same consents. No cross-employee disclosure laundered through an agent.</p></div>
+  </div>
+  <h3>Privacy tiers, enforced by architecture</h3>
+  <table>
+    <tr><th style="width:22mm">Tier</th><th style="width:42mm">What</th><th>Where it lives</th></tr>
+    <tr><td class="vec">Tier 0</td><td>Raw transcripts &amp; prompts</td><td>The person's machine only. No upload path exists.</td></tr>
+    <tr><td class="vec">Tier 1</td><td>Shared summaries</td><td>Session titles, descriptions, sub-task summaries, spend, timestamps, projects — a few hundred bytes per session, per-session consent.</td></tr>
+    <tr><td class="vec">Tier 2</td><td>Twin digest</td><td>~500 tokens per person per day, auditable by the person it describes: everyone can read exactly what the twin says about them.</td></tr>
+  </table>
+  <div class="pagefoot"><span>The Rope Team</span><span>MEMO-RT-001 · 06</span></div>
+</div>
+
+<!-- ============ 06 GOODHART ============ -->
+<div class="page">
+  <div class="eyebrow">§ 06 — Goodhart's Shadow</div>
+  <h2>The measure that <em>destroys itself</em>.</h2>
+  <p class="lead">In 1975 the economist Charles Goodhart observed that any statistical regularity tends to collapse once pressure is placed on it for control purposes. Anthropologist Marilyn Strathern generalized it into the phrasing every metrics team now learns the hard way — and its cousins say the same thing: Campbell's law (quantitative indicators used for decisions attract corruption pressure) and the cobra effect (incentives that reward worsening the problem they were built to solve).</p>
+  <p><strong>Applied here:</strong> even with no leaderboard, visibility makes token consumption an implicit target — status flows toward the "AI-forward." And the moment tokens become a target, they stop measuring what they were supposed to proxy: AI genuinely amplifying the team member.</p>
+  <h3>Why token volume will be gamed — all four failure modes fire</h3>
+  <ul>
+    <li><strong>Regressional:</strong> tokens correlate with amplification only noisily; selecting on the tail selects the noise — long meandering sessions, not leverage.</li>
+    <li><strong>Extremal:</strong> at high volume the correlation inverts. The biggest consumers are often the most <em>stuck</em> — brute-force retries and context thrash, not mastery.</li>
+    <li><strong>Causal:</strong> people can raise tokens directly without raising the thing tokens proxy — re-run agents, pad prompts, spawn idle sub-tasks. Moving the proxy doesn't move the target.</li>
+    <li><strong>Adversarial:</strong> once the twin briefs the CEO nightly, every employee is an intelligent optimizer shaping their transcript trail for its audience. Campbell's law, verbatim.</li>
+  </ul>
+  <h3>The book already made this argument</h3>
+  <p><em>You on AI</em> frames the post-threshold world as <em>abundance of computation and scarcity of judgment</em> — automation of execution, elevation of questioning. Execution is now cheap: one person drafts code, designs and research in seconds. The scarce resource is judgment.</p>
+  <div class="pull">"The code can be generated in seconds, but the thinking cannot."<span class="attr">You on AI / Scaleless — on operators</span></div>
+  <p><strong>Token consumption measures execution volume — the side of the equation the book says collapsed in value.</strong> Measuring tokens to measure amplification is measuring a climber by rope consumed. Goodhart guarantees that whatever is watched gets manufactured; and the abundant thing is, by definition, the cheapest thing to manufacture. The fix is not a better token metric. It is measuring the other side of the equation.</p>
+  <div class="pagefoot"><span>The Rope Team</span><span>MEMO-RT-001 · 07</span></div>
+</div>
+
+<!-- ============ 07 GAMING CATALOG ============ -->
+<div class="page">
+  <div class="eyebrow">§ 07 — The Gaming Catalog</div>
+  <h2>Eight ways to fake it — and eight <em>residuals</em>.</h2>
+  <p>A red-team pass against the actual data model. Every vector manufactures cheap execution to counterfeit scarce judgment — and every one but the last leaves a detectable signature in the same data it inflates.</p>
+  <table>
+    <tr><th style="width:30mm">Vector</th><th>Detectable signature</th><th style="width:44mm">What kills it</th></tr>
+    <tr><td class="vec">V1 · Overnight loop farming</td><td>Machine cadence: uniform intervals, off-hours clusters, near-zero prompt entropy, no artifact convergence</td><td><span class="kill">Cadence + prompt-entropy detection</span></td></tr>
+    <tr><td class="vec">V2 · Context ballast</td><td>Input ≫ output ratio; huge prompts where the human-typed portion is tiny</td><td><span class="kill">Count only human-authored + artifact-tied tokens</span></td></tr>
+    <tr><td class="vec">V3 · Subagent confetti</td><td>Expensive-model sub-tasks whose prompts are one-line imperatives</td><td><span class="kill">Report model-task fit, not model mix</span></td></tr>
+    <tr><td class="vec">V4 · Session shredding</td><td>Same project, contiguous timestamps, continuation openers, near-identical titles</td><td><span class="kill">Stitch adjacent sessions before syncing</span></td></tr>
+    <tr><td class="vec">V5 · Theatrical titling</td><td>Grandiosity gap: title register diverges from mundane sub-tasks and a small diff footprint</td><td><span class="kill">Auto-generate titles from transcript content</span></td></tr>
+    <tr><td class="vec">V6 · Rebuild churn</td><td>Repeated near-identical tool outputs; error loops with no converging diff</td><td><span class="kill">Dedupe/exclude tool-result tokens from shared metrics</span></td></tr>
+    <tr><td class="vec">V7 · "Think deeply" incantations</td><td>High output, zero file edits or tool calls; philosophy prompts inside a code project</td><td><span class="kill">Weight tokens by artifact attachment</span></td></tr>
+    <tr><td class="vec">V8 · Curation gaming</td><td>None in shared data — the residual lives in what's withheld</td><td><span class="kill">Accept it; never treat the feed as complete</span></td></tr>
+  </table>
+  <h3>Ranked by damage to the signal</h3>
+  <ol>
+    <li><strong>V5 — theatrical titling.</strong> It corrupts the exact 500 tokens the CEO acts on, and it corrupts <em>anchors</em> — so the gaming propagates through imitation as others follow fake routes.</li>
+    <li><strong>V1 — loop farming.</strong> Cheapest to run, largest raw distortion, and it normalizes "burn = status."</li>
+    <li><strong>V2 — context ballast.</strong> Invisible by default, because input tokens legitimately dominate cost — it drowns the honest cost signal for everyone.</li>
+  </ol>
+  <h3>The honest answer</h3>
+  <p>Can the system distinguish a $400 session of real delegation from a $400 session of theater? <strong>From the surfaced fields alone — no.</strong> But the transcripts can, because theater leaves residuals delegation doesn't. Real delegation: bursty human cadence, high prompt entropy, escalating question quality, verification prompts, tokens that terminate in artifacts. Theater: machine rhythm, repeated prompts, input-heavy ratios, output converging on nothing. The system tells them apart only if it syncs judgment residuals — <em>measuring the questions, not the tokens.</em></p>
+  <div class="pagefoot"><span>The Rope Team</span><span>MEMO-RT-001 · 08</span></div>
+</div>
+
+<!-- ============ 08 MEASUREMENT ============ -->
+<div class="page">
+  <div class="eyebrow">§ 08 — Measuring Judgment Instead</div>
+  <h2>The basket, the divergence, the <em>curve</em>.</h2>
+  <p><strong>Amplification, redefined:</strong> the ratio of judgment exercised to execution delegated. Five signals, all buildable from data the tracker already parses:</p>
+  <div class="basket">
+    <div class="card"><div class="c-k">Signal 01</div><h4>Prompt-type mix</h4><p>Classify each sub-task prompt: framing · spec · verification · counter-argument vs. brute retry. The mix, not the count, is the signal.</p></div>
+    <div class="card"><div class="c-k">Signal 02</div><h4>Leverage ratio</h4><p>Outcomes attested ("shipped / merged / used" — one opt-in tap at session close) per dollar of session cost.</p></div>
+    <div class="card"><div class="c-k">Signal 03</div><h4>Anchor adoption</h4><p>How often a shared session's structure — prompts, patterns, decomposition — gets reused by teammates. Amplification that spreads.</p></div>
+    <div class="card"><div class="c-k">Signal 04</div><h4>Closure rate</h4><p>Sub-task threads that terminate resolved vs. circle. Circling is a belay signal, never a shame signal.</p></div>
+    <div class="card"><div class="c-k">Signal 05</div><h4>Tokens, as context</h4><p>Volume stays visible — as a fuel gauge, never an odometer. It explains the other four; it scores nothing.</p></div>
+    <div class="card" style="background:var(--paper2); border-style:dashed;"><div class="c-k">The detector</div><h4>Divergence</h4><p>The five are weakly correlated under honest use. Gaming one without the others is easy; gaming five jointly approximates doing the actual work. Tokens up while closure and outcomes stay flat = a stuck-or-gaming flag, routed privately.</p></div>
+  </div>
+  <h3>Numbers that must never become targets</h3>
+  <p>Raw tokens, dollar cost, session count, hours-in-tool, any per-person rank. And the rules that keep the rest lens-not-target: <strong>conversations, not decisions</strong> (a signal may open a 1:1, never close one — no comp, promo or PIP citation, ever); <strong>no thresholds, no goals, no green/red</strong> — trends shown only against your own history; <strong>no reward coupling</strong> — anchor status confers visibility, not points; <strong>auditable digest</strong> — everyone can read exactly what the twin said about them.</p>
+  <div class="pagefoot"><span>The Rope Team</span><span>MEMO-RT-001 · 09</span></div>
+</div>
+
+<!-- ============ 08b JUDGE + CURVE ============ -->
+<div class="page">
+  <div class="eyebrow">§ 08 — Measuring Judgment Instead · Continued</div>
+  <h2>The judge, and the <em>climb</em>.</h2>
+  <h3>The twin as qualitative judge</h3>
+  <p>The twin <em>reads</em>, it doesn't count. It samples full session content nightly and answers judgment questions — was this delegation or dithering? did the human verify, or accept coherence as truth? — in narrative, never scores. And because LLM judges are themselves gameable, the judge is hardened: rubrics rotate unpredictably, it judges trajectories across weeks rather than single sessions, every claim requires quoted evidence, narrative is cross-checked against basket divergence, and the rubric is never exposed verbatim.</p>
+  <h3>Growth, on the orange-pill curve</h3>
+  <div class="curve">
+    <div class="stage"><div class="block"></div><div class="s-name">Asking</div><div class="s-desc">Q&amp;A prompts. AI as reference desk.</div></div>
+    <div class="stage"><div class="block"></div><div class="s-name">Delegating</div><div class="s-desc">Whole-task specs. AI as builder.</div></div>
+    <div class="stage"><div class="block"></div><div class="s-name">Orchestrating</div><div class="s-desc">Multi-agent decomposition. AI as team.</div></div>
+    <div class="stage"><div class="block"></div><div class="s-name">Verifying</div><div class="s-desc">Verification &amp; counter-argument prompts dominate. AI as challenged collaborator.</div></div>
+  </div>
+  <p>Growth is redefined as movement along this curve, detected as prompt-mix shift. The only number the digest ever celebrates is <em>slope on this curve, per person, against themselves</em>. Tokens may fall as someone climbs. <strong>That's the point: the measure finally agrees with the book.</strong></p>
+  <div class="pagefoot"><span>The Rope Team</span><span>MEMO-RT-001 · 10</span></div>
+</div>
+
+<!-- ============ 09 ROADMAP ============ -->
+<div class="page">
+  <div class="eyebrow">§ 09 — How It Ships</div>
+  <h2>Four phases, each valuable <em>alone</em>.</h2>
+  <p>Everything hard is already built: the app parses, dedupes, prices and clusters locally today. The team system is a thin consented layer on top.</p>
+  <p style="font-family:'SF Mono',Menlo,monospace; font-size:8.5pt; color:var(--dim); background:var(--paper2); padding:4mm 5mm; border-radius:3mm;">local app → shared summaries (Tier 1, a few hundred bytes/session) → one small aggregation service → twin digest (Tier 2, ~500 tokens/person/day; 34 people ≈ 17K tokens — the whole team fits in one context window)</p>
+  <div class="phases">
+    <div class="phase"><div class="p-v">v1</div><div class="p-b"><h4>Share summaries — 2–3 weeks</h4><p>Sync client in the existing app, opt-in + private toggle, aggregation endpoint. Distribute to the 34. Edo's feed goes live first.</p></div></div>
+    <div class="phase"><div class="p-v">v2</div><div class="p-b"><h4>Team feed + rope view — 1 month</h4><p>Everyone's leverage side by side; anchors visible; sessions stitched (V4) and titles auto-generated from transcripts (V5) from day one — the two highest-damage gaming vectors die before the view exists.</p></div></div>
+    <div class="phase"><div class="p-v">v3</div><div class="p-b"><h4>Judgment signals + twin integration</h4><p>Prompt-type classification, closure detection, the basket with divergence flags routed privately. Nightly digests wired into the twin, with the auditable-digest guarantee.</p></div></div>
+    <div class="phase"><div class="p-v">v4</div><div class="p-b"><h4>Wellness — local-only, individual-first</h4><p>Sentiment and cadence signals computed on-device, shown to the person, shared only by their action. Separately opted into.</p></div></div>
+  </div>
+  <h3>What gets watched, watching itself</h3>
+  <p>The basket's internal correlation structure is itself monitored: a signal that suddenly decouples team-wide has been discovered as gameable, and gets rotated or reweighted. The system assumes Goodhart never sleeps — it is designed to notice its own measures dying.</p>
+  <div class="pagefoot"><span>The Rope Team</span><span>MEMO-RT-001 · 11</span></div>
+</div>
+
+<!-- ============ CLOSING ============ -->
+<div class="page closing">
+  <div class="pill-row"><div class="pill"></div><div class="pill-label">The thesis</div></div>
+  <p class="big">The raw team vote is Growth, Performance, Blockers. Weighted toward what Edo said he needs, it's blocker visibility and per-person connection. And weighted against Goodhart, the system never scores the abundant thing — it watches for <em>judgment</em>, celebrates the climb from asking to verifying, and treats every number as a reason to go talk to a human.</p>
+  <p class="big" style="margin-top:10mm; font-size:20pt; color:var(--dim);">The tracker is the instrument.<br>The rope team is <em>why</em>.</p>
+  <div style="margin-top:18mm; font-family:'SF Mono',Menlo,monospace; font-size:8pt; letter-spacing:2px; text-transform:uppercase; color:var(--faint);">MEMO-RT-001 · You On AI · July 2026</div>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,388 @@
+{
+  "protocol": "rope-team-v1",
+  "generatedAt": "2026-07-08T18:04:12Z",
+  "note": "Mock fixture. Shape mirrors teamhub.snapshotFromLocal() (per-dev) + sync.buildSessionSummaries() (Tier-1) + store check-ins + §08 judgment signals. Swap this file for the live WS /state payload or /digest feed with no UI changes. Only 6 of 34 devs shown; the real feed carries all 34.",
+
+  "rollup": {
+    "memberCount": 34,
+    "activeNow": 2,
+    "idle": 1,
+    "away": 3,
+    "today": { "cost": 1284.51, "tokens": 742000000, "requests": 5120, "prompts": 611 },
+    "week": { "cost": 6910.22, "tokens": 4130000000 }
+  },
+
+  "team": {
+    "dev_edo": {
+      "id": "dev_edo",
+      "name": "Edo Segal",
+      "role": "manager",
+      "initials": "ES",
+      "status": "active",
+      "lastActivity": "2026-07-08T18:02:40Z",
+      "sharesFirst": true,
+      "windows": {
+        "today":     { "cost": 92.40, "tokens": 41000000, "requests": 210, "words": 3400, "prompts": 41, "sessions": [ { "title": "Rope Team spec review", "project": "ropeteam", "cost": 61.20 }, { "title": "Digest rubric draft", "project": "ropeteam", "cost": 22.10 } ] },
+        "yesterday": { "cost": 74.10, "tokens": 33000000, "requests": 180, "words": 2900, "prompts": 33, "sessions": [ { "title": "Board deck", "project": "ops", "cost": 40.00 } ] },
+        "week":      { "cost": 402.55, "tokens": 210000000, "requests": 980, "words": 15200, "prompts": 190, "sessions": [ { "title": "Rope Team spec review", "project": "ropeteam", "cost": 120.00 } ] },
+        "month":     { "cost": 1610.00, "tokens": 880000000, "requests": 4100, "words": 62000, "prompts": 780, "sessions": [] }
+      },
+      "live": {
+        "project": "ropeteam",
+        "sessionId": "ses_edo_9a",
+        "text": "Reviewing the judgment-signal basket — cross-checking closure rate against the divergence detector before it wires into the twin.",
+        "trail": [ "Read §08 signals", "Draft rubric rotation", "Flag: tokens must stay context-only" ],
+        "startTs": "2026-07-08T17:30:00Z",
+        "endTs": "2026-07-08T18:02:40Z",
+        "tokens": 12800000,
+        "cost": 18.40
+      },
+      "trail": [
+        { "t": "2026-07-08T09:10:00Z", "tok": 2100000, "label": "Morning: spec review" },
+        { "t": "2026-07-08T11:40:00Z", "tok": 5400000, "label": "Rubric draft" },
+        { "t": "2026-07-08T14:20:00Z", "tok": 3100000, "label": "Digest wiring" },
+        { "t": "2026-07-08T17:45:00Z", "tok": 4200000, "label": "Basket cross-check" }
+      ],
+      "lastShot": { "ts": "2026-07-08T15:02:00Z", "sessionId": "ses_edo_9a", "caption": "Digest schema diagram build", "dataUrl": null },
+      "sessions": [
+        {
+          "sessionId": "ses_edo_9a",
+          "title": "Rope Team spec review",
+          "description": "Cross-check judgment basket signals; keep tokens context-only; harden twin rubric.",
+          "project": "ropeteam",
+          "startedAt": "2026-07-08T09:00:00Z",
+          "endedAt": "2026-07-08T18:02:40Z",
+          "tokens": { "total": 41000000 },
+          "costUsd": 61.20,
+          "private": false,
+          "subTasks": [
+            { "summary": "Read §08 and map signals to parsed fields", "costUsd": 12.10 },
+            { "summary": "Draft rubric rotation to defeat LLM-judge gaming", "costUsd": 24.40 },
+            { "summary": "Verify closure-rate math against sample sessions", "costUsd": 14.70 }
+          ]
+        }
+      ],
+      "checkins": [
+        { "ts": "2026-07-08T13:00:00Z", "type": "doing", "text": "Locking the digest rubric so it never exposes a score." },
+        { "ts": "2026-07-08T16:40:00Z", "type": "note", "text": "Reminder: my feed goes to the team first (Rule 02)." }
+      ],
+      "signals": {
+        "promptMix": { "framing": 0.34, "spec": 0.28, "verification": 0.30, "retry": 0.08 },
+        "leverageRatio": 0.71,
+        "closureRate": 0.88,
+        "anchorAdoption": 4,
+        "climbStage": "verifying",
+        "divergenceFlag": false
+      }
+    },
+
+    "dev_maya": {
+      "id": "dev_maya",
+      "name": "Maya Chen",
+      "role": "developer",
+      "initials": "MC",
+      "status": "active",
+      "lastActivity": "2026-07-08T18:03:55Z",
+      "sharesFirst": false,
+      "windows": {
+        "today":     { "cost": 455.10, "tokens": 260000000, "requests": 1400, "words": 5100, "prompts": 62, "sessions": [ { "title": "Synthetic-data pipeline build", "project": "datagen", "cost": 455.10 } ] },
+        "yesterday": { "cost": 210.00, "tokens": 120000000, "requests": 900, "words": 3800, "prompts": 44, "sessions": [ { "title": "Schema migration", "project": "datagen", "cost": 210.00 } ] },
+        "week":      { "cost": 1820.00, "tokens": 1020000000, "requests": 5200, "words": 22000, "prompts": 260, "sessions": [ { "title": "Synthetic-data pipeline build", "project": "datagen", "cost": 900.00 } ] },
+        "month":     { "cost": 5100.00, "tokens": 2800000000, "requests": 15000, "words": 82000, "prompts": 900, "sessions": [] }
+      },
+      "live": {
+        "project": "datagen",
+        "sessionId": "ses_maya_4c",
+        "text": "Orchestrating a 6-agent build of the synthetic-data generator — delegating whole workstreams now instead of asking one-off questions. Scope has doubled this month.",
+        "trail": [ "Spec generator interface", "Fan out 6 agents", "Merge + verify outputs" ],
+        "startTs": "2026-07-08T16:00:00Z",
+        "endTs": "2026-07-08T18:03:55Z",
+        "tokens": 88000000,
+        "cost": 190.00
+      },
+      "trail": [
+        { "t": "2026-07-08T10:00:00Z", "tok": 30000000, "label": "Pipeline scaffolding" },
+        { "t": "2026-07-08T12:30:00Z", "tok": 62000000, "label": "Agent fan-out" },
+        { "t": "2026-07-08T15:10:00Z", "tok": 78000000, "label": "Merge pass" },
+        { "t": "2026-07-08T17:50:00Z", "tok": 88000000, "label": "Verify outputs" }
+      ],
+      "lastShot": { "ts": "2026-07-08T14:40:00Z", "sessionId": "ses_maya_4c", "caption": "Generator dashboard first render", "dataUrl": null },
+      "sessions": [
+        {
+          "sessionId": "ses_maya_4c",
+          "title": "Synthetic-data pipeline build",
+          "description": "Multi-agent build of the generator: interface spec, 6-way fan-out, merge and verification.",
+          "project": "datagen",
+          "startedAt": "2026-07-08T16:00:00Z",
+          "endedAt": "2026-07-08T18:03:55Z",
+          "tokens": { "total": 88000000 },
+          "costUsd": 455.10,
+          "private": false,
+          "subTasks": [
+            { "summary": "Spec the generator interface + schema", "costUsd": 60.00 },
+            { "summary": "Fan out 6 agents to build components", "costUsd": 280.00 },
+            { "summary": "Merge outputs and verify against fixtures", "costUsd": 115.10 }
+          ]
+        }
+      ],
+      "checkins": [
+        { "ts": "2026-07-08T16:05:00Z", "type": "win", "text": "First full synthetic run passed all fixtures." }
+      ],
+      "signals": {
+        "promptMix": { "framing": 0.22, "spec": 0.41, "verification": 0.19, "retry": 0.18 },
+        "leverageRatio": 0.83,
+        "closureRate": 0.79,
+        "anchorAdoption": 0,
+        "climbStage": "orchestrating",
+        "divergenceFlag": false
+      }
+    },
+
+    "dev_ana": {
+      "id": "dev_ana",
+      "name": "Ana Ruiz",
+      "role": "developer",
+      "initials": "AR",
+      "status": "active",
+      "lastActivity": "2026-07-08T17:58:10Z",
+      "sharesFirst": false,
+      "windows": {
+        "today":     { "cost": 80.20, "tokens": 44000000, "requests": 620, "words": 1200, "prompts": 28, "sessions": [ { "title": "Deploy pipeline debugging", "project": "infra", "cost": 80.20 } ] },
+        "yesterday": { "cost": 41.00, "tokens": 22000000, "requests": 410, "words": 900, "prompts": 22, "sessions": [ { "title": "Deploy pipeline debugging", "project": "infra", "cost": 41.00 } ] },
+        "week":      { "cost": 190.00, "tokens": 100000000, "requests": 1900, "words": 4200, "prompts": 90, "sessions": [ { "title": "Deploy pipeline debugging", "project": "infra", "cost": 121.20 } ] },
+        "month":     { "cost": 640.00, "tokens": 340000000, "requests": 6100, "words": 14000, "prompts": 300, "sessions": [] }
+      },
+      "live": {
+        "project": "infra",
+        "sessionId": "ses_ana_7d",
+        "text": "Still chasing the same deploy error across three sessions — cost climbing, no closure yet. Same TLS handshake failure in the release job.",
+        "trail": [ "Reopen deploy job", "Try cert pinning fix", "Still failing — retry" ],
+        "startTs": "2026-07-08T17:10:00Z",
+        "endTs": "2026-07-08T17:58:10Z",
+        "tokens": 9800000,
+        "cost": 22.40
+      },
+      "trail": [
+        { "t": "2026-07-06T14:00:00Z", "tok": 8000000, "label": "Deploy error attempt 1" },
+        { "t": "2026-07-07T11:00:00Z", "tok": 12000000, "label": "Deploy error attempt 2" },
+        { "t": "2026-07-08T17:30:00Z", "tok": 9800000, "label": "Deploy error attempt 3" }
+      ],
+      "lastShot": null,
+      "sessions": [
+        {
+          "sessionId": "ses_ana_7d",
+          "title": "Deploy pipeline debugging",
+          "description": "TLS handshake failure in the release job; reopened across three sessions without resolution.",
+          "project": "infra",
+          "startedAt": "2026-07-08T17:10:00Z",
+          "endedAt": "2026-07-08T17:58:10Z",
+          "tokens": { "total": 9800000 },
+          "costUsd": 22.40,
+          "private": false,
+          "subTasks": [
+            { "summary": "Reopen the failing release job", "costUsd": 6.10 },
+            { "summary": "Attempt cert-pinning fix", "costUsd": 9.30 },
+            { "summary": "Still failing — retry with verbose logs", "costUsd": 7.00 }
+          ]
+        }
+      ],
+      "checkins": [
+        { "ts": "2026-07-08T17:15:00Z", "type": "blocker", "text": "Stuck on the release TLS handshake — third session on the same error." }
+      ],
+      "signals": {
+        "promptMix": { "framing": 0.10, "spec": 0.12, "verification": 0.14, "retry": 0.64 },
+        "leverageRatio": 0.31,
+        "closureRate": 0.22,
+        "anchorAdoption": 1,
+        "climbStage": "asking",
+        "divergenceFlag": true
+      }
+    },
+
+    "dev_priya": {
+      "id": "dev_priya",
+      "name": "Priya Nair",
+      "role": "developer",
+      "initials": "PN",
+      "status": "idle",
+      "lastActivity": "2026-07-08T16:20:00Z",
+      "sharesFirst": false,
+      "windows": {
+        "today":     { "cost": 120.00, "tokens": 68000000, "requests": 540, "words": 2100, "prompts": 34, "sessions": [ { "title": "Release pipeline hardening", "project": "infra", "cost": 120.00 } ] },
+        "yesterday": { "cost": 96.00, "tokens": 52000000, "requests": 480, "words": 1800, "prompts": 30, "sessions": [ { "title": "Release pipeline hardening", "project": "infra", "cost": 96.00 } ] },
+        "week":      { "cost": 540.00, "tokens": 300000000, "requests": 2600, "words": 9800, "prompts": 150, "sessions": [ { "title": "Release pipeline hardening", "project": "infra", "cost": 240.00 } ] },
+        "month":     { "cost": 1980.00, "tokens": 1100000000, "requests": 9800, "words": 34000, "prompts": 520, "sessions": [] }
+      },
+      "live": null,
+      "trail": [
+        { "t": "2026-07-08T10:00:00Z", "tok": 22000000, "label": "Cert rotation" },
+        { "t": "2026-07-08T13:30:00Z", "tok": 40000000, "label": "Handshake fix + tests" },
+        { "t": "2026-07-08T16:00:00Z", "tok": 68000000, "label": "Verify green build" }
+      ],
+      "lastShot": { "ts": "2026-07-08T15:50:00Z", "sessionId": "ses_priya_2e", "caption": "Green release build", "dataUrl": null },
+      "sessions": [
+        {
+          "sessionId": "ses_priya_2e",
+          "title": "Release pipeline hardening",
+          "description": "Fixed the TLS handshake in the release job via intermediate-CA pinning; added a regression test.",
+          "project": "infra",
+          "startedAt": "2026-07-08T10:00:00Z",
+          "endedAt": "2026-07-08T16:20:00Z",
+          "tokens": { "total": 68000000 },
+          "costUsd": 120.00,
+          "private": false,
+          "subTasks": [
+            { "summary": "Diagnose handshake failure to intermediate CA", "costUsd": 30.00 },
+            { "summary": "Pin intermediate CA in the release job", "costUsd": 44.00 },
+            { "summary": "Add regression test; verify green build", "costUsd": 46.00 }
+          ]
+        }
+      ],
+      "checkins": [
+        { "ts": "2026-07-08T16:10:00Z", "type": "win", "text": "Release TLS issue fixed and covered by a regression test." }
+      ],
+      "signals": {
+        "promptMix": { "framing": 0.30, "spec": 0.30, "verification": 0.32, "retry": 0.08 },
+        "leverageRatio": 0.76,
+        "closureRate": 0.91,
+        "anchorAdoption": 2,
+        "climbStage": "verifying",
+        "divergenceFlag": false,
+        "anchorForBlocker": { "devId": "dev_ana", "reason": "Solved the same release TLS handshake Ana is stuck on." }
+      }
+    },
+
+    "dev_janaki": {
+      "id": "dev_janaki",
+      "name": "Janaki Ratheesh",
+      "role": "developer",
+      "initials": "JR",
+      "status": "away",
+      "lastActivity": "2026-07-08T12:05:00Z",
+      "sharesFirst": false,
+      "windows": {
+        "today":     { "cost": 18.50, "tokens": 9000000, "requests": 90, "words": 1600, "prompts": 24, "sessions": [ { "title": "Onboarding docs pass", "project": "docs", "cost": 18.50 } ] },
+        "yesterday": { "cost": 33.00, "tokens": 17000000, "requests": 160, "words": 2200, "prompts": 30, "sessions": [ { "title": "Team survey synthesis", "project": "docs", "cost": 33.00 } ] },
+        "week":      { "cost": 210.00, "tokens": 110000000, "requests": 940, "words": 12000, "prompts": 160, "sessions": [ { "title": "Team survey synthesis", "project": "docs", "cost": 60.00 } ] },
+        "month":     { "cost": 720.00, "tokens": 380000000, "requests": 3800, "words": 44000, "prompts": 560, "sessions": [] }
+      },
+      "live": null,
+      "trail": [
+        { "t": "2026-07-08T09:30:00Z", "tok": 4000000, "label": "Docs outline" },
+        { "t": "2026-07-08T11:20:00Z", "tok": 9000000, "label": "Draft onboarding guide" }
+      ],
+      "lastShot": null,
+      "sessions": [
+        {
+          "sessionId": "ses_janaki_5f",
+          "title": "Onboarding docs pass",
+          "description": "Rewrote the onboarding guide; framed as a plan up front so the build needed few corrections.",
+          "project": "docs",
+          "startedAt": "2026-07-08T09:30:00Z",
+          "endedAt": "2026-07-08T12:05:00Z",
+          "tokens": { "total": 9000000 },
+          "costUsd": 18.50,
+          "private": false,
+          "subTasks": [
+            { "summary": "Outline the guide as a spec", "costUsd": 5.00 },
+            { "summary": "Draft sections; verify against product", "costUsd": 13.50 }
+          ]
+        }
+      ],
+      "checkins": [
+        { "ts": "2026-07-08T12:00:00Z", "type": "note", "text": "The system should help Edo know each person individually — not rank us." }
+      ],
+      "signals": {
+        "promptMix": { "framing": 0.42, "spec": 0.30, "verification": 0.22, "retry": 0.06 },
+        "leverageRatio": 0.68,
+        "closureRate": 0.90,
+        "anchorAdoption": 3,
+        "climbStage": "delegating",
+        "divergenceFlag": false
+      }
+    },
+
+    "dev_sam": {
+      "id": "dev_sam",
+      "name": "Sam Okoro",
+      "role": "developer",
+      "initials": "SO",
+      "status": "away",
+      "lastActivity": "2026-07-07T19:40:00Z",
+      "sharesFirst": false,
+      "windows": {
+        "today":     { "cost": 0.00, "tokens": 0, "requests": 0, "words": 0, "prompts": 0, "sessions": [] },
+        "yesterday": { "cost": 12.00, "tokens": 6000000, "requests": 70, "words": 700, "prompts": 12, "sessions": [ { "title": "Flaky test triage", "project": "webapp", "cost": 12.00 } ] },
+        "week":      { "cost": 96.00, "tokens": 50000000, "requests": 620, "words": 4400, "prompts": 80, "sessions": [ { "title": "Flaky test triage", "project": "webapp", "cost": 40.00 } ] },
+        "month":     { "cost": 410.00, "tokens": 210000000, "requests": 2600, "words": 18000, "prompts": 260, "sessions": [] }
+      },
+      "live": null,
+      "trail": [
+        { "t": "2026-07-07T15:00:00Z", "tok": 3000000, "label": "Reproduce flake" },
+        { "t": "2026-07-07T18:30:00Z", "tok": 6000000, "label": "Fix race in setup" }
+      ],
+      "lastShot": null,
+      "sessions": [
+        {
+          "sessionId": "ses_sam_1a",
+          "title": "Flaky test triage",
+          "description": "Tracked a flaky integration test to a setup race; serialized fixtures.",
+          "project": "webapp",
+          "startedAt": "2026-07-07T15:00:00Z",
+          "endedAt": "2026-07-07T19:40:00Z",
+          "tokens": { "total": 6000000 },
+          "costUsd": 12.00,
+          "private": false,
+          "subTasks": [
+            { "summary": "Reproduce the flake reliably", "costUsd": 5.00 },
+            { "summary": "Serialize fixture setup to remove race", "costUsd": 7.00 }
+          ]
+        },
+        {
+          "sessionId": "ses_sam_pv",
+          "title": null,
+          "description": null,
+          "project": null,
+          "startedAt": null,
+          "endedAt": null,
+          "tokens": null,
+          "costUsd": null,
+          "private": true,
+          "subTasks": []
+        }
+      ],
+      "privateSessionCount": 1,
+      "privateTotalCostUsd": 8.50,
+      "checkins": [],
+      "signals": {
+        "promptMix": { "framing": 0.25, "spec": 0.25, "verification": 0.35, "retry": 0.15 },
+        "leverageRatio": 0.6,
+        "closureRate": 0.8,
+        "anchorAdoption": 0,
+        "climbStage": "delegating",
+        "divergenceFlag": false
+      }
+    }
+  },
+
+  "anchors": [
+    {
+      "sessionId": "ses_maya_4c",
+      "devId": "dev_maya",
+      "title": "Synthetic-data pipeline build",
+      "project": "datagen",
+      "costUsd": 455.10,
+      "structure": "6-agent fan-out → merge → fixture verification",
+      "adoptedBy": ["dev_janaki", "dev_priya"]
+    },
+    {
+      "sessionId": "ses_priya_2e",
+      "devId": "dev_priya",
+      "title": "Release pipeline hardening",
+      "project": "infra",
+      "costUsd": 120.00,
+      "structure": "diagnose CA → pin intermediate → regression test",
+      "adoptedBy": ["dev_sam"]
+    }
+  ]
+}

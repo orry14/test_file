@@ -1,0 +1,60 @@
+{
+  "name": "ropeteam",
+  "version": "1.0.3",
+  "description": "Audits Claude Code token consumption on this machine with live cost dashboards.",
+  "author": "edo",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "postinstall": "xattr -cr node_modules/electron/dist/Electron.app 2>/dev/null || true",
+    "build": "vite build",
+    "start": "electron .",
+    "dev": "vite build && electron .",
+    "test:reader": "node electron/testReader.cjs",
+    "test:signals": "node --test electron/signals.test.cjs",
+    "package": "vite build && electron-builder --mac --universal"
+  },
+  "build": {
+    "appId": "com.ropeteam.app",
+    "productName": "Ropeteam",
+    "afterPack": "scripts/adhoc-sign.cjs",
+    "directories": {
+      "output": "release",
+      "buildResources": "buildres"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "package.json"
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": "universal"
+        }
+      ],
+      "icon": "buildres/icon.icns",
+      "category": "public.app-category.developer-tools",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Ropeteam uses your microphone for the daily check-in call with Edo.",
+        "NSCameraUsageDescription": "Ropeteam can show your camera during check-in calls."
+      }
+    }
+  },
+  "dependencies": {
+    "@touchcastllc/napster-companion-api": "^1.0.0-alpha.43",
+    "lucide-react": "^1.24.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "recharts": "^2.12.7"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.1",
+    "electron": "^31.3.1",
+    "electron-builder": "^26.15.3",
+    "vite": "^5.4.0"
+  }
+}

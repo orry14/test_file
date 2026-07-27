@@ -1,0 +1,445 @@
+'use strict';
+
+// Haiku-powered naming: sessions and agent runs without native Claude Code
+// titles get a readable name AND a 1-2 sentence summary of what the task was.
+// - claude-haiku-4-5, one BATCHED call per refresh, cached forever locally.
+// - The call's own token usage is tracked in an overhead ledger and is
+//   EXCLUDED from all app totals (these calls go straight to the API and never
+//   touch ~/.claude transcripts) — shown separately as tracker overhead.
+// - No API key -> silently does nothing (local fallback titles remain).
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const MODEL = 'claude-haiku-4-5';
+const IN_RATE = 1 / 1e6;   // $1 per 1M input tokens
+const OUT_RATE = 5 / 1e6;  // $5 per 1M output tokens
+const MAX_BATCH = 20;
+const THROTTLE_MS = 2 * 60 * 1000;
+
+let dataDir = null;
+let lastRun = 0;
+let inFlight = false;
+
+function init(userDataPath) { dataDir = userDataPath; }
+function cachePath() { return path.join(dataDir, 'title-cache.json'); }
+
+function readCache() {
+  try { return JSON.parse(fs.readFileSync(cachePath(), 'utf8')); } catch { return { entries: {}, overhead: { calls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 } }; }
+}
+function writeCache(cache) { fs.writeFileSync(cachePath(), JSON.stringify(cache, null, 2)); }
+
+function normalizeCache(cache) {
+  if (!cache.entries) cache = { entries: cache, overhead: { calls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 } };
+  cache.overhead = cache.overhead || { calls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 };
+  cache.narratives = cache.narratives || {};
+  cache.live = cache.live || {};
+  return cache;
+}
+
+function trackUsage(cache, data) {
+  const u = (data && data.usage) || {};
+  cache.overhead.calls += 1;
+  cache.overhead.inputTokens += u.input_tokens || 0;
+  cache.overhead.outputTokens += u.output_tokens || 0;
+  cache.overhead.costUsd += (u.input_tokens || 0) * IN_RATE + (u.output_tokens || 0) * OUT_RATE;
+}
+
+// Chronological work items for a session (same ordering the UI uses).
+function chronoSubtasks(session) {
+  return [...(session.subtasks || [])].sort((a, b) => (a.ts || '').localeCompare(b.ts || ''));
+}
+
+function sessionHash(session) {
+  const chrono = chronoSubtasks(session);
+  const src = 'v3|' + JSON.stringify(chrono.map((st) => [st.label, st.requests, st.actions ? Object.values(st.actions.tools || {}).reduce((a, b) => a + b, 0) : 0]))
+    + '|' + (session.agentRuns || []).length;
+  return crypto.createHash('sha256').update(src).digest('hex').slice(0, 16);
+}
+
+// Cached narrative for a session, or null if absent/stale.
+function getNarrative(session) {
+  const cache = normalizeCache(readCache());
+  const n = cache.narratives[session.id];
+  if (n && n.hash === sessionHash(session)) return { overview: n.overview, reviewSummary: n.reviewSummary || '', tokenStory: n.tokenStory || '', steps: n.steps };
+  return null;
+}
+
+// Apply cached narratives onto sessions (sync, no network).
+function applyNarratives(sessions) {
+  for (const s of sessions) {
+    const n = getNarrative(s);
+    if (n) s.narrative = n;
+  }
+  return sessions;
+}
+
+// On-demand: write a verbose narrative for ONE session (title + timeline lines).
+// One Haiku call; cached by content hash; usage tracked as overhead.
+async function narrateSession(session, settings) {
+  const key = apiKey(settings);
+  if (!key) return { error: 'no-api-key' };
+  const cached = getNarrative(session);
+  if (cached) return { narrative: cached, cached: true };
+
+  const chrono = chronoSubtasks(session);
+  const min = (a, b) => (a && b ? Math.round((new Date(b) - new Date(a)) / 60000) : null);
+  const payload = {
+    developer: devName(settings) || undefined,
+    title: session.title,
+    project: session.project,
+    opening: (session.description || session.seedText || '').slice(0, 500),
+    totalCostUsd: Number(session.cost.toFixed(2)),
+    totalDurationMin: min(session.firstTs, session.lastTs),
+    models: (session.models || []).map((m) => m.name),
+    steps: chrono.map((st, i) => ({
+      at: st.ts, prompt: st.label.slice(0, 200),
+      requests: st.requests,
+      costUsd: Number(st.cost.toFixed(2)),
+      shareOfSessionPct: session.cost > 0 ? Math.round((st.cost / session.cost) * 100) : 0,
+      durationMin: min(st.ts, st.lastTs),
+      idleBeforeMin: i > 0 ? min(chrono[i - 1].lastTs || chrono[i - 1].ts, st.ts) : 0,
+      // Token composition hints: output-heavy = generating new work;
+      // cacheRead-heavy = re-reading a large context (often grinding/debugging).
+      outputKTok: Math.round((st.output || 0) / 1000),
+      contextRereadKTok: Math.round((st.cacheRead || 0) / 1000),
+      did: st.actions ? {
+        tools: st.actions.tools,
+        filesTouched: st.actions.files,
+        commands: st.actions.cmds,
+        agentsSpawned: st.actions.agents,
+      } : undefined,
+    })),
+    agentRuns: (session.agentRuns || []).slice(0, 10).map((r) => ({ title: (r.title || '').slice(0, 100), costUsd: Number(r.cost.toFixed(2)) })),
+  };
+
+  const cache = normalizeCache(readCache());
+  try {
+    const res = await fetch('https://napps-api.napster.ai/api/proxy/anthropic/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model: MODEL,
+        max_tokens: 2800,
+        messages: [{
+          role: 'user',
+          content:
+            'Below is a Claude Code work session: the opening request, then the developer\'s prompts in chronological order, each with cost, share of total spend, duration, pacing gaps, token composition (output = generating new work; contextReread = re-reading large context, often debugging or grinding), what was actually done (files, commands, agents), and delegated agent runs.\n\n' +
+            'You are writing CODE-REVIEW COMMENTARY on this work session — annotations that let a reviewer (or an AI manager) understand what the developer did and why, WITHOUT reading the diff. If a "developer" name is provided in the data, refer to them by that name instead of "the developer". Think of it as the narration a thoughtful engineer leaves so a teammate can review their work. Ground every claim in the "did" data (files, commands, agents); never invent specifics. Four parts:\n' +
+            '"overview" — 3-5 sentences with the real arc: what they set out to build, how the work unfolded, the turning points (pivots, failures, rescues), and where it landed. Name concrete things (features, files, deliverables). Active past tense about the developer.\n' +
+            '"reviewSummary" — 2-4 sentences addressed to a REVIEWER: what changed in this session, which files/areas carry the substance, what a reviewer should scrutinize or verify, and any risk or loose end worth a second look. Practical and specific.\n' +
+            '"tokenStory" — 2-3 sentences on WHERE THE TOKENS WENT and what the burn pattern reveals: which step(s) dominated spend and why, whether the expensive parts were generation (output-heavy), long-context grinding (contextReread-heavy), or delegation, and whether spend matched value ("the $27 report-generation loop" beats "high cost"). Use shareOfSessionPct + composition; cite real dollar amounts for the big items.\n' +
+            '"steps" — one review comment per step, SAME ORDER and SAME COUNT as the steps array. Each reads like an inline review note: state plainly what was done (from the did data), and where useful add the reviewer-relevant "why it matters" or "worth checking". Concise but concrete — 1-2 sentences. Connect causally where the data supports it ("After the packaged build failed silently, traced it to a deleted package.json"). Interpret prompts, never quote them.\n' +
+            'Respond with ONLY JSON: {"overview": "...", "reviewSummary": "...", "tokenStory": "...", "steps": ["...", ...]}\n\n' +
+            JSON.stringify(payload),
+        }],
+      }),
+    });
+    if (!res.ok) throw new Error(`narrator: ${res.status}`);
+    const data = await res.json();
+    trackUsage(cache, data);
+    const text = (data.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+    const parsed = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+    const narrative = {
+      overview: String(parsed.overview || '').slice(0, 1200),
+      reviewSummary: String(parsed.reviewSummary || '').slice(0, 900),
+      tokenStory: String(parsed.tokenStory || '').slice(0, 700),
+      steps: Array.isArray(parsed.steps) ? parsed.steps.map((x) => String(x).slice(0, 350)) : [],
+    };
+    cache.narratives[session.id] = { ...narrative, hash: sessionHash(session), at: new Date().toISOString() };
+    writeCache(cache);
+    return { narrative };
+  } catch (e) {
+    writeCache(cache); // persist overhead even on parse failures
+    return { error: String(e.message || e) };
+  }
+}
+
+// Apply cached AI titles/summaries to sessions AND their nested agent runs.
+//
+// `s.aiSummary` is set independently of the local-display `s.description`
+// fallback below — it's the only field sync.cjs is allowed to send off this
+// machine as a session's description. `s.description` here is dataReader's
+// raw-prompt-derived text (kept for on-screen display only) and must never
+// leave the machine as-is.
+function applyTitles(sessions) {
+  const cache = normalizeCache(readCache());
+  const e = cache.entries;
+  for (const s of sessions) {
+    if (s.needsTitle && e[s.id]) {
+      if (e[s.id].title) { s.title = e[s.id].title; s.titleSource = 'haiku'; }
+      if (e[s.id].summary) {
+        s.aiSummary = e[s.id].summary;
+        if (!s.description) s.description = e[s.id].summary;
+      }
+    }
+    for (const run of s.agentRuns || []) {
+      if (run.needsTitle && e[run.id] && e[run.id].title) {
+        run.title = e[run.id].title;
+        run.titleSource = 'haiku';
+      }
+    }
+  }
+  return sessions;
+}
+
+function getOverhead() {
+  return normalizeCache(readCache()).overhead;
+}
+
+function apiKey(settings) {
+  return (settings && settings.titling && settings.titling.apiKey) || process.env.ANTHROPIC_API_KEY || '';
+}
+
+// Collect untitled sessions + agent runs into one candidate list.
+function candidates(sessions, entries) {
+  const out = [];
+  for (const s of sessions) {
+    if (s.needsTitle && !entries[s.id] && (s.seedText || s.description || (s.subtasks || []).length)) {
+      out.push({
+        id: s.id, kind: s.agentKind || 'main', project: s.project,
+        opening: (s.description || s.seedText || '').slice(0, 350),
+        subtasks: (s.subtasks || []).slice(0, 3).map((st) => st.label.slice(0, 90)),
+      });
+    }
+    for (const run of s.agentRuns || []) {
+      if (run.needsTitle && !entries[run.id] && run.seedText) {
+        out.push({ id: run.id, kind: run.kind, project: s.project, opening: run.seedText.slice(0, 350), subtasks: [] });
+      }
+    }
+  }
+  return out;
+}
+
+// Fire-and-forget: one Haiku batch call for names + summaries.
+async function refreshTitles(sessions, settings) {
+  const key = apiKey(settings);
+  if (!key || inFlight || Date.now() - lastRun < THROTTLE_MS) return { skipped: true };
+
+  const cache = normalizeCache(readCache());
+  const pending = candidates(sessions, cache.entries).slice(0, MAX_BATCH);
+  if (!pending.length) return { skipped: true };
+
+  inFlight = true;
+  lastRun = Date.now();
+  try {
+    const res = await fetch('https://napps-api.napster.ai/api/proxy/anthropic/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({
+        model: MODEL,
+        max_tokens: 2500,
+        messages: [{
+          role: 'user',
+          content:
+            'Each item below describes a Claude Code work session or agent run (opening prompt + sub-task prompts). ' +
+            'For each, write: "title" — a concise 4-8 word name of what was worked on; ' +
+            '"summary" — 1-2 plain sentences describing the task and its goal, readable by a teammate. ' +
+            'No quotes in values, no trailing periods in titles. ' +
+            'Respond with ONLY a JSON object: {"<id>": {"title": "...", "summary": "..."}, ...}\n\n' +
+            JSON.stringify(pending),
+        }],
+      }),
+    });
+    if (!res.ok) throw new Error(`titler: ${res.status}`);
+    const data = await res.json();
+
+    // Overhead ledger: this call's tokens are tracker overhead, excluded from
+    // all usage totals (they never appear in Claude Code transcripts).
+    trackUsage(cache, data);
+
+    const text = (data.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+    const jsonStr = text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1);
+    const parsed = JSON.parse(jsonStr);
+
+    let saved = 0;
+    for (const c of pending) {
+      const v = parsed[c.id];
+      if (v && typeof v.title === 'string' && v.title.trim()) {
+        cache.entries[c.id] = {
+          title: v.title.trim().slice(0, 80),
+          summary: typeof v.summary === 'string' ? v.summary.trim().slice(0, 300) : '',
+          at: new Date().toISOString(),
+        };
+        saved += 1;
+      }
+    }
+    writeCache(cache);
+    return { titled: saved, overhead: cache.overhead };
+  } catch (e) {
+    writeCache(cache); // still persist the overhead of a failed/parse-error call
+    return { error: String(e.message || e) };
+  } finally {
+    inFlight = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Live sitting summary: a present-tense "what's happening right now" line for
+// any sitting with activity in the last 10 minutes. Regenerated whenever the
+// sitting's recent content changes (hash), so it develops with the session on
+// each 30s refresh. Same overhead ledger — never counted in usage totals.
+// ---------------------------------------------------------------------------
+
+const LIVE_WINDOW_MS = 10 * 60 * 1000; // "live" = activity in the last 10 min
+const LIVE_GATE_MS = 20 * 1000;        // at most one generation pass per 20s
+let liveInFlight = false;
+let lastLiveRun = 0;
+
+const devName = (settings) => ((settings && settings.developerName) || '').trim();
+
+const liveKey = (session, sitting) => session.id + '|' + sitting.startTs;
+
+function liveHash(sitting) {
+  const src = 'live1|' + sitting.requests + '|' + sitting.stepCount + '|' +
+    JSON.stringify((sitting.steps || []).slice(-3).map((st) => [st.label.slice(0, 80), st.requests]));
+  return crypto.createHash('sha256').update(src).digest('hex').slice(0, 16);
+}
+
+// Newest sitting of a session (dataReader sorts sittings newest-first).
+const newestSitting = (session) => (session.sittings || [])[0] || null;
+
+// Sync: mark live sittings and attach the latest cached summary (even if the
+// hash is stale — yesterday's sentence beats a raw prompt echo until the
+// refresh lands).
+function applyLiveSummaries(sessions) {
+  const cache = normalizeCache(readCache());
+  const now = Date.now();
+  for (const s of sessions) {
+    const si = newestSitting(s);
+    if (!si) continue;
+    si.live = !!(si.endTs && now - new Date(si.endTs).getTime() < LIVE_WINDOW_MS);
+    const entry = cache.live[liveKey(s, si)];
+    if (entry && entry.text) {
+      si.liveSummary = entry.text;
+      si.liveSummaryAt = entry.at;
+      si.liveTrail = entry.trail || [];
+    }
+  }
+  return sessions;
+}
+
+// Async best-effort: regenerate summaries for live sittings whose content
+// moved. STREAMS the text as it is generated — each accumulated chunk is
+// handed to `broadcast(channel, payload)` so open windows can paint the
+// narration word-by-word instead of waiting for the next 30s poll.
+async function refreshLiveSummaries(sessions, settings, broadcast) {
+  const key = apiKey(settings);
+  if (!key || liveInFlight || Date.now() - lastLiveRun < LIVE_GATE_MS) return { skipped: true };
+
+  const now = Date.now();
+  const cache = normalizeCache(readCache());
+  const name = devName(settings);
+  const jobs = [];
+  for (const s of sessions) {
+    if ((s.agentKind || 'main') !== 'main') continue;
+    const si = newestSitting(s);
+    if (!si || !si.endTs || now - new Date(si.endTs).getTime() > LIVE_WINDOW_MS) continue;
+    const entry = cache.live[liveKey(s, si)];
+    // Regenerate when content moved OR the developer name changed — a renamed
+    // developer must not keep being narrated under the old name.
+    if (entry && entry.hash === liveHash(si) && (entry.name || '') === name) continue;
+    jobs.push({ s, si });
+  }
+  if (!jobs.length) return { skipped: true };
+  jobs.sort((a, b) => (b.si.endTs || '').localeCompare(a.si.endTs || ''));
+
+  liveInFlight = true;
+  lastLiveRun = Date.now();
+  const send = typeof broadcast === 'function' ? broadcast : () => {};
+  try {
+    for (const { s, si } of jobs.slice(0, 1)) {
+      const k = liveKey(s, si);
+      const payload = {
+        developer: name || undefined,
+        project: s.projectName || s.project,
+        sessionTitle: s.title,
+        minutesSoFar: Math.round((new Date(si.endTs) - new Date(si.startTs)) / 60000),
+        costUsdSoFar: Number(si.cost.toFixed(2)),
+        recentPromptsChronological: (si.steps || []).slice(-8).map((st) => ({
+          prompt: st.label.slice(0, 160),
+          did: st.actions ? {
+            files: (st.actions.files || []).slice(0, 5),
+            commands: (st.actions.cmds || []).slice(0, 4),
+            tools: st.actions.tools,
+          } : undefined,
+        })),
+      };
+      const res = await fetch('https://napps-api.napster.ai/api/proxy/anthropic/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+        body: JSON.stringify({
+          model: MODEL,
+          max_tokens: 120,
+          stream: true,
+          messages: [{
+            role: 'user',
+            content:
+              'You are the live status line of a developer-activity monitor. Below is the CURRENT, still-in-progress Claude Code working session: the developer\'s recent prompts in chronological order, each with what was actually done (files, commands, tools).\n\n' +
+              'Write 2-3 sentences, present tense, describing what the developer is working on RIGHT NOW and how it is unfolding — end with the most recent work. Ground every claim in the did-data; name real files/features; never quote prompts verbatim. ' +
+              (name ? `Refer to the developer by name — "${name}" (then he/she/they as natural). ` : '') +
+              'Max 45 words. Respond with ONLY the sentences — no JSON, no preamble.\n\n' +
+              JSON.stringify(payload),
+          }],
+        }),
+      });
+      if (!res.ok) throw new Error(`live-summary: ${res.status}`);
+
+      // Parse the SSE stream, forwarding the accumulated text on every delta.
+      let text = '';
+      let usage = { input_tokens: 0, output_tokens: 0 };
+      let buf = '';
+      for await (const chunk of res.body) {
+        buf += Buffer.from(chunk).toString('utf8');
+        let nl;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line.startsWith('data:')) continue;
+          let ev;
+          try { ev = JSON.parse(line.slice(5)); } catch { continue; }
+          if (ev.type === 'message_start') usage.input_tokens = ev.message?.usage?.input_tokens || 0;
+          if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
+            text += ev.delta.text;
+            send('live:delta', { key: k, sessionId: s.id, startTs: si.startTs, text });
+          }
+          if (ev.type === 'message_delta' && ev.usage) usage.output_tokens = ev.usage.output_tokens || 0;
+        }
+      }
+      trackUsage(cache, { usage });
+      text = text.trim().slice(0, 500);
+      if (text) {
+        // Breadcrumbs: archive the summary being replaced on a ~4-min cadence,
+        // so the trail reads as phases of the sitting, not 30s near-duplicates.
+        const prev = cache.live[k];
+        let trail = (prev && prev.trail) || [];
+        if (prev && prev.text && prev.text !== text) {
+          const lastAt = trail.length ? new Date(trail[trail.length - 1].at).getTime() : 0;
+          if (new Date(prev.at).getTime() - lastAt >= 4 * 60 * 1000) {
+            trail = [...trail, { text: prev.text, at: prev.at }].slice(-20);
+          }
+        }
+        cache.live[k] = { hash: liveHash(si), name, text, at: new Date().toISOString(), trail };
+      }
+      send('live:done', { key: k, sessionId: s.id, startTs: si.startTs, text });
+    }
+    // Prune live entries older than 7 days — they only matter while a sitting is hot.
+    const cutoff = Date.now() - 7 * 24 * 3600e3;
+    for (const [k, v] of Object.entries(cache.live)) {
+      if (!v.at || new Date(v.at).getTime() < cutoff) delete cache.live[k];
+    }
+    writeCache(cache);
+    return { ok: true };
+  } catch (e) {
+    try { writeCache(cache); } catch {} // persist overhead even on failures
+    return { error: String(e.message || e) };
+  } finally {
+    liveInFlight = false;
+  }
+}
+
+module.exports = { init, applyTitles, applyNarratives, narrateSession, refreshTitles, applyLiveSummaries, refreshLiveSummaries, getOverhead, apiKey };

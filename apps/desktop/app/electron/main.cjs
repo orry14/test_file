@@ -1,0 +1,642 @@
+'use strict';
+
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, nativeTheme, screen, systemPreferences, session, shell } = require('electron');
+const path = require('path');
+const { Worker } = require('worker_threads');
+const logger = require('./logger.cjs');
+const { hasClaudeCodeData, PROJECTS_DIR } = require('./dataReader.cjs');
+const store = require('./store.cjs');
+const autostart = require('./autostart.cjs');
+const titler = require('./titler.cjs');
+const capture = require('./capture.cjs');
+const teamhub = require('./teamhub.cjs');
+const syncClient = require('./sync.cjs');
+const storyGen = require('./story-gen.cjs');
+const napster = require('./napster.cjs');
+app.setName('Ropeteam');
+// Start file logging as early as possible so startup issues are captured too.
+try { logger.init(app.getPath('userData')); } catch { /* best-effort */ }
+
+// Pull the shared companion config (Napster key / companion / voice) from the
+// backend and cache it, so members get the keys centrally instead of pasting
+// their own. Best-effort and no-op unless enrolled + an endpoint is configured.
+async function refreshCompanionConfig() {
+  try {
+    const s = store.getSettings();
+    if (!s.sync?.endpoint || !syncClient.getStatus().enrolled) return;
+    const cfg = await syncClient.fetchCompanionConfig({ endpoint: s.sync.endpoint });
+    if (cfg && (cfg.napster || cfg.titling)) store.setRemoteConfig(cfg);
+  } catch { /* best-effort */ }
+}
+
+let mainWindow = null;
+let tray = null;
+let isQuitting = false;
+
+const TRAY_REFRESH_MS = 30000;
+
+// ---------- data ----------
+
+// ---- off-main-thread transcript scan (see usage.worker.cjs) ----
+// readAll() blocks the event loop; on a heavy user's tree that froze the whole
+// app (beachball on every page) each refresh. We run it in a persistent worker
+// and coalesce concurrent requests (renderer poll + tray tick) into one scan.
+let usageWorker = null;
+let usageSeq = 0;
+const usagePending = new Map(); // id -> { resolve, reject }
+let usageInFlight = null;       // shared promise while a scan is running
+
+function getUsageWorker() {
+  if (usageWorker) return usageWorker;
+  usageWorker = new Worker(path.join(__dirname, 'usage.worker.cjs'));
+  usageWorker.on('message', (m) => {
+    const p = usagePending.get(m.id);
+    if (!p) return;
+    usagePending.delete(m.id);
+    if (m.ok) p.resolve(m.data);
+    else p.reject(new Error(m.error || 'usage worker failed'));
+  });
+  const failAll = (err) => {
+    for (const [, p] of usagePending) p.reject(err instanceof Error ? err : new Error(String(err)));
+    usagePending.clear();
+    usageInFlight = null;
+    usageWorker = null;
+  };
+  usageWorker.on('error', (err) => { try { usageWorker?.terminate(); } catch {} failAll(err); });
+  usageWorker.on('exit', (code) => { if (code !== 0) failAll(new Error(`usage worker exited (${code})`)); else usageWorker = null; });
+  return usageWorker;
+}
+
+function readAllAsync() {
+  if (usageInFlight) return usageInFlight;
+  const id = ++usageSeq;
+  const worker = getUsageWorker();
+  usageInFlight = new Promise((resolve, reject) => {
+    usagePending.set(id, { resolve, reject });
+    worker.postMessage({ id });
+  }).finally(() => { usageInFlight = null; });
+  return usageInFlight;
+}
+
+async function buildPayload() {
+  const t0 = Date.now();
+  const { records, sessions, inputs } = await readAllAsync();
+  titler.applyTitles(sessions);
+  titler.applyNarratives(sessions);
+  titler.applyLiveSummaries(sessions);
+  // Best-effort background work (throttled; needs API key): titles for the
+  // backlog, and a re-narrated "right now" summary for any live sitting —
+  // streamed to every open window as the words come back from the model.
+  titler.refreshTitles(sessions, store.getSettings()).catch(() => {});
+  titler.refreshLiveSummaries(sessions, store.getSettings(), broadcast).catch(() => {});
+  // Team sync: throttled internally (heartbeat ~45s, full batch ~3min) — safe
+  // to call on every refresh tick. No-op unless sync is enabled + enrolled.
+  syncClient.trySync({ settings: store.getSettings(), sessions, checkins: store.listCheckins(), checkinCalls: store.listCheckinCalls(), records, inputs, storyGen: storyGen.getStatus() }).catch(() => {});
+  // Progress story on the member's OWN Claude (their subscription, no shared
+  // key). Proactive but heavily gated inside: throttled, only when idle + only
+  // when the server says the story is stale. lastActivityMs (newest session
+  // activity) drives the "wait until idle" check. No-op without a Claude binary.
+  {
+    const lastActivityMs = sessions.reduce((mx, s) => {
+      const t = Date.parse(s.lastTs || s.firstTs || '');
+      return Number.isNaN(t) ? mx : Math.max(mx, t);
+    }, 0);
+    storyGen.refreshStories({ settings: store.getSettings(), lastActivityMs }).catch(() => {});
+  }
+  // Build-event screenshots: attach existing shots, then look for new ones.
+  capture.applyVisuals(sessions);
+  capture.maybeCapture(sessions, { productName: app.getName() }).catch(() => {});
+  const settings = store.getSettings();
+  // Same local-only computation either way: published to the Manager Hub
+  // (WS viewers, local test path) AND handed to the renderer as `mySnapshot`
+  // — a non-admin's own Team-tab card, entirely local, no backend call, no
+  // admin permission needed since it's just their own data.
+  let mySnapshot = null;
+  try {
+    mySnapshot = teamhub.snapshotFromLocal(records, sessions, inputs, settings.developerName || 'developer');
+    // The own-card modal (MemberDetail) reads dev.checkins; snapshotFromLocal
+    // has no access to the check-in store, so attach it here.
+    mySnapshot.checkins = store.listCheckins();
+    teamhub.publishDev(mySnapshot);
+  } catch {}
+  const ident = syncClient.getIdentity() || {};
+  return {
+    records,
+    sessions,
+    inputs,
+    mySnapshot,
+    // Who this device is enrolled as — used by the renderer to gate the
+    // check-in bot (hidden for certain accounts) and to drop the manager's
+    // own card from the Team view.
+    userEmail: ident.email || '',
+    memberId: ident.memberId || '',
+    titlingOverhead: titler.getOverhead(),
+    aiKeyPresent: !!titler.apiKey(settings),
+    developerName: settings.developerName || '',
+    screenPermission: process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted',
+    generatedAt: new Date().toISOString(),
+    sourceDir: PROJECTS_DIR,
+    readMs: Date.now() - t0,
+    claudeCodeDetected: hasClaudeCodeData(),
+  };
+}
+
+// Cost/token totals for today / this week (Mon) / this month, for the tray.
+async function traySummary() {
+  const { records } = await readAllAsync();
+  const now = new Date();
+  const day = new Date(now); day.setHours(0, 0, 0, 0);
+  const week = new Date(day); week.setDate(week.getDate() - ((week.getDay() + 6) % 7));
+  const month = new Date(now.getFullYear(), now.getMonth(), 1);
+  const sums = { today: { cost: 0, tokens: 0 }, week: { cost: 0, tokens: 0 }, month: { cost: 0, tokens: 0 } };
+  for (const r of records) {
+    if (!r.timestamp) continue;
+    const t = new Date(r.timestamp).getTime();
+    if (t >= day.getTime()) { sums.today.cost += r.cost; sums.today.tokens += r.totalTokens; }
+    if (t >= week.getTime()) { sums.week.cost += r.cost; sums.week.tokens += r.totalTokens; }
+    if (t >= month.getTime()) { sums.month.cost += r.cost; sums.month.tokens += r.totalTokens; }
+  }
+  return sums;
+}
+
+const usd = (n) => '$' + (n >= 1000 ? n.toLocaleString('en-US', { maximumFractionDigits: 0 }) : n.toFixed(2));
+const tok = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(Math.round(n)));
+
+// ---------- window (single window, all views navigate within it) ----------
+//
+// Previously each view (Activity/Analytics/Feed/Settings/Team/Home) opened in
+// its own BrowserWindow. Now there's exactly one window; switching views is
+// an in-renderer navigation, driven by the 'goto' IPC event below. The
+// renderer (App.jsx) owns a persistent nav rail and reacts to 'goto' the same
+// way regardless of whether the request came from the tray menu or from a
+// button inside the app itself.
+
+const VALID_MODES = ['activity', 'dashboard', 'feed', 'settings', 'home', 'team', 'checkin'];
+const MAIN_WINDOW_SPEC = { w: 1360, h: 900, minW: 960, title: 'Ropeteam' };
+
+// Fan an event out to the window (used to stream live summaries). Kept as a
+// function (not a direct mainWindow.webContents.send) since callers predate
+// the single-window consolidation and some fire before the window exists.
+function broadcast(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+  // Mirror live narration to Manager Hub viewers (streamed over WebSocket).
+  if (channel === 'live:delta' || channel === 'live:done') {
+    const name = store.getSettings().developerName || 'developer';
+    teamhub.publishLive(name, payload.text || '', channel === 'live:done');
+  }
+}
+
+function openMain() {
+  if (mainWindow && !mainWindow.isDestroyed()) return mainWindow;
+
+  const wa = screen.getPrimaryDisplay().workAreaSize;
+  const win = new BrowserWindow({
+    width: Math.min(MAIN_WINDOW_SPEC.w, wa.width - 40),
+    height: Math.min(MAIN_WINDOW_SPEC.h, wa.height - 40),
+    minWidth: MAIN_WINDOW_SPEC.minW,
+    minHeight: 640,
+    center: true,
+    backgroundColor: '#0b0f1a',
+    titleBarStyle: 'hiddenInset',
+    title: MAIN_WINDOW_SPEC.title,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), { hash: 'activity' });
+
+  // Closing hides to the tray — same "keep the agent alive" behavior the old
+  // Activity window had, now the whole app's behavior since it's one window.
+  win.on('close', (e) => {
+    if (!isQuitting) { e.preventDefault(); win.hide(); }
+  });
+  win.on('closed', () => { mainWindow = null; });
+
+  mainWindow = win;
+  return win;
+}
+
+/** Show the window and navigate it to a view, e.g. gotoView('feed', sessionId). */
+function gotoView(mode, arg) {
+  const win = openMain();
+  win.show();
+  win.focus();
+  win.webContents.send('goto', { mode: VALID_MODES.includes(mode) ? mode : 'activity', arg });
+  return win;
+}
+
+// ---------- tray ----------
+
+async function rebuildTray() {
+  if (!tray) return;
+  let s;
+  try { s = await traySummary(); } catch { s = { today: { cost: 0, tokens: 0 }, week: { cost: 0, tokens: 0 }, month: { cost: 0, tokens: 0 } }; }
+
+  tray.setTitle(` ${usd(s.today.cost)}`);
+
+  const menu = Menu.buildFromTemplate([
+    { label: 'Ropeteam', enabled: false },
+    { type: 'separator' },
+    { label: `Today        ${usd(s.today.cost)}  ·  ${tok(s.today.tokens)} tok`, enabled: false },
+    { label: `This week    ${usd(s.week.cost)}  ·  ${tok(s.week.tokens)} tok`, enabled: false },
+    { label: `This month   ${usd(s.month.cost)}  ·  ${tok(s.month.tokens)} tok`, enabled: false },
+    { type: 'separator' },
+    { label: 'Open Activity', click: () => gotoView('activity') },
+    { label: 'Open Analytics', click: () => gotoView('dashboard') },
+    { label: 'Open Feed', click: () => gotoView('feed') },
+    { label: 'Open Manager View', click: () => gotoView('team') },
+    { label: 'Log a Check-in…', accelerator: 'Cmd+Shift+K', click: () => gotoView('activity', 'checkin') },
+    { type: 'separator' },
+    {
+      label: 'Start at Login',
+      type: 'checkbox',
+      checked: autostart.isEnabled(),
+      click: (item) => {
+        autostart.setEnabled(item.checked);
+        store.setSettings({ autostart: item.checked });
+      },
+    },
+    { label: 'Settings…', click: () => gotoView('settings') },
+    { type: 'separator' },
+    { label: 'Quit Ropeteam', click: () => { isQuitting = true; app.quit(); } },
+  ]);
+  tray.setContextMenu(menu);
+}
+
+function createTray() {
+  // Empty template image + text title — the cost itself is the icon.
+  tray = new Tray(nativeImage.createEmpty());
+  tray.setToolTip('Ropeteam');
+  rebuildTray();
+  setInterval(rebuildTray, TRAY_REFRESH_MS);
+}
+
+// ---------- IPC ----------
+
+ipcMain.handle('window:open', (_e, mode, arg) => { gotoView(mode, arg); });
+ipcMain.handle('usage:get', () => buildPayload());
+// Only http(s) — a renderer-controlled arbitrary shell.openExternal is a
+// classic escape hatch (e.g. `file://`, custom protocol handlers).
+ipcMain.handle('shell:openExternal', (_e, url) => {
+  if (typeof url === 'string' && /^https?:\/\//i.test(url)) shell.openExternal(url);
+});
+ipcMain.handle('checkin:add', (_e, data) => {
+  const entry = store.addCheckin(data || {});
+  return entry;
+});
+ipcMain.handle('checkin:list', () => store.listCheckins());
+// Persist a finished check-in call (transcript + Edo's recap) and push it to
+// the backend immediately, so it lands on the manager dashboard without waiting
+// for the throttled batch. Persistence is authoritative; the sync is best-effort.
+ipcMain.handle('checkin:addCall', async (_e, data) => {
+  const entry = store.addCheckinCall(data || {});
+  if (entry) {
+    syncClient.syncCheckinCallsNow({ settings: store.getSettings(), calls: [entry] }).catch(() => {});
+  }
+  return entry;
+});
+ipcMain.handle('checkin:listCalls', () => store.listCheckinCalls());
+// End-of-call finalization, in one place so the renderer stays dumb:
+//   1. persist the transcript + recap and push it to the backend immediately;
+//   2. if this call ran against the member's omniagent (enrolled + endpoint),
+//      Edo's save_checkin tool is the authoritative save — wait a beat, read
+//      the server's checkins back, and ADOPT anything new (stored locally with
+//      source 'edo' so it never syncs back up);
+//   3. otherwise (or if nothing landed) fall back to the recap entries the
+//      renderer parsed from the spoken transcript.
+ipcMain.handle('checkin:finalizeCall', async (_e, data) => {
+  const { summary, transcript, entries, callStartTs } = data || {};
+
+  const call = store.addCheckinCall({ summary, transcript });
+  if (call) {
+    syncClient.syncCheckinCallsNow({ settings: store.getSettings(), calls: [call] }).catch(() => {});
+  }
+
+  const settings = store.getSettings();
+  if (settings.sync?.enabled && settings.sync?.endpoint && syncClient.getStatus().enrolled) {
+    try {
+      await new Promise((r) => setTimeout(r, 2500)); // let the tool call land
+      const serverCheckins = await syncClient.fetchMyCheckins({ endpoint: settings.sync.endpoint });
+      // 2-minute slack absorbs desktop↔server clock skew.
+      const startMs = callStartTs ? new Date(callStartTs).getTime() : Date.now() - 15 * 60e3;
+      const since = new Date(startMs - 120e3).toISOString();
+      const fresh = serverCheckins.filter((c) => c.ts >= since);
+      if (fresh.length) {
+        const saved = [];
+        for (const c of fresh) {
+          const rec = store.addCheckin({ type: c.type, text: c.text, ts: c.ts, source: 'edo' });
+          if (rec) saved.push(rec);
+        }
+        console.log(`[main] finalizeCall — adopted ${saved.length} tool-saved check-ins`);
+        return { saved, via: 'edo' };
+      }
+    } catch (e) {
+      console.warn('[main] finalizeCall my-checkins failed — using parsed recap:', e?.message || e);
+    }
+  }
+
+  const saved = [];
+  for (const entry of entries || []) {
+    const rec = store.addCheckin(entry);
+    if (rec) saved.push(rec);
+  }
+  return { saved, via: 'parsed' };
+});
+ipcMain.handle('narrate:session', async (_e, sessionId) => {
+  const { sessions } = await readAllAsync();
+  titler.applyTitles(sessions);
+  const session = sessions.find((x) => x.id === sessionId);
+  if (!session) return { error: 'session not found' };
+  return titler.narrateSession(session, store.getSettings());
+});
+// Individual Progress Story: a manager-facing narrative for ONE person over a
+// chosen time window.
+//   • For the user's OWN card, it's generated LOCALLY on their OWN Claude (their
+//     subscription via `claude -p`, no shared key — see story-gen.cjs), from the
+//     server-assembled prompt, then pushed UP as finished text. The run is
+//     EXCLUDED from Activity (scratch cwd the tracker skips). The manager view
+//     reads the pushed cache first, so repeat opens don't regenerate.
+//   • For a MANAGED TEAMMATE, this machine has none of their local data (and
+//     can't run their Claude), so it only reads the teammate's device-pushed
+//     story from the backend — "not generated yet" if none exists.
+// Self is detected by matching the requested id to this device's own identity
+// (memberId) or local own-card id (developer name); a falsy id means "me".
+ipcMain.handle('story:generate', async (_e, args) => {
+  const { devId, from, to, window, refresh } = args || {};
+  const settings = store.getSettings();
+  const ident = syncClient.getIdentity() || {};
+  const myName = (settings.developerName || '').trim();
+  const isSelf = !devId || devId === ident.memberId || (myName && devId === myName);
+  try {
+    // 1. Read the cached story the member's OWN device generated + pushed — no
+    // shared key. A manager viewing someone else only ever gets this.
+    if (!refresh) {
+      const cached = await syncClient.fetchMemberStoryCached({ settings, memberId: devId, from });
+      if (cached && cached.narrative) return { story: cached };
+    }
+
+    // 2. My own story: generate it locally, right now, on my Claude (their
+    // subscription — no key). This is the only device that can.
+    if (isSelf) {
+      const gen = await storyGen.generateNow({ settings, from, window });
+      if (gen && gen.story && gen.story.narrative) return { story: gen.story };
+      if (gen && gen.error) return { error: String(gen.error) };
+      // insufficient activity, no Claude binary, etc. → treat as "nothing yet".
+    }
+
+    // 3. Viewing another member whose device hasn't pushed a story yet.
+    return { notGenerated: true };
+  } catch (e) {
+    return { error: String((e && e.message) || e) };
+  }
+});
+ipcMain.handle('settings:get', () => ({
+  ...store.getSettings(),
+  autostart: autostart.isEnabled(),
+  // Environment → endpoint map, so the Settings dropdown can list options and
+  // preview the resolved endpoint without duplicating the mapping.
+  syncEnvironments: store.SYNC_ENVIRONMENTS,
+  // Surfaced so teammates can confirm which build they're on (shown in Settings).
+  appVersion: app.getVersion(),
+}));
+ipcMain.handle('settings:set', (_e, patch) => {
+  const p = patch || {};
+  if (typeof p.autostart === 'boolean') autostart.setEnabled(p.autostart);
+  const merged = store.setSettings(p);
+  rebuildTray();
+  return { ...merged, autostart: autostart.isEnabled() };
+});
+// ---- diagnostics: log file ----
+ipcMain.handle('logs:open', async () => {
+  const p = logger.getPath();
+  if (!p) return { ok: false, error: 'no log file' };
+  const err = await shell.openPath(p); // '' on success
+  return err ? { ok: false, error: err } : { ok: true, path: p };
+});
+ipcMain.handle('logs:reveal', () => {
+  const p = logger.getPath();
+  if (!p) return { ok: false, error: 'no log file' };
+  shell.showItemInFolder(p);
+  return { ok: true, path: p };
+});
+ipcMain.handle('logs:path', () => ({ path: logger.getPath() || '' }));
+// Renderer-side errors (connection failures, crashes) folded into the same log.
+ipcMain.on('log:renderer', (_e, { level, text } = {}) => logger.fromRenderer(level, text));
+
+ipcMain.handle('sync:status', () => syncClient.getStatus());
+ipcMain.handle('sync:enroll', async (_e, { enrollToken, displayName }) => {
+  const settings = store.getSettings();
+  try {
+    const identity = await syncClient.enroll({
+      endpoint: settings.sync.endpoint,
+      enrollToken,
+      displayName: displayName || settings.sync.displayName,
+      deviceInfo: { hostname: require('os').hostname(), os: process.platform, appVersion: app.getVersion() },
+    });
+    // Now that we're enrolled, pull the shared companion config right away so
+    // the check-in call works without the member pasting any keys.
+    refreshCompanionConfig();
+    return { ok: true, ...identity };
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) };
+  }
+});
+ipcMain.handle('sync:auditLog', () => syncClient.readAudit(50));
+ipcMain.handle('sync:logout', () => {
+  const result = syncClient.logout();
+  store.setSettings({ sync: { enabled: false } }); // stop syncing until the next sign-in
+  rebuildTray();
+  return result;
+});
+
+// Onboarding: email+OTP login → self-service enrollment, one flow. The JWT
+// never reaches the renderer; it's used once in the main process to mint the
+// one-time enrollment token, which is redeemed immediately.
+ipcMain.handle('auth:requestOtp', async (_e, { email }) => {
+  try {
+    await syncClient.requestOtp({ endpoint: store.getSettings().sync.endpoint, email });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) };
+  }
+});
+ipcMain.handle('auth:enrollWithOtp', async (_e, { email, otp }) => {
+  const settings = store.getSettings();
+  try {
+    const identity = await syncClient.enrollWithOtp({
+      endpoint: settings.sync.endpoint,
+      email,
+      otp,
+      displayName: settings.sync.displayName,
+      deviceInfo: { hostname: require('os').hostname(), os: process.platform, appVersion: app.getVersion() },
+    });
+    // Enrolled — pull the shared companion config right away so the check-in
+    // call works with zero further setup.
+    refreshCompanionConfig();
+    return { ok: true, ...identity };
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) };
+  }
+});
+
+// Team tab: whether this device's account is a manager, and (only if so) the
+// real team snapshot — both signed device-authenticated reads, same envelope
+// the ingestion calls use. Best-effort: resolves to a safe default rather than
+// throwing, since Settings/App poll this on every load.
+ipcMain.handle('sync:myRole', async () => {
+  try {
+    return await syncClient.fetchMyRole({ settings: store.getSettings() });
+  } catch (e) {
+    return { isManager: false, isAdmin: false, error: String(e.message || e) };
+  }
+});
+ipcMain.handle('sync:teamSnapshot', async () => {
+  try {
+    return await syncClient.fetchTeamSnapshot({ settings: store.getSettings() });
+  } catch (e) {
+    return { error: String(e.message || e) };
+  }
+});
+ipcMain.handle('sync:myTeams', async () => {
+  try {
+    return await syncClient.fetchMyTeams({ settings: store.getSettings() });
+  } catch (e) {
+    return { teams: [], error: String(e.message || e) };
+  }
+});
+
+// Profile avatar: the photo is already persisted locally (settings:set) before
+// this fires — here we push it to the backend's User record so the manager web
+// app renders it. Syncs exactly what was saved (no arg → one source of truth).
+// Best-effort: returns { skipped | error } rather than throwing.
+ipcMain.handle('sync:profile', async () => {
+  try {
+    const settings = store.getSettings();
+    return await syncClient.syncProfileNow({ settings, avatarDataUrl: settings.avatarDataUrl || '' });
+  } catch (e) {
+    return { error: String(e.message || e) };
+  }
+});
+
+// Overview tab: assign/clear a member's manager. Admin-only server-side —
+// throws with the server's exact validation reason (self-assignment, cycle)
+// on rejection, surfaced to the renderer as `{ ok: false, error }` so the UI
+// can show it rather than fail silently.
+ipcMain.handle('sync:setManager', async (_e, { targetUserId, managerId }) => {
+  const settings = store.getSettings();
+  try {
+    const result = await syncClient.setManagerForDevice({
+      endpoint: settings.sync.endpoint,
+      targetUserId,
+      managerId,
+    });
+    return { ok: true, ...result };
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) };
+  }
+});
+
+// Check-in call: open a live avatar connection and hand only the short-lived
+// token to the renderer SDK. Preferred path: the backend mints the token
+// against this member's own omniagent (per-member knowledge + tools + memory;
+// the Napster API key never touches this machine). Fallback for un-enrolled
+// devices: the legacy direct connection using the locally-configured key.
+ipcMain.handle('napster:createConnection', async (_e, input) => {
+  const settings = store.getSettings();
+  // `forceDirect` skips the backend omniagent path — the renderer sets it on a
+  // retry after a transport error, so a stale/misconfigured backend token can't
+  // trap the call in "Connection trouble": we fall back to the direct
+  // connection (bundled key), which needs only the Napster platform to be
+  // reachable, not our backend.
+  if (!input?.forceDirect && settings.sync?.endpoint && syncClient.getStatus().enrolled) {
+    try {
+      const session = await syncClient.createCallSession({
+        endpoint: settings.sync.endpoint,
+        instructions: (input || {}).instructions,
+      });
+      console.log('[main] call-session via backend — agent', session.agentId || '(unknown)');
+      return session;
+    } catch (e) {
+      console.warn('[main] backend call-session failed — falling back to direct:', e?.message || e);
+    }
+  }
+  const apiKey = (settings.napster?.apiKey || '').trim();
+  return napster.createConnection(apiKey, input || {});
+});
+ipcMain.handle('napster:listCompanions', async () => {
+  const apiKey = (store.getSettings().napster?.apiKey || '').trim();
+  return napster.listCompanions(apiKey);
+});
+
+// ---------- lifecycle ----------
+
+// Single instance: the LaunchAgent and manual launches must not stack.
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.exit(0); // immediate, unconditional — app.quit() can race window creation
+} else {
+  app.on('second-instance', () => gotoView('activity'));
+}
+
+app.whenReady().then(() => {
+  store.init(app.getPath('userData'));
+
+  // The Sami practice call needs microphone (and camera in video mode) access
+  // inside the renderer. Electron blocks getUserMedia unless we approve it, so
+  // grant media/mediaKeySystem to our own local content. (The OS-level mic
+  // prompt still gates real capture — this only clears Electron's own gate.)
+  try {
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
+      cb(permission === 'media' || permission === 'mediaKeySystem');
+    });
+    session.defaultSession.setPermissionCheckHandler((_wc, permission) =>
+      permission === 'media' || permission === 'mediaKeySystem');
+  } catch (e) { console.warn('[main] permission handler setup failed', e); }
+
+  // Ask macOS for the microphone ONCE, up front — otherwise the TCC prompt
+  // fires mid-call the first time getUserMedia runs. With the app ad-hoc
+  // signed (scripts/adhoc-sign.cjs) the grant persists for this build.
+  if (process.platform === 'darwin') {
+    try {
+      if (systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
+        systemPreferences.askForMediaAccess('microphone').catch(() => {});
+      }
+    } catch (e) { console.warn('[main] mic preflight failed', e); }
+  }
+
+  titler.init(app.getPath('userData'));
+  capture.init(app.getPath('userData'));
+  syncClient.init(app.getPath('userData'));
+  storyGen.init(app.getPath('userData'));
+  refreshCompanionConfig(); // pull shared keys from the API (if enrolled)
+  teamhub.start(); // Manager Hub (loopback WS) — local test mode of the Rope Team Protocol
+  nativeTheme.themeSource = 'dark';
+  openMain();
+  createTray();
+
+  // First run: honor the requested default of starting at login, once.
+  const s = store.getSettings();
+  if (s.autostart && !autostart.isEnabled()) autostart.setEnabled(true);
+
+  // Ask for Screen Recording (build screenshots) with a popup — at most once
+  // per day, and never again once granted.
+  setTimeout(() => {
+    const last = s.screenPromptAt ? new Date(s.screenPromptAt).getTime() : 0;
+    if (Date.now() - last < 24 * 3600e3) return;
+    capture.ensurePermission().then((r) => {
+      if (r !== 'granted') store.setSettings({ screenPromptAt: new Date().toISOString() });
+    }).catch(() => {});
+  }, 2500);
+
+  app.on('activate', () => { gotoView('activity'); });
+});
+
+app.on('before-quit', () => { isQuitting = true; });
+
+app.on('window-all-closed', () => {
+  // Keep running in the tray on macOS; quit elsewhere.
+  if (process.platform !== 'darwin') app.quit();
+});

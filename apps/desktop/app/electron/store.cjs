@@ -1,0 +1,285 @@
+'use strict';
+
+// Local persistence: settings.json + checkins.jsonl in Electron userData.
+// Check-ins are the developer's own input to the system — what they're doing,
+// blockers, wins — and are part of the future Manager Agent sync payload.
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const os = require('os');
+
+let dataDir = null;
+
+// Shared config baked into the app (keys / sync endpoint) so the team doesn't
+// each re-enter them. The real file is gitignored and bundled at build time;
+// fall back to the (empty) example, then to nothing.
+let companionConfig = { napster: {}, titling: {}, sync: {} };
+try {
+  companionConfig = require('./companion.config.cjs');
+} catch {
+  try { companionConfig = require('./companion.config.example.cjs'); } catch { /* none */ }
+}
+
+function init(userDataPath) {
+  dataDir = userDataPath;
+  fs.mkdirSync(dataDir, { recursive: true });
+}
+
+function settingsPath() { return path.join(dataDir, 'settings.json'); }
+function checkinsPath() { return path.join(dataDir, 'checkins.jsonl'); }
+function checkinCallsPath() { return path.join(dataDir, 'checkin-calls.jsonl'); }
+// Companion config fetched from the backend API (central source), cached here.
+function remoteConfigPath() { return path.join(dataDir, 'companion-remote.json'); }
+
+function getRemoteConfig() {
+  try { return JSON.parse(fs.readFileSync(remoteConfigPath(), 'utf8')); } catch { return null; }
+}
+function setRemoteConfig(cfg) {
+  try { fs.writeFileSync(remoteConfigPath(), JSON.stringify(cfg || {}, null, 2)); } catch { /* ignore */ }
+  return cfg;
+}
+
+// Manager Agent endpoints by environment — mirrors team-management-ui's host
+// mapping (config.ts resolveApiBaseUrl). The Settings dropdown and the config's
+// `sync.environment` both resolve through this map; nobody types URLs.
+const SYNC_ENVIRONMENTS = {
+  local: 'http://localhost:3000/api/ropeteam',
+  development: 'https://team-management-api.napsterai.dev/api/ropeteam',
+  stage: 'https://team-management-api.napsteraistage.com/api/ropeteam',
+  production: 'https://team-management-api.napster.ai/api/ropeteam',
+};
+
+const DEFAULT_SETTINGS = {
+  autostart: false,
+  claudeBannerDismissed: false, // "Claude Code not detected" banner, dismissed once seen
+  avatarDataUrl: '',       // the member's own profile photo, a 256px base64 data URL ('' = initials)
+  sync: {
+    enabled: false,          // sync is OFF by default — opt-in (trust rule #1)
+    environment: '',         // '' = follow the team config; else a SYNC_ENVIRONMENTS key
+    endpoint: '',
+    displayName: '',
+    historyFrom: '',         // ISO date — activity before this never leaves the machine
+  },
+  titling: {
+    apiKey: '',              // Anthropic key for Haiku session titling (local only)
+  },
+  napster: {
+    apiKey: '',              // Napster Companion API key for the Sami check-in call (local only)
+    companionId: '',         // Avatar / companion ID to use (blank = built-in Sami)
+    voiceId: '',             // Voice ID (blank = default 'shimmer')
+  },
+};
+
+// The user's own saved settings, merged onto defaults — WITHOUT the shared
+// config overlay. This is what setSettings persists, so config secrets never
+// leak into the user's settings.json.
+function readRawSettings() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(settingsPath(), 'utf8'));
+    return {
+      ...DEFAULT_SETTINGS,
+      ...raw,
+      sync: { ...DEFAULT_SETTINGS.sync, ...(raw.sync || {}) },
+      titling: { ...DEFAULT_SETTINGS.titling, ...(raw.titling || {}) },
+      napster: { ...DEFAULT_SETTINGS.napster, ...(raw.napster || {}) },
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+// First non-empty value, in precedence order.
+const firstFilled = (...vals) => {
+  for (const v of vals) if (String(v ?? '').trim()) return v;
+  return '';
+};
+
+// ---- default developer name (zero-setup identity) ----
+// If the user never typed a name in Settings, resolve one automatically:
+//   1. the team-roster name the backend returned at enrollment (server truth,
+//      cached in sync-identity.json)
+//   2. the Claude Code account this app audits (~/.claude.json → oauthAccount
+//      displayName, else prettified email local-part)
+//   3. the OS username
+// A Settings value always wins over all of these.
+
+/** "rajeesh.kr@napster.com" → "Rajeesh Kr" */
+function prettyFromEmail(email) {
+  return String(email || '')
+    .split('@')[0]
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+// ~/.claude.json is large (it carries project history) — parse it once per run.
+let cachedClaudeName;
+function claudeAccountName() {
+  if (cachedClaudeName !== undefined) return cachedClaudeName;
+  cachedClaudeName = '';
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8'));
+    const oa = j.oauthAccount || {};
+    cachedClaudeName = String(oa.displayName || '').trim() || prettyFromEmail(oa.emailAddress);
+  } catch { /* no Claude account info */ }
+  return cachedClaudeName;
+}
+
+function defaultDeveloperName() {
+  // Roster name from enrollment — tiny file, read fresh so a new enrollment
+  // takes effect without a restart.
+  try {
+    const ident = JSON.parse(fs.readFileSync(path.join(dataDir, 'sync-identity.json'), 'utf8'));
+    if (String(ident.name || '').trim()) return ident.name.trim();
+  } catch { /* not enrolled */ }
+  const fromClaude = claudeAccountName();
+  if (fromClaude) return fromClaude;
+  try {
+    const u = os.userInfo().username;
+    return u.charAt(0).toUpperCase() + u.slice(1);
+  } catch {
+    return '';
+  }
+}
+
+// What the rest of the app consumes: raw user settings overlaid with the config
+// hierarchy, so a member with no keys of their own still gets working defaults.
+// Precedence per field: the user's own Settings value  →  the API-fetched config
+// (central, `companion-remote.json`)  →  the bundled `companion.config.cjs`  →
+// the built-in default. That's why the keys never need to be entered per-person.
+function getSettings() {
+  const s = readRawSettings();
+  const rc = getRemoteConfig() || {};
+  const rn = rc.napster || {}, rt = rc.titling || {}, rs = rc.sync || {};
+  const cn = companionConfig.napster || {}, ct = companionConfig.titling || {}, cs = companionConfig.sync || {};
+  // Zero-setup name: Settings override → roster (enrollment) → Claude account → OS.
+  const developerName = firstFilled(s.developerName, defaultDeveloperName());
+  return {
+    ...s,
+    developerName,
+    napster: {
+      // CENTRAL config wins (API-fetched → bundled), legacy user-saved values
+      // only as a last resort: Settings no longer exposes these fields, so a
+      // per-user value would be an invisible override nobody can change.
+      apiKey: firstFilled(rn.apiKey, cn.apiKey, s.napster.apiKey),
+      companionId: firstFilled(rn.companionId, cn.companionId, s.napster.companionId),
+      // Voice is central-only, and EMPTY is meaningful: unset means "use the
+      // companion's own voice" — a stale user-saved voice must not pin it.
+      voiceId: firstFilled(rn.voiceId, cn.voiceId),
+    },
+    titling: { apiKey: firstFilled(s.titling.apiKey, rt.apiKey, ct.apiKey) },
+    sync: (() => {
+      // Endpoint resolution: a user's explicit ENVIRONMENT pick (the Settings
+      // dropdown) wins; otherwise the team config's environment; either maps
+      // through SYNC_ENVIRONMENTS. A raw config `endpoint` acts as a custom
+      // override (e.g. a tunnel) when no environment is chosen; legacy
+      // user-saved endpoints are the last resort.
+      const environment = firstFilled(s.sync.environment, rs.environment, cs.environment);
+      const endpoint =
+        SYNC_ENVIRONMENTS[environment] ||
+        firstFilled(rs.endpoint, cs.endpoint, s.sync.endpoint) ||
+        SYNC_ENVIRONMENTS.local;
+      return {
+        ...s.sync,
+        environment,
+        endpoint,
+        enabled: s.sync.enabled || !!rs.enabled || !!cs.enabled,
+        // Enrollment display name falls back to the same auto-resolved name.
+        displayName: firstFilled(s.sync.displayName, developerName),
+        // Team-wide history floor for the activity backfill (config-managed).
+        historyFrom: firstFilled(rs.historyFrom, cs.historyFrom, s.sync.historyFrom),
+      };
+    })(),
+  };
+}
+
+function setSettings(patch) {
+  const current = readRawSettings(); // persist the user's own values only
+  const merged = { ...current, ...patch };
+  if (patch && patch.sync) {
+    // Never persist a per-user endpoint anymore — it's config-managed. (Old
+    // saved values remain readable as the legacy fallback in getSettings.)
+    const { endpoint: _ignored, ...rest } = patch.sync;
+    merged.sync = { ...current.sync, ...rest };
+  }
+  if (patch && patch.titling) merged.titling = { ...current.titling, ...patch.titling };
+  if (patch && patch.napster) merged.napster = { ...current.napster, ...patch.napster };
+  fs.writeFileSync(settingsPath(), JSON.stringify(merged, null, 2));
+  return getSettings(); // return the overlaid view for the UI
+}
+
+// ---- Check-ins ----
+
+// `ts`/`source` are for entries ADOPTED from the server (Edo's save_checkin
+// tool wrote them there first): keep the server's timestamp, and mark them
+// source 'edo' so sync.cjs buildCheckins never round-trips them back up.
+function addCheckin({ type, text, ts, source }) {
+  const entry = {
+    id: crypto.randomUUID(),
+    ts: typeof ts === 'string' && !Number.isNaN(Date.parse(ts)) ? ts : new Date().toISOString(),
+    type: ['doing', 'blocker', 'win', 'note'].includes(type) ? type : 'note',
+    text: String(text || '').trim().slice(0, 4000),
+  };
+  if (source === 'edo') entry.source = 'edo';
+  if (!entry.text) return null;
+  fs.appendFileSync(checkinsPath(), JSON.stringify(entry) + '\n');
+  return entry;
+}
+
+function listCheckins(limit = 200) {
+  return readJsonl(checkinsPath(), limit);
+}
+
+// ---- Check-in calls (full recorded standup: transcript + Edo's recap) ----
+// Unlike the terse check-in lines above, a call keeps the verbatim transcript.
+// It's the member's own recorded standup — synced so the manager dashboard can
+// replay it (see sync.cjs buildCheckinCalls and docs/SYNC-PROTOCOL.md).
+
+function addCheckinCall({ summary, transcript } = {}) {
+  const turns = Array.isArray(transcript)
+    ? transcript
+        .filter((t) => t && (t.role === 'user' || t.role === 'assistant') && String(t.text || '').trim())
+        .map((t) => ({ role: t.role, text: String(t.text).trim().slice(0, 4000) }))
+    : [];
+  const sum = String(summary || '').trim().slice(0, 4000);
+  if (!sum && turns.length === 0) return null;
+  const entry = {
+    id: crypto.randomUUID(),
+    ts: new Date().toISOString(),
+    summary: sum,
+    transcript: turns,
+  };
+  fs.appendFileSync(checkinCallsPath(), JSON.stringify(entry) + '\n');
+  return entry;
+}
+
+function listCheckinCalls(limit = 50) {
+  return readJsonl(checkinCallsPath(), limit);
+}
+
+// Shared reader for the append-only JSONL stores: newest first, capped.
+function readJsonl(file, limit) {
+  let lines;
+  try {
+    lines = fs.readFileSync(file, 'utf8').trim().split('\n');
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    try { out.push(JSON.parse(line)); } catch { /* skip */ }
+  }
+  out.sort((a, b) => (b.ts || '').localeCompare(a.ts || ''));
+  return out.slice(0, limit);
+}
+
+module.exports = {
+  init, getSettings, setSettings,
+  getRemoteConfig, setRemoteConfig,
+  addCheckin, listCheckins,
+  addCheckinCall, listCheckinCalls,
+  SYNC_ENVIRONMENTS,
+};
