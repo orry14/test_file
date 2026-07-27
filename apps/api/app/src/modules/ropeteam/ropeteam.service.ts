@@ -596,7 +596,7 @@ export class RopeteamService {
     if (this.historyFloorMs() === null) return snap;
     return {
       ...snap,
-      sessions: this.aboveHistoryFloor(snap.sessions, (s) => s.startedAt ?? s.endedAt),
+      sessions: this.aboveHistoryFloor(snap.sessions, (s) => s.endedAt ?? s.startedAt),
       checkins: this.aboveHistoryFloor(snap.checkins, (c) => c.ts),
       checkinCalls: snap.checkinCalls
         ? this.aboveHistoryFloor(snap.checkinCalls, (c) => c.ts)
@@ -839,7 +839,7 @@ export class RopeteamService {
         const merged = [...byId.values()]
           .filter((s) => {
             if (floor === null) return true;
-            const t = Date.parse(s.startedAt ?? s.endedAt ?? '');
+            const t = Date.parse(s.endedAt ?? s.startedAt ?? '');
             return Number.isNaN(t) || t >= floor;
           })
           .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''));

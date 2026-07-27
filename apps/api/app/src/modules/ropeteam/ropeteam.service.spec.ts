@@ -310,6 +310,26 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       expect(snap.dailyTrail?.map((p) => p.t)).toEqual([istDayOne.t]);
     });
 
+    it('keeps a long-running session whose recent activity is inside the window', async () => {
+      // The bug this pins: Claude Code sessions routinely span weeks. Keying the
+      // floor on the START date dropped a session opened in May that is still
+      // being worked in today — taking every bit of its recent work with it, and
+      // starving the report generator of the material it exists to summarise.
+      process.env.ROPETEAM_HISTORY_FROM = FLOOR;
+      await sendSessions(1, [
+        {
+          ...session('long-running', '2026-05-20T10:00:00.000Z'),
+          endedAt: '2026-07-27T18:00:00.000Z',
+        },
+        {
+          ...session('finished-before', '2026-05-20T10:00:00.000Z'),
+          endedAt: '2026-05-21T10:00:00.000Z',
+        },
+      ]);
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions.map((s) => s.sessionId)).toEqual(['long-running']);
+    });
+
     it('keeps everything when no floor is configured', async () => {
       await sendSessions(1, [
         session('ancient', '2020-01-01T00:00:00.000Z'),
