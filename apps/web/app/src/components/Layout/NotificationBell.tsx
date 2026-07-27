@@ -295,7 +295,7 @@ export const NotificationBell: React.FC = () => {
         <div
           role="dialog"
           aria-label="Notifications"
-          className="glass-dropdown fixed right-3 top-16 z-40 w-[calc(100vw-1.5rem)] max-w-[22rem] overflow-hidden rounded-2xl sm:absolute sm:right-0 sm:top-12 sm:w-[22rem]"
+          className="fixed right-3 top-16 z-40 w-[calc(100vw-1.5rem)] max-w-[22rem] overflow-hidden rounded-2xl border border-white/10 bg-card-elevated shadow-[0_16px_40px_rgba(0,0,0,0.55)] sm:absolute sm:right-0 sm:top-12 sm:w-[22rem]"
         >
           {/* Header */}
           <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3">

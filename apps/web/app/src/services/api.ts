@@ -155,12 +155,17 @@ export const metaApi = {
 };
 
 export const authApi = {
-  /** Sign up / start login — whitelisted domains only. Triggers an OTP email. */
-  signup: (email: string) =>
-    request<OtpRequestResponse>('/api/auth/signup', { body: { email }, noAuth: true }),
+  /** Sign up / start login — whitelisted domains only. Triggers an OTP email.
+   *  `captchaToken` is a Cloudflare Turnstile token, sent only when the widget
+   *  is enabled (VITE_TURNSTILE_SITE_KEY set); JSON.stringify drops it otherwise. */
+  signup: (email: string, captchaToken?: string) =>
+    request<OtpRequestResponse>('/api/auth/signup', { body: { email, captchaToken }, noAuth: true }),
   /** Resend an OTP for an existing email. */
-  requestOtp: (email: string) =>
-    request<OtpRequestResponse>('/api/auth/request-otp', { body: { email }, noAuth: true }),
+  requestOtp: (email: string, captchaToken?: string) =>
+    request<OtpRequestResponse>('/api/auth/request-otp', {
+      body: { email, captchaToken },
+      noAuth: true,
+    }),
   /** Verify an OTP → IDENTITY token + the user + their org memberships. */
   verifyOtp: (email: string, otp: string) =>
     request<VerifyOtpResponse>('/api/auth/verify-otp', { body: { email, otp }, noAuth: true }),

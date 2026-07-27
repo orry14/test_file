@@ -33,10 +33,9 @@ const cssVar = (name: string, fallback: string): string =>
     : '') || fallback;
 
 const PRESENCE_DOT: Record<'active' | 'idle' | 'away', string> = {
-  // Distinct enough from --color-success (#10b981) that the audit left it as-is.
-  active: '#22c55e',
-  idle: cssVar('--color-accent-amber', '#f59e0b'),
-  away: cssVar('--color-text-muted', '#666666'),
+  active: cssVar('--success', '#7FD1AE'),
+  idle: '#E0A83E',
+  away: cssVar('--color-text-muted', '#5E657E'),
 };
 
 const fmtUsd = (n: number) => `$${n.toFixed(2)}`;
@@ -110,7 +109,7 @@ export const MemberDetailContent: React.FC<{
                 state: { name: member.name, team: member.team },
               })
             }
-            className="n-btn n-btn-secondary n-btn-sm"
+            className="inline-flex h-8 items-center justify-center rounded-md border border-white/10 bg-white/5 px-2 text-sm font-semibold text-text-primary transition-colors hover:bg-white/10"
             title="View this member's full analytics"
           >
             <BarChart3 size={13} className="mr-1.5" />
@@ -141,8 +140,8 @@ export const MemberDetailContent: React.FC<{
             <span
               className="rounded-full border px-2.5 py-1 n-label-regular"
               style={{
-                borderColor: 'rgba(236,107,78,0.35)',
-                background: 'rgba(236,107,78,0.12)',
+                borderColor: `${CORAL}59`,
+                background: `${CORAL}1f`,
                 color: CORAL,
               }}
             >
@@ -153,8 +152,8 @@ export const MemberDetailContent: React.FC<{
             <span
               className="rounded-full border px-2.5 py-1 n-label-regular"
               style={{
-                borderColor: 'rgba(221,82,203,0.35)',
-                background: 'rgba(221,82,203,0.12)',
+                borderColor: 'color-mix(in oklab, var(--accent, #4E6BFF) 35%, transparent)',
+                background: 'color-mix(in oklab, var(--accent, #4E6BFF) 12%, transparent)',
                 color: cssVar('--color-primary', '#4E6BFF'),
               }}
             >
@@ -230,7 +229,7 @@ export const MemberDetailContent: React.FC<{
             <ScoreSparkline
               values={member.activity.map((p) => p.value)}
               dates={member.activity.map((p) => p.t)}
-              color="#6f9bf5"
+              color={cssVar('--accent', '#4E6BFF')}
               height={56}
             />
           </div>

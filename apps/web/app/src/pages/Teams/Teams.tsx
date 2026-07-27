@@ -79,8 +79,20 @@ const AvatarStack: React.FC<{ members: TeamMember[]; max?: number }> = ({ member
 
 const emailIsValid = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
-// Deterministic accent when a team doesn't carry its own — brand pink is
-// reserved (one pink per screen), so it's excluded from this pool.
+/* Shared button recipes — the same token classes the Settings/Tasks pages use. */
+const BTN_PRIMARY =
+  'inline-flex h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70';
+const BTN_SECONDARY =
+  'inline-flex h-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-70';
+/* Quiet toolbar-sized variants for the Rename/Delete/Add-members row. */
+const BTN_XS_SECONDARY =
+  'inline-flex h-[26px] items-center justify-center rounded-md border border-white/10 bg-white/5 px-2 text-xs font-medium text-text-secondary transition-colors hover:bg-white/10 hover:text-text-primary';
+const BTN_XS_DANGER =
+  'inline-flex h-[26px] items-center justify-center rounded-md bg-error px-2 text-xs font-medium text-white transition-[filter] hover:brightness-110';
+
+// Deterministic tint when a team doesn't carry its own — the same six team
+// hues the Overview graph uses, so a team reads as one colour everywhere.
+// The accent stays reserved for the single load-bearing element per screen.
 /** Reads a theme CSS var at runtime — this palette feeds inline `style` values
  *  (plain JS, can't use Tailwind classes), so it stays token-backed. */
 const cssVar = (name: string, fallback: string): string =>
@@ -88,15 +100,7 @@ const cssVar = (name: string, fallback: string): string =>
     ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
     : '') || fallback;
 
-const TEAM_COLORS = [
-  cssVar('--color-info', '#3b82f6'),
-  cssVar('--color-success', '#10b981'),
-  cssVar('--color-accent-amber', '#f59e0b'),
-  cssVar('--color-tag-purple', '#c27aff'),
-  cssVar('--color-tag-blue', '#5da2ff'),
-  cssVar('--color-error', '#ef4444'),
-  cssVar('--color-tag-orange', '#ffb904'),
-];
+const TEAM_COLORS = ['#3FB27F', '#E0A83E', '#A87BE8', '#7B8BE8', '#4A88C7', '#E86A8A'];
 const hashStr = (s: string) => {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
@@ -238,9 +242,7 @@ export const Teams: React.FC = () => {
       <div className="flex items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <p className="eyebrow">Teams</p>
-          <h1 className="h-title text-text-primary">
-            Build your <span className="gradient-word">teams</span>.
-          </h1>
+          <h1 className="h-title text-text-primary">Build your teams.</h1>
           <p className="n-p2 mt-1 text-text-secondary">
             Create teams and assign people — a member can sit on more than one.
           </p>
@@ -250,7 +252,7 @@ export const Teams: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowImport(true)}
-              className="n-btn n-btn-secondary n-btn-text"
+              className={BTN_SECONDARY}
             >
               <Upload size={16} className="mr-2" />
               Import roster
@@ -259,7 +261,7 @@ export const Teams: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowCreate(true)}
-            className="n-btn n-btn-primary n-btn-text"
+            className={BTN_PRIMARY}
           >
             <Plus size={16} className="mr-2" />
             Create team
@@ -302,9 +304,9 @@ export const Teams: React.FC = () => {
           label="People assigned"
           value={peopleAssigned}
           caption="unique members staffed"
-          accent={cssVar('--color-accent-indigo', '#6366f1')}
-          accentBg="var(--color-accent-indigo-bg)"
-          accentBorder="var(--color-accent-indigo-border)"
+          accent="#7B8BE8"
+          accentBg="rgba(123, 139, 232, 0.1)"
+          accentBorder="rgba(123, 139, 232, 0.2)"
           sparkline={spark(sizeSpark)}
         />
         <StatVitalCard
@@ -312,9 +314,9 @@ export const Teams: React.FC = () => {
           label="Yet to sign in"
           value={pendingInvites}
           caption={pendingInvites > 0 ? 'assigned, not signed in yet' : 'everyone has signed in'}
-          accent={cssVar('--color-accent-amber', '#f59e0b')}
-          accentBg="var(--color-accent-amber-bg)"
-          accentBorder="var(--color-accent-amber-border)"
+          accent="#E0A83E"
+          accentBg="rgba(224, 168, 62, 0.1)"
+          accentBorder="rgba(224, 168, 62, 0.2)"
           sparkline={spark(inviteSpark)}
         />
       </div>
@@ -337,7 +339,7 @@ export const Teams: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowCreate(true)}
-              className="n-btn n-btn-primary n-btn-text mt-5"
+              className={`${BTN_PRIMARY} mt-5`}
             >
               <Plus size={16} className="mr-2" />
               Create team
@@ -655,11 +657,11 @@ const TeamDetail: React.FC<TeamDetailProps> = ({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <button type="button" onClick={onRename} className="n-btn n-btn-secondary n-btn-xs">
+          <button type="button" onClick={onRename} className={BTN_XS_SECONDARY}>
             <Pencil size={12} className="mr-1" />
             Rename
           </button>
-          <button type="button" onClick={onDelete} className="n-btn n-btn-danger n-btn-xs">
+          <button type="button" onClick={onDelete} className={BTN_XS_DANGER}>
             <Trash2 size={12} className="mr-1" />
             Delete
           </button>
@@ -686,7 +688,7 @@ const TeamDetail: React.FC<TeamDetailProps> = ({
               />
             </div>
           )}
-          <button type="button" onClick={onAddMembers} className="n-btn n-btn-secondary n-btn-xs">
+          <button type="button" onClick={onAddMembers} className={BTN_XS_SECONDARY}>
             <UserPlus size={12} className="mr-1" />
             Add members
           </button>
@@ -909,14 +911,10 @@ const TeamFormModal: React.FC<TeamFormModalProps> = ({
         )}
 
         <div className="mt-1 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="n-btn n-btn-secondary n-btn-text">
+          <button type="button" onClick={onClose} className={BTN_SECONDARY}>
             Cancel
           </button>
-          <button
-            type="submit"
-            disabled={!name.trim() || busy}
-            className="n-btn n-btn-primary n-btn-text"
-          >
+          <button type="submit" disabled={!name.trim() || busy} className={BTN_PRIMARY}>
             {busy && <Loader2 size={15} className="mr-2 animate-spin" />}
             {busy ? 'Saving…' : submitLabel}
           </button>
@@ -989,14 +987,14 @@ const AddMembersModal: React.FC<AddMembersModalProps> = ({ team, onClose, onConf
         <div className="mt-1 flex items-center justify-between">
           <span className="n-label-regular text-text-muted">{picked.size} selected</span>
           <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="n-btn n-btn-secondary n-btn-text">
+            <button type="button" onClick={onClose} className={BTN_SECONDARY}>
               Cancel
             </button>
             <button
               type="button"
               disabled={picked.size === 0 || busy}
               onClick={confirm}
-              className="n-btn n-btn-primary n-btn-text"
+              className={BTN_PRIMARY}
             >
               {busy && <Loader2 size={15} className="mr-2 animate-spin" />}
               {busy ? 'Adding…' : `Add ${picked.size > 0 ? picked.size : ''}`}
@@ -1105,7 +1103,7 @@ const MemberMultiSelect: React.FC<MemberMultiSelectProps> = ({
               type="button"
               onClick={submitInvite}
               disabled={!inviteEmail.trim()}
-              className="n-btn n-btn-secondary n-btn-text shrink-0"
+              className={`${BTN_SECONDARY} shrink-0`}
             >
               Invite
             </button>
@@ -1210,7 +1208,7 @@ interface ModalProps {
   children: React.ReactNode;
 }
 
-/** Lightweight themed modal — dimmed backdrop + glass card. */
+/** Lightweight themed modal — dimmed backdrop + elevated card. */
 const Modal: React.FC<ModalProps> = ({ title, onClose, children }) => (
   <div
     className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4 backdrop-blur-sm"
@@ -1218,7 +1216,7 @@ const Modal: React.FC<ModalProps> = ({ title, onClose, children }) => (
     role="presentation"
   >
     <div
-      className="glass-dropdown flex max-h-[88vh] w-full max-w-md flex-col overflow-y-auto rounded-2xl p-6"
+      className="flex max-h-[88vh] w-full max-w-md flex-col overflow-y-auto rounded-2xl border border-white/10 bg-card-elevated p-6 shadow-[0_24px_60px_rgba(0,0,0,0.55)]"
       onClick={(e) => e.stopPropagation()}
       role="dialog"
       aria-modal="true"

@@ -114,7 +114,7 @@ export const MemberDrawer: React.FC<{ member: DrawerMember | null; onClose: () =
     <div className="fixed inset-0 z-50" role="presentation">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <div
-        className="glass-dropdown absolute inset-y-0 right-0 flex w-full max-w-[420px] flex-col overflow-y-auto p-5 md:p-6"
+        className="absolute inset-y-0 right-0 flex w-full max-w-[420px] flex-col overflow-y-auto border-l border-white/10 bg-card-elevated p-5 shadow-[0_24px_60px_rgba(0,0,0,0.55)] md:p-6"
         role="dialog"
         aria-modal="true"
         aria-label={`${member.name} detail`}

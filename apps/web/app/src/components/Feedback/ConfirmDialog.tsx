@@ -48,7 +48,7 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       role="presentation"
     >
       <div
-        className="glass-dropdown flex w-full max-w-md flex-col rounded-2xl p-6"
+        className="flex w-full max-w-md flex-col rounded-2xl border border-white/10 bg-card-elevated p-6 shadow-[0_24px_60px_rgba(0,0,0,0.55)]"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -80,7 +80,7 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
               type="button"
               onClick={onClose}
               disabled={busy}
-              className="n-btn n-btn-secondary n-btn-text disabled:opacity-50"
+              className="inline-flex h-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Cancel
             </button>
@@ -88,7 +88,7 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
               type="button"
               onClick={onConfirm}
               disabled={busy}
-              className="n-btn n-btn-danger n-btn-text disabled:opacity-50"
+              className="inline-flex h-11 items-center justify-center rounded-xl bg-error px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <ConfirmIcon size={15} className="mr-2" />
               {busy ? (busyLabel ?? 'Deleting…') : confirmLabel}

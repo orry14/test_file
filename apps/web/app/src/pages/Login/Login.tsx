@@ -26,6 +26,95 @@ const homeForRole = (role: ApiOrgRole | AuthUser['role']) =>
 type Step = 'email' | 'otp' | 'org';
 const OTP_LENGTH = 6;
 
+/* ------------------------------------------------------------ captcha ------
+ * Cloudflare Turnstile, OFF by default. With no VITE_TURNSTILE_SITE_KEY set,
+ * nothing below runs — no script tag, no widget, requests unchanged. With a
+ * key, the widget renders in the email step and its token rides along as
+ * `captchaToken` on the signup / request-otp calls for the API to verify.
+ * -------------------------------------------------------------------------- */
+
+const TURNSTILE_SITE_KEY: string | undefined = import.meta.env.VITE_TURNSTILE_SITE_KEY;
+const TURNSTILE_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+
+interface TurnstileApi {
+  render: (
+    el: HTMLElement,
+    opts: {
+      sitekey: string;
+      theme?: 'auto' | 'light' | 'dark';
+      callback?: (token: string) => void;
+      'expired-callback'?: () => void;
+      'error-callback'?: () => void;
+    },
+  ) => string;
+  remove: (widgetId: string) => void;
+}
+
+declare global {
+  interface Window {
+    turnstile?: TurnstileApi;
+  }
+}
+
+let turnstileLoader: Promise<TurnstileApi> | null = null;
+
+/** Loads the Turnstile script once per page, resolving with its API. */
+const loadTurnstile = (): Promise<TurnstileApi> => {
+  turnstileLoader ??= new Promise((resolve, reject) => {
+    if (window.turnstile) {
+      resolve(window.turnstile);
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = TURNSTILE_SRC;
+    script.async = true;
+    script.onload = () => {
+      if (window.turnstile) resolve(window.turnstile);
+      else reject(new Error('Turnstile script loaded but did not initialise'));
+    };
+    script.onerror = () => reject(new Error('Turnstile script failed to load'));
+    document.head.appendChild(script);
+  });
+  return turnstileLoader;
+};
+
+/** The rendered challenge box — reports a fresh token (or null on expiry). */
+const TurnstileWidget: React.FC<{
+  siteKey: string;
+  onToken: (token: string | null) => void;
+}> = ({ siteKey, onToken }) => {
+  const holderRef = useRef<HTMLDivElement>(null);
+  const onTokenRef = useRef(onToken);
+  onTokenRef.current = onToken;
+
+  useEffect(() => {
+    let disposed = false;
+    let widgetId: string | undefined;
+    loadTurnstile()
+      .then((t) => {
+        if (disposed || !holderRef.current) return;
+        widgetId = t.render(holderRef.current, {
+          sitekey: siteKey,
+          theme: 'auto',
+          callback: (token) => onTokenRef.current(token),
+          'expired-callback': () => onTokenRef.current(null),
+          'error-callback': () => onTokenRef.current(null),
+        });
+      })
+      .catch(() => {
+        // Script unreachable (blocked network etc.) — submit stays possible;
+        // the API decides whether a missing token is acceptable.
+        onTokenRef.current(null);
+      });
+    return () => {
+      disposed = true;
+      if (widgetId) window.turnstile?.remove(widgetId);
+    };
+  }, [siteKey]);
+
+  return <div ref={holderRef} />;
+};
+
 /** Page wash — top-left accent radial over the near-black base. */
 const pageWash: React.CSSProperties = {
   background:
@@ -49,6 +138,8 @@ export const Login: React.FC = () => {
 
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
+  // Latest Turnstile token — stays null (and unsent) when captcha is off.
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [expiresInSeconds, setExpiresInSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,7 +181,7 @@ export const Login: React.FC = () => {
     setError(null);
     setBusy(true);
     try {
-      const res = await authApi.signup(trimmed);
+      const res = await authApi.signup(trimmed, captchaToken ?? undefined);
       setEmail(trimmed);
       setExpiresInSeconds(res.expiresInSeconds);
       setStep('otp');
@@ -132,7 +223,7 @@ export const Login: React.FC = () => {
     setError(null);
     setBusy(true);
     try {
-      const res = await authApi.requestOtp(email);
+      const res = await authApi.requestOtp(email, captchaToken ?? undefined);
       setExpiresInSeconds(res.expiresInSeconds);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not resend. Try again.');
@@ -210,6 +301,10 @@ export const Login: React.FC = () => {
                   />
                 </div>
               </div>
+
+              {TURNSTILE_SITE_KEY && (
+                <TurnstileWidget siteKey={TURNSTILE_SITE_KEY} onToken={setCaptchaToken} />
+              )}
 
               {error && <p className="text-xs font-medium text-[var(--belay,#FF6B6B)]">{error}</p>}
 

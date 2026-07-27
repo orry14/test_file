@@ -65,7 +65,7 @@ export const JoinRequestsPanel: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => dispatch(approveRequest(r.id))}
-                  className="n-btn n-btn-text n-btn-primary whitespace-nowrap"
+                  className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-xl bg-primary px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110"
                 >
                   <Check size={15} className="mr-1.5" />
                   Approve
@@ -73,7 +73,7 @@ export const JoinRequestsPanel: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => dispatch(rejectRequest(r.id))}
-                  className="n-btn n-btn-text n-btn-secondary whitespace-nowrap"
+                  className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-white/10"
                 >
                   <X size={15} className="mr-1.5" />
                   Reject

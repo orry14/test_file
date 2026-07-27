@@ -47,14 +47,15 @@ const cssVar = (name: string, fallback: string): string =>
     ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
     : '') || fallback;
 
-// Canonical theme tokens only (no chart-*/coral one-offs).
-const ACCENT = cssVar('--color-primary', '#4E6BFF');
-const BLUE = cssVar('--color-info', '#3b82f6');
-const CYAN = cssVar('--color-accent-indigo', '#6366f1');
-const GREEN = cssVar('--color-success', '#10b981');
-const AMBER = cssVar('--color-accent-amber', '#f59e0b');
-const CORAL = cssVar('--color-error', '#ef4444');
-const AXIS = cssVar('--color-text-secondary', '#a0a0a0');
+// Chart palette — accent + the shared dataviz hues the dashboard charts use,
+// with belay/success reading straight from the tokens.
+const ACCENT = cssVar('--accent', '#4E6BFF');
+const BLUE = '#4A88C7';
+const PURPLE = '#A87BE8';
+const GREEN = cssVar('--success', '#7FD1AE');
+const AMBER = '#E0A83E';
+const CORAL = cssVar('--belay', '#FF6B6B');
+const AXIS = cssVar('--color-text-secondary', '#9BA2BC');
 
 const fmtUsd = (n: number) => `$${n.toFixed(2)}`;
 const fmtInt = (n: number) => Math.round(n).toLocaleString();
@@ -346,7 +347,7 @@ const SESSION_CAP = 20;
  */
 const FEED_LIMIT = 10;
 
-/** Dark glass tooltip — matches the dashboard, not recharts' default. */
+/** Elevated dark tooltip — matches the dashboard, not recharts' default. */
 const ChartTip: React.FC<{
   active?: boolean;
   payload?: { name?: string; value?: number; color?: string }[];
@@ -355,12 +356,12 @@ const ChartTip: React.FC<{
 }> = ({ active, payload, label, unit }) => {
   if (!active || !payload?.length) return null;
   return (
-    <div className="glass-dropdown rounded-xl px-3 py-2">
+    <div className="rounded-xl border border-white/10 bg-card-elevated px-3 py-2 shadow-xl">
       {label !== undefined && (
         <p className="n-label-regular text-text-muted">{String(label)}</p>
       )}
       {payload.map((p, i) => (
-        <p key={i} className="n-label-medium" style={{ color: p.color ?? '#fff' }}>
+        <p key={i} className="n-label-medium" style={{ color: p.color ?? 'var(--text, #EEF0F8)' }}>
           {p.name ? `${p.name}: ` : ''}
           {unit === 'usd'
             ? fmtUsd(Number(p.value ?? 0))
@@ -383,7 +384,7 @@ const CostTrailTooltip: React.FC<{
   if (!active || !payload?.length) return null;
   const p = payload[0].payload;
   return (
-    <div className="glass-dropdown rounded-xl px-3 py-2">
+    <div className="rounded-xl border border-white/10 bg-card-elevated px-3 py-2 shadow-xl">
       <p className="n-label-regular text-text-muted">{p.t}</p>
       <p className="n-label-medium text-text-primary">Cost: {fmtUsd(p.cost ?? 0)}</p>
       <p className="n-label-medium text-text-primary">Tokens: {fmtTokens(p.tok)}</p>
@@ -401,7 +402,7 @@ const InputTrailTooltip: React.FC<{
   if (!active || !payload?.length) return null;
   const p = payload[0].payload;
   return (
-    <div className="glass-dropdown rounded-xl px-3 py-2">
+    <div className="rounded-xl border border-white/10 bg-card-elevated px-3 py-2 shadow-xl">
       <p className="n-label-regular text-text-muted">{p.t}</p>
       <p className="n-label-medium text-text-primary">Words typed: {fmtInt(p.words ?? 0)}</p>
       <p className="n-label-medium text-text-primary">AI tokens: {fmtTokens(p.tok)}</p>
@@ -720,10 +721,14 @@ export const MemberAnalytics: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 n-label-medium"
               style={
                 isSample
-                  ? { borderColor: 'rgba(229,164,75,.4)', background: 'rgba(229,164,75,.12)', color: AMBER }
+                  ? { borderColor: `${AMBER}66`, background: `${AMBER}1f`, color: AMBER }
                   : snap
-                    ? { borderColor: 'rgba(67,197,158,.4)', background: 'rgba(67,197,158,.12)', color: GREEN }
-                    : { borderColor: 'rgba(255,255,255,.15)', background: 'rgba(255,255,255,.05)', color: '#9aa4b2' }
+                    ? { borderColor: `${GREEN}66`, background: `${GREEN}1f`, color: GREEN }
+                    : {
+                        borderColor: 'rgba(255,255,255,.15)',
+                        background: 'rgba(255,255,255,.05)',
+                        color: 'var(--text-secondary, #9BA2BC)',
+                      }
               }
             >
               <Radio size={12} />
@@ -1040,7 +1045,7 @@ export const MemberAnalytics: React.FC = () => {
                         stroke="none"
                       >
                         {(richModels ?? []).map((m, i) => (
-                          <Cell key={m.name} fill={[ACCENT, CYAN, GREEN, AMBER, BLUE][i % 5]} />
+                          <Cell key={m.name} fill={[ACCENT, PURPLE, GREEN, AMBER, BLUE][i % 5]} />
                         ))}
                       </Pie>
                       <Tooltip content={<ChartTip unit="usd" />} />
@@ -1053,7 +1058,7 @@ export const MemberAnalytics: React.FC = () => {
                       <span className="inline-flex min-w-0 items-center gap-2 truncate n-p3 text-text-secondary">
                         <span
                           className="h-2.5 w-2.5 shrink-0 rounded-sm"
-                          style={{ background: [ACCENT, CYAN, GREEN, AMBER, BLUE][i % 5] }}
+                          style={{ background: [ACCENT, PURPLE, GREEN, AMBER, BLUE][i % 5] }}
                         />
                         {m.name}
                       </span>
@@ -1095,7 +1100,7 @@ export const MemberAnalytics: React.FC = () => {
                           <span className="inline-flex min-w-0 items-center gap-2 truncate">
                             <span
                               className="h-2.5 w-2.5 shrink-0 rounded-sm"
-                              style={{ background: [ACCENT, CYAN, GREEN, AMBER, BLUE][i % 5] }}
+                              style={{ background: [ACCENT, PURPLE, GREEN, AMBER, BLUE][i % 5] }}
                             />
                             {m.name}
                           </span>
@@ -1177,7 +1182,7 @@ export const MemberAnalytics: React.FC = () => {
                     ? fmtLeverage(snap.signals.leverageRatio)
                     : '—'
                 }
-                color={CYAN}
+                color={PURPLE}
               />
               <StatTile
                 label="Anchors adopted"

@@ -11,6 +11,12 @@ import {
 } from 'lucide-react';
 import { usersApi, ApiError, type RosterImportResult } from '@services/api';
 
+/* Shared button recipes — the same token classes the Settings/Tasks pages use. */
+const BTN_PRIMARY =
+  'inline-flex h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70';
+const BTN_SECONDARY =
+  'inline-flex h-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-70';
+
 interface ImportRosterModalProps {
   onClose: () => void;
   /** Called after a successful import so the parent can refresh the roster. */
@@ -65,7 +71,7 @@ export const ImportRosterModal: React.FC<ImportRosterModalProps> = ({ onClose, o
       role="presentation"
     >
       <div
-        className="glass-dropdown flex max-h-[88vh] w-full max-w-md flex-col overflow-y-auto rounded-2xl p-6"
+        className="flex max-h-[88vh] w-full max-w-md flex-col overflow-y-auto rounded-2xl border border-white/10 bg-card-elevated p-6 shadow-[0_24px_60px_rgba(0,0,0,0.55)]"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -97,7 +103,7 @@ export const ImportRosterModal: React.FC<ImportRosterModalProps> = ({ onClose, o
               type="button"
               onClick={downloadTemplate}
               disabled={downloading}
-              className="n-btn n-btn-secondary n-btn-text mt-4 w-full justify-center"
+              className={`${BTN_SECONDARY} mt-4 w-full`}
             >
               {downloading ? (
                 <Loader2 size={16} className="mr-2 animate-spin" />
@@ -142,18 +148,14 @@ export const ImportRosterModal: React.FC<ImportRosterModalProps> = ({ onClose, o
             )}
 
             <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="n-btn n-btn-secondary n-btn-text"
-              >
+              <button type="button" onClick={onClose} className={BTN_SECONDARY}>
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={submit}
                 disabled={!file || busy}
-                className="n-btn n-btn-primary n-btn-text"
+                className={BTN_PRIMARY}
               >
                 {busy && <Loader2 size={16} className="mr-2 animate-spin" />}
                 Import
@@ -202,7 +204,7 @@ const ImportSummary: React.FC<{ result: RosterImportResult; onDone: () => void }
     <button
       type="button"
       onClick={onDone}
-      className="n-btn n-btn-primary n-btn-text mt-2 w-full justify-center"
+      className={`${BTN_PRIMARY} mt-2 w-full`}
     >
       Done
     </button>

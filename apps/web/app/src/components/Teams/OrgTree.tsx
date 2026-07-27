@@ -82,9 +82,9 @@ const ROLE_COLOR: Record<Role, string> = {
 // Canonical theme tokens only (no chart-*/coral/role-* one-offs).
 const ROLE_LABEL_COLOR: Record<Role, string> = {
   manager: cssVar('--color-primary', '#4E6BFF'),
-  director: cssVar('--color-text-primary', '#ffffff'),
-  lead: cssVar('--color-text-secondary', '#a0a0a0'),
-  engineer: cssVar('--color-text-muted', '#666666'),
+  director: cssVar('--color-text-primary', '#EEF0F8'),
+  lead: cssVar('--color-text-secondary', '#9BA2BC'),
+  engineer: cssVar('--color-text-muted', '#5E657E'),
 };
 const ROLE_LABEL: Record<Role, string> = {
   manager: 'MANAGER',
@@ -101,11 +101,11 @@ const ROLE_LABEL: Record<Role, string> = {
  *   • active  — NOT flagged. It just means "no problem detected", so it gets NO
  *               dot and no colour — we don't pretend to positively detect thriving.
  */
-const CORAL = cssVar('--color-error', '#ef4444'); // "needs a belay" — the exact coral the Overview page uses
+const CORAL = cssVar('--belay', '#FF6B6B'); // "needs a belay" — the exact coral the Overview page uses
 const STATUS_COLOR: Record<Status, string> = {
-  active: cssVar('--color-secondary-light', '#999999'), // never drawn as a dot; kept only for type completeness
+  active: cssVar('--color-secondary-light', '#9BA2BC'), // never drawn as a dot; kept only for type completeness
   blocked: CORAL, // coral — matches the Overview's blocked/belay bars; stands clear of the amber-ish Infra tint
-  slack: cssVar('--color-secondary-light', '#999999'), // gray — no recent activity, gone quiet
+  slack: cssVar('--color-secondary-light', '#9BA2BC'), // gray — no recent activity, gone quiet
 };
 const STATUS_LABEL: Record<Status, string> = {
   active: 'No flags',
@@ -120,19 +120,17 @@ const STATUS_LABEL: Record<Status, string> = {
  * `Org` / `Product` / `Core` are the division tints for the manager + directors,
  * who span multiple teams. */
 const CLUSTER_COLOR: Record<string, string> = {
-  Org: cssVar('--color-secondary-light', '#999999'),
-  Product: cssVar('--color-tag-purple', '#c27aff'),
-  Core: cssVar('--color-info', '#3b82f6'),
-  Growth: cssVar('--color-success', '#10b981'),
-  Infra: cssVar('--color-accent-amber', '#f59e0b'),
-  Data: cssVar('--color-tag-purple', '#c27aff'),
-  // Not --color-secondary-light: that's Org's color above (and the idle/
-  // no-team neutral elsewhere) — reusing it would make Design read as "no team".
-  Design: cssVar('--color-accent-indigo', '#6366f1'),
-  Platform: cssVar('--color-info', '#3b82f6'),
-  Mobile: cssVar('--color-accent-rose', '#f43f5e'),
+  Org: cssVar('--color-secondary-light', '#9BA2BC'),
+  Product: '#A87BE8',
+  Core: '#4A88C7',
+  Growth: '#3FB27F',
+  Infra: '#E0A83E',
+  Data: '#A87BE8',
+  Design: '#7B8BE8',
+  Platform: '#4A88C7',
+  Mobile: '#E86A8A',
 };
-const clusterColor = (c: string) => CLUSTER_COLOR[c] ?? cssVar('--color-secondary-light', '#999999');
+const clusterColor = (c: string) => CLUSTER_COLOR[c] ?? cssVar('--color-secondary-light', '#9BA2BC');
 
 /* Lead ids (one per team) — collapsed by default so a 52-person org opens tidy.
  * Relies on @data/orgHierarchy's id scheme (`f0`..`f5` = the six team leads). */
@@ -264,7 +262,7 @@ const DetailPanel: React.FC<{
       {/* Backdrop */}
       <div className="fixed inset-0 z-40 bg-black/50 animate-fade-in" onClick={onClose} aria-hidden />
       {/* Drawer */}
-      <aside className="glass-dropdown tab-slide-right-enter fixed inset-y-0 right-0 z-50 flex w-[360px] max-w-[90vw] flex-col">
+      <aside className="tab-slide-right-enter fixed inset-y-0 right-0 z-50 flex w-[360px] max-w-[90vw] flex-col border-l border-white/10 bg-card-elevated shadow-[0_24px_60px_rgba(0,0,0,0.55)]">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-white/10 p-5">
           <div className="flex items-center gap-3">
@@ -338,7 +336,7 @@ const DetailPanel: React.FC<{
                 className="mt-0.5 shrink-0"
                 style={{ color: STATUS_COLOR[node.status] }}
               />
-              <p className="n-p3" style={{ color: node.status === 'blocked' ? cssVar('--color-error', '#ef4444') : '#a0a0a0' }}>
+              <p className="n-p3" style={{ color: node.status === 'blocked' ? CORAL : cssVar('--color-text-secondary', '#9BA2BC') }}>
                 {node.reason ? (
                   <>
                     <span className="capitalize">{STATUS_LABEL[node.status]}</span> — {node.reason}.{' '}
@@ -369,10 +367,10 @@ const DetailPanel: React.FC<{
             </div>
             {dottedManagers.length > 0 && (
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 n-label-regular" style={{ color: cssVar('--color-tag-purple', '#c27aff') }}>
+                <span className="flex items-center gap-1.5 n-label-regular" style={{ color: '#A87BE8' }}>
                   <CornerUpRight size={13} /> Dotted line
                 </span>
-                <span className="n-p3-medium" style={{ color: '#d9bbff' }}>
+                <span className="n-p3-medium" style={{ color: '#A87BE8' }}>
                   {dottedManagers.map((m) => m.name).join(', ')}
                 </span>
               </div>
@@ -455,7 +453,7 @@ const FilterDropdown: React.FC<{
         {open && (
           <>
             <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-            <div className="glass-dropdown absolute left-0 top-full z-20 mt-1 max-h-72 w-full min-w-[190px] overflow-y-auto rounded-xl p-1">
+            <div className="absolute left-0 top-full z-20 mt-1 max-h-72 w-full min-w-[190px] overflow-y-auto rounded-xl border border-white/10 bg-card-elevated p-1 shadow-xl">
               {options.map((o) => (
                 <button
                   key={o.key}
@@ -922,7 +920,7 @@ export const OrgTree: React.FC = () => {
           {searchOpen && q && (
             <>
               <div className="fixed inset-0 z-10" onClick={() => setSearchOpen(false)} />
-              <div className="glass-dropdown absolute left-0 top-full z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-xl p-1">
+              <div className="absolute left-0 top-full z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-white/10 bg-card-elevated p-1 shadow-xl">
                 {matches.length === 0 ? (
                   <p className="px-3 py-2 n-p3 text-text-muted">No one matches “{query}”.</p>
                 ) : (
@@ -1061,10 +1059,10 @@ export const OrgTree: React.FC = () => {
         {belayCount > 0 && (
           <div
             className="flex items-center gap-2 rounded-full px-3.5 py-1.5"
-            style={{ background: 'rgba(236,107,78,0.12)', border: '1px solid rgba(236,107,78,0.4)' }}
+            style={{ background: `${CORAL}1f`, border: `1px solid ${CORAL}66` }}
           >
             <AlertTriangle size={14} style={{ color: STATUS_COLOR.blocked }} />
-            <span className="n-label-medium" style={{ color: cssVar('--color-error', '#ef4444') }}>
+            <span className="n-label-medium" style={{ color: CORAL }}>
               {belayCount} {belayCount === 1 ? 'person needs' : 'people need'} a belay
             </span>
           </div>
@@ -1176,7 +1174,7 @@ export const OrgTree: React.FC = () => {
                     key={`dotted-${from}-${to}`}
                     d={`M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`}
                     fill="none"
-                    stroke={cssVar('--color-tag-purple', '#c27aff')}
+                    stroke="#A87BE8"
                     strokeWidth={1.75}
                     strokeDasharray="1 5"
                     strokeLinecap="round"
@@ -1254,7 +1252,7 @@ export const OrgTree: React.FC = () => {
                     width: NODE_W,
                     height: NODE_H,
                     borderColor: role,
-                    background: `linear-gradient(160deg, ${tint} 0%, rgba(10,10,10,0.85) 70%)`,
+                    background: `linear-gradient(160deg, ${tint} 0%, rgba(6,7,15,0.85) 70%)`,
                     boxShadow,
                     opacity: dimmed ? 0.28 : 1,
                   }}
@@ -1263,7 +1261,7 @@ export const OrgTree: React.FC = () => {
                   {n.status !== 'active' && (
                     <span
                       className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2"
-                      style={{ background: STATUS_COLOR[n.status], borderColor: '#0a0a0a' }}
+                      style={{ background: STATUS_COLOR[n.status], borderColor: cssVar('--bg', '#06070F') }}
                     />
                   )}
                   {/* Extra-team membership dots + dotted-line marker — bottom-left */}
@@ -1280,7 +1278,7 @@ export const OrgTree: React.FC = () => {
                       {hasDotted && (
                         <span
                           className="h-2 w-2 rounded-full border border-dashed"
-                          style={{ borderColor: cssVar('--color-tag-purple', '#c27aff'), background: 'transparent' }}
+                          style={{ borderColor: '#A87BE8', background: 'transparent' }}
                           title="dotted-line (dual) report — hover to see"
                         />
                       )}
@@ -1318,7 +1316,7 @@ export const OrgTree: React.FC = () => {
                         }
                       }}
                       className="absolute -bottom-2.5 left-1/2 z-10 flex -translate-x-1/2 cursor-pointer items-center gap-0.5 rounded-full border px-1.5 py-[3px] text-[10px] font-semibold leading-none text-text-primary transition-colors hover:brightness-125"
-                      style={{ borderColor: role, background: '#0a0a0a' }}
+                      style={{ borderColor: role, background: cssVar('--bg', '#06070F') }}
                     >
                       {isCollapsed ? (
                         <>
