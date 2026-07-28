@@ -17,7 +17,7 @@ import type { OrgNode } from '@data/orgHierarchy';
 
 /**
  * Manager / Admin overview — led by the Team Overview graph: one bar per member
- * (consumption / closure), coral = "needs a belay", with the belay list beneath.
+ * (consumption / closure), coral = "needs help", with the belay list beneath.
  * Below that, a hierarchy drill-down: click a direct report to see their own
  * subtree, with a breadcrumb back up.
  *

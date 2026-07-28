@@ -101,7 +101,7 @@ const ROLE_LABEL: Record<Role, string> = {
  *   • active  — NOT flagged. It just means "no problem detected", so it gets NO
  *               dot and no colour — we don't pretend to positively detect thriving.
  */
-const CORAL = cssVar('--belay', '#FF6B6B'); // "needs a belay" — the exact coral the Overview page uses
+const CORAL = cssVar('--belay', '#FF6B6B'); // "needs help" — the exact coral the Overview page uses
 const STATUS_COLOR: Record<Status, string> = {
   active: cssVar('--color-secondary-light', '#9BA2BC'), // never drawn as a dot; kept only for type completeness
   blocked: CORAL, // coral — matches the Overview's blocked/belay bars; stands clear of the amber-ish Infra tint
@@ -588,7 +588,7 @@ export const OrgTree: React.FC = () => {
     return out;
   }, [visibleIds, pos, byId]);
 
-  // "Needs a belay" mirrors the Overview: anyone not active (blocked or rope-slack).
+  // "Needs help" mirrors the Overview: anyone not active (blocked or rope-slack).
   // Counted over the whole scoped subtree — folded or not — so the number is honest.
   const belayCount = useMemo(() => {
     const rootNode = byId.get(rootId);
@@ -873,7 +873,7 @@ export const OrgTree: React.FC = () => {
         <h2 className="mt-1 n-h3 text-text-primary">Reporting tree</h2>
         <p className="mt-1 n-label-regular text-text-muted">
           top-to-bottom hierarchy · click anyone for detail ·{' '}
-          <span style={{ color: STATUS_COLOR.blocked }}>coral = blocked, needs a belay</span>
+          <span style={{ color: STATUS_COLOR.blocked }}>coral = blocked, needs help</span>
         </p>
       </div>
 
@@ -1039,7 +1039,7 @@ export const OrgTree: React.FC = () => {
             onChange={(k) => setStatusFilter(k as StatusFilter)}
             options={[
               { key: 'all', label: 'Everyone' },
-              { key: 'belay', label: 'Needs a belay', color: STATUS_COLOR.blocked, count: statusCounts.belay },
+              { key: 'belay', label: 'Needs help', color: STATUS_COLOR.blocked, count: statusCounts.belay },
               { key: 'blocked', label: 'Blocked', color: STATUS_COLOR.blocked, count: statusCounts.blocked },
               { key: 'slack', label: 'No recent activity', color: STATUS_COLOR.slack, count: statusCounts.slack },
             ]}

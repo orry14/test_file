@@ -165,7 +165,7 @@ export const Brain: React.FC = () => {
       rows.unshift({
         key: `belay-${m.id}`,
         tone: 'danger',
-        title: `${m.name} needs a belay`,
+        title: `${m.name} needs help`,
         detail: m.reason || undefined,
         action: 'Reach out privately',
         memberIds: [m.id],
@@ -298,7 +298,7 @@ export const Brain: React.FC = () => {
                     className="inline-block h-3 w-3 rounded-full border"
                     style={{ borderColor: CORAL }}
                   />
-                  Needs a belay / urgent finding
+                  Needs help / urgent finding
                 </span>
                 {signals && (
                   <>

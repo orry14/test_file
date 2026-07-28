@@ -1,7 +1,7 @@
 import type { ApiDevSnapshot, ApiTeamSnapshot } from '@services/api';
 
 /**
- * Single seam between the Ropeteam UI and "who needs a belay right now" —
+ * Single seam between the Ropeteam UI and "who needs help right now" —
  * mirrors the Ropeteam desktop app's own `belayAlerts()` (web/src/utils/derive.ts
  * in its source), so our real-data page reads the same real signals the same
  * way the client's own app does. Pure function over an already-fetched

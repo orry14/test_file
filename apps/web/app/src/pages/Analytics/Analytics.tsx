@@ -31,7 +31,7 @@ const ALL = 'all';
 type SortKey = 'blocked' | 'consumption' | 'closure' | 'openItems' | 'name' | 'lastCheckIn';
 
 const SORT_OPTIONS: SelectOption[] = [
-  { value: 'blocked', label: 'Needs a belay first' },
+  { value: 'blocked', label: 'Needs help first' },
   { value: 'consumption', label: 'Consumption (high → low)' },
   { value: 'closure', label: 'Closure rate (low → high)' },
   { value: 'openItems', label: 'Open items (most first)' },

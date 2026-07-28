@@ -82,7 +82,7 @@ export const CORAL = cssVar('--belay', '#FF6B6B');
 // Daily check-in status — drives the per-member table below the graph.
 export type CheckinStatus = 'blocked' | 'needs-input' | 'in-progress' | 'checked-in' | 'idle';
 export const STATUS_META: Record<CheckinStatus, { color: string; label: string; detail: string }> = {
-  blocked: { color: CORAL, label: 'Blocked', detail: 'Blocked — needs a belay' },
+  blocked: { color: CORAL, label: 'Blocked', detail: 'Blocked — needs help' },
   'needs-input': { color: ACCENT, label: 'Needs input', detail: 'Flagged by the twin for a decision' },
   'in-progress': { color: '#E0A83E', label: 'Checking in', detail: 'Check-in in progress' },
   'checked-in': { color: TEAL, label: 'Checked in', detail: 'Checked in today' },
@@ -348,7 +348,7 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
   // consistent when toggling "Blocked only", and a lone blocked bar isn't
   // forced to full height just because it's the only one shown.
   const maxMetric = Math.max(1, ...scoped.map(metricOf));
-  // A couple of bars don't earn a tall chart — shrink it so the "Needs a belay"
+  // A couple of bars don't earn a tall chart — shrink it so the "Needs help"
   // list becomes the focus instead of a lonely bar in empty space.
   const sparse = bars.length > 0 && bars.length < 3;
   const matchCount = useMemo(() => (q ? bars.filter(isMatch).length : 0), [bars, q]);
@@ -535,7 +535,7 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
             <span className="text-text-secondary">Tokens</span> — effort burned ·{' '}
             <span className="text-text-secondary">Closure</span> — % of work closed (vs reopened)
           </span>
-          <span style={{ color: CORAL }}>coral — needs a belay (high effort, low closure)</span>
+          <span style={{ color: CORAL }}>coral — needs help (high effort, little closing)</span>
         </div>
       </div>
 
@@ -727,7 +727,7 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
                 : { background: `${TEAL}1f`, color: TEAL }
             }
           >
-            {hovered.blocked ? `Needs a belay — ${hovered.reason}` : 'On track'}
+            {hovered.blocked ? `Needs help — ${hovered.reason}` : 'On track'}
               </div>
 
               {/* Straight into this person's full analytics */}
@@ -747,16 +747,16 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
           );
         })()}
 
-      {/* Needs a belay list */}
+      {/* Needs help list */}
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
           <AlertTriangle size={16} style={{ color: CORAL }} />
-          <h3 className="n-p3-medium text-text-primary">Needs a belay</h3>
+          <h3 className="n-p3-medium text-text-primary">Needs help</h3>
           <span className="n-label-regular text-text-muted">— reach out privately, never public</span>
         </div>
         {blockedList.length === 0 ? (
           <p className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-4 n-p3 text-text-muted">
-            Nobody needs a belay in this view.
+            Nobody needs help in this view.
           </p>
         ) : (
           <div className="flex flex-col gap-2">

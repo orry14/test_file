@@ -145,7 +145,7 @@ export const MemberDetailContent: React.FC<{
                 color: CORAL,
               }}
             >
-              needs a belay{member.blockedReason ? ` — ${member.blockedReason}` : ''}
+              needs help{member.blockedReason ? ` — ${member.blockedReason}` : ''}
             </span>
           )}
           {member.needsInput && (

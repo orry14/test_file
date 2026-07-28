@@ -316,7 +316,7 @@ export const RopeteamFeed: React.FC<{ embedded?: boolean }> = ({ embedded = fals
           <Stat label="Idle" value={String(snapshot.rollup.idle)} />
           <Stat label="Away" value={String(snapshot.rollup.away)} />
           <Stat label="Tokens today" value={fmtTokens(snapshot.rollup.today.tokens)} />
-          <Stat label="Needs a belay" value={String(alerts.length)} tone={alerts.length > 0 ? 'error' : undefined} />
+          <Stat label="Needs help" value={String(alerts.length)} tone={alerts.length > 0 ? 'error' : undefined} />
         </div>
       )}
       {snapshot && (
@@ -325,7 +325,7 @@ export const RopeteamFeed: React.FC<{ embedded?: boolean }> = ({ embedded = fals
         </p>
       )}
 
-      {/* Needs a belay — real divergence flags + self-reported blockers, paired
+      {/* Needs help — real divergence flags + self-reported blockers, paired
           with a suggested anchor when a teammate's signals nominate one. */}
       {alerts.length > 0 && (
         <div className="flex flex-col gap-2">

@@ -192,7 +192,7 @@ const AvatarChip: React.FC<{ m: ClimbMember; onSelect: (m: ClimbMember) => void 
   const label = m.isYou
     ? 'You'
     : m.blocked
-      ? `${m.name} — needs a belay${m.reason ? `: ${m.reason}` : ''}`
+      ? `${m.name} — needs help${m.reason ? `: ${m.reason}` : ''}`
       : m.status === 'needs-input'
         ? `${m.name} — needs input`
         : `${m.name} · ${m.team}`;
@@ -289,7 +289,7 @@ export const ClimbFloors: React.FC = () => {
       <div>
         <h2 className="n-h4 text-text-primary">Climb progress</h2>
         <p className="mt-0.5 n-label-regular text-text-muted">
-          where the org sits on the ladder · <span style={{ color: CORAL }}>coral = needs a belay</span>{' '}
+          where the org sits on the ladder · <span style={{ color: CORAL }}>coral = needs help</span>{' '}
           · <span style={{ color: cssVar('--color-primary', '#4E6BFF') }}>accent = needs input</span>
         </p>
       </div>
@@ -337,10 +337,10 @@ export const ClimbFloors: React.FC = () => {
             <span className="n-label-regular text-text-muted">— reach out privately, never public</span>
           </div>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {/* Needs a belay */}
+            {/* Needs help */}
             <div className="flex flex-col gap-2">
               <h4 className="n-label-semibold uppercase tracking-wide" style={{ color: CORAL }}>
-                Needs a belay · {needsBelay.length}
+                Needs help · {needsBelay.length}
               </h4>
               {needsBelay.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-6 text-center n-label-regular text-text-dim">
