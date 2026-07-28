@@ -152,6 +152,32 @@ Design rules that are structural, not policy:
 
 See `WHERE-THINGS-ARE.md` — a full feature → screen map, plus the non-goals.
 
+## Seats
+
+A seat is **an active OR invited membership, plus any outstanding invitation
+with no membership behind it** (deduped by address — roster + emailed invite for
+one person is one seat). One function, `orgs/seats.ts`, and all four doors
+enforce with it: emailed invites, `/users/invite`, roster CSV import, auto-join.
+
+It used to mean active memberships only, which is how Napster reached 38 real
+seats against a limit of 25 — a CSV import writes `invited` memberships and
+nobody counted them until people started signing in.
+
+`/users/invite` also only ever wrote the global USER row, so "add to roster"
+added people to no org at all. It creates the membership now.
+
+Limits are **not self-serve** — an admin who can raise their own ceiling has no
+limit. Two operator paths, both restricted to `AUTH_PLATFORM_OPERATOR_EMAILS`:
+
+- `pnpm org:seats [-- --slug X --set N]` — report every org, or set one.
+- `/platform` in the web app → `PATCH /api/platform/orgs/:id/seat-limit`.
+
+The allowlist is env-only on purpose: a stored role could be granted from inside
+the product, so any escalation bug in a tenant surface would reach the platform.
+Non-operators get 404, not 403. ORG is a global doc type, so seat-limit writes
+cross no tenant boundary; the per-org seat counts are taken under an explicit
+`runInOrg` and are counts only.
+
 ## Open work, highest value first
 
 1. **Local-only marker on the desktop feed** — "on this machine only, never
