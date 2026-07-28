@@ -443,9 +443,22 @@ const StatTile: React.FC<{
    *  original size so four values don't crowd a half-width column. */
   size?: 'md' | 'lg';
 }> = ({ label, value, color, sub, size = 'md' }) => (
-  <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3">
+  // min-w-0 is load-bearing: a grid item defaults to min-width:auto, so it
+  // refuses to shrink below its longest unbreakable word and a state like
+  // "orchestrating" spills straight out through the tile's own border.
+  <div className="min-w-0 rounded-xl border border-white/10 bg-white/5 px-4 py-3">
     <p className="n-label-regular text-text-muted">{label}</p>
-    <p className={`mt-1 ${size === 'lg' ? 'n-h1' : 'n-h3'}`} style={{ color: color ?? undefined }}>
+    <p
+      className={`mt-1 ${size === 'lg' ? 'n-h1' : 'n-h3'}`}
+      style={{
+        color: color ?? undefined,
+        // Numbers keep the full size; a long word steps down rather than
+        // hyphenating mid-word, which is unreadable on a one-word value.
+        ...(value.length > 10 && size !== 'lg' ? { fontSize: 'clamp(15px, 2.4vw, 20px)' } : {}),
+        overflowWrap: 'anywhere',
+      }}
+      title={value}
+    >
       {value}
     </p>
     {sub && <p className="mt-0.5 n-label-regular text-text-dim">{sub}</p>}
