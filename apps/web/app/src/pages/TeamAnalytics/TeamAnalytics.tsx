@@ -196,8 +196,19 @@ const DevCard: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
   )
     ? (dev.status as 'active' | 'idle' | 'away')
     : 'away';
+  // The card used to read `live.text` and nothing else, so a member with the app
+  // open but no sitting in the last ten minutes got the placeholder "Working…" —
+  // asserting something the payload does not actually say. Their most recent
+  // session is already here (the team read strips only screenshots), and its
+  // description is the AI summary, so there is a real answer to show.
+  const newest = [...(dev.sessions ?? [])]
+    .filter((s) => !s.private)
+    .sort((a, b) => (b.endedAt ?? '').localeCompare(a.endedAt ?? ''))[0];
   const liveText =
-    dev.live?.text || (presence === 'active' ? 'Working…' : 'No active session right now.');
+    dev.live?.text?.trim() ||
+    newest?.description ||
+    newest?.title ||
+    (presence === 'active' ? 'Working now.' : 'No active session right now.');
   const dur = sessionDuration(dev);
   const w = dev.windows;
 
