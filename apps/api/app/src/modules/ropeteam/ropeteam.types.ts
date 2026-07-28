@@ -596,7 +596,10 @@ export interface WorkBlock {
   effort: { tokens: number };
   /** ≤14 words: what this stretch was about. */
   headline: string;
+  /** 2-5 specific lines. This is where the detail lives. */
   bullets: string[];
+  /** What was actually being built, in a sentence or two of real prose. */
+  detail?: string;
   outcome: BlockOutcome;
   /** Required. An outcome without a reason is as worthless as a score without one. */
   outcomeReason: string;
@@ -617,6 +620,8 @@ export interface WorkDay {
   /** YYYY-MM-DD in the ORG's timezone. */
   date: string;
   effort: { tokens: number; words?: number };
+  /** 1-2 sentences: what this day was about, read before the blocks under it. */
+  summary?: string;
   blocks: WorkBlock[];
 }
 

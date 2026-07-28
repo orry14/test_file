@@ -223,7 +223,22 @@ function receiptsFor(
  * A block the model skipped survives with empty prose rather than vanishing —
  * silently dropping a stretch of someone's work is the worse failure.
  */
-function mergeSpineProse(spine: WorkDay[], raw: unknown, items: WorkItem[]): WorkDay[] {
+function mergeSpineProse(
+  spine: WorkDay[],
+  raw: unknown,
+  items: WorkItem[],
+  rawDays?: unknown,
+): WorkDay[] {
+  const daySummary = new Map<string, string>();
+  if (Array.isArray(rawDays)) {
+    for (const d of rawDays) {
+      if (!d || typeof d !== 'object') continue;
+      const r = d as Record<string, unknown>;
+      const date = str(r.date, 10);
+      const summary = str(r.summary, 600);
+      if (date && summary) daySummary.set(date, summary);
+    }
+  }
   const written = new Map<string, Record<string, unknown>>();
   if (Array.isArray(raw)) {
     for (const b of raw) {
@@ -243,6 +258,7 @@ function mergeSpineProse(spine: WorkDay[], raw: unknown, items: WorkItem[]): Wor
 
   return spine.map((day) => ({
     ...day,
+    ...(daySummary.get(day.date) ? { summary: daySummary.get(day.date) } : {}),
     blocks: day.blocks.map((b) => {
       const w = written.get(b.id) ?? {};
       const outcome = str(w.outcome, 20);
@@ -250,11 +266,12 @@ function mergeSpineProse(spine: WorkDay[], raw: unknown, items: WorkItem[]): Wor
       return {
         ...b,
         headline: str(w.headline, 140),
+        ...(str(w.detail, 700) ? { detail: str(w.detail, 700) } : {}),
         bullets: Array.isArray(w.bullets)
           ? w.bullets
-              .map((x) => str(x, 300))
+              .map((x) => str(x, 400))
               .filter(Boolean)
-              .slice(0, 3)
+              .slice(0, 5)
           : [],
         outcome: (OUTCOMES.has(outcome) ? outcome : 'progressed') as WorkBlock['outcome'],
         outcomeReason: reason,
@@ -597,7 +614,7 @@ export class ReportService {
     // projects and ids are facts, and the model is only allowed to describe
     // them. A block id it invented matches nothing and is dropped.
     const { spine } = this.buildReportEvidence(snap, '', from, to, await this.orgTimeZone());
-    const days = mergeSpineProse(spine, body.blocks, items);
+    const days = mergeSpineProse(spine, body.blocks, items, body.days);
     if (!headline && items.length === 0) {
       throw new UnprocessableEntityException('Pushed report has neither a headline nor items.');
     }
