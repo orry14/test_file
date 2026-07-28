@@ -1931,3 +1931,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
   margin: 6px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
   color: var(--text-dim); border-top: 1px solid rgba(var(--tint-rgb), 0.10); padding-top: 14px;
 }
+
+/* Size a panel to its contents rather than stretching to the tallest card in
+   its grid row — see Panel's `fitContent`. */
+.card-fit { align-self: start; }

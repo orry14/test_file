@@ -68,9 +68,13 @@ const sessionWhen = (iso) => {
   return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 };
 
-function Panel({ title, sub, children }) {
+// `fitContent` sizes the panel to its contents instead of stretching to the
+// tallest card in the row. Grid items stretch by default, so a short panel
+// beside a fixed-height chart inflates and shows empty space inside its own
+// border — which reads as a rendering bug, not a layout choice.
+function Panel({ title, sub, fitContent, children }) {
   return (
-    <div className="card">
+    <div className={'card' + (fitContent ? ' card-fit' : '')}>
       <p className="panel-title">{title}</p>
       {sub && <p className="panel-sub">{sub}</p>}
       {children}
@@ -638,7 +642,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
             </Panel>
           )}
 
-          <Panel title="Signals" sub="Computed on their machine — states, never a score to chase">
+          <Panel title="Signals" sub="States, never a score to chase" fitContent>
             <div className="ma-tiles">
               <StatTile label="Climb stage" value={dev.signals?.climbStage || '—'} color="var(--amber)" />
               <StatTile
