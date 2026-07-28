@@ -26,6 +26,7 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const slug = (flag(argv, '--org') ?? '').trim().toLowerCase();
   const doGenerate = argv.includes('--generate');
+  const force = argv.includes('--force');
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error'] });
 
   try {
@@ -53,7 +54,7 @@ async function main(): Promise<void> {
       }
       console.log(`acting as: ${admin.email}`);
 
-      const prep = await report.prepareDigest(admin.userId, {}, admin.role);
+      const prep = await report.prepareDigest(admin.userId, {}, admin.role, force);
       console.log(`prepareDigest -> ${prep.status}`);
       if (prep.status !== 'ok') return;
 

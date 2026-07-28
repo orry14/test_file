@@ -997,13 +997,18 @@ export class ReportService {
     actorId: string,
     window: ReportWindow,
     actorRole?: OrgRole,
+    // Rebuild even when the cache is warm. Staleness is "someone worked since
+    // this was written", so after a PROMPT change the stored digest is wrong in
+    // a way nothing on the clock can notice — it would sit there until the next
+    // person happened to work. Operator paths only; no request route sets it.
+    force = false,
   ): Promise<DigestPreparation> {
     await this.assertCanReadDigest(actorId, actorRole);
     const from = await this.digestWindow();
     const to = window.to || new Date().toISOString();
 
     const cached = await this.repo.getDigest(from);
-    if (cached && !(await this.digestIsStale(cached, actorId, actorRole))) {
+    if (!force && cached && !(await this.digestIsStale(cached, actorId, actorRole))) {
       return { status: 'up_to_date', digest: cached };
     }
 
@@ -1128,7 +1133,12 @@ export class ReportService {
           status: i.status,
           bullets: i.bullets,
           priorScores: i.rubric,
-          evidence: i.evidence,
+          // costUsd is deliberately withheld. The prompt tells the model it is
+          // shown no money and must name none — and it was being handed a
+          // dollar figure on every single item, so it kept writing them into
+          // the team story. sessionIds still ride along because ownership and
+          // the server's own cost sum are both derived from them.
+          evidence: { ...i.evidence, costUsd: undefined },
           ...(i.blocker ? { blocker: i.blocker } : {}),
         })),
     }));
@@ -1145,10 +1155,12 @@ export class ReportService {
     }
     contextLines.push(`Members with reports this window: ${reports.length}`);
     contextLines.push(
-      'Projects (cost across the team, who is on them):\n' +
+      "Projects, ordered by how much of the team's effort they absorbed (largest first),\n" +
+        'with who worked on them. The ORDER is the signal — no figure is given, and none\n' +
+        'may be written:\n' +
         [...byProject.entries()]
           .sort((a, b) => b[1].cost - a[1].cost)
-          .map(([n, v]) => `- ${n}: $${v.cost.toFixed(2)} — ${[...v.members].join(', ')}`)
+          .map(([n, v]) => `- ${n} — ${[...v.members].join(', ')}`)
           .join('\n'),
     );
     const openBlockers = reports.flatMap((r) =>
