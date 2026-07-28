@@ -508,6 +508,13 @@ describe('ReportService — structured work reports and the team digest', () => 
       await inOrg('edo', 'admin', () =>
         service.saveDigest('edo', WINDOW, { headline: 'old', items: [] }, undefined, 'admin'),
       );
+      // Past the minimum age, or the freshness floor legitimately answers
+      // "up to date" and this stops testing what it means to test.
+      const stored = await repo.getDigest(WINDOW.from);
+      await repo.saveDigest({
+        ...(stored as NonNullable<typeof stored>),
+        createdAt: new Date(Date.now() - 60 * 60_000).toISOString(),
+      });
       // Activity newer than the digest — a device asking to prepare must not be
       // told it is up to date.
       await repo.saveSnapshot(snapshot('abhi', { lastActivity: '2099-01-01T00:00:00.000Z' }));
@@ -649,6 +656,11 @@ describe('ReportService — the server-side digest fallback actually lands', () 
     await inOrg('edo', 'admin', () =>
       service.saveDigest('edo', WINDOW, { headline: 'old', items: [] }, undefined, 'admin'),
     );
+    const stored = await repo.getDigest(WINDOW.from);
+    await repo.saveDigest({
+      ...(stored as NonNullable<typeof stored>),
+      createdAt: new Date(Date.now() - 60 * 60_000).toISOString(),
+    });
     await inOrg('edo', 'admin', () => service.getDigest('edo', WINDOW, 'admin'));
     // The refresh is deliberately fire-and-forget, so give the detached promise
     // a turn before asserting on what it wrote.
@@ -728,5 +740,85 @@ describe('ReportService — the digest cannot outgrow its own token budget', () 
     ) as { items: unknown[] }[];
     expect(shown).toHaveLength(12);
     for (const m of shown) expect(m.items.length).toBeLessThanOrEqual(5);
+  });
+});
+
+describe('ReportService — a fresh digest is not rebuilt just because people kept working', () => {
+  // Members heartbeat every 45s, so "anyone worked since it was written" is true
+  // within a minute of every generation. Once generation started succeeding that
+  // turned into a loop: six minutes to build, stale on arrival, next read starts
+  // another. The floor is what stops it.
+  const WINDOW = { from: '2026-07-27T00:00:00.000Z', label: 'This Week' };
+  let repo: RopeteamRepository;
+  let service: ReportService;
+  let generated: number;
+
+  beforeEach(async () => {
+    const usersRepo = new UsersRepository();
+    const users = new UsersService(usersRepo, {} as AppConfigService);
+    const teams = new TeamsService(new TeamsRepository(), users);
+    const cfg = {
+      ropeteam: { titlingApiKey: '', historyFrom: '', storyApiKey: 'k' },
+      isStoryConfigured: () => true,
+    } as unknown as AppConfigService;
+    repo = new RopeteamRepository();
+    const ropeteam = new RopeteamService(
+      repo,
+      users,
+      teams,
+      new MailService({} as AppConfigService),
+      { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService,
+      {
+        env: () => ({ apiKey: '', companionId: '', voiceId: '', provider: '', functionIds: [] }),
+      } as unknown as NapsterClient,
+      cfg,
+      new ToolSessionStore(),
+      shotStorageStub,
+    );
+    generated = 0;
+    const llm = new ReportLlmClient(cfg);
+    llm.generateJson = async () => {
+      generated++;
+      return { headline: 'rebuilt', items: [] };
+    };
+    service = new ReportService(ropeteam, repo, llm, teams);
+
+    await usersRepo.create(user('edo', { role: 'admin' }));
+    await usersRepo.create(user('abhi'));
+    // Working right now — the condition that used to force a rebuild every read.
+    await repo.saveSnapshot(snapshot('abhi', { lastActivity: new Date().toISOString() }));
+    await service.saveReport('abhi', 'abhi', WINDOW, REPORT_PAYLOAD);
+  });
+
+  it('leaves a minutes-old digest alone even while the team is working', async () => {
+    await inOrg('edo', 'admin', () =>
+      service.saveDigest('edo', WINDOW, { headline: 'just built', items: [] }, undefined, 'admin'),
+    );
+    await inOrg('edo', 'admin', () => service.getDigest('edo', WINDOW, 'admin'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(generated).toBe(0);
+  });
+
+  it('tells a manager device it is up to date inside the floor', async () => {
+    await inOrg('edo', 'admin', () =>
+      service.saveDigest('edo', WINDOW, { headline: 'just built', items: [] }, undefined, 'admin'),
+    );
+    const prep = await inOrg('edo', 'admin', () => service.prepareDigest('edo', WINDOW, 'admin'));
+    expect(prep.status).toBe('up_to_date');
+  });
+
+  it('still rebuilds once the digest is older than the floor', async () => {
+    await inOrg('edo', 'admin', () =>
+      service.saveDigest('edo', WINDOW, { headline: 'old', items: [] }, undefined, 'admin'),
+    );
+    // Age it past the floor without waiting for real time to pass.
+    const stored = await repo.getDigest(WINDOW.from);
+    await repo.saveDigest({
+      ...(stored as NonNullable<typeof stored>),
+      createdAt: new Date(Date.now() - 60 * 60_000).toISOString(),
+    });
+    await inOrg('edo', 'admin', () => service.getDigest('edo', WINDOW, 'admin'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(generated).toBe(1);
   });
 });

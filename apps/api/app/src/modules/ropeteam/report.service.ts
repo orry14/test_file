@@ -108,6 +108,12 @@ const MAX_NEEDS = 12;
  * reply too long to finish — see DIGEST_MAX_TOKENS.
  */
 const MAX_DIGEST_ITEMS_PER_MEMBER = 5;
+/**
+ * Minimum age before a digest is eligible to be rebuilt. Generation takes
+ * minutes and costs real money on the server key, so this is the throttle —
+ * see `digestIsStale`.
+ */
+const MIN_DIGEST_AGE_MS = 15 * 60_000;
 
 const EXECUTION_LABELS: ExecutionLabel[] = [
   'stalled',
@@ -847,6 +853,16 @@ export class ReportService {
     if (!digest) return true;
     const made = Date.parse(digest.createdAt);
     if (Number.isNaN(made)) return true;
+    // A fresh digest is left alone even though people have worked since.
+    //
+    // "Stale" is otherwise "anyone synced after it was written", and members
+    // heartbeat every 45 seconds — so a digest is stale again within a minute of
+    // being written, permanently. That was harmless while generation was failing
+    // and became a loop the moment it started working: six minutes to build,
+    // stale on arrival, and the next read starts another one. A weekly digest
+    // does not change meaningfully in a quarter of an hour, and this is the one
+    // condition standing between a working fallback and an open-ended bill.
+    if (Date.now() - made < MIN_DIGEST_AGE_MS) return false;
     const visible = await this.visibleMemberIds(actorId, actorRole);
     const snapshots = await this.repo.listAllSnapshots();
     return snapshots.some((s) => {
