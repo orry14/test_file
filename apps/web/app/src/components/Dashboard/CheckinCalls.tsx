@@ -17,6 +17,22 @@ interface CheckinCallsProps {
   memberName: string;
 }
 
+/**
+ * Calls recorded before the desktop filtered them can carry the model's
+ * tool-call arguments as an "Edo" turn — raw JSON nobody spoke. Nothing a
+ * person says parses as a JSON object, so that's the whole test.
+ */
+const isToolPayload = (text: string): boolean => {
+  const t = (text || '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
+  if (!t.startsWith('{') || !t.endsWith('}')) return false;
+  try {
+    const v: unknown = JSON.parse(t);
+    return v !== null && typeof v === 'object';
+  } catch {
+    return false;
+  }
+};
+
 export const CheckinCalls: React.FC<CheckinCallsProps> = ({ userId, memberName }) => {
   const [calls, setCalls] = useState<ApiCheckinCall[]>([]);
   const [loading, setLoading] = useState(true);
@@ -88,7 +104,7 @@ export const CheckinCalls: React.FC<CheckinCallsProps> = ({ userId, memberName }
 
               {open && call.transcript.length > 0 && (
                 <div className="flex flex-col gap-2 border-t border-white/[0.06] px-3.5 py-3">
-                  {call.transcript.map((turn, i) => {
+                  {call.transcript.filter((turn) => !isToolPayload(turn.text)).map((turn, i) => {
                     const isMember = turn.role === 'user';
                     return (
                       <div
