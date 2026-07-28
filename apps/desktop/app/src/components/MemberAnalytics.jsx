@@ -151,6 +151,10 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
   // One timeframe control for the whole page — the report, the story, the
   // tiles and every chart read it, so there is no second per-panel switcher.
   const [win, setWin] = useState('week');
+  // Work vs Cost. Money used to sit interleaved with the work, which is how it
+  // came to dominate a page meant to answer "what did this person do". Same
+  // split as the web twin — the two must not drift.
+  const [section, setSection] = useState('work');
   const [activitiesOpen, setActivitiesOpen] = useState(false);
   const [showAllCheckins, setShowAllCheckins] = useState(false);
 
@@ -392,6 +396,23 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
         ))}
       </nav>
 
+      {/* Work vs Cost — twin of the web's switcher. Both read the timeframe
+          chosen above. */}
+      <nav className="tabs section-tabs">
+        <button
+          className={'tab' + (section === 'work' ? ' active' : '')}
+          onClick={() => setSection('work')}
+        >
+          Work
+        </button>
+        <button
+          className={'tab' + (section === 'cost' ? ' active' : '')}
+          onClick={() => setSection('cost')}
+        >
+          Cost
+        </button>
+      </nav>
+
       <main className="content">
         {/* The report leads: what was produced, what is stuck, whether the
             effort was worth it. The story and the numbers are its evidence. */}
@@ -488,6 +509,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
         </section>
 
         <section className="panels-2">
+          {section === 'cost' && (
           <Panel title="Cost over time" sub={`${winLabel} · ${chartBucket} · ${fmtUSD(w?.cost || 0)} total`}>
             {!trailHasCost ? <div className="empty">No cost data synced yet for this range.</div> : (
               <ResponsiveContainer width="100%" height={260}>
@@ -512,7 +534,10 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
               </ResponsiveContainer>
             )}
           </Panel>
+          )}
 
+          {/* Words typed is effort, not spend — it stays on the Work side. */}
+          {section === 'work' && (
           <Panel
             title={<>Input over time <span style={{ color: '#7FD1AE', fontWeight: 400 }}>· words typed</span></>}
             sub={`${winLabel} · ${chartBucket}`}
@@ -544,6 +569,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
               </ResponsiveContainer>
             )}
           </Panel>
+          )}
         </section>
 
         <Panel title="Top projects" sub={`Where the tokens went · ${winLabel}`}>
@@ -582,7 +608,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
           )}
         </Panel>
 
-        {models.length > 0 && (
+        {section === 'cost' && models.length > 0 && (
           <section className="panels-2">
             <Panel
               title={<>Cost by model{!windowedModels && <span style={{ color: 'var(--text-dim)', fontWeight: 400, fontSize: 11 }}> · all-time</span>}</>}
@@ -625,6 +651,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
           </section>
         )}
 
+        {section === 'work' && (
         <section className="panels-2">
           {tokenTypeData.length > 0 && (
             <Panel title="Tokens by type" sub="Input · output · cache write · cache read">
@@ -665,7 +692,9 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
             </div>
           </Panel>
         </section>
+        )}
 
+        {section === 'work' && (
         <Panel title="Check-ins" sub="What they’ve logged, straight from their synced device">
           {checkins.length === 0 ? <div className="empty">No check-ins yet.</div> : (
             <>
@@ -691,8 +720,9 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
             </>
           )}
         </Panel>
+        )}
 
-        {subTasks.length > 0 && (
+        {section === 'cost' && subTasks.length > 0 && (
           <Panel title="Costliest sub-tasks" sub="Per-task spend — resolved vs still circling">
             {subTasks.map((t, i) => (
               <div className="ma-subtask" key={i}>

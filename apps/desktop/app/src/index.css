@@ -1935,3 +1935,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 /* Size a panel to its contents rather than stretching to the tallest card in
    its grid row — see Panel's `fitContent`. */
 .card-fit { align-self: start; }
+
+/* Work / Cost switcher on the member page — a second row under the timeframe
+   tabs, visually subordinate to them. */
+.section-tabs { margin-top: -6px; }
