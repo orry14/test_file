@@ -38,7 +38,7 @@ desktop app.
 | **Check-ins, Costliest sub-tasks, Model breakdown, Tokens by type** | Web · Analytics → a member · App, same | same as the page |
 | **Personal feed** (your own sessions in detail) | App · Feed | just you, local only |
 | **Check-in composer** | App · Activity | just you |
-| **Brain** | Web · Brain · App · Brain | admin, team manager |
+| **Brain** (spatial insight layer: impact-sized nodes, worked-together edges, pinned findings, "Needs you now" rail) | Web · Brain · App · Brain | admin, team manager |
 
 ## Admin / setup
 

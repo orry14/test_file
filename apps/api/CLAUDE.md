@@ -138,10 +138,19 @@ See `WHERE-THINGS-ARE.md` — a full feature → screen map, plus the non-goals.
 
 1. **Local-only marker on the desktop feed** — "on this machine only, never
    shared". The privacy gap above. Most important item on this list.
-2. **Brain is decorative** — a pretty graph that answers no question. Either make
-   it the spatial insight layer (nodes sized by shipped impact, edges from the
-   collision detector in `insights.ts`, pulsing where attention is needed) or cut
-   it. A middle-ground graph is not worth maintaining.
+2. ~~**Brain is decorative**~~ Done — it is the spatial insight layer now, same
+   on both surfaces (`pages/Brain` + `components/Brain/BrainField` on web,
+   `BrainView.jsx` on app). It reads the SAME cached digest the Overview story
+   does (one `teamDigest` fetch, no new generation): nodes sized by shipped
+   impact (Σ `rubric.impact` of shipped items — a visual, never a printed
+   per-person score), "worked together" edges from digest projects ∪ live
+   synced sessions (amber when the shared project is churning), insight
+   findings pinned to their `memberIds` as tone badges, coral/amber pulse
+   where attention is needed, a dashed ring for "no report in the digest",
+   and a ranked "Needs you now" rail — hover highlights who a finding is
+   about, ✓ is the same mark-handled the Overview records, click opens the
+   member. The old hover card's per-person "Spend today" is gone — it broke
+   the cost-never-beside-a-name rule.
 3. **Feed → its own nav route with click-to-expand.** One line per event,
    expanding into session detail. It is a daily habit surface and should not be
    something you scroll past Overview to reach.
