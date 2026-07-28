@@ -365,6 +365,7 @@ const dayKeyOf = (d) => new Date(d).toLocaleDateString('en-CA');
 function DevCard({ dev, liveText, onSelect }) {
   // A stale live sitting (member's app stopped syncing mid-session) must not
   // read as "working on X" with a blinking cursor a day later.
+  const live = dev.status === 'away' ? null : dev.live;
   const { shown, editing } = useTypedText(headlineFor(dev, liveText));
 
   // Per-day graph: the synced trail carries up to 7 days of hourly points, so
