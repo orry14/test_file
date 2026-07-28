@@ -50,7 +50,11 @@ export default function DaySpine({ days }) {
                   <div className="ds-meta">
                     <span className="ds-band">{BAND_LABEL[b.band] || b.band}</span>
                     <span className="ds-project">{b.project}</span>
-                    {b.spanning && <span className="ds-spanning">continued from earlier</span>}
+                    {b.spanning && (
+                      <span className="ds-spanning">
+                        continued{b.since ? ` since ${dayLabel(b.since)}` : ''}
+                      </span>
+                    )}
                     <span className={`ds-outcome ${o.cls}`}>
                       {o.mark} {o.label}
                     </span>
@@ -65,7 +69,7 @@ export default function DaySpine({ days }) {
                     </ul>
                   )}
                   {b.outcomeReason && <p className="ds-reason">{b.outcomeReason}</p>}
-                  <p className="ds-tok">{fmtTok(b.effort?.tokens || 0)} tok</p>
+                  {b.effort?.tokens ? <p className="ds-tok">{fmtTok(b.effort.tokens)} tok</p> : null}
                 </li>
               );
             })}
