@@ -60,6 +60,10 @@ function storyWindows() {
 // Don't generate while the member is still actively working (mid-session): wait
 // until they've been idle a few minutes, so a session's worth of changes folds
 // into one generation and we never compete with their real work for rate limits.
+// The story grew from a couple of paragraphs to a full arc, so it no longer
+// fits the 90s default this used to inherit. A killed run is invisible to the
+// member and silently pushes them onto the paid server path.
+const RUN_TIMEOUT_MS = 240 * 1000;
 const IDLE_GAP_MS = 5 * 60 * 1000;
 // The proactive pass generates ONE window per call and rotates through them, so
 // a full sweep is many short steps rather than one long 6-call batch that gets
@@ -93,7 +97,7 @@ async function generateForWindow({ settings, from, window }) {
     return { skipped: (prep && (prep.status || prep.reason)) || 'no-evidence' };
   }
 
-  const gen = await cli.run(prep.prompt, prep.model);
+  const gen = await cli.run(prep.prompt, prep.model, RUN_TIMEOUT_MS);
   if (gen.error) return { error: gen.error };
 
   const saved = await sync.pushStory({

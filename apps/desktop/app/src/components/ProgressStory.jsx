@@ -216,12 +216,17 @@ export default function ProgressStory({ dev, windowKey, onWindowChange, hostWind
           // distinctly and park the green caret at the current end.
           const shown = text.slice(0, revealed);
           const [headline, ...rest] = shown.split(/\n\s*\n/);
-          const body = rest.join('\n\n');
+          const paras = rest.map((t) => t.trim()).filter(Boolean);
           const caret = <span className="sp-cursor" aria-hidden="true" />;
           return (
             <div className="ps-story">
-              <p className="ps-headline">{headline}{typing && !body && caret}</p>
-              {body && <p className="ps-text">{body}{typing && caret}</p>}
+              <p className="ps-headline">{headline}{typing && !paras.length && caret}</p>
+              {paras.map((t, i) => (
+                <p key={i} className="ps-text">
+                  {t}
+                  {typing && i === paras.length - 1 && caret}
+                </p>
+              ))}
             </div>
           );
         })()}

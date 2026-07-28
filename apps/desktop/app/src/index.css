@@ -1251,6 +1251,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .ps-body { margin-top: 10px; }
 .ps-headline { font-size: 14.5px; line-height: 1.4; font-weight: 700; color: var(--text-strong); margin: 0 0 8px; }
 .ps-text { font-size: 13px; line-height: 1.62; margin: 0; color: var(--text); white-space: pre-wrap; }
+.ps-text + .ps-text { margin-top: 10px; }
 .ps-caret { display: inline-block; margin-left: 1px; color: var(--accent-text); animation: ps-blink 1s step-start infinite; }
 @keyframes ps-blink { 50% { opacity: 0; } }
 .ps-status { font-size: 12px; margin: 0; color: var(--text-dim); }
