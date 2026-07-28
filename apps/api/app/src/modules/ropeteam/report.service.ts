@@ -165,6 +165,41 @@ function projectBySession(
   return map;
 }
 
+/**
+ * sessionId → the member who actually did it. Session ids are unique across the
+ * platform, so a snapshot owning one settles the question of whose work it is.
+ */
+function memberBySession(snapshots: readonly DevSnapshot[]): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const s of snapshots) {
+    for (const session of s.sessions ?? []) {
+      if (session.sessionId) map.set(session.sessionId, s.id);
+    }
+  }
+  return map;
+}
+
+/**
+ * The member an item belongs to, by majority of the sessions it cites. Empty
+ * when nothing resolves, so the caller can decide what to fall back to.
+ */
+function ownerOf(sessionIds: string[], memberBySession: Map<string, string>): string {
+  const tally = new Map<string, number>();
+  for (const id of sessionIds) {
+    const m = memberBySession.get(id);
+    if (m) tally.set(m, (tally.get(m) ?? 0) + 1);
+  }
+  let best = '';
+  let bestN = 0;
+  for (const [m, n] of tally) {
+    if (n > bestN) {
+      best = m;
+      bestN = n;
+    }
+  }
+  return best;
+}
+
 function projectFor(sessionIds: string[], projectBySession?: Map<string, string>): string {
   if (!projectBySession || sessionIds.length === 0) return '';
   const tally = new Map<string, number>();
@@ -1005,9 +1040,33 @@ export class ReportService {
     // needing to know whose they are.
     const projectOfSession = projectBySession(snapshots.flatMap((s) => s.sessions ?? []));
 
+    // WHOSE work this is, resolved from the sessions the item cites — never
+    // taken from the model.
+    //
+    // It used to be `str(src.memberId, 80)`, straight out of the reply. The
+    // digest flattens every member's items into one list and asks the model to
+    // carry each id along, and across a real team it gets some of them wrong:
+    // measured at 4 of 24 items, including one person's launch work filed under
+    // a colleague who had never touched it. That is not a cosmetic error — it
+    // puts someone's work on another person's name in front of their manager,
+    // and it fabricates findings on top ("spread across 3 projects" for someone
+    // who was only ever on one).
+    //
+    // Session ids are unique platform-wide, so the owning snapshot is the
+    // authority. The model's id survives only when an item cites nothing we
+    // hold, which is also the only case where nobody can be wronged by it.
+    const memberOfSession = memberBySession(snapshots);
+
     const items: TeamDigestItem[] = normalizeItems(rawItems, projectOfSession).map((item, idx) => {
       const src = (rawItems[idx] ?? {}) as Record<string, unknown>;
-      const memberId = str(src.memberId, 80);
+      const claimed = str(src.memberId, 80);
+      const memberId = ownerOf(item.evidence.sessionIds, memberOfSession) || claimed;
+      if (claimed && memberId !== claimed) {
+        this.logger.warn(
+          `Digest item "${item.title.slice(0, 60)}" was attributed to ${claimed}; ` +
+            `its sessions belong to ${memberId} — corrected.`,
+        );
+      }
       return {
         ...item,
         memberId,

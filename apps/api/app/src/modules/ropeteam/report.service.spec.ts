@@ -898,3 +898,138 @@ describe('ReportService — one digest bucket per org per week, whoever asks', (
     expect(await repo.getDigest('1970-01-01T00:00:00.000Z')).toBeNull();
   });
 });
+
+describe('ReportService — a digest item belongs to whoever did the work', () => {
+  // Measured in production before this fix: 4 of 24 items filed under the wrong
+  // person, because the digest flattens everyone's items into one list and asked
+  // the model to carry each memberId along. One person's launch work appeared
+  // under a colleague who had never touched it — and the insight layer then
+  // reported that colleague as "spread across 3 projects".
+  const WEEK = { from: '2026-07-27T00:00:00.000Z', label: 'This Week' };
+  let repo: RopeteamRepository;
+  let service: ReportService;
+
+  const digestReply = (memberId: string, sessionIds: string[]) => ({
+    headline: 'h',
+    items: [
+      {
+        memberId,
+        title: 'Ropeteam launch planning',
+        project: 'ropeteam-api',
+        status: 'in_progress',
+        rubric: { complexity: 4, impact: 4, execution: 3, rationale: 'r' },
+        evidence: { sessionIds },
+      },
+    ],
+  });
+
+  beforeEach(async () => {
+    const usersRepo = new UsersRepository();
+    const users = new UsersService(usersRepo, {} as AppConfigService);
+    const teams = new TeamsService(new TeamsRepository(), users);
+    const cfg = {
+      ropeteam: { titlingApiKey: '', historyFrom: '', storyApiKey: '' },
+      isStoryConfigured: () => false,
+    } as unknown as AppConfigService;
+    repo = new RopeteamRepository();
+    const ropeteam = new RopeteamService(
+      repo,
+      users,
+      teams,
+      new MailService({} as AppConfigService),
+      { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService,
+      {
+        env: () => ({ apiKey: '', companionId: '', voiceId: '', provider: '', functionIds: [] }),
+      } as unknown as NapsterClient,
+      cfg,
+      new ToolSessionStore(),
+      shotStorageStub,
+    );
+    service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
+
+    await usersRepo.create(user('edo', { role: 'admin' }));
+    await usersRepo.create(user('abhi'));
+    await usersRepo.create(user('kailas'));
+    const session = (id: string, project: string) => ({
+      sessionId: id,
+      title: 't',
+      project,
+      startedAt: '2026-07-27T09:00:00.000Z',
+      endedAt: '2026-07-27T11:00:00.000Z',
+      costUsd: 1,
+      tokens: { total: 10 },
+    });
+    await repo.saveSnapshot(
+      snapshot('abhi', {
+        name: 'Abhi',
+        sessions: [session('s-abhi', 'ropeteam-api')] as DevSnapshot['sessions'],
+      }),
+    );
+    await repo.saveSnapshot(
+      snapshot('kailas', {
+        name: 'Kailas',
+        sessions: [session('s-kailas', 'client')] as DevSnapshot['sessions'],
+      }),
+    );
+  });
+
+  it('files the item under the session owner, not the name the model supplied', async () => {
+    const saved = await inOrg('edo', 'admin', () =>
+      service.saveDigest('edo', WEEK, digestReply('kailas', ['s-abhi']), undefined, 'admin'),
+    );
+    expect(saved.items[0].memberId).toBe('abhi');
+    expect(saved.items[0].memberName).toBe('Abhi');
+  });
+
+  it('leaves a correctly-attributed item alone', async () => {
+    const saved = await inOrg('edo', 'admin', () =>
+      service.saveDigest('edo', WEEK, digestReply('kailas', ['s-kailas']), undefined, 'admin'),
+    );
+    expect(saved.items[0].memberId).toBe('kailas');
+  });
+
+  it('takes the majority owner when an item cites a stray session', async () => {
+    await repo.saveSnapshot(
+      snapshot('abhi', {
+        name: 'Abhi',
+        sessions: [
+          {
+            sessionId: 's-abhi',
+            title: 't',
+            project: 'ropeteam-api',
+            startedAt: '2026-07-27T09:00:00.000Z',
+            endedAt: '2026-07-27T11:00:00.000Z',
+            costUsd: 1,
+            tokens: { total: 10 },
+          },
+          {
+            sessionId: 's-abhi-2',
+            title: 't',
+            project: 'ropeteam-api',
+            startedAt: '2026-07-27T09:00:00.000Z',
+            endedAt: '2026-07-27T11:00:00.000Z',
+            costUsd: 1,
+            tokens: { total: 10 },
+          },
+        ] as DevSnapshot['sessions'],
+      }),
+    );
+    const saved = await inOrg('edo', 'admin', () =>
+      service.saveDigest(
+        'edo',
+        WEEK,
+        digestReply('kailas', ['s-abhi', 's-abhi-2', 's-kailas']),
+        undefined,
+        'admin',
+      ),
+    );
+    expect(saved.items[0].memberId).toBe('abhi');
+  });
+
+  it('keeps the model’s id only when nothing it cites is ours to check', async () => {
+    const saved = await inOrg('edo', 'admin', () =>
+      service.saveDigest('edo', WEEK, digestReply('kailas', ['s-unknown']), undefined, 'admin'),
+    );
+    expect(saved.items[0].memberId).toBe('kailas');
+  });
+});
