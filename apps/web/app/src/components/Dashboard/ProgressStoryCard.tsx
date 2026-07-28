@@ -159,8 +159,11 @@ export function ProgressStoryCard<K extends string>({
 
   // The model writes a headline, a blank line, then the body — render the
   // headline distinctly, same as the desktop card.
+  // The model writes a headline, then a blank line, then several paragraphs.
+  // Keep them as separate paragraphs — the story is a full arc now, and one
+  // pre-line block of ~400 words reads as a wall.
   const [headline, ...rest] = (story?.narrative ?? '').split(/\n\s*\n/);
-  const body = rest.join('\n\n');
+  const paragraphs = rest.map((t) => t.trim()).filter(Boolean);
 
   const stale = story ? isStale(lastActivity, story.createdAt) : false;
   const inactive = isInactive(status, lastActivity);
@@ -210,7 +213,11 @@ export function ProgressStoryCard<K extends string>({
       {state === 'done' && (
         <div className="flex flex-col gap-2">
           <p className="n-p2 text-text-primary">{headline}</p>
-          {body && <p className="whitespace-pre-line n-p3 text-text-secondary">{body}</p>}
+          {paragraphs.map((t, i) => (
+            <p key={i} className="whitespace-pre-line n-p3 text-text-secondary">
+              {t}
+            </p>
+          ))}
           {/* The story says what happened; the shots show what it looked like. */}
           {shots && shots.length > 0 && <ShotStrip shots={shots.slice(0, 4)} />}
         </div>
