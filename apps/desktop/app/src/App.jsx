@@ -15,6 +15,7 @@ import EdoBot from './components/EdoBot.jsx';
 import Onboarding from './components/Onboarding.jsx';
 import ProgressStory from './components/ProgressStory.jsx';
 import BrainView from './components/BrainView.jsx';
+import TeamFeed from './components/TeamFeed.jsx';
 import TeamStory from './components/TeamStory.jsx';
 import WorkReport from './components/WorkReport.jsx';
 import OneOnOne from './components/OneOnOne.jsx';
@@ -26,7 +27,7 @@ import { chartTheme } from './lib/chart-theme.js';
 import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
   Settings as SettingsIcon, Info, LayoutDashboard, ChevronRight, UserMinus,
-  Brain as BrainIcon, Sun, Moon, LogOut,
+  Brain as BrainIcon, Sun, Moon, LogOut, Lock, Newspaper,
 } from 'lucide-react';
 
 // Accounts that own/operate the check-in companion — the floating check-in bot
@@ -268,6 +269,34 @@ function AnalyticsWindow({ payload, reload }) {
   );
 }
 
+// ---------- Team feed window ----------
+// The web's Feed page, on the desktop. Reads the shared team snapshot, so it
+// adds no request; the member's own raw history lives in "My feed" and is a
+// different surface entirely.
+function TeamFeedWindow({ goto }) {
+  const { team, loading, error, refreshedAt, reload } = useTeamSnapshot();
+  const updatedStr = refreshedAt ? new Date(refreshedAt).toLocaleTimeString() : '—';
+  return (
+    <div className="single-col">
+      <WinHeader
+        title="Team feed"
+        subtitle="Everything your team shipped, blocked on and checked in — newest first"
+        updatedStr={updatedStr}
+        onRefresh={reload}
+      />
+      <main className="content">
+        {loading && !Object.keys(team || {}).length ? (
+          <div className="empty">Loading your team…</div>
+        ) : error ? (
+          <div className="empty">{error}</div>
+        ) : (
+          <TeamFeed team={team} onOpenMember={(id) => goto && goto('dashboard', id)} />
+        )}
+      </main>
+    </div>
+  );
+}
+
 // ---------- Feed window ----------
 function FeedWindow({ payload, reload, initialSession }) {
   const sessions = payload?.sessions || [];
@@ -295,12 +324,23 @@ function FeedWindow({ payload, reload, initialSession }) {
   return (
     <div className="single-col">
       <WinHeader
-        title={`${who} — detailed activity feed`}
-        subtitle="Every session, newest first: summary, token curve, stages, and build screenshots"
+        title={`${who} — my feed`}
+        subtitle="Every session on THIS machine, newest first: summary, token curve, stages, and build screenshots"
         updatedStr={updatedStr}
         onRefresh={reload}
       />
       <main className="content">
+        {/* The one thing a member cannot otherwise tell by looking. This view is
+            built from local transcripts and shows raw prompts; none of it syncs.
+            Saying so is the difference between a correct privacy model and a
+            trusted one. */}
+        <p className="local-only-note">
+          <Lock size={12} aria-hidden />
+          <span>
+            <strong>On this machine only.</strong> Your prompts and full history live here and
+            are never shared — your manager sees titles, AI summaries and totals, never this.
+          </span>
+        </p>
         <Feed
           sessions={sessions}
           selectedId={selected}
@@ -1979,7 +2019,8 @@ function ActivityWindow({ payload, reload, err, loading, focusTick }) {
 const NAV_ITEMS = [
   { key: 'activity', label: 'Activity', Icon: ActivityIcon },
   { key: 'dashboard', label: 'My usage', Icon: BarChart3 },
-  { key: 'feed', label: 'Feed', Icon: Rss },
+  { key: 'feed', label: 'My feed', Icon: Rss },
+  { key: 'teamfeed', label: 'Team feed', Icon: Newspaper },
   { key: 'team', label: 'Team analytics', Icon: Users },
   { key: 'overview', label: 'Overview', Icon: LayoutDashboard },
   // The org as a living brain of member nodes — Overview's data, spatial.
@@ -1997,11 +2038,11 @@ const NAV_ITEMS = [
 // Managers keep Activity and Feed too: they write code on this machine like
 // anyone else, and leaving them off meant that opening Overview stranded them —
 // the bar dropped the tab they arrived on and offered no way back.
-const MANAGER_NAV = ['overview', 'brain', 'activity', 'feed', 'team', 'dashboard', 'settings', 'home'];
+const MANAGER_NAV = ['overview', 'brain', 'teamfeed', 'activity', 'feed', 'team', 'dashboard', 'settings', 'home'];
 const MEMBER_NAV = ['activity', 'dashboard', 'feed', 'team', 'settings', 'home'];
 // Pages only a manager/admin may see at all — the render gates below refuse to
 // draw them otherwise, and no bar ever shows them to a plain member.
-const MANAGER_PAGES = new Set(['overview', 'brain']);
+const MANAGER_PAGES = new Set(['overview', 'brain', 'teamfeed']);
 
 // Real device signature, not a login — the app has no auth of its own, so
 // this asks the backend "is this device's account an admin" the same way
@@ -2296,6 +2337,7 @@ export default function App() {
         {nav.mode === 'team' && <TeamWindow isManager={isManager} mySnapshot={payload?.mySnapshot} myId={payload?.memberId} goto={goto} />}
         {nav.mode === 'overview' && isManager && <OverviewWindow goto={goto} scopeId={nav.arg} isAdmin={isAdmin} myName={payload?.developerName} />}
         {nav.mode === 'brain' && isManager && <BrainWindow goto={goto} />}
+        {nav.mode === 'teamfeed' && isManager && <TeamFeedWindow goto={goto} />}
       </div>
       </div>
       {/* Edo — the check-in bot, floating over every view. Members only: see

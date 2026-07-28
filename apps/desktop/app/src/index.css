@@ -1968,3 +1968,58 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 
 /* One full-width panel per row — used where a section holds a single card. */
 .panels-1 { display: grid; grid-template-columns: 1fr; gap: 18px; }
+
+/* "On this machine only" — the desktop feed is the one surface showing raw
+   prompts, and a member cannot tell that by looking. Reads as information, not
+   a warning: nothing is wrong, this is the promise being kept. */
+.local-only-note {
+  display: flex; align-items: flex-start; gap: 8px;
+  margin: 0 0 14px; padding: 9px 12px;
+  border: 1px solid color-mix(in oklab, var(--accent) 26%, transparent);
+  background: color-mix(in oklab, var(--accent) 7%, transparent);
+  border-radius: 10px;
+  font-size: 12px; line-height: 1.5; color: var(--text);
+}
+.local-only-note svg { flex: none; margin-top: 2px; color: var(--accent); }
+.local-only-note strong { color: var(--text-strong); font-weight: 650; }
+
+/* Team feed — the whole team's activity, one line per event. Collapsed rows are
+   what make the glance work, so the line never wraps and never prints a cost. */
+.tf-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.tf-filter {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: transparent;
+  color: var(--text-dim); font-size: 12px;
+}
+.tf-filter:hover { color: var(--text); }
+.tf-filter.on { background: color-mix(in oklab, var(--accent) 14%, transparent); border-color: color-mix(in oklab, var(--accent) 40%, transparent); color: var(--text-strong); }
+.tf-filter-n { font-size: 11px; color: var(--text-dim); }
+
+.tf-list { list-style: none; margin: 0; padding: 0; }
+.tf-row { border-bottom: 1px solid var(--border); }
+.tf-row.open { background: color-mix(in oklab, var(--accent) 4%, transparent); }
+.tf-line {
+  width: 100%; display: flex; align-items: center; gap: 8px;
+  padding: 8px 6px; background: none; border: 0; cursor: pointer;
+  text-align: left; color: var(--text); font-size: 13px;
+}
+.tf-line:hover { background: color-mix(in oklab, var(--accent) 6%, transparent); }
+.tf-icon { flex: none; }
+.tf-k-blocker { color: var(--coral); }
+.tf-k-win { color: var(--green, #7FD1AE); }
+.tf-k-session, .tf-k-checkin { color: var(--text-dim); }
+.tf-who { font-weight: 620; color: var(--text-strong); flex: none; }
+.tf-who:hover { text-decoration: underline; }
+.tf-verb { color: var(--text-dim); flex: none; }
+.tf-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tf-proj { flex: none; font-size: 11px; color: var(--text-dim); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; }
+.tf-when { flex: none; font-size: 11px; color: var(--text-dim); }
+.tf-chev { flex: none; color: var(--text-dim); }
+
+.tf-detail { padding: 2px 6px 12px 27px; }
+.tf-summary { margin: 0 0 8px; font-size: 12.5px; line-height: 1.6; color: var(--text); }
+.tf-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tf-subtasks { margin: 8px 0 0; padding-left: 18px; font-size: 12px; color: var(--text-dim); line-height: 1.65; }
+.tf-more { margin-top: 12px; background: none; border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; color: var(--text-dim); font-size: 12px; cursor: pointer; }
+.tf-more:hover { color: var(--text); }
