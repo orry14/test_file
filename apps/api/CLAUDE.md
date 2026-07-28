@@ -148,6 +148,38 @@ Design rules that are structural, not policy:
 - Deliberate non-goals: no wellbeing/burnout inference from activity, no
   after-hours or presence signals, no hourly granularity on a manager view.
 
+## The work report is a timeline, and the money in it is measured
+
+The report is read top to bottom as a day spine, not a ranked list of merged
+items. `day-spine.ts` builds the skeleton — one block per session, on the local
+day of its **LAST** activity (same rule as the history floor: sessions span
+weeks) — and the model only writes prose into it. Ids, days, bands, projects and
+every number are the server's.
+
+- **Bands are coarse and clamped.** morning / midday / afternoon, and there is
+  deliberately **no evening or night** — work outside 08:00-18:00 clamps inward,
+  because an after-hours label is a presence signal and that is a hard non-goal.
+  A test holds the clamp.
+- **Day effort comes from `dailyTrail`, never from summing blocks.** A session
+  spanning three days carries one token total that cannot be split, so summing
+  would count it three times.
+- **`evidence.costUsd` used to come from the MODEL.** It fed spend-by-impact,
+  the churn detector and the scoping reference, so every money figure a manager
+  read was a guess. It is summed from the cited sessions now, and the model is
+  shown no dollar figure at all. Third instance of the same bug class after the
+  project name and item ownership — if the server knows a fact, the server says it.
+- **`significance()` no longer weights by cost**, so spend does not silently
+  decide which sessions the model is even shown.
+- **Chart baselines are the subject's OWN trailing 90 active days** (p10/p50/
+  mean/p90, suppressed under 5 days). Never a team population: a band pooled
+  from colleagues lets a manager rank someone precisely without any per-person
+  aggregate ever being stored — the rule defeated by arithmetic instead of by
+  schema. Three implementations exist (api `day-spine.ts`, web
+  `data/effortBaseline.ts`, desktop `MemberAnalytics.jsx`) and must agree.
+
+Length is a consequence of coverage, not a target. A member who worked three
+days gets three days and a shorter report than before — that is correct output.
+
 ## Where features appear
 
 See `WHERE-THINGS-ARE.md` — a full feature → screen map, plus the non-goals.
