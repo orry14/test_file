@@ -503,7 +503,10 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
         </>
         )}
 
-        <section className="panels-2">
+        {/* One panel per tab now — cost on Cost, words on Work — so this is a
+            single column. Left as `panels-2` it kept the second 1fr column
+            reserved and the chart sat in half the window. */}
+        <section className="panels-1">
           {section === 'cost' && (
           <Panel title="Cost over time" sub={`${winLabel} · ${chartBucket} · ${fmtUSD(w?.cost || 0)} total`}>
             {!trailHasCost ? <div className="empty">No cost data synced yet for this range.</div> : (

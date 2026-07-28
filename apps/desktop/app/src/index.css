@@ -1964,3 +1964,6 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
   .ma-split { grid-template-columns: 1fr; }
   .ma-sections { flex-direction: row; position: static; }
 }
+
+/* One full-width panel per row — used where a section holds a single card. */
+.panels-1 { display: grid; grid-template-columns: 1fr; gap: 18px; }
