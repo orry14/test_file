@@ -178,6 +178,67 @@ Non-operators get 404, not 403. ORG is a global doc type, so seat-limit writes
 cross no tenant boundary; the per-org seat counts are taken under an explicit
 `runInOrg` and are counts only.
 
+## Story and digest generation — what actually fires
+
+Three surfaces, three different clocks, and the failure modes are quiet:
+
+- **Member report + story** — that member's machine, one window per tick, six
+  windows rotating. Server fallback when `ROPETEAM_STORY_API_KEY` is set.
+- **Team digest** — a manager/admin machine on its 30s poll, OR a server-side
+  refresh kicked by any *read* of a stale digest. Cached per `(orgId, windowFrom)`.
+- `digestIsStale` is "any visible member worked since it was written", so on a
+  working team it is true essentially always. There is no TTL.
+
+**The digest silently stopped working once the team grew.** It is told to keep
+every item of every member, its reply was capped at 8000 tokens, and past a
+handful of people the JSON was cut mid-object. `extractJson` returned null, the
+refresh threw, the catch logged a warning, and the Overview kept serving an
+eleven-hour-old digest covering one person while every read asked for a new one.
+Now: the ceiling is 32000, `MAX_DIGEST_ITEMS_PER_MEMBER` caps the input so it
+cannot outgrow it again, and a `stop_reason: 'max_tokens'` reply is reported as
+"ran out of room" rather than "unusable response" — the distinction that would
+have made this visible on day one.
+
+Known and still open: the desktop generates the digest at its **local Monday**
+window key while every read surface omits `from` and therefore reads the
+**EPOCH** bucket, so a manager-machine digest lands where no screen looks. The
+weekly email reads the Monday key, which is why it works while the page is blank.
+
+**Presence is not "app is running".** `lastActivity` is stamped on every
+heartbeat (45s) and every batch (3 min), so a status derived from it alone made
+an app left open all weekend read 'active' forever — and the Team card printed
+"Working…" over it. `status: 'active'` now also requires a live sitting, and a
+sitting older than `ACTIVE_WINDOW_MS` is dropped on read. `devshape.js` on the
+desktop recomputes status client-side and mirrors the same rule; changing one
+without the other silently reintroduces the bug.
+
+## Project names come from `cwd`, never from the transcript path
+
+Claude Code encodes the working directory into its project directory name by
+writing every `/` as `-`, which is lossy — a hyphen that was in the folder name
+is indistinguishable from one that was a slash. Keeping the last token gave
+`ropeteam-api` → `api`, `learn-admin-ui` → `ui`, and collapsed every `*-app`
+repo into one bucket, which also merged their cost rollups. The transcript
+records its own `cwd`, so `projectNameFromContent` reads that and only falls
+back to the encoded label when a file has none.
+
+Two consequences worth remembering:
+
+- Sessions merge by id on every sync, so names self-heal on the next batch from
+  an updated desktop. Stored reports keep the old name until regenerated.
+- `excludedProjects` matching is **suffix-aware** for exactly this reason: an
+  exclusion recorded as `api` must keep matching once sessions start arriving as
+  `ropeteam-api`, or work somebody deliberately purged reappears.
+
+## Copy a manager reads about someone else
+
+Never name a machine, a CLI, a device, a sync, a snapshot, or an HTTP status.
+Raw upstream error text is never interpolated into user-facing copy — it is
+written on someone else's laptop and was never meant to be read. The story card
+used to print "their machine couldn't write one" *next to a story it had just
+rendered*, because the generator-health note was gated only on the health blob
+existing, never on whether a story was on screen. That note is gone.
+
 ## Open work, highest value first
 
 1. **Local-only marker on the desktop feed** — "on this machine only, never
