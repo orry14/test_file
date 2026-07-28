@@ -34,6 +34,7 @@ desktop app.
 | **Your own token spend** (cost, models, projects — this machine) | App · My usage | just you, local only |
 | **Activities dialog** (sessions behind the numbers) | Web · Analytics → a member, header button · App, same | same as the page |
 | **KPI tiles, charts, signals** | Web · Analytics → a member, below the report · App, same | same as the page |
+| **Build screenshots** (on report items + under the story) | Web · Analytics → a member · App, same — thumbnails, click for full size | same as the page |
 | **Recent** (status, today, latest check-ins + sessions) | Web · Analytics → a member · App, same | same as the page |
 | **Check-ins, Costliest sub-tasks, Model breakdown, Tokens by type** | Web · Analytics → a member · App, same | same as the page |
 | **Personal feed** (your own sessions in detail) | App · Feed | just you, local only |

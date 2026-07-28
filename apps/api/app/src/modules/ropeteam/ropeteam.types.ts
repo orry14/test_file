@@ -337,6 +337,21 @@ export interface SubTask {
   resolved?: boolean;
 }
 
+/**
+ * A build screenshot riding a shared session. Captured conservatively on the
+ * member's machine (only a window whose title matches the project being
+ * built — see the desktop's capture.cjs), downscaled there, and clamped again
+ * on ingest. This is a picture of the app that was BUILT, never of the
+ * member's screen at large; it shares the session's whole privacy lifecycle —
+ * private sessions never send one, retraction deletes it with the session.
+ */
+export interface SessionShot {
+  ts: string;
+  caption?: string;
+  /** data:image/jpeg|png;base64 — size-capped at ingest. */
+  dataUrl: string;
+}
+
 export interface SessionSummary {
   sessionId: string;
   title?: string;
@@ -348,6 +363,8 @@ export interface SessionSummary {
   costUsd: number;
   private: boolean;
   subTasks?: SubTask[];
+  /** Latest build screenshot for this session, if the desktop captured one. */
+  shot?: SessionShot;
 }
 
 export interface PromptMix {

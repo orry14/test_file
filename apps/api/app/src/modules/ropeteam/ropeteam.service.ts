@@ -57,6 +57,7 @@ import {
   type RopeEvent,
   type RopePayloadType,
   type Rollup,
+  type SessionShot,
   type SessionSummary,
   type TeamSnapshot,
   type TrailPoint,
@@ -270,6 +271,32 @@ function normalizeProjectUsage(raw: Record<string, unknown>): ProjectUsage | nul
   };
 }
 
+/**
+ * A shot is only as trustworthy as the rest of the payload — the data URL is
+ * checked for shape (a real base64 image, not arbitrary text riding an <img>)
+ * and size, the caption clipped like every other string. Anything off drops
+ * the shot, never the session.
+ */
+const MAX_SHOT_DATAURL_CHARS = 220_000;
+const SHOT_DATAURL_RE = /^data:image\/(?:png|jpe?g);base64,[A-Za-z0-9+/]+=*$/;
+
+function normalizeShot(raw: unknown): SessionShot | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const shot = raw as Record<string, unknown>;
+  if (typeof shot.ts !== 'string' || Number.isNaN(Date.parse(shot.ts))) return undefined;
+  if (
+    typeof shot.dataUrl !== 'string' ||
+    shot.dataUrl.length > MAX_SHOT_DATAURL_CHARS ||
+    !SHOT_DATAURL_RE.test(shot.dataUrl)
+  )
+    return undefined;
+  return {
+    ts: shot.ts,
+    caption: typeof shot.caption === 'string' ? shot.caption.slice(0, 200) : undefined,
+    dataUrl: shot.dataUrl,
+  };
+}
+
 function normalizeSession(raw: Record<string, unknown>): SessionSummary | null {
   if (typeof raw.sessionId !== 'string' || typeof raw.costUsd !== 'number') return null;
   return {
@@ -291,6 +318,7 @@ function normalizeSession(raw: Record<string, unknown>): SessionSummary | null {
             resolved: typeof t.resolved === 'boolean' ? t.resolved : undefined,
           }))
       : undefined,
+    shot: normalizeShot(raw.shot),
   };
 }
 
@@ -916,7 +944,13 @@ export class RopeteamService {
           ? normalized.filter((s) => !s.project || !excluded.has(s.project.toLowerCase()))
           : normalized;
         const byId = new Map(next.sessions.map((s) => [s.sessionId, s]));
-        for (const s of admitted) byId.set(s.sessionId, s);
+        // A shot is sent once and then omitted from the 3-minute batches to
+        // keep them light — an incoming session without one must not erase
+        // the copy a previous batch delivered.
+        for (const s of admitted) {
+          const prior = byId.get(s.sessionId);
+          byId.set(s.sessionId, s.shot || !prior?.shot ? s : { ...s, shot: prior.shot });
+        }
         // Retroactive privacy. The client excludes a private session at source,
         // but absence can never remove what a previous batch already stored —
         // sessions merge by id and nothing here ever pruned them. So the client
@@ -936,6 +970,20 @@ export class RopeteamService {
           })
           .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''));
         next.sessions = merged.slice(0, MAX_SESSIONS_KEPT);
+        // "Latest build" for real synced members — derived from the kept
+        // sessions, so the floor, private exclusion and retraction all apply
+        // to it for free.
+        let newest: DevSnapshot['lastShot'] = null;
+        for (const s of next.sessions) {
+          if (s.shot && (!newest || s.shot.ts > (newest.ts ?? '')))
+            newest = {
+              ts: s.shot.ts,
+              sessionId: s.sessionId,
+              caption: s.shot.caption,
+              dataUrl: s.shot.dataUrl,
+            };
+        }
+        if (newest) next.lastShot = newest;
         // Prefer the windows the app sends: it buckets by *record* timestamp over its
         // full local history, so a long-running session still counts toward today, and
         // `prompts`/`words` are real counts from the input log. `recomputeWindows` is

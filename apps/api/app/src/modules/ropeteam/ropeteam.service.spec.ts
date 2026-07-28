@@ -348,6 +348,70 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
     });
   });
 
+  describe('build screenshots on sessions', () => {
+    const sync = (seq: number, sessions: unknown[]) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions },
+        contentHash: 'unused-in-these-tests',
+      });
+
+    // A real (tiny) PNG — the ingest regex checks base64 shape, not pixels.
+    const PNG =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+    const shotSession = (id: string, shot: unknown) => ({
+      sessionId: id,
+      title: id,
+      project: 'wordambush',
+      startedAt: '2026-07-24T10:00:00.000Z',
+      endedAt: '2026-07-24T12:00:00.000Z',
+      tokens: { total: 10 },
+      costUsd: 0.1,
+      shot,
+    });
+
+    it('keeps a valid shot and derives lastShot from the newest one', async () => {
+      await sync(1, [
+        shotSession('a', { ts: '2026-07-24T11:00:00.000Z', caption: 'after build', dataUrl: PNG }),
+        shotSession('b', { ts: '2026-07-24T11:30:00.000Z', dataUrl: PNG }),
+      ]);
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions.find((s) => s.sessionId === 'a')?.shot?.caption).toBe('after build');
+      expect(snap.lastShot?.sessionId).toBe('b');
+    });
+
+    it('drops a malformed or oversize shot but keeps the session', async () => {
+      await sync(1, [
+        shotSession('big', {
+          ts: '2026-07-24T11:00:00.000Z',
+          dataUrl: `data:image/png;base64,${'A'.repeat(230_000)}`,
+        }),
+        shotSession('text', {
+          ts: '2026-07-24T11:00:00.000Z',
+          dataUrl: 'data:text/html;base64,PGI+aGk8L2I+',
+        }),
+        shotSession('junk', { ts: 'not-a-date', dataUrl: PNG }),
+      ]);
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions).toHaveLength(3);
+      expect(snap.sessions.every((s) => s.shot === undefined)).toBe(true);
+      expect(snap.lastShot).toBeNull();
+    });
+
+    it('preserves a stored shot when the next batch omits it', async () => {
+      await sync(1, [shotSession('a', { ts: '2026-07-24T11:00:00.000Z', dataUrl: PNG })]);
+      await sync(2, [shotSession('a', undefined)]);
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions[0]?.shot?.dataUrl).toBe(PNG);
+      expect(snap.lastShot?.sessionId).toBe('a');
+    });
+  });
+
   describe('retroactive privacy — forgetSessionIds', () => {
     // The desktop excludes a private session at source, but that only ever
     // covers what hasn't been sent yet: sessions merge by id and nothing pruned

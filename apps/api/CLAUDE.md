@@ -85,9 +85,14 @@ Two traps, both already fixed, both easy to reintroduce:
 
 Verified against live data. A manager receives exactly these fields about someone
 else's session: `title, tokens, costUsd, endedAt, private, project, subTasks,
-sessionId, startedAt`. No prompts, no transcript. `description` only ever carries
-an AI-written summary (`safeDescription` returns `aiSummary` or nothing);
-`safeTitle` refuses the raw-prompt fallback.
+sessionId, startedAt, shot`. No prompts, no transcript. `description` only ever
+carries an AI-written summary (`safeDescription` returns `aiSummary` or nothing);
+`safeTitle` refuses the raw-prompt fallback. `shot` is a build screenshot — a
+downscaled JPEG of the app that was BUILT (capture.cjs only ever grabs a window
+whose title matches the project), never the member's screen at large. It rides
+the session, so private exclusion and retraction delete it with the row; the
+report and story UIs join on it via `evidence.sessionIds` at render, so the
+stored report artifact stays text.
 
 **Full-detail sharing** (`ROPETEAM_SHARE_FULL_DETAIL=true`, off by default, served
 centrally per org) additionally shares opening prompts and sub-task labels, run
