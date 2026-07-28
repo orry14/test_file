@@ -168,23 +168,72 @@ function listJsonlFiles(dir) {
 }
 
 /**
+ * A linked worktree belongs to the repo above it.
+ *
+ * Claude Code puts them under `<repo>/.claude/worktrees/<slug>`, so the slug is
+ * a throwaway name for work really happening in that repo. Pure string work —
+ * no filesystem access.
+ */
+function collapseWorktree(dir) {
+  return dir.replace(/\/\.claude\/worktrees\/[^/]+.*$/, '');
+}
+
+/**
+ * The repo a directory belongs to, by walking up to the nearest `.git`.
+ *
+ * Memoized per directory: a machine has tens of working directories and
+ * thousands of transcripts, so resolving per transcript would be the expensive
+ * mistake. `existsSync` only — no `git` subprocess, because a packaged Electron
+ * app may have no git on PATH and a call that blocks on an unmounted volume
+ * would stall the whole read.
+ */
+const repoRootCache = new Map();
+function repoRootOf(dir) {
+  if (repoRootCache.has(dir)) return repoRootCache.get(dir);
+  let cur = dir;
+  let found = null;
+  for (let i = 0; i < 40 && cur && cur !== '/' && cur !== '.'; i++) {
+    try {
+      if (fs.existsSync(path.join(cur, '.git'))) { found = cur; break; }
+    } catch {
+      break;
+    }
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  repoRootCache.set(dir, found);
+  return found;
+}
+
+/**
  * The project a transcript belongs to.
  *
- * Claude Code names its project directory by encoding the working directory
- * with every `/` rewritten as `-`, which is lossy: a hyphen that was in the
- * folder name is indistinguishable from one that was a slash. Reading the
- * encoded name therefore cannot recover "ropeteam-api" — the old code kept the
- * last token and got "api", turned "learn-admin-ui" into "ui", and collapsed
- * every *-app repo into one bucket.
+ * Two things the working directory alone gets wrong.
  *
- * The transcript records its own `cwd`, so use that and fall back to the
- * encoded label only when a file carries none.
+ * Claude Code's own project directory name encodes the cwd with every `/`
+ * rewritten as `-`, which is lossy — that is why the old code turned
+ * "ropeteam-api" into "api" and "learn-admin-ui" into "ui". The transcript
+ * records its real `cwd`, so read that.
+ *
+ * But the cwd's own basename is not the project either, and using it was the
+ * more dangerous bug of the two: everyone who runs Claude Code from a
+ * subdirectory reports the subdirectory. Measured on one real machine, `app`
+ * became a single "project" spanning ELEVEN unrelated repos and 434 sessions.
+ * Wrongly MERGING projects has no visible symptom — it quietly suppresses
+ * genuine single-owner risk, where wrongly splitting at least shows up as a
+ * strange card somebody can question.
+ *
+ * So collapse a worktree to its repo, walk up to the repo root, and fall back
+ * to the directory name only when the work is not in a repo at all — HR notes,
+ * content, a one-off script — where the folder name really is the best answer.
  */
 function projectNameFromContent(content, fallbackLabel) {
   const m = content.match(/"cwd"\s*:\s*"([^"]+)"/);
   if (!m) return fallbackLabel;
-  const dir = m[1].replace(/\\\\/g, '/').replace(/\/+$/, '');
-  const base = dir.split('/').pop();
+  const dir = collapseWorktree(m[1].replace(/\\\\/g, '/').replace(/\/+$/, ''));
+  if (!dir) return fallbackLabel;
+  const base = (repoRootOf(dir) || dir).split('/').pop();
   return base || fallbackLabel;
 }
 
@@ -751,4 +800,4 @@ function hasClaudeCodeData() {
   return refreshRoots().some((root) => listJsonlFiles(root).length > 0);
 }
 
-module.exports = { projectNameFromContent, projectLabelFromPath, readAll, readAllCached, readAllUsage, hasClaudeCodeData, PROJECTS_DIR, STORY_SCRATCH_MARKER, resolveProjectDirs, resolveCoworkDirs };
+module.exports = { projectNameFromContent, projectLabelFromPath, collapseWorktree, repoRootOf, readAll, readAllCached, readAllUsage, hasClaudeCodeData, PROJECTS_DIR, STORY_SCRATCH_MARKER, resolveProjectDirs, resolveCoworkDirs };
