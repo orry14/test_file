@@ -1,6 +1,6 @@
 {
   "name": "ropeteam",
-  "version": "1.6.8",
+  "version": "1.6.9",
   "description": "Audits Claude Code token consumption on this machine with live cost dashboards.",
   "author": "edo",
   "main": "electron/main.cjs",
@@ -51,7 +51,7 @@
         "NSCameraUsageDescription": "Ropeteam can show your camera during check-in calls.",
         "NSScreenCaptureUsageDescription": "Ropeteam captures a picture of the app you just built, so your work report can show it. It only ever grabs a window matching the project you are building — never your whole screen."
       },
-      "identity": "Developer ID Application: TOUCHCAST LLC (24UL3JFF84)"
+      "identity": "TOUCHCAST LLC (24UL3JFF84)"
     }
   },
   "dependencies": {
