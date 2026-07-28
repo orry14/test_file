@@ -1030,11 +1030,44 @@ export interface ApiWorkItem {
     rationale: string;
   };
   /** The receipts a manager clicks through to. */
-  evidence: { sessionIds: string[]; costUsd: number; files: number; commands: number };
+  evidence: {
+    sessionIds: string[];
+    blockIds?: string[];
+    costUsd: number;
+    tokens?: number;
+    files: number;
+    commands: number;
+  };
   blocker?: { text: string; since: string; suggestedAction?: string };
 }
 
 /** One member's structured report for a window — the story's successor. */
+export type ApiDayBand = 'morning' | 'midday' | 'afternoon';
+export type ApiBlockOutcome = 'landed' | 'progressed' | 'stuck' | 'switched';
+
+/** One stretch of work on the day spine. */
+export interface ApiWorkBlock {
+  id: string;
+  sessionIds: string[];
+  project: string;
+  band: ApiDayBand;
+  spanning: boolean;
+  effort: { tokens: number };
+  headline: string;
+  detail?: string;
+  bullets: string[];
+  outcome: ApiBlockOutcome;
+  outcomeReason: string;
+  itemIds: string[];
+}
+
+export interface ApiWorkDay {
+  date: string;
+  effort: { tokens: number; words?: number };
+  summary?: string;
+  blocks: ApiWorkBlock[];
+}
+
 export interface ApiWorkReport {
   id: string;
   memberId: string;
@@ -1043,6 +1076,8 @@ export interface ApiWorkReport {
   windowLabel?: string;
   headline: string;
   items: ApiWorkItem[];
+  /** The day spine. Absent on reports stored before it existed. */
+  days?: ApiWorkDay[];
   model: string;
   source: 'device' | 'server';
   createdAt: string;

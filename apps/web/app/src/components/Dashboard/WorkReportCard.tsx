@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, CircleDashed, Loader2 } from 'lucide-react';
 import { ApiError, ropeteamApi, type ApiWorkItem, type ApiWorkReport } from '@services/api';
 import { ShotStrip, type StripShot } from './ShotStrip';
+import { DaySpine } from './DaySpine';
+import { fmtTokens } from '@data/format';
 
 type ReportState = 'loading' | 'done' | 'empty' | 'error';
 
@@ -58,8 +60,6 @@ const DotScale: React.FC<{ value: number; tone?: 'default' | 'warn' | 'bad' }> =
   );
 };
 
-const fmtUsd = (n: number): string =>
-  n >= 100 ? `$${Math.round(n)}` : `$${n.toFixed(2).replace(/\.00$/, '')}`;
 
 const fmtAge = (iso: string): string => {
   const t = Date.parse(iso);
@@ -146,7 +146,10 @@ const ItemRow: React.FC<{
             </>
           )}
           {item.evidence.files > 0 && `${item.evidence.files} files · `}
-          {fmtUsd(item.evidence.costUsd)}
+          {/* Tokens, not dollars. Money moved to its own tab — it crowded out
+              the work, and it was the model's invented figure until the server
+              started summing it from the cited sessions. */}
+          {fmtTokens(item.evidence.tokens ?? 0)} tok
           {onOpenSessions && item.evidence.sessionIds.length > 0 && (
             <>
               {' · '}
@@ -269,9 +272,9 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
     const items = report?.items ?? [];
     const shipped = items.filter((i) => i.status === 'shipped');
     const blocked = items.filter((i) => i.status === 'blocked');
-    const cost = items.reduce((s, i) => s + i.evidence.costUsd, 0);
+    const tokens = items.reduce((s, i) => s + (i.evidence.tokens ?? 0), 0);
     const churn = items.filter((i) => i.rubric.execution <= 2);
-    return { shipped, blocked, cost, churn, total: items.length };
+    return { shipped, blocked, tokens, churn, total: items.length };
   }, [report]);
 
   return (
@@ -318,8 +321,8 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
               </p>
             </div>
             <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
-              <p className="n-h4 text-text-primary">{fmtUsd(tiles.cost)}</p>
-              <p className="n-label-regular mt-0.5 text-text-dim">spend on this work</p>
+              <p className="n-h4 text-text-primary">{fmtTokens(tiles.tokens)}</p>
+              <p className="n-label-regular mt-0.5 text-text-dim">tokens on this work</p>
             </div>
             <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
               <p className={`n-h4 ${tiles.churn.length ? 'text-accent-amber' : 'text-text-primary'}`}>
@@ -330,6 +333,20 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
               </p>
             </div>
           </div>
+
+          {/* The spine first — the report is read as a sequence. The grouped item
+              list stays below it as the summary view, and is the ONLY thing a
+              report stored before the spine existed can render. */}
+          {report?.days?.length ? (
+            <>
+              <DaySpine days={report.days} />
+              <div className="mt-2 border-t border-white/10 pt-4">
+                <h3 className="n-label-medium uppercase tracking-wide text-text-muted">
+                  What it added up to
+                </h3>
+              </div>
+            </>
+          ) : null}
 
           {grouped.map(([project, items]) => (
             <div key={project}>
