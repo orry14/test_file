@@ -69,7 +69,12 @@ export default function DaySpine({ days }) {
                     </ul>
                   )}
                   {b.outcomeReason && <p className="ds-reason">{b.outcomeReason}</p>}
-                  {b.effort?.tokens ? <p className="ds-tok">{fmtTok(b.effort.tokens)} tok</p> : null}
+                  {/* Gated on `spanning`, not on the value: reports stored
+                      before the server stopped writing lifetime totals still
+                      carry them, and this fixes those without regenerating. */}
+                  {!b.spanning && b.effort?.tokens ? (
+                    <p className="ds-tok">{fmtTok(b.effort.tokens)} tok</p>
+                  ) : null}
                 </li>
               );
             })}
