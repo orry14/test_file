@@ -396,24 +396,16 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
         ))}
       </nav>
 
-      <main className="content ma-split">
-        {/* Work vs Cost — a rail down the LEFT, twin of the web. Both views
-            read the timeframe chosen above. */}
-        <nav className="ma-sections" aria-label="Section">
-          <button
-            className={'ma-section' + (section === 'work' ? ' active' : '')}
-            onClick={() => setSection('work')}
-          >
-            Work
-          </button>
-          <button
-            className={'ma-section' + (section === 'cost' ? ' active' : '')}
-            onClick={() => setSection('cost')}
-          >
-            Cost
-          </button>
-        </nav>
-        <div className="ma-sectioned">
+      {/* Work vs Cost, across the top — twin of the web. Both read the
+          timeframe chosen above. */}
+      <nav className="tabs section-tabs">
+        <button className={'tab' + (section === 'work' ? ' active' : '')} onClick={() => setSection('work')}>Work</button>
+        <button className={'tab' + (section === 'cost' ? ' active' : '')} onClick={() => setSection('cost')}>Cost</button>
+      </nav>
+
+      <main className="content">
+        {section === 'work' && (
+        <>
         {/* The report leads: what was produced, what is stuck, whether the
             effort was worth it. The story and the numbers are its evidence. */}
         <WorkReport
@@ -507,6 +499,9 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
             </div>
           </div>
         </section>
+
+        </>
+        )}
 
         <section className="panels-2">
           {section === 'cost' && (
@@ -733,7 +728,6 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
             ))}
           </Panel>
         )}
-        </div>
       </main>
 
       {activitiesOpen && (
