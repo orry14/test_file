@@ -223,6 +223,20 @@ computes the week start in the ORG's timezone and every digest path normalizes
 through it, ignoring whatever the caller sent. The desktop needed no change: it
 pushes back the `from` the server handed it.
 
+**Never ask the model whose work something is.** The digest flattens every
+member's items into one list, and it used to carry `memberId` straight out of
+the reply (`str(src.memberId, 80)`). Across a real team it got some wrong —
+measured at 4 of 24: one person's launch work filed under a colleague who had
+never touched that repo, another's under a third member. The insight layer then
+built findings on top, reporting people as "spread across 3 projects" for work
+they never did. Ownership now comes from the sessions an item cites
+(`memberBySession` / `ownerOf`), majority wins, and a correction is logged. The
+model's id survives only when an item cites nothing we hold.
+
+Same rule as the project name, and worth stating once: **if the server already
+knows a fact, do not route it through the model.** Titles and prose are the
+model's job; who did it, which project it was, and every number are not.
+
 **The org timezone is load-bearing, not cosmetic.** Each member's desktop keys
 its REPORT to that laptop's local week start, and the digest reads one bucket
 keyed to the ORG's timezone — so the two only meet when the org timezone matches
