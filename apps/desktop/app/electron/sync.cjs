@@ -380,7 +380,33 @@ function privateIdsFrom(settings) {
   return new Set(Array.isArray(ids) ? ids : []);
 }
 
+// A shot goes up once per (session, capture time), not on every 3-minute
+// batch — the server preserves the stored copy when later batches omit it.
+// Same full-then-incremental idea as the trail, and the same 6h self-heal
+// bound on anything a failed send lost.
+const SHOT_RESEND_INTERVAL_MS = 6 * 3600e3;
+const sentShots = new Map(); // sessionId -> shot ts already sent
+let lastShotResetAt = 0;
+
+function shotToSend(s) {
+  const shot = s.shot;
+  if (!shot || !shot.dataUrl || typeof shot.dataUrl !== 'string') return undefined;
+  if (!shot.dataUrl.startsWith('data:image/') || shot.dataUrl.length > 220_000) return undefined;
+  if (sentShots.get(s.id) === shot.ts) return undefined;
+  sentShots.set(s.id, shot.ts);
+  return {
+    ts: shot.ts,
+    caption: typeof shot.caption === 'string' ? shot.caption.slice(0, 200) : undefined,
+    dataUrl: shot.dataUrl,
+  };
+}
+
 function buildSessionSummaries(sessions, privateIds = new Set(), records = [], inputs = [], settings = null) {
+  const now = Date.now();
+  if (now - lastShotResetAt >= SHOT_RESEND_INTERVAL_MS) {
+    lastShotResetAt = now;
+    sentShots.clear();
+  }
   const shared = [];
   let privateCount = 0;
   let privateCost = 0;
@@ -425,6 +451,10 @@ function buildSessionSummaries(sessions, privateIds = new Set(), records = [], i
         summary: safeSubtaskSummary(st, settings),
         costUsd: Number(st.cost.toFixed(4)),
       })),
+      // Build screenshot — a downscaled picture of the app that was BUILT
+      // (capture.cjs only ever grabs a window matching the project), riding
+      // the session so private exclusion and retraction cover it too.
+      shot: shotToSend(s),
     });
   }
   return {

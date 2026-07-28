@@ -46,6 +46,47 @@ function applyVisuals(sessions) {
   return sessions;
 }
 
+// Sync-sized copies of the latest shot per session, decorated as `s.shot` so
+// the sync payload can carry them into work reports and stories. The full PNGs
+// stay local; what leaves is a downscaled JPEG. Encoded once per file and
+// cached — this runs on every refresh tick.
+const SHOT_MAX_WIDTH = 720;
+const SHOT_JPEG_QUALITY = 60;
+const SHOT_MAX_SESSIONS = 8;
+const shotCache = new Map(); // path -> { dataUrl }
+
+function encodeShot(shotPath) {
+  const hit = shotCache.get(shotPath);
+  if (hit) return hit.dataUrl;
+  try {
+    const { nativeImage } = require('electron');
+    let img = nativeImage.createFromPath(shotPath);
+    if (img.isEmpty()) return null;
+    const { width } = img.getSize();
+    if (width > SHOT_MAX_WIDTH) img = img.resize({ width: SHOT_MAX_WIDTH });
+    const dataUrl = `data:image/jpeg;base64,${img.toJPEG(SHOT_JPEG_QUALITY).toString('base64')}`;
+    // A ledger holds ≤200 shots; caching every encode is bounded by that.
+    shotCache.set(shotPath, { dataUrl });
+    return dataUrl;
+  } catch {
+    return null;
+  }
+}
+
+function attachSyncShots(sessions) {
+  const withVisuals = sessions
+    .filter((s) => (s.visuals || []).length)
+    .map((s) => ({ s, latest: s.visuals[s.visuals.length - 1] }))
+    .sort((a, b) => (b.latest.ts || '').localeCompare(a.latest.ts || ''));
+  // Only the newest few sessions carry an image — older work is in the report
+  // as text either way, and the payload stays small.
+  for (const { s, latest } of withVisuals.slice(0, SHOT_MAX_SESSIONS)) {
+    const dataUrl = encodeShot(latest.path);
+    if (dataUrl) s.shot = { ts: latest.ts, caption: latest.caption, dataUrl };
+  }
+  return sessions;
+}
+
 // Score a window title against the project being built.
 function scoreWindow(title, projectName, productName) {
   const t = (title || '').toLowerCase();
@@ -166,7 +207,9 @@ async function ensurePermission() {
     detail:
       'When a session builds an app, a screenshot of what was built is saved into the activity feed — visual history of the work.\n\n' +
       'macOS requires Screen Recording permission for this. Enable it in System Settings → Privacy & Security → Screen Recording ' +
-      '(the app appears as “Electron” when run from source, “Ropeteam” when installed), then relaunch.',
+      '(the app appears as “Electron” when run from source, “Ropeteam” when installed), then relaunch.\n\n' +
+      'Not in the list? macOS only lists an app after its first capture attempt, and unnotarized builds sometimes never stick — ' +
+      'use the “+” button under the list and add Ropeteam from Applications yourself.',
     buttons: ['Open System Settings…', 'Not Now'],
     defaultId: 0,
     cancelId: 1,
@@ -178,4 +221,4 @@ async function ensurePermission() {
   return 'dismissed';
 }
 
-module.exports = { init, applyVisuals, maybeCapture, scoreWindow, ensurePermission };
+module.exports = { init, applyVisuals, attachSyncShots, maybeCapture, scoreWindow, ensurePermission };

@@ -245,6 +245,13 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
     return [...set].slice(0, 6);
   }, [dev]);
 
+  // Latest build shot per synced session — the report rows join on these.
+  const shotsBySession = useMemo(() => {
+    const m = new Map();
+    for (const s of dev?.sessions || []) if (s.shot) m.set(s.sessionId, { ...s.shot, sessionId: s.sessionId });
+    return m;
+  }, [dev]);
+
   const lastCall = useMemo(
     () => [...(dev?.checkinCalls || [])].sort((a, b) => (b.ts || '').localeCompare(a.ts || ''))[0],
     [dev],
@@ -338,6 +345,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
           windowLabel={winLabel}
           canAdjust={!!isAdmin}
           onOpenSessions={() => setActivitiesOpen(true)}
+          shots={shotsBySession}
         />
 
         {/* Only for someone else's page — you don't prep a 1:1 with yourself. */}

@@ -12,6 +12,7 @@
 // finished text. Nothing about other members' data is needed on this machine.
 import React, { useEffect, useRef, useState } from 'react';
 import { WINDOWS, windowStart } from '../lib/aggregate.js';
+import ShotStrip from './ShotStrip.jsx';
 
 // The story's timeframe chips use the SAME window set as the app-wide analytics
 // views (WINDOWS in lib/aggregate.js) — Today / This Week / This Month /
@@ -239,6 +240,17 @@ export default function ProgressStory({ dev, windowKey, onWindowChange, hostWind
               {body && <p className="ps-text">{body}{typing && caret}</p>}
             </div>
           );
+        })()}
+
+        {/* Build screenshots from the sessions this window covers — the story
+            says what happened, the shots show what it looked like. */}
+        {status === 'done' && (() => {
+          const strip = ((dev && dev.sessions) || [])
+            .filter((s) => s.shot && (s.shot.ts || '') >= effFrom)
+            .map((s) => ({ ...s.shot, sessionId: s.sessionId }))
+            .sort((a, b) => (b.ts || '').localeCompare(a.ts || ''))
+            .slice(0, 4);
+          return <ShotStrip shots={strip} />;
         })()}
       </div>
 

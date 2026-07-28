@@ -74,8 +74,17 @@ Every sync request carries exactly one envelope:
   "startedAt": "...", "endedAt": "...",
   "tokens": { "input": 812000, "output": 44000 },
   "costUsd": 4.87,
-  "subTasks": [ { "summary": "Rewrite dedup pass", "costUsd": 1.20 } ] }
+  "subTasks": [ { "summary": "Rewrite dedup pass", "costUsd": 1.20 } ],
+  "shot": { "ts": "...", "caption": "After: ... built via vite build",
+            "dataUrl": "data:image/jpeg;base64,..." } }
 ```
+
+`shot` is the session's latest build screenshot — a ≤720px JPEG of the app that
+was built (capture.cjs only grabs a window whose title matches the project),
+sent once per capture and preserved server-side when later batches omit it.
+Ingest drops anything that is not a base64 image or exceeds ~220KB. It rides
+the session, so the private toggle and `forgetSessionIds` delete it with the
+row.
 
 **Field-level consent:** sessions the member marked private sync only as an aggregate — `body.privateSessionCount` and `body.privateTotalCostUsd` — with no titles, descriptions, projects, or sub-tasks. Cost stays visible because budget tracking is the app's core promise; content stays dark.
 

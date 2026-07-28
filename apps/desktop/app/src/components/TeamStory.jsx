@@ -366,7 +366,7 @@ export default function TeamStory({ windowLabel = 'This Week', from }) {
                   {fmtAgeHours(need.ageHours)}
                 </span>
                 <span className="ts-need-text">{need.text}</span>
-                {need.action && <span className="ts-action">{need.action}</span>}
+                {need.action && <span className="ts-need-action">→ {need.action}</span>}
               </div>
             ))}
           </div>

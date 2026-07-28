@@ -91,6 +91,10 @@ async function buildPayload() {
   // streamed to every open window as the words come back from the model.
   titler.refreshTitles(sessions, store.getSettings()).catch(() => {});
   titler.refreshLiveSummaries(sessions, store.getSettings(), broadcast).catch(() => {});
+  // Screenshots attach BEFORE sync reads the sessions — they used to attach
+  // after trySync, so the batch that left never carried them.
+  capture.applyVisuals(sessions);
+  capture.attachSyncShots(sessions);
   // Team sync: throttled internally (heartbeat ~45s, full batch ~3min) — safe
   // to call on every refresh tick. No-op unless sync is enabled + enrolled.
   syncClient.trySync({ settings: store.getSettings(), sessions, checkins: store.listCheckins(), checkinCalls: store.listCheckinCalls(), records, inputs, storyGen: storyGen.getStatus(), reportGen: reportGen.getStatus() }).catch(() => {});
@@ -106,8 +110,7 @@ async function buildPayload() {
     storyGen.refreshStories({ settings: store.getSettings(), lastActivityMs }).catch(() => {});
     reportGen.refreshReports({ settings: store.getSettings(), lastActivityMs }).catch(() => {});
   }
-  // Build-event screenshots: attach existing shots, then look for new ones.
-  capture.applyVisuals(sessions);
+  // Build-event screenshots: visuals attached above; just look for new ones.
   capture.maybeCapture(sessions, { productName: app.getName() }).catch(() => {});
   const settings = store.getSettings();
   // Same local-only computation either way: published to the Manager Hub

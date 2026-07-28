@@ -18,6 +18,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, CircleDashed } from 'lucide-react';
 import { fmtUSD, fmtInt } from '../lib/aggregate.js';
+import ShotStrip from './ShotStrip.jsx';
 
 const STATUS_META = {
   shipped: { label: 'shipped', cls: 'is-shipped', Icon: CheckCircle2 },
@@ -85,11 +86,18 @@ function ImpactDots({ value, onPick, busy }) {
 // One item: what was done and the receipts on the left, the rubric on the right.
 // The rationale sits beside the scores deliberately — a bare "2/5" on someone's
 // work is an accusation; the same number with its reasoning is coaching context.
-function ItemRow({ item, memberId, windowFrom, canAdjust, onOpenSessions }) {
+function ItemRow({ item, memberId, windowFrom, canAdjust, onOpenSessions, shots }) {
   const status = statusOf(item);
   const rubric = item.rubric || {};
   const evidence = item.evidence || {};
   const sessionIds = evidence.sessionIds || [];
+  // Build screenshots captured during the sessions this item cites — the
+  // visual next to the receipts. Joined at render, so the report artifact
+  // stays text and retraction removes the image with its session.
+  const itemShots = (shots
+    ? sessionIds.map((id) => shots.get(id)).filter(Boolean)
+    : []
+  ).sort((a, b) => (b.ts || '').localeCompare(a.ts || '')).slice(0, 2);
   const bullets = item.bullets || [];
   const churning = score(rubric.execution) > 0 && score(rubric.execution) <= 2;
 
@@ -147,6 +155,8 @@ function ItemRow({ item, memberId, windowFrom, canAdjust, onOpenSessions }) {
           </p>
         )}
 
+        <ShotStrip shots={itemShots} />
+
         <p className="wr-receipts">
           {sessionIds.length > 0 && (
             <>{fmtInt(sessionIds.length)} session{sessionIds.length === 1 ? '' : 's'} · </>
@@ -201,6 +211,7 @@ export default function WorkReport({
   windowLabel = 'this week',
   canAdjust = false,
   onOpenSessions,
+  shots,
 }) {
   const [status, setStatus] = useState('loading'); // loading | done | empty | error
   const [report, setReport] = useState(null);
@@ -329,6 +340,7 @@ export default function WorkReport({
                   windowFrom={from}
                   canAdjust={canAdjust}
                   onOpenSessions={onOpenSessions}
+                  shots={shots}
                 />
               ))}
             </div>

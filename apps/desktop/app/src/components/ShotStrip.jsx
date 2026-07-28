@@ -1,0 +1,55 @@
+import React, { useEffect, useState } from 'react';
+
+// Build screenshots as a row of thumbnails, each opening a lightbox. Fed from
+// the synced per-session `shot` — the report and the story both join through
+// this, so the two surfaces show screenshots the same way.
+export default function ShotStrip({ shots }) {
+  const [open, setOpen] = useState(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(null); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  if (!shots || !shots.length) return null;
+
+  const when = (iso) =>
+    iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+
+  return (
+    <>
+      <div className="shot-strip">
+        {shots.map((sh, i) => (
+          <button
+            key={(sh.sessionId || '') + (sh.ts || i)}
+            type="button"
+            className="shot-thumb"
+            onClick={() => setOpen(sh)}
+            title={sh.caption || 'Build screenshot'}
+          >
+            <img src={sh.dataUrl} alt={sh.caption || 'Build screenshot'} loading="lazy" />
+          </button>
+        ))}
+      </div>
+
+      {open && (
+        <div className="ma-modal" onClick={() => setOpen(null)} role="presentation">
+          <div
+            className="glass-overlay shot-light"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Build screenshot"
+          >
+            <img src={open.dataUrl} alt={open.caption || 'Build screenshot'} />
+            <p className="shot-light-cap">
+              {open.caption || 'Build screenshot'}
+              {open.ts ? <span> · {when(open.ts)}</span> : null}
+            </p>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
