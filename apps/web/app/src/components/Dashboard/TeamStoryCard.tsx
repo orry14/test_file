@@ -68,7 +68,7 @@ const Delta: React.FC<{ current: number; previous?: number; invert?: boolean; mo
   );
 };
 
-const INSIGHT_TONE: Record<ApiTeamInsight['kind'], string> = {
+export const INSIGHT_TONE: Record<ApiTeamInsight['kind'], string> = {
   'repeat-blocker': 'border-error/35 bg-error/[0.09]',
   'aging-blocker': 'border-error/30 bg-error/[0.07]',
   'quiet-risk': 'border-error/25 bg-error/[0.05]',
@@ -83,7 +83,7 @@ const INSIGHT_TONE: Record<ApiTeamInsight['kind'], string> = {
 };
 
 /** Positive and contextual findings get their own mark — not every row is a problem. */
-const insightIcon = (kind: ApiTeamInsight['kind'], severity: string): React.ReactNode => {
+export const insightIcon = (kind: ApiTeamInsight['kind'], severity: string): React.ReactNode => {
   if (kind === 'unacknowledged-win')
     return <PartyPopper size={14} className="mt-0.5 shrink-0 text-success" />;
   if (kind === 'knowledge-spread')
