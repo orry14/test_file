@@ -318,6 +318,37 @@ export const invitesApi = {
     ),
 };
 
+export interface ApiSeatUsage {
+  active: number;
+  invited: number;
+  pending: number;
+  used: number;
+  limit: number;
+  free: number;
+}
+
+export interface ApiPlatformOrg {
+  id: string;
+  name: string;
+  slug: string;
+  seats: ApiSeatUsage;
+}
+
+/**
+ * Platform-operator surface — seat limits across every org. Only addresses on
+ * the API's `AUTH_PLATFORM_OPERATOR_EMAILS` can reach it; everyone else gets a
+ * 404 from `listOrgs`/`setSeatLimit`, which is why `me()` exists to ask first.
+ */
+export const platformApi = {
+  me: () => request<{ operator: boolean }>('/api/platform/me'),
+  listOrgs: () => request<ApiPlatformOrg[]>('/api/platform/orgs'),
+  setSeatLimit: (orgId: string, seatLimit: number) =>
+    request<ApiPlatformOrg>(`/api/platform/orgs/${encodeURIComponent(orgId)}/seat-limit`, {
+      method: 'PATCH',
+      body: { seatLimit },
+    }),
+};
+
 export const usersApi = {
   /** Current user — validates the token on app boot. */
   me: () => request<ApiUser>('/api/me'),

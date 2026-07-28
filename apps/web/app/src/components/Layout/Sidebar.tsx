@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import clsx from 'clsx';
 import {
@@ -14,11 +14,13 @@ import {
   Radio,
   ChartColumnBig,
   KeyRound,
+  Building2,
   type LucideIcon,
 } from 'lucide-react';
 import { useAppSelector } from '@store/store';
 import { selectIsAdmin, selectCurrentUser } from '@store/slices/userSlice';
 import { makeSelectIsManagerAnywhere, selectTeamsForUser } from '@store/slices/teamsSlice';
+import { platformApi } from '@services/api';
 
 interface RailItem {
   icon: LucideIcon;
@@ -32,7 +34,15 @@ interface RailItem {
  * but off the rail and the mobile tab bar until they're ready. This one list
  * drives both bars: to re-show a page, add its route here — one line.
  */
-const VISIBLE_ROUTES = ['/overview', '/feed', '/team-analytics', '/roles', '/teams', '/brain'];
+const VISIBLE_ROUTES = [
+  '/overview',
+  '/feed',
+  '/team-analytics',
+  '/roles',
+  '/teams',
+  '/brain',
+  '/platform',
+];
 
 /** Left icon rail — only the pages we actually have. */
 export const Sidebar: React.FC = () => {
@@ -43,6 +53,16 @@ export const Sidebar: React.FC = () => {
   // On any team at all — team analytics is a browse-your-teams page now
   // (plain members see their own card per assigned team).
   const hasAnyTeam = useAppSelector(selectTeamsForUser(me?.id)).length > 0;
+  // Platform operator — us, not a customer. Asked of the API rather than read
+  // off the user record, because the allowlist is env-only by design and no
+  // token claim carries it.
+  const [isOperator, setIsOperator] = useState(false);
+  useEffect(() => {
+    void platformApi
+      .me()
+      .then((r) => setIsOperator(r.operator))
+      .catch(() => setIsOperator(false));
+  }, []);
 
   // Everyone gets the personal pages (admins and managers are team members
   // too). Staff pages stack on top: managers get Overview/Roles/Connect for
@@ -83,6 +103,7 @@ export const Sidebar: React.FC = () => {
       : []),
     // Roles absorbed Connect — connected sources are chips on each person's row.
     ...(isAdmin || isManager ? [{ icon: ShieldCheck, label: 'Roles', to: '/roles' }] : []),
+    ...(isOperator ? [{ icon: Building2, label: 'Platform', to: '/platform' }] : []),
   ];
 
   // Role gating above decides who COULD see a page; VISIBLE_ROUTES decides

@@ -25,6 +25,7 @@ const Teams = React.lazy(() => import('@pages/Teams'));
 const Roles = React.lazy(() => import('@pages/Roles'));
 const Ropeteam = React.lazy(() => import('@pages/Ropeteam'));
 const DeviceEnrollment = React.lazy(() => import('@pages/DeviceEnrollment'));
+const Platform = React.lazy(() => import('@pages/Platform'));
 const NotFound = React.lazy(() => import('@pages/NotFound'));
 
 /**
@@ -227,6 +228,18 @@ export const AppRouter: React.FC = () => (
         />
         <Route path="/integrations" element={<Navigate to="/settings" replace />} />
         */}
+        {/* "Platform" — seat limits across every org. Operator-only, and the
+            API is what enforces it: these routes 404 for anyone not on
+            AUTH_PLATFORM_OPERATOR_EMAILS, so the page needs no role guard of
+            its own beyond being signed in. */}
+        <Route
+          path="/platform"
+          element={
+            <ProtectedRoute>
+              <Platform />
+            </ProtectedRoute>
+          }
+        />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
