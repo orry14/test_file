@@ -12,6 +12,7 @@ import {
 import { useAppDispatch, useAppSelector } from '@store/store';
 import { Select } from '@components/Select';
 import { UnassignedPanel } from '../Overview/UnassignedPanel';
+import { ReportingLinesPanel } from './ReportingLinesPanel';
 import { useOrgSource } from '@data/orgSource';
 import { selectCurrentUser, selectIsAdmin } from '@store/slices/userSlice';
 import {
@@ -433,6 +434,7 @@ export const Roles: React.FC = () => {
       {org.isReal && org.unassigned.length > 0 && (
         <UnassignedPanel people={org.unassigned} nodes={org.nodes} canEdit={isAdmin} />
       )}
+      {org.isReal && <ReportingLinesPanel nodes={org.nodes} canEdit={isAdmin} />}
 
       {removeTarget && (
         <ConfirmDialog
