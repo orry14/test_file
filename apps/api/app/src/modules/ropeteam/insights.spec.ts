@@ -217,7 +217,13 @@ describe('insights — concentration risk', () => {
       digest({
         items: [item({ memberId: 'rajeesh', memberName: 'Rajeesh' })],
         projects: [
-          { name: 'payments', costUsd: 640, memberIds: ['rajeesh'], shipped: 2, trend: 'converging' },
+          {
+            name: 'payments',
+            costUsd: 640,
+            memberIds: ['rajeesh'],
+            shipped: 2,
+            trend: 'converging',
+          },
         ],
       }),
     );
@@ -273,8 +279,14 @@ describe('insights — unacknowledged wins', () => {
 describe('insights — model fit', () => {
   it('flags premium spend concentrated on trivial work', () => {
     const found = detectModelFit([
-      item({ rubric: { ...item().rubric, complexity: 1 as RubricScore }, evidence: { sessionIds: [], costUsd: 300, files: 0, commands: 0 } }),
-      item({ rubric: { ...item().rubric, complexity: 5 as RubricScore }, evidence: { sessionIds: [], costUsd: 400, files: 0, commands: 0 } }),
+      item({
+        rubric: { ...item().rubric, complexity: 1 as RubricScore },
+        evidence: { sessionIds: [], costUsd: 300, files: 0, commands: 0 },
+      }),
+      item({
+        rubric: { ...item().rubric, complexity: 5 as RubricScore },
+        evidence: { sessionIds: [], costUsd: 400, files: 0, commands: 0 },
+      }),
     ]);
     expect(found).toHaveLength(1);
     expect(found[0].title).toContain('$300');
@@ -282,8 +294,14 @@ describe('insights — model fit', () => {
 
   it('stays quiet when trivial work is a small share of spend', () => {
     const found = detectModelFit([
-      item({ rubric: { ...item().rubric, complexity: 1 as RubricScore }, evidence: { sessionIds: [], costUsd: 20, files: 0, commands: 0 } }),
-      item({ rubric: { ...item().rubric, complexity: 5 as RubricScore }, evidence: { sessionIds: [], costUsd: 900, files: 0, commands: 0 } }),
+      item({
+        rubric: { ...item().rubric, complexity: 1 as RubricScore },
+        evidence: { sessionIds: [], costUsd: 20, files: 0, commands: 0 },
+      }),
+      item({
+        rubric: { ...item().rubric, complexity: 5 as RubricScore },
+        evidence: { sessionIds: [], costUsd: 900, files: 0, commands: 0 },
+      }),
     ]);
     expect(found).toHaveLength(0);
   });
@@ -407,14 +425,17 @@ describe('insights — the one-pager', () => {
       coveredMemberIds: ['rajeesh'],
     });
     const prev = digest({ items: [], spendByImpact: { high: 100, medium: 0, low: 0, churn: 0 } });
-    const md = buildOnePager(cur, buildInsights({
-      digest: cur,
-      previous: prev,
-      reports: [],
-      snapshots: [],
-      acknowledged: new Set(),
-      now: NOW,
-    }));
+    const md = buildOnePager(
+      cur,
+      buildInsights({
+        digest: cur,
+        previous: prev,
+        reports: [],
+        snapshots: [],
+        acknowledged: new Set(),
+        now: NOW,
+      }),
+    );
 
     expect(md).toContain('# Team update — This Week');
     expect(md).toContain('A shipping week.');
@@ -425,7 +446,8 @@ describe('insights — the one-pager', () => {
 });
 
 describe('insights — fragmentation (pointed at the manager)', () => {
-  const on = (memberId: string, project: string) => item({ memberId, memberName: memberId, project });
+  const on = (memberId: string, project: string) =>
+    item({ memberId, memberName: memberId, project });
 
   it('stays quiet for someone focused on one or two things', () => {
     expect(detectFragmentation([on('a', 'api'), on('a', 'ui')])).toHaveLength(0);
@@ -439,14 +461,21 @@ describe('insights — fragmentation (pointed at the manager)', () => {
 
   it('escalates past four', () => {
     const found = detectFragmentation([
-      on('a', 'api'), on('a', 'ui'), on('a', 'w'), on('a', 'atlas'),
+      on('a', 'api'),
+      on('a', 'ui'),
+      on('a', 'w'),
+      on('a', 'atlas'),
     ]);
     expect(found[0].severity).toBe('high');
   });
 });
 
 describe('insights — coverage gap', () => {
-  const nameOf = new Map([['a', 'Ann'], ['b', 'Bo'], ['c', 'Cy']]);
+  const nameOf = new Map([
+    ['a', 'Ann'],
+    ['b', 'Bo'],
+    ['c', 'Cy'],
+  ]);
 
   it('says nothing when everyone is covered', () => {
     const d = digest({ coveredMemberIds: ['a', 'b'] });
@@ -544,20 +573,29 @@ describe('insights — ramping', () => {
 
 describe('insights — handled state', () => {
   const blockedDigest = digest({
-    items: [item({ status: 'blocked', title: 'OTP fix', blocker: { text: 'x', since: hoursAgo(30) } })],
+    items: [
+      item({ status: 'blocked', title: 'OTP fix', blocker: { text: 'x', since: hoursAgo(30) } }),
+    ],
   });
 
   it('raises the finding by default', () => {
     const out = buildInsights({
-      digest: blockedDigest, previous: null, reports: [], snapshots: [],
-      acknowledged: new Set(), now: NOW,
+      digest: blockedDigest,
+      previous: null,
+      reports: [],
+      snapshots: [],
+      acknowledged: new Set(),
+      now: NOW,
     });
     expect(out.insights).toHaveLength(1);
   });
 
   it('stops raising it once the manager marks it handled', () => {
     const out = buildInsights({
-      digest: blockedDigest, previous: null, reports: [], snapshots: [],
+      digest: blockedDigest,
+      previous: null,
+      reports: [],
+      snapshots: [],
       acknowledged: new Set(),
       handled: new Set(['aging-blocker:abhi:OTP fix']),
       now: NOW,
@@ -581,15 +619,19 @@ describe('insights — the all-clear tolerates good news', () => {
       ],
     });
     const out = buildInsights({
-      digest: cur, previous: prev, reports: [], snapshots: [],
-      acknowledged: new Set(), now: NOW,
+      digest: cur,
+      previous: prev,
+      reports: [],
+      snapshots: [],
+      acknowledged: new Set(),
+      now: NOW,
     });
     expect(out.insights.some((i) => i.kind === 'knowledge-spread')).toBe(true);
     expect(out.allClear).toBe(true);
   });
 });
 
-describe('insights — blocker clear time (the manager\'s own metric)', () => {
+describe("insights — blocker clear time (the manager's own metric)", () => {
   const cleared = (sinceHours: number, handledHoursAgo: number) => ({
     blockerSince: new Date(NOW - (sinceHours + handledHoursAgo) * 3600_000).toISOString(),
     handledAt: new Date(NOW - handledHoursAgo * 3600_000).toISOString(),
@@ -597,7 +639,9 @@ describe('insights — blocker clear time (the manager\'s own metric)', () => {
 
   it('reports nothing until a blocker has actually been cleared', () => {
     expect(computeClearTime([], NOW)).toEqual({ cleared: 0 });
-    expect(computeClearTime([{ handledAt: new Date(NOW).toISOString() }], NOW)).toEqual({ cleared: 0 });
+    expect(computeClearTime([{ handledAt: new Date(NOW).toISOString() }], NOW)).toEqual({
+      cleared: 0,
+    });
   });
 
   it('takes the median so one runaway blocker does not set the number', () => {
@@ -607,17 +651,19 @@ describe('insights — blocker clear time (the manager\'s own metric)', () => {
   });
 
   it('compares the last 30 days against the 30 before that', () => {
-    const out = computeClearTime(
-      [cleared(6, 24), cleared(48, 24 * 45)],
-      NOW,
-    );
+    const out = computeClearTime([cleared(6, 24), cleared(48, 24 * 45)], NOW);
     expect(out.medianHours).toBe(6);
     expect(out.priorMedianHours).toBe(48);
   });
 
   it('ignores a nonsensical negative duration', () => {
     const out = computeClearTime(
-      [{ blockerSince: new Date(NOW).toISOString(), handledAt: new Date(NOW - 3600_000).toISOString() }],
+      [
+        {
+          blockerSince: new Date(NOW).toISOString(),
+          handledAt: new Date(NOW - 3600_000).toISOString(),
+        },
+      ],
       NOW,
     );
     expect(out.cleared).toBe(0);
@@ -625,8 +671,7 @@ describe('insights — blocker clear time (the manager\'s own metric)', () => {
 });
 
 describe('insights — scoping reference', () => {
-  const report = (memberId: string, items: unknown[]) =>
-    ({ memberId, items }) as never;
+  const report = (memberId: string, items: unknown[]) => ({ memberId, items }) as never;
   const shipped = (title: string, complexity: number, cost: number) => ({
     title,
     status: 'shipped',

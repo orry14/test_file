@@ -67,10 +67,17 @@ async function main(): Promise<void> {
     // Bucketed series get the same 24h grace the read path uses, so a device
     // clamping at its own local midnight is not read as a violation in UTC.
     const bucketFloor = floor.ms - 24 * 60 * 60 * 1000;
-    const isOlderBucket = (iso?: string | null) =>
-      !!iso && new Date(iso).getTime() < bucketFloor;
+    const isOlderBucket = (iso?: string | null) => !!iso && new Date(iso).getTime() < bucketFloor;
 
-    const total = { members: 0, touched: 0, sessions: 0, checkins: 0, calls: 0, trail: 0, daily: 0 };
+    const total = {
+      members: 0,
+      touched: 0,
+      sessions: 0,
+      checkins: 0,
+      calls: 0,
+      trail: 0,
+      daily: 0,
+    };
 
     for (const org of await orgs.listAll()) {
       await runInOrg({ orgId: org.id, userId: 'system', role: 'owner' }, async () => {

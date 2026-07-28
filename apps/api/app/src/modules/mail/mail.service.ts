@@ -241,7 +241,7 @@ export class MailService implements OnModuleDestroy {
         '</td></tr></table>',
         `<p style="margin:22px 0 0;font-size:13px;line-height:1.6;color:#5E657E;">Expires in ${expiresMin} minutes and can be used once.</p>`,
         '<p style="margin:8px 0 0;font-size:13px;line-height:1.6;color:#5E657E;">',
-        'If you didn\'t ask for it, ignore this email — nobody can sign in without the code.',
+        "If you didn't ask for it, ignore this email — nobody can sign in without the code.",
         '</p>',
       ].join(''),
     });

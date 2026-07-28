@@ -150,7 +150,7 @@ export function detectConcentrationRisk(digest: TeamDigest): TeamInsight[] {
       const only = digest.items.find((i) => i.memberId === p.memberIds[0]);
       return {
         kind: 'concentration' as const,
-      key: `concentration:${p.name}`,
+        key: `concentration:${p.name}`,
         severity: 'medium' as const,
         title: `${only?.memberName ?? 'One person'} is the only one on ${p.name}`,
         detail: `$${Math.round(p.costUsd)} of work this window, all from one person. If they step away, it stops.`,
@@ -352,7 +352,8 @@ export function detectFragmentation(items: TeamDigestItem[]): TeamInsight[] {
     .map(([memberId, v]) => ({
       kind: 'fragmentation' as const,
       key: `fragmentation:${memberId}`,
-      severity: v.projects.size >= FRAGMENTATION_PROJECTS + 1 ? ('high' as const) : ('medium' as const),
+      severity:
+        v.projects.size >= FRAGMENTATION_PROJECTS + 1 ? ('high' as const) : ('medium' as const),
       title: `${v.name} is spread across ${v.projects.size} projects`,
       detail:
         `${[...v.projects].join(', ')}. Deep work needs contiguous time, and switching cost is ` +
@@ -406,7 +407,11 @@ export function detectRepeatBlockers(
   previous: TeamDigestItem[] | null,
 ): TeamInsight[] {
   if (!previous?.length) return [];
-  const normalize = (s: string): string => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
+  const normalize = (s: string): string =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9 ]/g, '')
+      .trim();
   const before = new Map<string, string>();
   for (const p of previous) {
     if (p.status === 'blocked' && p.blocker) before.set(p.memberId, normalize(p.blocker.text));
@@ -589,9 +594,7 @@ export function buildInsights(input: {
     // things that actually want the manager's hands do.
     allClear: insights.every(
       (i) =>
-        i.kind === 'unacknowledged-win' ||
-        i.kind === 'knowledge-spread' ||
-        i.kind === 'ramping',
+        i.kind === 'unacknowledged-win' || i.kind === 'knowledge-spread' || i.kind === 'ramping',
     ),
   };
 }
@@ -619,8 +622,7 @@ export function buildOnePager(digest: TeamDigest, insights: TeamInsights): strin
   lines.push(`- **$${Math.round(d.spend)} spent**${delta(d.spend, d.spendPrev, '$')}`);
   if (d.blocked > 0 || d.blockedPrev)
     lines.push(`- **${d.blocked} blocked**${delta(d.blocked, d.blockedPrev)}`);
-  if (d.churnSpend > 0)
-    lines.push(`- $${Math.round(d.churnSpend)} on work flagged as churning`);
+  if (d.churnSpend > 0) lines.push(`- $${Math.round(d.churnSpend)} on work flagged as churning`);
   lines.push('');
 
   const shipped = digest.items
@@ -658,9 +660,7 @@ export function buildOnePager(digest: TeamDigest, insights: TeamInsights): strin
   if (digest.projects.length) {
     lines.push('## Projects');
     for (const p of digest.projects.slice(0, 6)) {
-      lines.push(
-        `- **${p.name}** — $${Math.round(p.costUsd)}, ${p.shipped} shipped, ${p.trend}`,
-      );
+      lines.push(`- **${p.name}** — $${Math.round(p.costUsd)}, ${p.shipped} shipped, ${p.trend}`);
     }
     lines.push('');
   }

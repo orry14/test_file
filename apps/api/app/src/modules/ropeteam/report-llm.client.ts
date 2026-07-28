@@ -105,7 +105,7 @@ export class ReportLlmClient {
     const name = (input.personName ?? '').trim();
     const timeframe = input.timeframe ?? 'the selected period';
     return [
-      'You are turning one engineer\'s AI-assisted work into a structured report their MANAGER will',
+      "You are turning one engineer's AI-assisted work into a structured report their MANAGER will",
       'read. The manager wants to know what got produced, what is stuck, and whether the effort was',
       'worth it — not how much activity there was.',
       '',
@@ -162,9 +162,11 @@ export class ReportLlmClient {
     const timeframe = input.timeframe ?? 'the selected period';
     return [
       'You are writing the weekly digest a MANAGER reads to run their team. You are given the work',
-      'items every member produced' + (org ? ` at ${org}` : '') + `, for this timeframe: ${timeframe}.`,
+      'items every member produced' +
+        (org ? ` at ${org}` : '') +
+        `, for this timeframe: ${timeframe}.`,
       '',
-      'FIRST, RE-SCORE EVERYTHING. Each member\'s items arrived pre-scored by that member\'s own',
+      "FIRST, RE-SCORE EVERYTHING. Each member's items arrived pre-scored by that member's own",
       'machine, and those scores are NOT calibrated against each other. Ignore the incoming scores and',
       'apply the rubric below yourself, to every item, so the whole team is graded on one scale.',
       '',
@@ -226,7 +228,7 @@ export class ReportLlmClient {
       `${input.timeframe ?? 'the selected period'}.`,
       '',
       'This is not a performance review and not a metrics readout. The manager wants to walk in',
-      "knowing what to acknowledge, where to offer help, and what to ask about.",
+      'knowing what to acknowledge, where to offer help, and what to ask about.',
       '',
       'RULES',
       "  Use the person's own words wherever possible — quote their check-ins, not the telemetry.",

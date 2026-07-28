@@ -1,4 +1,9 @@
-import { ForbiddenException, Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { RopeteamRepository } from './ropeteam.repository.js';
 import { RopeteamService } from './ropeteam.service.js';
 import { ReportLlmClient } from './report-llm.client.js';
@@ -115,8 +120,7 @@ const clampScore = (v: unknown): RubricScore => {
 const str = (v: unknown, max: number): string =>
   typeof v === 'string' ? v.trim().slice(0, max) : '';
 
-const num = (v: unknown): number =>
-  typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0;
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
 
 const asStatus = (v: unknown): WorkItemStatus =>
   v === 'shipped' || v === 'blocked' ? v : 'in_progress';
@@ -202,34 +206,36 @@ function normalizeItems(raw: unknown): WorkItem[] {
 
 function normalizeNeeds(raw: unknown): TeamNeed[] {
   if (!Array.isArray(raw)) return [];
-  return raw
-    .slice(0, MAX_NEEDS)
-    .map((n): TeamNeed | null => {
-      if (!n || typeof n !== 'object') return null;
-      const r = n as Record<string, unknown>;
-      const text = str(r.text, 400);
-      if (!text) return null;
-      const kind = r.kind === 'collision' || r.kind === 'churn' ? r.kind : 'blocker';
-      return {
-        kind,
-        severity: r.severity === 'medium' ? 'medium' : 'high',
-        ageHours: Math.max(0, Math.floor(num(r.ageHours))),
-        text,
-        action: str(r.action, 300),
-        memberIds: Array.isArray(r.memberIds)
-          ? r.memberIds
-              .map((m) => str(m, 80))
-              .filter(Boolean)
-              .slice(0, 12)
-          : [],
-      };
-    })
-    .filter((n): n is TeamNeed => n !== null)
-    // Highest severity first, then oldest — the top of this list is the next action.
-    .sort((a, b) => {
-      if (a.severity !== b.severity) return a.severity === 'high' ? -1 : 1;
-      return b.ageHours - a.ageHours;
-    });
+  return (
+    raw
+      .slice(0, MAX_NEEDS)
+      .map((n): TeamNeed | null => {
+        if (!n || typeof n !== 'object') return null;
+        const r = n as Record<string, unknown>;
+        const text = str(r.text, 400);
+        if (!text) return null;
+        const kind = r.kind === 'collision' || r.kind === 'churn' ? r.kind : 'blocker';
+        return {
+          kind,
+          severity: r.severity === 'medium' ? 'medium' : 'high',
+          ageHours: Math.max(0, Math.floor(num(r.ageHours))),
+          text,
+          action: str(r.action, 300),
+          memberIds: Array.isArray(r.memberIds)
+            ? r.memberIds
+                .map((m) => str(m, 80))
+                .filter(Boolean)
+                .slice(0, 12)
+            : [],
+        };
+      })
+      .filter((n): n is TeamNeed => n !== null)
+      // Highest severity first, then oldest — the top of this list is the next action.
+      .sort((a, b) => {
+        if (a.severity !== b.severity) return a.severity === 'high' ? -1 : 1;
+        return b.ageHours - a.ageHours;
+      })
+  );
 }
 
 /** Newer activity than the artifact means it no longer reflects the work. */
@@ -307,8 +313,7 @@ export class ReportService {
       return { status: 'insufficient' };
     }
 
-    const timeframe =
-      from === EPOCH ? 'all time' : `${from.slice(0, 10)} to ${to.slice(0, 10)}`;
+    const timeframe = from === EPOCH ? 'all time' : `${from.slice(0, 10)} to ${to.slice(0, 10)}`;
     return {
       status: 'ok',
       prompt: this.llm.buildReportPrompt({
@@ -457,9 +462,7 @@ export class ReportService {
       reports: allReports,
       snapshots,
       adjustments,
-      acknowledged: new Set(
-        adjustments.filter((a) => a.acknowledgedAt).map((a) => a.itemKey),
-      ),
+      acknowledged: new Set(adjustments.filter((a) => a.acknowledgedAt).map((a) => a.itemKey)),
       handled: new Set(adjustments.filter((a) => a.handledAt).map((a) => a.itemKey)),
       // Everyone this actor should be seeing — the gap between this and who
       // actually has a report is itself a finding.
@@ -506,9 +509,7 @@ export class ReportService {
     let blockerSince: string | undefined;
     if (input.handled && itemKey.startsWith('aging-blocker:')) {
       const digest = await this.repo.getDigest(input.windowFrom || EPOCH);
-      const match = digest?.items.find(
-        (i) => `aging-blocker:${i.memberId}:${i.title}` === itemKey,
-      );
+      const match = digest?.items.find((i) => `aging-blocker:${i.memberId}:${i.title}` === itemKey);
       blockerSince = match?.blocker?.since;
     }
     return this.repo.saveAdjustment({
@@ -560,7 +561,12 @@ export class ReportService {
         this.llm.prepMaxTokens,
       )) as Record<string, unknown>;
       const list = (v: unknown): string[] =>
-        Array.isArray(v) ? v.map((x) => str(x, 300)).filter(Boolean).slice(0, 6) : [];
+        Array.isArray(v)
+          ? v
+              .map((x) => str(x, 300))
+              .filter(Boolean)
+              .slice(0, 6)
+          : [];
       return this.repo.savePrep({
         id: `${memberId}:${from}`,
         memberId,
@@ -645,7 +651,12 @@ export class ReportService {
     await this.ropeteam.getMemberSnapshot(actorId, memberId);
     const body = (payload ?? {}) as Record<string, unknown>;
     const list = (v: unknown): string[] =>
-      Array.isArray(v) ? v.map((x) => str(x, 300)).filter(Boolean).slice(0, 6) : [];
+      Array.isArray(v)
+        ? v
+            .map((x) => str(x, 300))
+            .filter(Boolean)
+            .slice(0, 6)
+        : [];
     const prep: OneOnOnePrep = {
       id: `${memberId}:${window.from || EPOCH}`,
       memberId,
@@ -928,8 +939,12 @@ export class ReportService {
       { costUsd: number; memberIds: Set<string>; shipped: number; churning: number }
     >();
     for (const i of items) {
-      const cur =
-        projAcc.get(i.project) ?? { costUsd: 0, memberIds: new Set<string>(), shipped: 0, churning: 0 };
+      const cur = projAcc.get(i.project) ?? {
+        costUsd: 0,
+        memberIds: new Set<string>(),
+        shipped: 0,
+        churning: 0,
+      };
       cur.costUsd += i.evidence.costUsd;
       if (i.memberId) cur.memberIds.add(i.memberId);
       if (i.status === 'shipped') cur.shipped += 1;
@@ -1080,9 +1095,11 @@ export class ReportService {
     }
 
     if (checkins.length) {
-      lines.push('\nCHECK-INS (the member\'s own words — use for status and blockers):');
+      lines.push("\nCHECK-INS (the member's own words — use for status and blockers):");
       for (const c of checkins) {
-        lines.push(`- [${c.type ?? 'note'}] ${(c.text || '').trim().slice(0, 300)} (${c.ts ?? ''})`);
+        lines.push(
+          `- [${c.type ?? 'note'}] ${(c.text || '').trim().slice(0, 300)} (${c.ts ?? ''})`,
+        );
       }
     }
 
@@ -1093,9 +1110,7 @@ export class ReportService {
         bits.push(`closure rate ${Math.round(s.closureRate * 100)}%`);
       if (s.climbStage) bits.push(`stage: ${s.climbStage}`);
       if (bits.length)
-        lines.push(
-          `\nSIGNALS (device-computed, use for the execution axis): ${bits.join(' · ')}`,
-        );
+        lines.push(`\nSIGNALS (device-computed, use for the execution axis): ${bits.join(' · ')}`);
     }
 
     return {

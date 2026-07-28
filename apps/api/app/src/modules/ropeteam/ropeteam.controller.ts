@@ -312,7 +312,7 @@ export class RopeteamController {
     summary:
       "Read a member's structured work report for a window — project-grouped items, each with a " +
       'complexity/impact/execution rubric and the sessions it came from. Admin/manager, or the ' +
-      'member themself. Never generates: reports are produced on the member\'s own machine.',
+      "member themself. Never generates: reports are produced on the member's own machine.",
   })
   memberReport(@CurrentUser() user: AuthenticatedUser, @Body() dto: ReportRequestDto) {
     return this.report.getReport(user.id, dto.memberId, dto.from, {
@@ -326,7 +326,7 @@ export class RopeteamController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      'Read the team digest for a window — every member\'s items re-scored on one scale, plus what ' +
+      "Read the team digest for a window — every member's items re-scored on one scale, plus what " +
       'needs the manager. Admin or team manager only. Returns the cached digest immediately and ' +
       'kicks a server-side refresh when it is stale and a key is configured; a manager device ' +
       'refreshes it otherwise.',
@@ -383,7 +383,7 @@ export class RopeteamController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      "A 1:1 prep card for one member — their wins, their blockers in their own words, and open " +
+      'A 1:1 prep card for one member — their wins, their blockers in their own words, and open ' +
       'questions worth asking. Admin/manager, or the member themself. Never a performance readout.',
   })
   oneOnOne(@CurrentUser() user: AuthenticatedUser, @Body() dto: ReportRequestDto) {
@@ -558,7 +558,7 @@ export class RopeteamController {
   @UseGuards(DeviceSignatureGuard)
   @ApiOperation({
     summary:
-      'Prepare ONE member\'s 1:1 card for on-device generation — the server picks whose card is ' +
+      "Prepare ONE member's 1:1 card for on-device generation — the server picks whose card is " +
       'most out of date, so the device never names a member. Manager/admin devices only.',
   })
   prepEvidenceForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
