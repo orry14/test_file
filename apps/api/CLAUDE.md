@@ -405,6 +405,19 @@ existing, never on whether a story was on screen. That note is gone.
    never this". The desktop also gained **"Team feed"** (`components/TeamFeed.jsx`,
    manager-only, reading the same `useTeamSnapshot` Brain and Team analytics
    already poll, so it costs no request) — the web's Feed page, on the app.
+   Both live at ONE rail destination with two tabs, the shape the web uses for
+   Work; the rail reads "Feed" for a manager and "My feed" for everyone else.
+   A deep link carries a session id that only exists locally, so it pins the
+   tab to mine — otherwise a tray "Open Feed" would drop the clicked session.
+
+   **Team analytics is manager-only now**, and why it was not is worth keeping:
+   it scoped server-side to a "team" of one, so a plain member's only route to
+   their OWN report/story/1:1 was to browse a team containing just themselves.
+   Gating it without replacing it would have removed a member's access to their
+   own work. Members get **"My work"** instead — the same `MemberAnalytics`
+   page, opened directly. `MANAGER_PAGES` refuses to render `team`, and a
+   non-manager sent there (the tray still lists it in `VALID_MODES`) is
+   redirected to `mywork` rather than shown a blank page.
 
    **"My feed" cannot exist on the web, and that is structural, not missing
    work.** It is built from local transcripts and shows raw prompts; that data
