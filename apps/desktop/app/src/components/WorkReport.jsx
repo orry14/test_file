@@ -17,7 +17,8 @@
 //   <WorkReport ... canAdjust onOpenSessions={(ids) => ...} />
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, CircleDashed } from 'lucide-react';
-import { fmtUSD, fmtInt } from '../lib/aggregate.js';
+import { fmtInt } from '../lib/aggregate.js';
+import DaySpine from './DaySpine.jsx';
 import ShotStrip from './ShotStrip.jsx';
 
 const STATUS_META = {
@@ -163,7 +164,7 @@ function ItemRow({ item, memberId, windowFrom, canAdjust, onOpenSessions, shots 
           )}
           {evidence.files > 0 && <>{fmtInt(evidence.files)} files · </>}
           {evidence.commands > 0 && <>{fmtInt(evidence.commands)} commands · </>}
-          {fmtUSD(evidence.costUsd || 0)}
+          {fmtInt(evidence.tokens || 0)} tok
           {onOpenSessions && sessionIds.length > 0 && (
             <>
               {' · '}
@@ -257,7 +258,7 @@ export default function WorkReport({
       total: items.length,
       shipped: items.filter((i) => i.status === 'shipped').length,
       blocked: items.filter((i) => i.status === 'blocked').length,
-      cost: items.reduce((sum, i) => sum + ((i.evidence && i.evidence.costUsd) || 0), 0),
+      tokens: items.reduce((sum, i) => sum + ((i.evidence && i.evidence.tokens) || 0), 0),
       churn: items.filter((i) => {
         const e = score(i.rubric && i.rubric.execution);
         return e > 0 && e <= 2;
@@ -314,8 +315,8 @@ export default function WorkReport({
               <p className="wr-tile-k">{tiles.blocked ? 'needs you' : 'blockers'}</p>
             </div>
             <div className="wr-tile">
-              <p className="wr-tile-v">{fmtUSD(tiles.cost)}</p>
-              <p className="wr-tile-k">spend on this work</p>
+              <p className="wr-tile-v">{fmtInt(tiles.tokens)}</p>
+              <p className="wr-tile-k">tokens on this work</p>
             </div>
             <div className="wr-tile">
               <p className={'wr-tile-v' + (tiles.churn ? ' warn' : '')}>{fmtInt(tiles.churn)}</p>
@@ -329,7 +330,7 @@ export default function WorkReport({
                 <span className="chip">{project}</span>
                 <span className="wr-group-meta">
                   {fmtInt(items.length)} item{items.length === 1 ? '' : 's'} ·{' '}
-                  {fmtUSD(items.reduce((s, i) => s + ((i.evidence && i.evidence.costUsd) || 0), 0))}
+                  {fmtInt(items.reduce((s, i) => s + ((i.evidence && i.evidence.tokens) || 0), 0))} tok
                 </span>
               </div>
               {items.map((item, i) => (

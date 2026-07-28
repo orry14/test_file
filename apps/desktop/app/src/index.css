@@ -1883,3 +1883,51 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 }
 .shot-light img { max-width: 100%; max-height: calc(86vh - 70px); object-fit: contain; border-radius: 10px; }
 .shot-light-cap { margin: 0; font-size: 12px; color: var(--text-dim); line-height: 1.5; }
+
+/* ── Day spine — the work report as a timeline ──────────────────────────────
+   A rail down the left with a dot per stretch of work. Twin of the web's
+   DaySpine.tsx; the two must not drift. No money on this surface: cost lives
+   in its own tab, beside the work it bought. */
+.ds-wrap { display: flex; flex-direction: column; gap: 26px; }
+.ds-day { display: flex; flex-direction: column; gap: 8px; }
+.ds-day-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+.ds-day-title { font-size: 15px; font-weight: 600; color: var(--text-strong); margin: 0; }
+.ds-day-effort { font-size: 12px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.ds-day-summary { font-size: 13px; color: var(--text-soft); margin: 0; line-height: 1.55; }
+
+.ds-rail {
+  position: relative; list-style: none; margin: 0;
+  padding: 0 0 0 20px; border-left: 1px solid rgba(var(--tint-rgb), 0.14);
+  display: flex; flex-direction: column; gap: 18px;
+}
+.ds-block { position: relative; }
+.ds-dot {
+  position: absolute; left: -26px; top: 5px; width: 11px; height: 11px;
+  border-radius: 50%; border: 1px solid rgba(var(--tint-rgb), 0.28);
+  background: var(--surface-2); display: grid; place-items: center;
+}
+.ds-dot::after { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+
+.ds-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ds-band { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-dim); }
+.ds-project {
+  font-size: 11px; color: var(--text-soft); padding: 1px 8px; border-radius: 999px;
+  border: 1px solid rgba(var(--tint-rgb), 0.14); background: rgba(var(--tint-rgb), 0.05);
+}
+.ds-spanning { font-size: 11px; color: var(--text-dim); }
+.ds-outcome { margin-left: auto; font-size: 11px; }
+.ds-landed { color: var(--success); }
+.ds-progressed { color: var(--text-soft); }
+.ds-stuck { color: var(--error); }
+.ds-switched { color: var(--text-dim); }
+
+.ds-headline { margin: 5px 0 0; font-size: 13px; font-weight: 600; color: var(--text-strong); }
+.ds-detail { margin: 4px 0 0; font-size: 13px; color: var(--text-soft); line-height: 1.55; }
+.ds-bullets { margin: 6px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; }
+.ds-bullets li { font-size: 13px; color: var(--text-soft); line-height: 1.5; }
+.ds-reason { margin: 6px 0 0; font-size: 11px; color: var(--text-dim); }
+.ds-tok { margin: 4px 0 0; font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.wr-section {
+  margin: 6px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--text-dim); border-top: 1px solid rgba(var(--tint-rgb), 0.10); padding-top: 14px;
+}
