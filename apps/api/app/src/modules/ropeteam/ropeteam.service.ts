@@ -95,10 +95,71 @@ function initialsOf(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-function statusFromLastActivity(lastActivity: string | null): DevStatus {
+/**
+ * A live sitting is only "live" while it is recent.
+ *
+ * The desktop clears its own `live` on any heartbeat where nothing has run for
+ * ACTIVE_WINDOW_MS — but a laptop that closes mid-sitting stops heartbeating
+ * altogether, and the last block it sent then sticks forever. Every read goes
+ * through here so a stale sitting cannot be presented as current work hours
+ * after it ended.
+ */
+function freshLive(live: LiveSitting | null | undefined): LiveSitting | null {
+  if (!live) return null;
+  const end = live.endTs ?? live.startTs;
+  if (!end) return live;
+  const age = Date.now() - new Date(end).getTime();
+  return Number.isNaN(age) || age <= ACTIVE_WINDOW_MS ? live : null;
+}
+
+/**
+ * Presence, from two facts that must agree.
+ *
+ * `lastActivity` alone means "this app synced recently", not "this person is
+ * working" — the desktop heartbeats every 45s and batches session summaries
+ * every 3 minutes whether or not anything happened, so an app left open all
+ * weekend read as 'active' forever. A green dot that only proves an app is
+ * running is worse than no dot: it tells a manager someone is at work.
+ *
+ * So 'active' now needs a live sitting too. `idle` and `away` still decay on
+ * sync age alone, which is what those two states have always meant.
+ *
+ * Consequence worth knowing: a member working entirely inside a private or
+ * excluded project has no live block and reads 'idle'. That is consistent —
+ * work nobody can see should not generate presence either.
+ */
+/**
+ * Does this project name fall under an exclusion?
+ *
+ * Exact match is not enough, because the name itself changed shape. Desktop
+ * builds before the `cwd` fix reported only the last hyphen-delimited token of
+ * Claude Code's encoded transcript directory — `ropeteam-api` arrived as `api`.
+ * A member who excluded `api` and then upgraded would have had that exclusion
+ * silently stop matching, and work they had deliberately purged would reappear
+ * on their manager's screen.
+ *
+ * So a stored exclusion also matches the fuller name it was a suffix of, and
+ * vice versa for a member still on an old build. This deliberately over-matches
+ * rather than under-matches: hiding one project too many is a nuisance, showing
+ * one that was purged is a broken promise.
+ */
+function isExcludedProject(project: string | undefined, excluded: Set<string>): boolean {
+  if (!project) return false;
+  const p = project.toLowerCase();
+  if (excluded.has(p)) return true;
+  for (const e of excluded) {
+    if (p.endsWith(`-${e}`) || e.endsWith(`-${p}`)) return true;
+  }
+  return false;
+}
+
+function statusFromLastActivity(
+  lastActivity: string | null,
+  live: LiveSitting | null | undefined,
+): DevStatus {
   if (!lastActivity) return 'away';
   const age = Date.now() - new Date(lastActivity).getTime();
-  if (age <= ACTIVE_WINDOW_MS) return 'active';
+  if (age <= ACTIVE_WINDOW_MS) return freshLive(live) ? 'active' : 'idle';
   if (age <= IDLE_WINDOW_MS) return 'idle';
   return 'away';
 }
@@ -774,7 +835,9 @@ export class RopeteamService {
       throw new BadRequestException(`"${input.before}" is not a readable date`);
     }
     const projectKey = input.project?.trim().toLowerCase();
-    const isProject = (p?: string) => !!projectKey && (p ?? '').toLowerCase() === projectKey;
+    // Same suffix tolerance as ingest, so purging "ropeteam-api" also removes
+    // the rows an older desktop stored as "api".
+    const isProject = (p?: string) => !!projectKey && isExcludedProject(p, new Set([projectKey]));
     const isOlder = (iso?: string | null) =>
       beforeMs !== null && !!iso && new Date(iso).getTime() < beforeMs;
 
@@ -965,7 +1028,7 @@ export class RopeteamService {
         // Excluded projects never enter the snapshot — see DevSnapshot.excludedProjects.
         const excluded = new Set(next.excludedProjects ?? []);
         const admitted = excluded.size
-          ? normalized.filter((s) => !s.project || !excluded.has(s.project.toLowerCase()))
+          ? normalized.filter((s) => !isExcludedProject(s.project, excluded))
           : normalized;
         // Offload new shots to object storage before they ever reach a row.
         // Unconfigured, this is a no-op and the base64 stays inline.
@@ -1249,7 +1312,7 @@ export class RopeteamService {
       }
     }
 
-    next.status = statusFromLastActivity(next.lastActivity);
+    next.status = statusFromLastActivity(next.lastActivity, next.live);
     // Also applied on read, but that only hides these — a client too old to clamp
     // its own aggregates re-uploads pre-floor spend on every heartbeat, so without
     // this the rows come straight back after a purge.
@@ -1427,9 +1490,11 @@ export class RopeteamService {
       // Recompute from lastActivity at read time so the dot is honest.
       // Name/email are refreshed from the User record too: the snapshot's
       // name froze at creation, before many members set a display name.
+      const live = freshLive(raw.live);
       const snap: DevSnapshot = withLeverageRatio({
         ...this.clipToHistoryFloor(raw),
-        status: statusFromLastActivity(raw.lastActivity),
+        live,
+        status: statusFromLastActivity(raw.lastActivity, live),
       });
       try {
         const user = await this.users.findById(raw.id);
@@ -1493,9 +1558,11 @@ export class RopeteamService {
     const snap = await this.ensureSnapshot(userId);
     // Same read-time status recompute as the team snapshot (see above), plus the
     // server-derived leverageRatio so the drill-down's Signals panel shows it too.
+    const live = freshLive(snap.live);
     const refreshed = withLeverageRatio({
       ...snap,
-      status: statusFromLastActivity(snap.lastActivity),
+      live,
+      status: statusFromLastActivity(snap.lastActivity, live),
     });
     // Refresh the avatar from the User record too, so a direct member fetch
     // shows the same photo as the team-snapshot cards.

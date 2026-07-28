@@ -138,7 +138,47 @@ const labelForScore = (score: RubricScore, given: unknown): ExecutionLabel => {
  * Everything is clamped and truncated: this input came from a model running on
  * someone else's machine, so it is treated as untrusted.
  */
-function normalizeItem(raw: unknown, index: number): WorkItem | null {
+/**
+ * The project an item belongs to, taken from the sessions it cites.
+ *
+ * Most common wins, because one work item legitimately spans a few sessions and
+ * occasionally one of them is a stray in another repo. No sessions cited (or
+ * none we still hold) returns empty, and the caller falls back to what the
+ * model said.
+ */
+function projectBySession(
+  sessions: readonly { sessionId: string; project?: string }[] | undefined,
+): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const s of sessions ?? []) {
+    if (s.sessionId && s.project) map.set(s.sessionId, s.project);
+  }
+  return map;
+}
+
+function projectFor(sessionIds: string[], projectBySession?: Map<string, string>): string {
+  if (!projectBySession || sessionIds.length === 0) return '';
+  const tally = new Map<string, number>();
+  for (const id of sessionIds) {
+    const p = projectBySession.get(id);
+    if (p) tally.set(p, (tally.get(p) ?? 0) + 1);
+  }
+  let best = '';
+  let bestN = 0;
+  for (const [p, n] of tally) {
+    if (n > bestN) {
+      best = p;
+      bestN = n;
+    }
+  }
+  return best;
+}
+
+function normalizeItem(
+  raw: unknown,
+  index: number,
+  projectBySession?: Map<string, string>,
+): WorkItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   const title = str(r.title, 140);
@@ -149,10 +189,23 @@ function normalizeItem(raw: unknown, index: number): WorkItem | null {
   const status = asStatus(r.status);
   const blockerRaw = (r.blocker ?? null) as Record<string, unknown> | null;
 
+  const sessionIds = Array.isArray(evidenceRaw.sessionIds)
+    ? evidenceRaw.sessionIds
+        .map((s) => str(s, 80))
+        .filter(Boolean)
+        .slice(0, 40)
+    : [];
+
   const item: WorkItem = {
     id: `i${index + 1}`,
     title,
-    project: str(r.project, 80) || 'unassigned',
+    // Server-derived, like the arithmetic below it: the project is a fact about
+    // the sessions this item cites, not a judgement, so it is resolved from the
+    // snapshot rather than taken from the model. The model was already told to
+    // copy it verbatim from the evidence and does — which meant a wrong name in
+    // the evidence became a wrong name on the chip, and a paraphrase was
+    // indistinguishable from the real thing.
+    project: projectFor(sessionIds, projectBySession) || str(r.project, 80) || 'unassigned',
     status,
     bullets: Array.isArray(r.bullets)
       ? r.bullets
@@ -168,12 +221,7 @@ function normalizeItem(raw: unknown, index: number): WorkItem | null {
       rationale: str(rubricRaw.rationale, 400),
     },
     evidence: {
-      sessionIds: Array.isArray(evidenceRaw.sessionIds)
-        ? evidenceRaw.sessionIds
-            .map((s) => str(s, 80))
-            .filter(Boolean)
-            .slice(0, 40)
-        : [],
+      sessionIds,
       costUsd: Number(num(evidenceRaw.costUsd).toFixed(2)),
       files: Math.floor(num(evidenceRaw.files)),
       commands: Math.floor(num(evidenceRaw.commands)),
@@ -196,11 +244,11 @@ function normalizeItem(raw: unknown, index: number): WorkItem | null {
   return item;
 }
 
-function normalizeItems(raw: unknown): WorkItem[] {
+function normalizeItems(raw: unknown, projectBySession?: Map<string, string>): WorkItem[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .slice(0, MAX_ITEMS)
-    .map((r, i) => normalizeItem(r, i))
+    .map((r, i) => normalizeItem(r, i, projectBySession))
     .filter((i): i is WorkItem => i !== null);
 }
 
@@ -338,12 +386,14 @@ export class ReportService {
     model?: string,
     source: 'device' | 'server' = 'device',
   ): Promise<WorkReport> {
-    await this.ropeteam.getMemberSnapshot(actorId, memberId);
+    // The snapshot was already being fetched here purely as an authorization
+    // check; its sessions are what let us name each item's project ourselves.
+    const snap = await this.ropeteam.getMemberSnapshot(actorId, memberId);
     const from = window.from || EPOCH;
     const to = window.to || new Date().toISOString();
     const body = (payload ?? {}) as Record<string, unknown>;
     const headline = str(body.headline, 2000);
-    const items = normalizeItems(body.items);
+    const items = normalizeItems(body.items, projectBySession(snap.sessions));
     if (!headline && items.length === 0) {
       throw new UnprocessableEntityException('Pushed report has neither a headline nor items.');
     }
@@ -895,8 +945,12 @@ export class ReportService {
     const rawItems = Array.isArray(body.items) ? body.items : [];
     const snapshots = await this.repo.listAllSnapshots();
     const nameOf = new Map(snapshots.map((s) => [s.id, displayName(s)]));
+    // One map across the whole team: a digest item names a member, but its
+    // cited session ids are unique platform-wide, so they resolve without
+    // needing to know whose they are.
+    const projectOfSession = projectBySession(snapshots.flatMap((s) => s.sessions ?? []));
 
-    const items: TeamDigestItem[] = normalizeItems(rawItems).map((item, idx) => {
+    const items: TeamDigestItem[] = normalizeItems(rawItems, projectOfSession).map((item, idx) => {
       const src = (rawItems[idx] ?? {}) as Record<string, unknown>;
       const memberId = str(src.memberId, 80);
       return {

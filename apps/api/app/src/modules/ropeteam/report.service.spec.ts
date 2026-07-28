@@ -526,4 +526,68 @@ describe('ReportService — structured work reports and the team digest', () => 
       expect(prep.status).toBe('up_to_date');
     });
   });
+
+  describe("the project on an item is the server's answer, not the model's", () => {
+    const withSessions = (sessions: unknown[]) =>
+      repo.saveSnapshot(
+        snapshot('abhi', {
+          lastActivity: '2026-07-28T10:00:00.000Z',
+          sessions: sessions as DevSnapshot['sessions'],
+        }),
+      );
+
+    const session = (sessionId: string, project: string) => ({
+      sessionId,
+      title: 't',
+      project,
+      startedAt: '2026-07-27T09:00:00.000Z',
+      endedAt: '2026-07-27T11:00:00.000Z',
+      costUsd: 1,
+      tokens: { total: 10 },
+    });
+
+    const itemCiting = (sessionIds: string[], project: string) => ({
+      headline: 'h',
+      items: [
+        {
+          title: 'Some work',
+          project,
+          status: 'shipped',
+          rubric: { complexity: 3, impact: 3, execution: 3, rationale: 'r' },
+          evidence: { sessionIds },
+        },
+      ],
+    });
+
+    it('names the project of the sessions the item cites, overriding the model', async () => {
+      // The model is told to copy the project verbatim from the evidence and
+      // does — so a truncated name in the evidence became a truncated chip.
+      // The project is a fact about the cited sessions, so the server owns it.
+      await withSessions([session('s1', 'ropeteam-api')]);
+      const saved = await saveFor('abhi', itemCiting(['s1'], 'api'));
+      expect(saved.items[0].project).toBe('ropeteam-api');
+    });
+
+    it('takes the most common project when an item spans a stray session', async () => {
+      await withSessions([
+        session('s1', 'ropeteam-api'),
+        session('s2', 'ropeteam-api'),
+        session('s3', 'ropeteam-ui'),
+      ]);
+      const saved = await saveFor('abhi', itemCiting(['s1', 's2', 's3'], 'whatever'));
+      expect(saved.items[0].project).toBe('ropeteam-api');
+    });
+
+    it("keeps the model's project when the item cites no sessions we hold", async () => {
+      await withSessions([session('s1', 'ropeteam-api')]);
+      const saved = await saveFor('abhi', itemCiting(['gone'], 'ropeteam-ui'));
+      expect(saved.items[0].project).toBe('ropeteam-ui');
+    });
+
+    it('falls back to unassigned when there is nothing to go on', async () => {
+      await withSessions([]);
+      const saved = await saveFor('abhi', itemCiting([], ''));
+      expect(saved.items[0].project).toBe('unassigned');
+    });
+  });
 });

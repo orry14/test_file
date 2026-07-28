@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from '@jest/globals';
+import { runInOrg } from '../../common/context/org-context.js';
 import type { AppConfigService } from '../config/config.service.js';
 import { MailService } from '../mail/mail.service.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
@@ -195,6 +196,107 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       await usersRepo.create(user('mia', { role: 'member' }));
       await makeAbhiATeamManager();
       await expect(service.getMemberSnapshot('abhi', 'mia')).rejects.toThrow('team manager');
+    });
+  });
+
+  describe('presence — a green dot must mean working, not "app is open"', () => {
+    const heartbeat = (seq: number, live: unknown) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'heartbeat',
+        body: live === undefined ? {} : { live },
+        contentHash: 'unused-in-these-tests',
+      });
+
+    const liveNow = (over: Record<string, unknown> = {}) => ({
+      project: 'ropeteam-api',
+      sessionId: 's1',
+      text: 'Working on seats',
+      startTs: new Date().toISOString(),
+      endTs: new Date().toISOString(),
+      ...over,
+    });
+
+    it('a heartbeat carrying a live sitting reads active', async () => {
+      await heartbeat(1, liveNow());
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.status).toBe('active');
+    });
+
+    it('a heartbeat with NO live sitting is idle, however recently it synced', async () => {
+      // The bug: lastActivity is stamped on every payload, so an app left open
+      // all weekend read as 'active' forever and the card printed "Working...".
+      await heartbeat(1, null);
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.status).toBe('idle');
+    });
+
+    it('drops a live sitting that ended longer ago than the active window', async () => {
+      // A laptop closed mid-sitting stops heartbeating, so the last block it
+      // sent would otherwise stick forever and read as current work.
+      const old = new Date(Date.now() - 60 * 60_000).toISOString();
+      await heartbeat(1, liveNow({ startTs: old, endTs: old }));
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.live).toBeNull();
+      expect(snap.status).toBe('idle');
+    });
+
+    it('clears the stale sitting on the team read too', async () => {
+      const old = new Date(Date.now() - 60 * 60_000).toISOString();
+      await heartbeat(1, liveNow({ startTs: old, endTs: old }));
+      const team = await service.getTeamSnapshotForDevice(ctxFor('edo', 'admin'));
+      expect(team.team['abhi'].live).toBeNull();
+      expect(team.team['abhi'].status).toBe('idle');
+    });
+  });
+
+  describe('excluded projects survive the project-name fix', () => {
+    const asAdmin = <T>(fn: () => Promise<T>) =>
+      runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, fn);
+
+    const sendSession = (seq: number, project: string) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: {
+          sessions: [
+            {
+              sessionId: 'x1',
+              title: 'x',
+              project,
+              startedAt: new Date().toISOString(),
+              endedAt: new Date().toISOString(),
+              tokens: { total: 1 },
+              costUsd: 0.01,
+            },
+          ],
+        },
+        contentHash: 'unused-in-these-tests',
+      });
+
+    it('an exclusion recorded as "api" still hides "ropeteam-api" after the rename', async () => {
+      // Older desktops sent only the last hyphen token. A member who purged
+      // "api" must not see that work reappear when their app starts sending
+      // the full name.
+      await service.getMemberSnapshot('abhi', 'abhi');
+      await asAdmin(() => service.purgeMemberData('edo', { memberId: 'abhi', project: 'api' }));
+      await sendSession(1, 'ropeteam-api');
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions).toEqual([]);
+    });
+
+    it('does not hide an unrelated project that merely shares a word', async () => {
+      await service.getMemberSnapshot('abhi', 'abhi');
+      await asAdmin(() => service.purgeMemberData('edo', { memberId: 'abhi', project: 'api' }));
+      await sendSession(1, 'apiary');
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions.map((s) => s.project)).toEqual(['apiary']);
     });
   });
 
