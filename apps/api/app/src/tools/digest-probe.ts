@@ -78,6 +78,22 @@ async function main(): Promise<void> {
         console.log(`\nGENERATED ok in ${Math.round((Date.now() - started) / 1000)}s`);
         console.log(`items: ${json.items?.length ?? 0}`);
         console.log(`headline: ${String(json.headline ?? '').slice(0, 200)}`);
+        // Generating proves the prompt works; only saving replaces what a
+        // manager is actually looking at. Without this the probe reported a
+        // clean story while the contaminated one stayed on the page.
+        if (argv.includes('--save')) {
+          const saved = await report.saveDigest(
+            admin.userId,
+            { from: prep.from, to: prep.to, label: prep.windowLabel },
+            json,
+            `${llm.model} (probe)`,
+            admin.role,
+            'server',
+          );
+          const h = saved.headline ?? '';
+          const money = h.match(/[$£€]\s?[0-9,]+|\bspend\b|\bcostly\b|high-cost|\bcost\b/gi);
+          console.log(`SAVED · money in stored headline: ${money ? money.join(' | ') : 'NONE'}`);
+        }
       } catch (err) {
         console.log(`\nGENERATION FAILED after ${Math.round((Date.now() - started) / 1000)}s`);
         console.log(err instanceof Error ? err.message : String(err));
