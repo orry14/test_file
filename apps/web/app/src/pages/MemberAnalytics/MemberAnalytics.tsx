@@ -927,24 +927,30 @@ export const MemberAnalytics: React.FC = () => {
         </div>
       ) : (
         <>
-          {/* Work vs Cost. Both read the same timeframe below. */}
-          <div className="flex flex-wrap items-center gap-2">
-            {(['work', 'cost'] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setSection(k)}
-                className={
-                  'rounded-lg border px-3.5 py-1.5 n-label-medium capitalize transition-colors ' +
-                  (section === k
-                    ? 'border-primary-border bg-primary/10 text-text-primary'
-                    : 'border-white/10 bg-white/[0.03] text-text-secondary hover:text-text-primary')
-                }
-              >
-                {k === 'work' ? 'Work' : 'Cost'}
-              </button>
-            ))}
-          </div>
+          {/* Work vs Cost — a rail down the LEFT, so the page reads as two
+              views rather than one long scroll with money buried in it. Stacks
+              above the content on narrow screens, where there is no left to
+              put it on. */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-5">
+            <nav className="flex shrink-0 flex-row gap-2 sm:w-32 sm:flex-col" aria-label="Section">
+              {(['work', 'cost'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setSection(k)}
+                  aria-current={section === k ? 'page' : undefined}
+                  className={
+                    'rounded-lg border px-3.5 py-2 text-left n-label-medium transition-colors ' +
+                    (section === k
+                      ? 'border-primary-border bg-primary/10 text-text-primary'
+                      : 'border-white/10 bg-white/[0.03] text-text-secondary hover:text-text-primary')
+                  }
+                >
+                  {k === 'work' ? 'Work' : 'Cost'}
+                </button>
+              ))}
+            </nav>
+            <div className="flex min-w-0 flex-1 flex-col gap-6">
 
           {/* One timeframe control for the whole page — the story, the tiles and
               the charts all read `win`, so it sits above everything it governs. */}
@@ -1640,6 +1646,8 @@ export const MemberAnalytics: React.FC = () => {
               </div>
             </Panel>
           )}
+            </div>
+          </div>
         </>
       )}
 
