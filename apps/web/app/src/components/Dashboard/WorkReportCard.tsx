@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, CircleDashed, Loader2 } from 'lucide-react';
 import { ApiError, ropeteamApi, type ApiWorkItem, type ApiWorkReport } from '@services/api';
+import { ShotStrip, type StripShot } from './ShotStrip';
 
 type ReportState = 'loading' | 'done' | 'empty' | 'error';
 
@@ -13,6 +14,8 @@ interface WorkReportCardProps {
   canAdjust?: boolean;
   /** Opens the sessions behind an item — the receipts. */
   onOpenSessions?: (sessionIds: string[]) => void;
+  /** Latest build screenshot per synced session — items join on their evidence. */
+  shots?: Map<string, StripShot>;
 }
 
 const STATUS_META: Record<
@@ -78,8 +81,16 @@ const ItemRow: React.FC<{
   memberId: string;
   canAdjust: boolean;
   onOpenSessions?: (ids: string[]) => void;
-}> = ({ item, memberId, canAdjust, onOpenSessions }) => {
+  shots?: Map<string, StripShot>;
+}> = ({ item, memberId, canAdjust, onOpenSessions, shots }) => {
   const status = STATUS_META[item.status];
+  // Build screenshots captured during the sessions this item cites — joined at
+  // render, so the report stays text and retraction removes the image with
+  // its session.
+  const itemShots = (shots ? item.evidence.sessionIds.map((id) => shots.get(id)) : [])
+    .filter((sh): sh is StripShot => Boolean(sh))
+    .sort((a, b) => (b.ts || '').localeCompare(a.ts || ''))
+    .slice(0, 2);
   const churning = item.rubric.execution <= 2;
   const [impact, setImpact] = useState(item.rubric.impact);
   const [saved, setSaved] = useState(false);
@@ -125,6 +136,7 @@ const ItemRow: React.FC<{
             {item.blocker.suggestedAction ? ` — ${item.blocker.suggestedAction}` : ''}
           </p>
         )}
+        <ShotStrip shots={itemShots} />
         <p className="mt-2 n-label-regular text-text-dim">
           {item.evidence.sessionIds.length > 0 && (
             <>
@@ -208,6 +220,7 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
   windowLabel,
   canAdjust = false,
   onOpenSessions,
+  shots,
 }) => {
   const [state, setState] = useState<ReportState>('loading');
   const [report, setReport] = useState<ApiWorkReport | null>(null);
@@ -327,6 +340,7 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
                   memberId={memberId}
                   canAdjust={canAdjust}
                   onOpenSessions={onOpenSessions}
+                  shots={shots}
                 />
               ))}
             </div>

@@ -32,6 +32,7 @@ export { PersonalSnapshotCard } from './PersonalSnapshotCard';
 export { CHECKIN_TYPE_COLOR, CheckinTypeBadge } from './checkinType';
 export { ProgressStoryCard, type StoryTimeframe } from './ProgressStoryCard';
 export { WorkReportCard } from './WorkReportCard';
+export { ShotStrip, type StripShot } from './ShotStrip';
 export { TeamStoryCard } from './TeamStoryCard';
 export { OneOnOneCard } from './OneOnOneCard';
 export { TeamFeed } from './TeamFeed';

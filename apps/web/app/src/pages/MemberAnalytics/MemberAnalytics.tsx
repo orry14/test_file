@@ -726,6 +726,24 @@ export const MemberAnalytics: React.FC = () => {
     return [...set].slice(0, 6);
   }, [snap]);
 
+  // Latest build shot per synced session — report items join on these, and
+  // the story shows the window's strip under its narrative.
+  const shotsBySession = useMemo(() => {
+    const m = new Map<string, { ts: string; caption?: string; dataUrl: string; sessionId: string }>();
+    for (const s of snap?.sessions ?? []) {
+      if (s.shot) m.set(s.sessionId, { ...s.shot, sessionId: s.sessionId });
+    }
+    return m;
+  }, [snap]);
+
+  const storyShots = useMemo(
+    () =>
+      [...shotsBySession.values()]
+        .filter((sh) => !storyFrom || sh.ts >= storyFrom)
+        .sort((a, b) => (b.ts || '').localeCompare(a.ts || '')),
+    [shotsBySession, storyFrom],
+  );
+
   const lastCall = useMemo(
     () => [...(snap?.checkinCalls ?? [])].sort((a, b) => (b.ts ?? '').localeCompare(a.ts ?? ''))[0],
     [snap],
@@ -896,6 +914,7 @@ export const MemberAnalytics: React.FC = () => {
               windowLabel={winLabel}
               canAdjust={isAdmin}
               onOpenSessions={() => setActivitiesOpen(true)}
+              shots={shotsBySession}
             />
           )}
 
@@ -918,6 +937,7 @@ export const MemberAnalytics: React.FC = () => {
               lastActivity={snap.lastActivity}
               status={snap.status}
               storyGen={snap.storyGen}
+              shots={storyShots}
             />
           )}
 

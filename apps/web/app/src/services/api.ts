@@ -843,6 +843,14 @@ export interface ApiRopeSubTask {
   resolved?: boolean;
 }
 
+/** Build screenshot riding a shared session — a downscaled picture of the app
+ *  that was BUILT (the desktop only captures a window matching the project). */
+export interface ApiRopeSessionShot {
+  ts: string;
+  caption?: string;
+  dataUrl: string;
+}
+
 export interface ApiRopeSessionSummary {
   sessionId: string;
   title?: string;
@@ -854,6 +862,7 @@ export interface ApiRopeSessionSummary {
   costUsd: number;
   private: boolean;
   subTasks?: ApiRopeSubTask[];
+  shot?: ApiRopeSessionShot;
 }
 
 /** Cost/tokens split by Claude model — Tier-1 aggregate (names + numbers only). */

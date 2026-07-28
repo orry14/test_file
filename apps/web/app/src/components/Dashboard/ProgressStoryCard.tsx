@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
+import { ShotStrip, type StripShot } from './ShotStrip';
 import {
   ApiError,
   ropeteamApi,
@@ -45,6 +46,8 @@ interface ProgressStoryCardProps<K extends string> {
   status?: RopeDevStatus;
   /** Generator health from the member's app — why their stories aren't landing. */
   storyGen?: ApiRopeStoryGen;
+  /** Build screenshots inside this window, newest first — shown under the narrative. */
+  shots?: StripShot[];
 }
 
 /**
@@ -116,6 +119,7 @@ export function ProgressStoryCard<K extends string>({
   lastActivity,
   status,
   storyGen,
+  shots,
 }: ProgressStoryCardProps<K>): React.ReactElement {
   const [state, setState] = useState<StoryState>('loading');
   const [story, setStory] = useState<ApiProgressStory | null>(null);
@@ -231,6 +235,8 @@ export function ProgressStoryCard<K extends string>({
         <div className="flex flex-col gap-2">
           <p className="n-p2 text-text-primary">{headline}</p>
           {body && <p className="whitespace-pre-line n-p3 text-text-secondary">{body}</p>}
+          {/* The story says what happened; the shots show what it looked like. */}
+          {shots && shots.length > 0 && <ShotStrip shots={shots.slice(0, 4)} />}
         </div>
       )}
 
