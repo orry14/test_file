@@ -112,8 +112,12 @@ export const DaySpine: React.FC<{ days: ApiWorkDay[] }> = ({ days }) => {
                   )}
                   {/* A continued block reports no figure — its session total
                       covers months, and printing it here reads as this day's
-                      effort. Better silent than off by the session's length. */}
-                  {b.effort.tokens > 0 && (
+                      effort. Better silent than off by the session's length.
+                      Gated on `spanning`, NOT on the number being zero: reports
+                      generated before the server stopped writing lifetime
+                      totals still carry them, and this is what makes those
+                      already-stored reports read correctly without a rerun. */}
+                  {!b.spanning && b.effort.tokens > 0 && (
                     <p className="mt-1 n-label-regular tabular-nums text-text-dim">
                       {fmtTok(b.effort.tokens)} tok
                     </p>
