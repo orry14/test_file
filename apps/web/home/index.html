@@ -43,6 +43,30 @@
     [data-stage] { height:auto !important; }
     [data-card-pos] { position:static !important; left:auto !important; transform:none !important; margin:0 auto !important; }
   }
+  /* Value-prop carousel — ported from the desktop app's About page. Slides are
+     stacked absolutely and cross-faded, so the stage needs its own height. */
+  .cx-stage { position:relative; min-height:360px; }
+  .cx-slide { position:absolute; inset:0; display:grid; grid-template-columns:1fr 0.92fr; gap:34px; align-items:center;
+    opacity:0; transform:translateY(10px); pointer-events:none; transition:opacity 0.5s ease, transform 0.5s ease; }
+  .cx-slide.active { opacity:1; transform:none; pointer-events:auto; }
+  .cx-eyebrow { font-family:'Geist Mono',monospace; font-size:11px; letter-spacing:0.24em; font-weight:600; }
+  .cx-title { font-size:clamp(28px,3.4vw,41px); font-weight:600; letter-spacing:-0.035em; line-height:1.05; margin:14px 0 16px; text-wrap:balance; }
+  .cx-title em { font-style:italic; color:#8FA2FF; }
+  .cx-text { font-size:15px; line-height:1.7; color:#9CA1B2; max-width:44ch; margin:0; text-wrap:pretty; }
+  .cx-media { position:relative; display:grid; place-items:center; min-height:300px; }
+  .cx-media img { max-width:100%; max-height:340px; object-fit:contain; border-radius:16px; display:block; box-shadow:0 30px 80px rgba(0,0,0,0.5); }
+  .cx-glow { position:absolute; width:120%; height:120%; z-index:-1; }
+  .cx-dots { display:flex; gap:10px; justify-content:center; margin-top:26px; }
+  .cx-dot { width:46px; height:4px; border-radius:4px; border:none; padding:0; background:rgba(255,255,255,0.10); cursor:pointer; overflow:hidden; position:relative; }
+  .cx-fill { position:absolute; left:0; top:0; height:100%; width:0; background:linear-gradient(90deg,#4E6BFF,#8FA2FF); }
+  .cx-dot.active .cx-fill { animation:cxfill linear forwards; animation-duration:6500ms; }
+  @keyframes cxfill { from { width:0; } to { width:100%; } }
+  @media (max-width: 780px) {
+    .cx-stage { min-height:0; }
+    .cx-slide { position:relative; grid-template-columns:1fr; gap:22px; display:none; }
+    .cx-slide.active { display:grid; }
+    .cx-media { min-height:0; }
+  }
   [data-reveal] { animation: riseIn 0.9s cubic-bezier(0.2,0.8,0.2,1) both; }
   @media (max-width: 920px) {
     [data-chip] { display:none !important; }
@@ -57,6 +81,10 @@
   @media (max-width: 780px) {
     [data-grid] { grid-template-columns:1fr !important; }
     [data-sticky-col] { position:static !important; }
+    /* One column, and the screenshot always follows the copy it illustrates —
+       otherwise the alternating panels read image, text, text, image. */
+    [data-feature] { grid-template-columns:1fr !important; gap:26px !important; padding:26px 22px !important; }
+    [data-feature-media] { order:2; }
   }
   @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 
@@ -124,6 +152,7 @@
       </div>
       <div style="display:flex; align-items:center; gap:28px; font-size:13.5px;"><span data-nav-links="1" style="display:contents;">
         <a href="#product" class="nav-link">Product</a>
+        <a href="#inside" class="nav-link">Inside the app</a>
         <a href="#how" class="nav-link">How it works</a>
         <a href="#trust" class="nav-link">Trust</a></span>
         <a href="https://app.ropeteam.ai" class="nav-cta">Open app
@@ -338,6 +367,155 @@
       <div style="display:flex; align-items:baseline; gap:9px;">
         <span style="font-family:'Geist Mono',monospace; font-size:26px; font-weight:500; letter-spacing:-0.02em;"><span class="js-spend">$0</span></span>
         <span style="font-size:11.5px; color:#62677A;">this week · whole team</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Inside the app — the desktop companion's own feature panels, screenshots
+       and all. Alternating sides; [data-feature] flips to a single column and
+       drops the image below the copy under 780px. -->
+  <section id="inside" style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
+    <div style="max-width:1160px; margin:0 auto; padding:100px 36px 40px;">
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:14px; max-width:70ch;">
+        <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#7FD1AE;">Inside the app</span>
+        <h2 style="margin:0; font-size:clamp(28px,3.4vw,44px); font-weight:600; letter-spacing:-0.035em; text-wrap:balance;">What it actually looks like.</h2>
+        <p style="margin:0; font-size:15.5px; line-height:1.65; color:#9CA1B2; max-width:58ch; text-wrap:pretty;">The desktop companion, from the four angles people use it most.</p>
+      </div>
+    </div>
+
+
+    <!-- Value-prop carousel — the desktop app's own, auto-rotating with a timer bar. -->
+    <div class="cx" data-cx="1" style="max-width:1160px; margin:0 auto; padding:0 36px 30px;">
+      <div class="cx-stage">
+        <div class="cx-slide active" data-cx-slide="0" aria-hidden="false">
+          <div class="cx-copy">
+            <div class="cx-eyebrow" style="color:#6FB5D8;">PRICED &amp; CHARTED</div>
+            <h2 class="cx-title">Every token, <em>accounted for</em>.</h2>
+            <p class="cx-text">Cost and tokens by model at real Anthropic pricing — cache math included, deduplicated at the source, across any window from today to all-time.</p>
+          </div>
+          <div class="cx-media"><span class="cx-glow" style="background:radial-gradient(closest-side, #6FB5D833, transparent 70%);"></span><img src="assets/feat-analytics.png" alt="" loading="lazy"></div>
+        </div>
+        <div class="cx-slide" data-cx-slide="1" aria-hidden="true">
+          <div class="cx-copy">
+            <div class="cx-eyebrow" style="color:#8FA2FF;">WORK AS NARRATIVE</div>
+            <h2 class="cx-title">Your work, <em>told as a story</em>.</h2>
+            <p class="cx-text">Sessions cluster into projects and sittings. Open one and it becomes a narrative timeline — an account grounded in the files you touched and the commands you ran.</p>
+          </div>
+          <div class="cx-media"><span class="cx-glow" style="background:radial-gradient(closest-side, #8FA2FF33, transparent 70%);"></span><img src="assets/feat-feed.png" alt="" loading="lazy"></div>
+        </div>
+        <div class="cx-slide" data-cx-slide="2" aria-hidden="true">
+          <div class="cx-copy">
+            <div class="cx-eyebrow" style="color:#4E6BFF;">THE MANAGER AGENT</div>
+            <h2 class="cx-title">The whole team, <em>in one context</em>.</h2>
+            <p class="cx-text">Consented summaries flow to a cloud agent with a million-token window that sees every teammate at once — briefing, connecting people around blockers, surfacing the anchors worth following.</p>
+          </div>
+          <div class="cx-media"><span class="cx-glow" style="background:radial-gradient(closest-side, #4E6BFF33, transparent 70%);"></span><img src="assets/agent.jpg" alt="" loading="lazy"></div>
+        </div>
+        <div class="cx-slide" data-cx-slide="3" aria-hidden="true">
+          <div class="cx-copy">
+            <div class="cx-eyebrow" style="color:#D9B96C;">ALWAYS ON</div>
+            <h2 class="cx-title">Always on, <em>never in the way</em>.</h2>
+            <p class="cx-text">Today's spend rides in the menu bar. It starts at login, keeps tracking when every window is closed, and never phones home — all parsed locally from files Claude Code already writes.</p>
+          </div>
+          <div class="cx-media"><span class="cx-glow" style="background:radial-gradient(closest-side, #D9B96C33, transparent 70%);"></span><img src="assets/feat-menubar.png" alt="" loading="lazy"></div>
+        </div>
+      </div>
+      <div class="cx-dots">
+        <button class="cx-dot active" data-cx-dot="0" aria-label="Slide 1"><span class="cx-fill"></span></button>
+        <button class="cx-dot" data-cx-dot="1" aria-label="Slide 2"><span class="cx-fill"></span></button>
+        <button class="cx-dot" data-cx-dot="2" aria-label="Slide 3"><span class="cx-fill"></span></button>
+        <button class="cx-dot" data-cx-dot="3" aria-label="Slide 4"><span class="cx-fill"></span></button>
+      </div>
+    </div>
+
+    <div style="max-width:1160px; margin:0 auto; padding:0 36px 90px; display:flex; flex-direction:column; gap:18px;">
+
+      <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
+        <div style="position:relative;" data-feature-media="1">
+          <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(111,181,216,0.28), transparent 70%); filter:blur(6px);"></span>
+          <img src="assets/feat-analytics.png" alt="Ropeteam analytics — cost and tokens by model, charted over time" loading="lazy" style="position:relative; display:block; width:100%; max-height:340px; height:auto; object-fit:contain; border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.5);">
+        </div>
+        <div style="display:flex; flex-direction:column; gap:11px;">
+          <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#6FB5D8;">Analytics</span>
+          <h3 style="margin:0; font-size:clamp(21px,2.4vw,29px); font-weight:600; letter-spacing:-0.025em; text-wrap:balance;">Every token, priced and charted</h3>
+          <p style="margin:0; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty;">Cost and tokens by model — Opus, Sonnet, Haiku — across today, week, month, quarter, year, or all-time. The cost-over-time chart carries its own range selector, cache writes and reads are priced correctly, and duplicate request entries are collapsed so totals are honest.</p>
+        </div>
+      </div>
+
+      <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
+        <div style="display:flex; flex-direction:column; gap:11px;">
+          <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">The story view</span>
+          <h3 style="margin:0; font-size:clamp(21px,2.4vw,29px); font-weight:600; letter-spacing:-0.025em; text-wrap:balance;">Work, reconstructed as a narrative</h3>
+          <p style="margin:0; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty;">Sessions group into projects and continuous sittings — split automatically by real breaks. Open a session and it becomes a timeline: an overview, code-review commentary, and a "where the tokens went" story, every step anchored to the files touched and commands run.</p>
+        </div>
+        <div style="position:relative;" data-feature-media="1">
+          <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(124,144,255,0.28), transparent 70%); filter:blur(6px);"></span>
+          <img src="assets/feat-feed.png" alt="Ropeteam feed — a session opened into a narrative timeline" loading="lazy" style="position:relative; display:block; width:100%; max-height:340px; height:auto; object-fit:contain; border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.5);">
+        </div>
+      </div>
+
+      <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
+        <div style="position:relative;" data-feature-media="1">
+          <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(127,209,174,0.26), transparent 70%); filter:blur(6px);"></span>
+          <img src="assets/feat-checkin.png" alt="Ropeteam check-ins — logging what you're doing, what's blocking you, what worked" loading="lazy" style="position:relative; display:block; width:100%; max-height:340px; height:auto; object-fit:contain; border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.5);">
+        </div>
+        <div style="display:flex; flex-direction:column; gap:11px;">
+          <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#7FD1AE;">Check-ins</span>
+          <h3 style="margin:0; font-size:clamp(21px,2.4vw,29px); font-weight:600; letter-spacing:-0.025em; text-wrap:balance;">The telemetry shows what — you add why</h3>
+          <p style="margin:0; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty;">Log what you are doing, what is blocking you, and what worked — right from the chat box in the Activity window. Blockers are the signal a lead acts on fastest; wins become routes others can follow.</p>
+        </div>
+      </div>
+
+      <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
+        <div style="display:flex; flex-direction:column; gap:11px;">
+          <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#D9B96C;">Always on</span>
+          <h3 style="margin:0; font-size:clamp(21px,2.4vw,29px); font-weight:600; letter-spacing:-0.025em; text-wrap:balance;">Lives in your menu bar, out of the way</h3>
+          <p style="margin:0; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty;">Today's spend rides in the menu bar as the tray title. It starts at login, keeps tracking when every window is closed, and reads everything locally from files Claude Code already writes.</p>
+        </div>
+        <div style="position:relative;" data-feature-media="1">
+          <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(217,185,108,0.24), transparent 70%); filter:blur(6px);"></span>
+          <img src="assets/feat-menubar.png" alt="Ropeteam in the macOS menu bar, showing today's spend" loading="lazy" style="position:relative; display:block; width:100%; max-height:340px; height:auto; object-fit:contain; border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.5);">
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+
+  <!-- Usage at a glance — the shape of the desktop app's own dashboard.
+       Figures are representative, not a live feed: this is a public page and
+       the real numbers only ever exist on the member's own machine. -->
+  <section id="usage" style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
+    <div style="max-width:1160px; margin:0 auto; padding:100px 36px;">
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:14px; max-width:70ch; margin-bottom:44px;">
+        <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">On your machine</span>
+        <h2 style="margin:0; font-size:clamp(28px,3.4vw,44px); font-weight:600; letter-spacing:-0.035em; text-wrap:balance;">Your usage at a glance.</h2>
+        <p style="margin:0; font-size:15.5px; line-height:1.65; color:#9CA1B2; max-width:60ch; text-wrap:pretty;">Human input in, AI output out — parsed locally from <code style="font-family:'Geist Mono',monospace; font-size:14px; color:#B7BBC9;">~/.claude/projects</code>, deduplicated, priced, updated every 30 seconds. <span style="color:#62677A;">Figures below are illustrative.</span></p>
+      </div>
+
+      <div data-grid="1" style="display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:16px;">
+        <div class="glass" style="border:1px solid rgba(255,255,255,0.07); border-radius:18px; padding:24px 26px;">
+          <p style="margin:0 0 20px; font-size:15px; font-weight:600;">Spend over time <span style="font-weight:400; color:#62677A;">· all-time, monthly</span></p>
+          <svg viewBox="0 0 1080 210" preserveAspectRatio="none" style="width:100%; height:230px; display:block;" aria-hidden="true">
+            <defs><linearGradient id="spendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#4E6BFF" stop-opacity="0.42"></stop><stop offset="100%" stop-color="#4E6BFF" stop-opacity="0"></stop></linearGradient></defs>
+            <path d="M0,200 L0.0,187.6 L18.3,155.2 L36.6,143.4 L54.9,157.8 L73.2,184.5 L91.5,196.9 L109.8,195.0 L128.1,170.1 L146.4,147.2 L164.7,145.7 L183.1,169.9 L201.4,196.9 L219.7,196.9 L238.0,196.9 L256.3,196.9 L274.6,172.7 L292.9,165.9 L311.2,182.3 L329.5,196.9 L347.8,196.9 L366.1,196.9 L384.4,170.6 L402.7,138.3 L421.0,127.8 L439.3,143.4 L457.6,170.5 L475.9,186.7 L494.2,179.2 L512.5,154.1 L530.8,131.8 L549.2,131.6 L567.5,156.2 L585.8,189.8 L604.1,196.9 L622.4,196.9 L640.7,175.3 L659.0,148.2 L677.3,140.9 L695.6,156.5 L713.9,179.9 L732.2,189.1 L750.5,172.3 L768.8,137.3 L787.1,105.7 L805.4,96.9 L823.7,114.1 L842.0,141.7 L860.3,157.3 L878.6,148.8 L896.9,123.3 L915.3,101.8 L933.6,102.6 L951.9,127.4 L970.2,159.7 L988.5,176.7 L1006.8,166.5 L1025.1,136.7 L1043.4,108.5 L1061.7,100.8 L1080.0,115.9 L1080,200 Z" fill="url(#spendFill)"></path>
+            <polyline points="0.0,187.6 18.3,155.2 36.6,143.4 54.9,157.8 73.2,184.5 91.5,196.9 109.8,195.0 128.1,170.1 146.4,147.2 164.7,145.7 183.1,169.9 201.4,196.9 219.7,196.9 238.0,196.9 256.3,196.9 274.6,172.7 292.9,165.9 311.2,182.3 329.5,196.9 347.8,196.9 366.1,196.9 384.4,170.6 402.7,138.3 421.0,127.8 439.3,143.4 457.6,170.5 475.9,186.7 494.2,179.2 512.5,154.1 530.8,131.8 549.2,131.6 567.5,156.2 585.8,189.8 604.1,196.9 622.4,196.9 640.7,175.3 659.0,148.2 677.3,140.9 695.6,156.5 713.9,179.9 732.2,189.1 750.5,172.3 768.8,137.3 787.1,105.7 805.4,96.9 823.7,114.1 842.0,141.7 860.3,157.3 878.6,148.8 896.9,123.3 915.3,101.8 933.6,102.6 951.9,127.4 970.2,159.7 988.5,176.7 1006.8,166.5 1025.1,136.7 1043.4,108.5 1061.7,100.8 1080.0,115.9" fill="none" stroke="#4E6BFF" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"></polyline>
+          </svg>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:16px;">
+          <div class="glass" style="border:1px solid rgba(255,255,255,0.07); border-radius:18px; padding:24px 26px;">
+            <p style="margin:0 0 16px; font-size:15px; font-weight:600;">Cost by model</p>
+            <div style="display:grid; place-items:center; margin-bottom:18px;">
+              <svg viewBox="0 0 200 200" style="width:170px; height:170px;" aria-hidden="true"><circle cx="100" cy="100" r="70" fill="none" stroke="#4E6BFF" stroke-width="30" stroke-dasharray="178.96 260.86" stroke-dashoffset="0.00" transform="rotate(-90 100 100)"></circle><circle cx="100" cy="100" r="70" fill="none" stroke="#8FA2FF" stroke-width="30" stroke-dasharray="121.84 317.98" stroke-dashoffset="-181.96" transform="rotate(-90 100 100)"></circle><circle cx="100" cy="100" r="70" fill="none" stroke="#5FC7D4" stroke-width="30" stroke-dasharray="117.45 322.37" stroke-dashoffset="-306.80" transform="rotate(-90 100 100)"></circle><circle cx="100" cy="100" r="70" fill="none" stroke="#7FD1AE" stroke-width="30" stroke-dasharray="9.57 430.25" stroke-dashoffset="-427.25" transform="rotate(-90 100 100)"></circle></svg>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:10px;"><div style="display:flex; align-items:center; gap:10px; font-size:13.5px;"><span style="width:9px; height:9px; border-radius:50%; background:#4E6BFF; flex:0 0 auto;"></span><span style="flex:1; color:#B7BBC9;">Opus 4.7</span><span style="font-family:'Geist Mono',monospace; color:#F5F6FA;">$8,454</span></div><div style="display:flex; align-items:center; gap:10px; font-size:13.5px;"><span style="width:9px; height:9px; border-radius:50%; background:#8FA2FF; flex:0 0 auto;"></span><span style="flex:1; color:#B7BBC9;">Opus 4.8</span><span style="font-family:'Geist Mono',monospace; color:#F5F6FA;">$5,800</span></div><div style="display:flex; align-items:center; gap:10px; font-size:13.5px;"><span style="width:9px; height:9px; border-radius:50%; background:#5FC7D4; flex:0 0 auto;"></span><span style="flex:1; color:#B7BBC9;">Fable 5</span><span style="font-family:'Geist Mono',monospace; color:#F5F6FA;">$5,596</span></div><div style="display:flex; align-items:center; gap:10px; font-size:13.5px;"><span style="width:9px; height:9px; border-radius:50%; background:#7FD1AE; flex:0 0 auto;"></span><span style="flex:1; color:#B7BBC9;">Opus 4.6</span><span style="font-family:'Geist Mono',monospace; color:#F5F6FA;">$584</span></div></div>
+          </div>
+          <div class="glass" style="border:1px solid rgba(255,255,255,0.07); border-radius:18px; padding:24px 26px;">
+            <p style="margin:0 0 16px; font-size:15px; font-weight:600;">Top projects by spend</p>
+            <div style="display:flex; flex-direction:column; gap:9px;"><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">orangepill</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:100.0%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">ui</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:49.1%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">mobile</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:31.9%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">speakthrough</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:29.3%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">api</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:24.3%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">virels</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:20.7%;"></span></div></div>
+          </div>
+        </div>
       </div>
     </div>
   </section>
@@ -592,6 +770,38 @@
       if (p >= 1) clearInterval(t);
     }, 40);
   }, 600);
+
+
+  // Value-prop carousel — auto-advance with a timer bar, pause on hover, dots jump.
+  var cx = document.querySelector('[data-cx]');
+  if (cx) {
+    var cxSlides = cx.querySelectorAll('[data-cx-slide]');
+    var cxDots = cx.querySelectorAll('[data-cx-dot]');
+    var cxAt = 0, cxTimer = null, cxPaused = false;
+    var CX_MS = 6500;
+    function cxShow(n) {
+      cxAt = (n + cxSlides.length) % cxSlides.length;
+      cxSlides.forEach(function (el, i) {
+        el.classList.toggle('active', i === cxAt);
+        el.setAttribute('aria-hidden', i === cxAt ? 'false' : 'true');
+      });
+      cxDots.forEach(function (d, i) {
+        d.classList.remove('active');
+        // Re-adding the class on a fresh node restarts the fill animation;
+        // without the reflow the browser coalesces remove+add into a no-op.
+        if (i === cxAt) { void d.offsetWidth; d.classList.add('active'); }
+      });
+    }
+    function cxTick() { if (!cxPaused) cxShow(cxAt + 1); cxSchedule(); }
+    function cxSchedule() { clearTimeout(cxTimer); if (!reduced) cxTimer = setTimeout(cxTick, CX_MS); }
+    cxDots.forEach(function (d, i) {
+      d.addEventListener('click', function () { cxShow(i); cxSchedule(); });
+    });
+    cx.addEventListener('mouseenter', function () { cxPaused = true; });
+    cx.addEventListener('mouseleave', function () { cxPaused = false; });
+    cxShow(0);
+    cxSchedule();
+  }
 
   // FAQ accordion — one open at a time
   document.querySelectorAll('.faq-item').forEach(function (item) {
