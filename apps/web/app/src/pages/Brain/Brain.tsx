@@ -158,7 +158,7 @@ export const Brain: React.FC = () => {
         order[a.tone] - order[b.tone],
     );
     // Blocked people the detectors didn't already cover still make the list —
-    // a belay call is never allowed to hide below the fold.
+    // help call is never allowed to hide below the fold.
     const named = new Set(rows.flatMap((r) => r.memberIds));
     for (const m of org.members) {
       if (!m.blocked || named.has(m.id)) continue;
@@ -324,7 +324,7 @@ export const Brain: React.FC = () => {
                 style={{ borderColor: `${CORAL}59`, background: `${CORAL}1a` }}
               >
                 <p className="whitespace-nowrap n-label-regular" style={{ color: CORAL }}>
-                  Need a belay
+                  Needs help
                 </p>
                 <p className="mt-1 n-h3" style={{ color: CORAL }}>
                   {belayCount}

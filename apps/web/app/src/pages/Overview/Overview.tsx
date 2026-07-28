@@ -115,8 +115,8 @@ export const Overview: React.FC = () => {
         {you ? <>, {you}</> : null}.
       </h1>
       <p className="n-p2 mt-1 text-text-secondary">
-        Here's the whole team at a glance — each bar is one member, coral means someone needs a
-        belay.
+        Here's the whole team at a glance — each bar is one member, coral means someone needs
+        help.
       </p>
     </div>
   );

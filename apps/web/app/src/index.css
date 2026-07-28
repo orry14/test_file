@@ -875,7 +875,7 @@ code {
 
 /* Org-tree blocked node — belay halo that breathes so a blocked person is
  * impossible to miss in a dense tree. The hue matches the Overview's
- * "needs a belay" bars and stands clear of the team tints. A solid ring
+ * "needs help" bars and stands clear of the team tints. A solid ring
  * frames the node on top of its role border. */
 @keyframes orgBlockedPulse {
   0%, 100% { box-shadow: 0 0 0 2px rgba(255, 107, 107, 0.95), 0 0 12px 2px rgba(255, 107, 107, 0.35); }

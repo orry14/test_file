@@ -344,7 +344,7 @@ const DetailPanel: React.FC<{
                 ) : (
                   <>{STATUS_LABEL[node.status]}. </>
                 )}
-                Reach out privately to offer a belay. Never public.
+                Reach out privately to offer help. Never public.
               </p>
             </div>
           )}
@@ -509,7 +509,7 @@ export const OrgTree: React.FC = () => {
   // Every node that has reports — the set that can be folded / unfolded.
   const collapsibleIds = useMemo(() => [...childrenOf.keys()], [childrenOf]);
 
-  // Full-org subtree stats (total descendants + how many need a belay), computed
+  // Full-org subtree stats (total descendants + how many need help), computed
   // once over the complete tree so a *collapsed* lead can still advertise how many
   // hidden reports need attention — you never lose a blocked person behind a fold.
   const subtreeStats = useMemo(() => {
@@ -1063,7 +1063,7 @@ export const OrgTree: React.FC = () => {
           >
             <AlertTriangle size={14} style={{ color: STATUS_COLOR.blocked }} />
             <span className="n-label-medium" style={{ color: CORAL }}>
-              {belayCount} {belayCount === 1 ? 'person needs' : 'people need'} a belay
+              {belayCount} {belayCount === 1 ? 'person needs' : 'people need'} help
             </span>
           </div>
         )}
@@ -1289,7 +1289,7 @@ export const OrgTree: React.FC = () => {
                     <span
                       className="absolute -left-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none text-black"
                       style={{ background: STATUS_COLOR.blocked }}
-                      title={`${hiddenBelay} hidden ${hiddenBelay === 1 ? 'person needs' : 'people need'} a belay`}
+                      title={`${hiddenBelay} hidden ${hiddenBelay === 1 ? 'person needs' : 'people need'} help`}
                     >
                       {hiddenBelay}
                     </span>

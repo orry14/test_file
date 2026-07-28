@@ -77,7 +77,7 @@ const Row: React.FC<{
               {belay > 0 && (
                 <span style={{ color: CORAL }}>
                   {' '}
-                  · {belay} need{belay === 1 ? 's' : ''} a belay
+                  · {belay} need{belay === 1 ? 's' : ''} help
                 </span>
               )}
             </span>

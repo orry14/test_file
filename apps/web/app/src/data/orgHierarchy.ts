@@ -33,7 +33,7 @@ export interface OrgNode {
    * specific project.
    */
   dottedParentIds?: string[];
-  /** Why they need a belay (blocked / rope-slack only). */
+  /** Why they need help (blocked / rope-slack only). */
   reason?: string;
 }
 
@@ -76,7 +76,7 @@ const DOTTED_TO: Record<string, string[]> = {
   b0: ['f2'], // Maya P. (Growth) is on loan to the Data lead while blocked
 };
 
-/* The six who "need a belay" — identical to the Overview's blocked list
+/* The six who "need help" — identical to the Overview's blocked list
  * (name · team · reason). Kai is the rope-slack case; the rest are blocked. */
 const BELAY: { name: string; team: TeamKey; status: Status; reason: string }[] = [
   { name: 'Maya P.', team: 'Growth', status: 'blocked', reason: 'deploy pipeline — 3 retries' },
@@ -241,7 +241,7 @@ export const getAncestorChain = (id: string): OrgNode[] => {
   return chain;
 };
 
-/** Subtree size + how many need a belay — powers the direct-reports list rows. */
+/** Subtree size + how many need help — powers the direct-reports list rows. */
 export const getSubtreeSummary = (id: string): { count: number; belay: number } => {
   let count = 0;
   let belay = 0;

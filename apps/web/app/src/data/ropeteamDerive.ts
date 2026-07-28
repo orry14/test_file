@@ -35,7 +35,7 @@ function inLatestSession(dev: ApiDevSnapshot, ts: string): boolean {
 }
 
 /**
- * Does this person need a belay, and why? The one definition — every view that
+ * Does this person need help, and why? The one definition — every view that
  * asks the question (Rope Team, Overview, the member drawer) calls this, so they
  * cannot disagree about who is stuck.
  *

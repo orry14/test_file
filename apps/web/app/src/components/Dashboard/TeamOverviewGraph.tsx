@@ -15,7 +15,7 @@ import {
 /**
  * Team overview — the manager dashboard's lead visual. One bar per member,
  * sorted by consumption (context tokens) or closure rate; coral bars are people
- * who "need a belay" (blocked / circling / gone quiet). Below the chart, those
+ * who "need help" (blocked / circling / gone quiet). Below the chart, those
  * people are listed with a private, non-punitive framing.
  *
  * Sample data for now (52 members across 6 teams) so the shape is real while the
@@ -131,7 +131,7 @@ export interface Member {
 }
 
 /**
- * The six who need a belay — named, with a human reason + closure rate.
+ * The six who need help — named, with a human reason + closure rate.
  *
  * Ids here are the SAME ids @data/orgHierarchy gives these people (`b0`…`b5`
  * for the belay list, `f0`…`f45` for the filler below, in the same order). One
@@ -389,7 +389,7 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
           style={{ borderColor: `${CORAL}59`, background: `${CORAL}1f` }}
         >
           <p className="n-label-regular" style={{ color: CORAL }}>
-            Need a belay
+            Needs help
           </p>
           <p className="mt-1 n-h3" style={{ color: CORAL }}>
             {blockedList.length}
@@ -641,7 +641,7 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
                     height: `${pct}%`,
                     // Empty = no usage/no device: a hollow stub (transparent
                     // fill) with a solid outline — blue normally, coral if they
-                    // need a belay — so it reads as a real empty slot, never a
+                    // need help — so it reads as a real empty slot, never a
                     // solid coloured bar that looks like real work.
                     background: isEmpty ? 'transparent' : barColor,
                     border: isEmpty ? `1.5px solid ${barColor}` : undefined,
@@ -672,7 +672,7 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
           show === 'blocked' && (
             <p className="mt-0.5 n-label-regular text-text-muted">
               {bars.length} of {scoped.length} in {team === 'All' ? 'the org' : team}{' '}
-              {bars.length === 1 ? 'needs' : 'need'} a belay — the list below has the detail.
+              {bars.length === 1 ? 'needs' : 'need'} help — the list below has the detail.
             </p>
           )
         )}
