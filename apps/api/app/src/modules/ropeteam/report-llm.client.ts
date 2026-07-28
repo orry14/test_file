@@ -18,8 +18,15 @@ import { AppConfigService } from '../config/config.service.js';
 const MODEL = 'claude-opus-4-8';
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_VERSION = '2023-06-01';
-/** Reports carry several items with bullets and rationales — roomier than a story. */
-const REPORT_MAX_TOKENS = 4000;
+/**
+ * A report is now a day spine — a block per session with a headline, a couple
+ * of sentences of detail and up to five bullets — on top of the items. That is
+ * several times what it used to emit, and 4000 was sized for the old shape: a
+ * normal week needs roughly 7000, so it would have been cut mid-JSON and parsed
+ * to nothing. Same failure the digest had. Sized with real headroom, and the
+ * server path streams, so a long generation cannot hit an idle timeout either.
+ */
+const REPORT_MAX_TOKENS = 16000;
 /**
  * The digest re-scores every member's items in one pass and is told to keep all
  * of them, so its output grows with the size of the team. At 8000 it fit a
