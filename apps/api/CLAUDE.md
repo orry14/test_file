@@ -246,6 +246,18 @@ thing against any database and says exactly which ceiling it hit. Reach for it
 first: the server fallback swallows every failure by design, so a digest that
 has not regenerated in eleven hours looks identical to one with nothing to do.
 
+**The report had the same bug, and it was self-inflicted.** Making the report a
+day spine multiplied its output — a block per session with a headline, detail
+and bullets — while `REPORT_MAX_TOKENS` stayed at 4000, the size of the old
+shape. Measured on a 17-session week: 4667 tokens needed, so every report was
+cut mid-JSON. Now 16000, and the desktop's `RUN_TIMEOUT_MS` went 180s → 420s for
+the same reason (a real week takes ~100s to write, and killing it pushed the
+member onto the paid server path). `pnpm report:probe -- --org <slug> --email X
+[--generate] [--save] [--max N]` is the digest probe's twin; `--save` is the one
+that proves a manager sees a timeline, because it exercises `mergeSpineProse`.
+**If you widen what a prompt asks for, re-measure its ceiling in the same
+change** — the output budget is part of the format, not a constant.
+
 **One bucket per org per week, and the server decides which.** Three surfaces
 used to name it for themselves — the web sent nothing (EPOCH), the weekly email
 used the SERVER's Monday, a manager's desktop used Monday on that laptop. So a
