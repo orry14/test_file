@@ -1,4 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
+import type { DevSnapshot } from './ropeteam.types.js';
 import {
   buildInsights,
   computeClearTime,
@@ -236,6 +237,86 @@ describe('insights — concentration risk', () => {
       digest({
         projects: [{ name: 'tiny', costUsd: 12, memberIds: ['abhi'], shipped: 1, trend: 'steady' }],
       }),
+    );
+    expect(found).toHaveLength(0);
+  });
+
+  it('stays quiet when someone with no report has sessions on that project', () => {
+    // The real failure: two thirds of the roster had not synced, so
+    // digest.projects saw one contributor and the card told a manager
+    // "Sharon is the only one on learn-api — if they step away, it stops"
+    // while a colleague had been working on it the whole time.
+    const snaps = [
+      {
+        id: 'sharon',
+        sessions: [{ sessionId: 's1', project: 'learn-api' }],
+      },
+      {
+        id: 'sananth',
+        sessions: [{ sessionId: 's2', project: 'learn-api' }],
+      },
+    ] as unknown as DevSnapshot[];
+    const found = detectConcentrationRisk(
+      digest({
+        items: [item({ memberId: 'sharon', memberName: 'Sharon' })],
+        projects: [
+          {
+            name: 'learn-api',
+            costUsd: 640,
+            memberIds: ['sharon'],
+            shipped: 1,
+            trend: 'converging',
+          },
+        ],
+      }),
+      snaps,
+    );
+    expect(found).toHaveLength(0);
+  });
+
+  it('still flags a project genuinely nobody else has touched', () => {
+    const snaps = [
+      { id: 'abhi', sessions: [{ sessionId: 's1', project: 'ropeteam-api' }] },
+      { id: 'other', sessions: [{ sessionId: 's2', project: 'something-else' }] },
+    ] as unknown as DevSnapshot[];
+    const found = detectConcentrationRisk(
+      digest({
+        items: [item({ memberId: 'abhi', memberName: 'Abhi' })],
+        projects: [
+          {
+            name: 'ropeteam-api',
+            costUsd: 900,
+            memberIds: ['abhi'],
+            shipped: 1,
+            trend: 'converging',
+          },
+        ],
+      }),
+      snaps,
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0].title).toContain('Abhi');
+  });
+
+  it('matches the project regardless of case or padding', () => {
+    const snaps = [
+      { id: 'sharon', sessions: [{ sessionId: 's1', project: ' Learn-API ' }] },
+      { id: 'sananth', sessions: [{ sessionId: 's2', project: 'learn-api' }] },
+    ] as unknown as DevSnapshot[];
+    const found = detectConcentrationRisk(
+      digest({
+        items: [item({ memberId: 'sharon', memberName: 'Sharon' })],
+        projects: [
+          {
+            name: 'learn-api',
+            costUsd: 640,
+            memberIds: ['sharon'],
+            shipped: 1,
+            trend: 'converging',
+          },
+        ],
+      }),
+      snaps,
     );
     expect(found).toHaveLength(0);
   });

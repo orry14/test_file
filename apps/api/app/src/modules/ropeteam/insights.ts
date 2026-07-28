@@ -142,9 +142,33 @@ export function detectSystemicChurn(items: TeamDigestItem[]): TeamInsight[] {
  * Expensive work only one person has touched. Not a productivity signal — a
  * staffing one: if they take leave, that project stops.
  */
-export function detectConcentrationRisk(digest: TeamDigest): TeamInsight[] {
+export function detectConcentrationRisk(
+  digest: TeamDigest,
+  snapshots: DevSnapshot[] = [],
+): TeamInsight[] {
+  // Who has actually TOUCHED each project, across the whole roster — not just
+  // the people the digest happened to cover.
+  //
+  // `digest.projects[].memberIds` is built from digest items, and an item only
+  // exists for someone whose machine produced a report. On a team where two
+  // thirds have not synced, that made this fire constantly and wrongly: it told
+  // a manager "Sharon is the only one on learn-api — if they step away, it
+  // stops" while a colleague had sessions on learn-api the whole time and
+  // simply had no report yet. A staffing claim drawn from a third of the team
+  // is worse than no claim, because it reads as fact and invites a decision.
+  const touchedBy = new Map<string, Set<string>>();
+  for (const s of snapshots) {
+    for (const sess of s.sessions ?? []) {
+      if (!sess.project) continue;
+      const key = sess.project.trim().toLowerCase();
+      if (!touchedBy.has(key)) touchedBy.set(key, new Set());
+      touchedBy.get(key)!.add(s.id);
+    }
+  }
+
   return digest.projects
     .filter((p) => p.memberIds.length === 1 && p.costUsd >= CONCENTRATION_MIN_COST)
+    .filter((p) => (touchedBy.get(p.name.trim().toLowerCase())?.size ?? 1) <= 1)
     .sort((a, b) => b.costUsd - a.costUsd)
     .map((p) => {
       const only = digest.items.find((i) => i.memberId === p.memberIds[0]);
@@ -552,7 +576,7 @@ export function buildInsights(input: {
     ...detectSystemicChurn(digest.items),
     ...detectCoverageGap(digest, input.expectedMemberIds ?? [], nameOf),
     ...detectFragmentation(digest.items),
-    ...detectConcentrationRisk(digest),
+    ...detectConcentrationRisk(digest, snapshots),
     ...detectRamping(digest.items, snapshots, now),
     ...detectModelFit(digest.items),
     ...detectKnowledgeSpread(digest.items, previous?.items ?? null),
