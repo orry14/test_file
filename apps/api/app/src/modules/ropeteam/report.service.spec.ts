@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from '@jest/globals';
 import { runInOrg } from '../../common/context/org-context.js';
+import { OrgsRepository } from '../orgs/orgs.repository.js';
 import type { AppConfigService } from '../config/config.service.js';
 import { MailService } from '../mail/mail.service.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
@@ -64,6 +65,10 @@ const TEST_ORG = 'org-test';
  * establishes it from the token or the device signature). The digest stamps its
  * org onto the stored document, so its tests have to run in that scope too.
  */
+/** Empty on purpose: an unknown org falls back to UTC, which is what these
+ *  tests want the digest window computed in. */
+const orgsRepo = new OrgsRepository();
+
 const inOrg = <T>(actorId: string, role: OrgRole, fn: () => Promise<T>): Promise<T> =>
   runInOrg({ orgId: TEST_ORG, userId: actorId, role }, fn);
 
@@ -133,7 +138,7 @@ describe('ReportService — structured work reports and the team digest', () => 
       new ToolSessionStore(),
       shotStorageStub,
     );
-    service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams);
+    service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi'));
@@ -642,7 +647,7 @@ describe('ReportService — the server-side digest fallback actually lands', () 
       generated++;
       return { headline: 'server built this', items: [] };
     };
-    service = new ReportService(ropeteam, repo, llm, teams);
+    service = new ReportService(ropeteam, repo, llm, teams, orgsRepo);
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi'));
@@ -710,7 +715,7 @@ describe('ReportService — the digest cannot outgrow its own token budget', () 
       new ToolSessionStore(),
       shotStorageStub,
     );
-    const service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams);
+    const service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     // 12 members, 12 items each — comfortably past the point the old 8000-token
@@ -781,7 +786,7 @@ describe('ReportService — a fresh digest is not rebuilt just because people ke
       generated++;
       return { headline: 'rebuilt', items: [] };
     };
-    service = new ReportService(ropeteam, repo, llm, teams);
+    service = new ReportService(ropeteam, repo, llm, teams, orgsRepo);
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi'));
@@ -820,5 +825,76 @@ describe('ReportService — a fresh digest is not rebuilt just because people ke
     await inOrg('edo', 'admin', () => service.getDigest('edo', WINDOW, 'admin'));
     await new Promise((r) => setTimeout(r, 20));
     expect(generated).toBe(1);
+  });
+});
+
+describe('ReportService — one digest bucket per org per week, whoever asks', () => {
+  // The bug: the web sent no window (server used EPOCH), the weekly email used
+  // the server's Monday, and a manager's laptop used ITS Monday. A free digest
+  // built on a manager machine landed where no screen looked, so the page stayed
+  // empty and the server paid to build the same thing again.
+  const WEEK = { from: '2026-07-27T00:00:00.000Z', label: 'This Week' };
+  let repo: RopeteamRepository;
+  let service: ReportService;
+
+  beforeEach(async () => {
+    const usersRepo = new UsersRepository();
+    const users = new UsersService(usersRepo, {} as AppConfigService);
+    const teams = new TeamsService(new TeamsRepository(), users);
+    const cfg = {
+      ropeteam: { titlingApiKey: '', historyFrom: '', storyApiKey: '' },
+      isStoryConfigured: () => false,
+    } as unknown as AppConfigService;
+    repo = new RopeteamRepository();
+    const ropeteam = new RopeteamService(
+      repo,
+      users,
+      teams,
+      new MailService({} as AppConfigService),
+      { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService,
+      {
+        env: () => ({ apiKey: '', companionId: '', voiceId: '', provider: '', functionIds: [] }),
+      } as unknown as NapsterClient,
+      cfg,
+      new ToolSessionStore(),
+      shotStorageStub,
+    );
+    service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
+    await usersRepo.create(user('edo', { role: 'admin' }));
+    await usersRepo.create(user('abhi'));
+    await repo.saveSnapshot(snapshot('abhi', { name: 'Abhi' }));
+  });
+
+  it('a device pushing ITS OWN window still writes the org bucket', async () => {
+    // A laptop on IST computes Monday as 18:30 the previous day. Before this,
+    // that produced a second digest nobody read.
+    await inOrg('edo', 'admin', () =>
+      service.saveDigest(
+        'edo',
+        { from: '2026-07-26T18:30:00.000Z', label: 'This Week' },
+        { headline: 'built on a laptop', items: [] },
+        undefined,
+        'admin',
+      ),
+    );
+    const laptopBucket = await repo.getDigest('2026-07-26T18:30:00.000Z');
+    expect(laptopBucket).toBeNull();
+    const read = await inOrg('edo', 'admin', () => service.getDigest('edo', {}, 'admin'));
+    expect(read?.headline).toBe('built on a laptop');
+  });
+
+  it('a read that names no window finds the same one the device wrote', async () => {
+    await inOrg('edo', 'admin', () =>
+      service.saveDigest('edo', WEEK, { headline: 'this week', items: [] }, undefined, 'admin'),
+    );
+    const read = await inOrg('edo', 'admin', () => service.getDigest('edo', {}, 'admin'));
+    expect(read?.headline).toBe('this week');
+  });
+
+  it('no longer files the digest under all-time', async () => {
+    await inOrg('edo', 'admin', () =>
+      service.saveDigest('edo', {}, { headline: 'x', items: [] }, undefined, 'admin'),
+    );
+    expect(await repo.getDigest('1970-01-01T00:00:00.000Z')).toBeNull();
   });
 });

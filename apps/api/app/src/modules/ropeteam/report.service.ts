@@ -10,6 +10,8 @@ import { ReportLlmClient } from './report-llm.client.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { currentOrgId } from '../../common/context/org-context.js';
+import { OrgsRepository } from '../orgs/orgs.repository.js';
+import { digestWindowFrom } from './digest-window.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { buildInsights, buildOnePager } from './insights.js';
 import type {
@@ -344,7 +346,29 @@ export class ReportService {
     private readonly repo: RopeteamRepository,
     private readonly llm: ReportLlmClient,
     private readonly teams: TeamsService,
+    private readonly orgs: OrgsRepository,
   ) {}
+
+  /**
+   * The bucket THIS org's digest lives in — see `digest-window.ts`.
+   *
+   * The caller's `from` is deliberately IGNORED. Letting each client name the
+   * bucket is the bug: the web sent nothing (so the server used EPOCH), the
+   * weekly email used the server's Monday, and a manager's desktop used Monday
+   * on that laptop. Napster shows why honouring the client is not enough of a
+   * fix either — the org's week starts 00:00 UTC while its team's machines are
+   * on IST, so a laptop's "Monday" is 18:30 the day before. One digest per org
+   * per week means exactly one authority for when that week began, and it is
+   * here.
+   *
+   * The desktop needs no change to follow: it pushes back whatever `from` this
+   * server handed it, so normalizing on the way out lands its free result in
+   * the bucket every screen reads.
+   */
+  private async digestWindow(): Promise<string> {
+    const org = await this.orgs.findById(currentOrgId());
+    return digestWindowFrom(org?.timezone);
+  }
 
   // ── member work report ────────────────────────────────────────────────────
 
@@ -499,7 +523,7 @@ export class ReportService {
     actorRole?: OrgRole,
   ): Promise<(TeamDigest & TeamInsights) | null> {
     await this.assertCanReadDigest(actorId, actorRole);
-    const from = window.from || EPOCH;
+    const from = await this.digestWindow();
     const cached = await this.repo.getDigest(from);
 
     if (await this.digestIsStale(cached, actorId, actorRole)) {
@@ -783,7 +807,7 @@ export class ReportService {
     actorRole?: OrgRole,
   ): Promise<DigestPreparation> {
     await this.assertCanReadDigest(actorId, actorRole);
-    const from = window.from || EPOCH;
+    const from = await this.digestWindow();
     const to = window.to || new Date().toISOString();
 
     const cached = await this.repo.getDigest(from);
@@ -814,7 +838,7 @@ export class ReportService {
     source: 'device' | 'server' = 'device',
   ): Promise<TeamDigest> {
     await this.assertCanReadDigest(actorId, actorRole);
-    const from = window.from || EPOCH;
+    const from = await this.digestWindow();
     const to = window.to || new Date().toISOString();
     return this.persistDigest(actorId, from, to, window.label, payload, model, source);
   }
@@ -1085,7 +1109,7 @@ export class ReportService {
     actorRole?: OrgRole,
   ): Promise<void> {
     if (!this.llm.isConfigured()) return;
-    const from = window.from || EPOCH;
+    const from = await this.digestWindow();
     const orgId = currentOrgId();
     const key = `${orgId}:${from}`;
     if (this.digestInFlight.has(key)) return;

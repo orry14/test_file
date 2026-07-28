@@ -3,6 +3,7 @@ import { MailService } from '../mail/mail.service.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
 import { MembershipsRepository } from '../orgs/memberships.repository.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
+import { digestWindowFrom } from './digest-window.js';
 import { ReportService } from './report.service.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { runInOrg, runUnscoped } from '../../common/context/org-context.js';
@@ -103,7 +104,11 @@ export class DigestMailService {
 
   /** Returns how many recipients were mailed for this org. */
   private async sendForOrg(orgId: string, orgName: string): Promise<number> {
-    const from = mondayOf(new Date()).toISOString();
+    // Same bucket the app reads — see digest-window.ts. This used to be the
+    // SERVER's Monday, which is why the email could find a digest on a week the
+    // Overview showed as empty.
+    const org = await this.orgs.findById(orgId);
+    const from = digestWindowFrom(org?.timezone);
     const digest = await this.repo.getDigest(from);
     // No digest means no devices produced one and no key is set to fall back on.
     // Sending "here is your week" with nothing in it would be worse than silence.
@@ -167,13 +172,6 @@ function isoWeekKey(d: Date): string {
   const yearStart = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
   const week = Math.ceil(((t.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
   return `${t.getUTCFullYear()}-W${week}`;
-}
-
-function mondayOf(d: Date): Date {
-  const out = new Date(d);
-  out.setHours(0, 0, 0, 0);
-  out.setDate(out.getDate() - ((out.getDay() + 6) % 7));
-  return out;
 }
 
 const escapeHtml = (s: string): string =>
