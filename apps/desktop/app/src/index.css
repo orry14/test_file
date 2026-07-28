@@ -1833,6 +1833,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .ma-tile { min-width: 0; border: 1px solid rgba(var(--tint-rgb),0.06); border-radius: 10px; padding: 10px 12px; background: var(--bg-elev); }
 .ma-tile-k { font-size: 10.5px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.5px; }
 .ma-tile-v { font-size: 19px; font-weight: 700; margin-top: 5px; letter-spacing: -0.3px; overflow-wrap: anywhere; }
+/* A long state word like "orchestrating" steps down rather than hyphenating
+   mid-word, which is unreadable on a one-word value. */
+.ma-tile-v.long { font-size: 15px; }
 /* An em dash tinted like a real value reads as a stray coloured bar. */
 .ma-tile-v.empty-val { color: var(--text-faint); font-weight: 600; }
 

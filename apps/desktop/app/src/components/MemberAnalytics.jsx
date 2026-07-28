@@ -90,7 +90,7 @@ function StatTile({ label, value, color }) {
     <div className="ma-tile">
       <div className="ma-tile-k">{label}</div>
       <div
-        className={'ma-tile-v' + (empty ? ' empty-val' : '')}
+        className={'ma-tile-v' + (empty ? ' empty-val' : '') + (String(value).length > 10 ? ' long' : '')}
         style={!empty && color ? { color } : undefined}
       >
         {value}
