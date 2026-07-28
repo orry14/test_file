@@ -67,6 +67,73 @@
     .cx-slide.active { display:grid; }
     .cx-media { min-height:0; }
   }
+  /* ── Mirrored About-page sections ────────────────────────────────── */
+  .rt-statband { display:grid; grid-template-columns:repeat(6,1fr); gap:10px; border:1px solid rgba(255,255,255,0.07); border-radius:18px; padding:26px 24px; background:rgba(255,255,255,0.02); }
+  .rt-stat { text-align:center; }
+  .rt-stat-v { font-size:clamp(20px,2.2vw,29px); font-weight:700; letter-spacing:-0.03em; }
+  .rt-stat-k { margin-top:6px; font-family:'Geist Mono',monospace; font-size:10.5px; letter-spacing:0.1em; text-transform:uppercase; color:#62677A; }
+
+  .rt-demo-grid { display:grid; grid-template-columns:1fr 1fr; gap:22px; align-items:start; }
+  .rt-demo-label { font-size:12.5px; color:#62677A; margin-bottom:10px; line-height:1.5; }
+  .rt-live, .rt-feedcard { border:1px solid rgba(255,255,255,0.07); border-radius:16px; padding:18px 20px; background:rgba(255,255,255,0.025); }
+  .rt-live-head { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+  .rt-livechip { display:inline-flex; align-items:center; gap:6px; font-family:'Geist Mono',monospace; font-size:10px; letter-spacing:0.14em; color:#7FD1AE; }
+  .rt-livedot { width:6px; height:6px; border-radius:50%; background:#7FD1AE; animation:rtpulse 2s infinite; }
+  @keyframes rtpulse { 0%,100% { opacity:1; } 50% { opacity:0.3; } }
+  .rt-live-proj { font-family:'Geist Mono',monospace; font-size:11.5px; color:#8FA2FF; }
+  .rt-trail { display:flex; flex-direction:column; gap:8px; margin-bottom:12px; }
+  .rt-crumb { display:grid; grid-template-columns:74px minmax(0,1fr); gap:10px; align-items:start; }
+  .rt-crumb-t { font-family:'Geist Mono',monospace; font-size:10px; color:#62677A; padding-top:2px; }
+  .rt-crumb-x { font-size:12.5px; line-height:1.55; color:#8A8FA0; }
+  .rt-live-text { margin:0; font-size:13.5px; line-height:1.65; color:#D3D6E0; }
+  .rt-caret { display:inline-block; width:7px; height:14px; margin-left:2px; background:#8FA2FF; vertical-align:-2px; animation:rtblink 1s step-start infinite; }
+  @keyframes rtblink { 50% { opacity:0; } }
+  .rt-live-meta { margin-top:12px; font-family:'Geist Mono',monospace; font-size:10.5px; color:#62677A; }
+
+  .rt-fc-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; }
+  .rt-fc-title { font-size:15px; font-weight:600; letter-spacing:-0.015em; }
+  .rt-fc-meta { display:flex; align-items:center; gap:8px; margin-top:7px; flex-wrap:wrap; }
+  .rt-chip, .rt-mchip { font-family:'Geist Mono',monospace; font-size:10.5px; color:#9CA1B2; }
+  .rt-chip { background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.08); border-radius:99px; padding:2px 9px; }
+  .rt-mchip { display:inline-flex; align-items:center; gap:5px; }
+  .rt-dot { width:8px; height:8px; border-radius:50%; }
+  .rt-fc-time { font-size:10.5px; color:#62677A; }
+  .rt-fc-cost { font-size:18px; font-weight:700; color:#7FD1AE; font-variant-numeric:tabular-nums; }
+  .rt-fc-sub { font-family:'Geist Mono',monospace; font-size:10px; color:#62677A; margin-top:3px; }
+  .rt-fc-desc { margin:12px 0 0; font-size:12.5px; line-height:1.6; color:#8A8FA0; }
+  .rt-spark { display:flex; align-items:flex-end; gap:3px; height:46px; margin-top:14px; padding:6px 8px 0; background:rgba(255,255,255,0.03); border-radius:8px 8px 0 0; }
+  .rt-spark span { flex:1; min-width:4px; border-radius:2px 2px 0 0; background:linear-gradient(180deg, rgba(78,107,255,0.5), rgba(78,107,255,0.18)); }
+  .rt-spark .rt-peak { background:linear-gradient(180deg,#4E6BFF,#3A50C4); }
+  .rt-stage { margin-top:14px; }
+  .rt-stage-head { font-family:'Geist Mono',monospace; font-size:10px; color:#62677A; padding-bottom:9px; border-bottom:1px solid rgba(255,255,255,0.06); }
+  .rt-step { display:grid; grid-template-columns:70px minmax(0,1fr); gap:12px; padding:11px 0; border-bottom:1px solid rgba(255,255,255,0.05); }
+  .rt-step:last-child { border-bottom:none; }
+  .rt-step-when { font-family:'Geist Mono',monospace; font-size:10px; color:#62677A; padding-top:2px; }
+  .rt-step-label { font-size:12.5px; line-height:1.5; color:#B7BBC9; }
+  .rt-step-meta { margin-top:4px; font-family:'Geist Mono',monospace; font-size:10px; color:#62677A; }
+
+  .rt-ra { display:flex; flex-direction:column; }
+  .rt-ra-item { display:grid; grid-template-columns:26px minmax(0,1fr); gap:12px; align-items:start; padding:16px 0; border-top:1px solid rgba(255,255,255,0.06); }
+  .rt-ra-item:first-child { border-top:none; }
+  .rt-ra-node { width:10px; height:10px; border-radius:50%; background:#4E6BFF; box-shadow:0 0 0 4px rgba(78,107,255,0.14); margin-top:5px; justify-self:center; }
+  .rt-ra-top { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; }
+  .rt-ra-title { font-size:15px; color:#E8EAF2; letter-spacing:-0.01em; }
+  .rt-ra-chip { font-family:'Geist Mono',monospace; font-size:10.5px; color:#9CA1B2; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.08); border-radius:99px; padding:2px 9px; }
+  .rt-ra-meta { margin-top:6px; font-family:'Geist Mono',monospace; font-size:11px; color:#62677A; }
+  .rt-ra-meta b { color:#7FD1AE; font-weight:600; }
+
+  .rt-manifesto { border:1px solid rgba(255,255,255,0.07); border-radius:20px; padding:34px 36px; background:rgba(255,255,255,0.02); }
+  .rt-trustgrid { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin-top:26px; }
+  .rt-trust { font-size:13.5px; line-height:1.6; color:#9CA1B2; border:1px solid rgba(255,255,255,0.06); border-radius:12px; padding:15px 17px; }
+  .rt-trust b { color:#F5F6FA; font-weight:600; }
+
+  @media (max-width: 900px) { .rt-statband { grid-template-columns:repeat(3,1fr); gap:18px 10px; } }
+  @media (max-width: 780px) {
+    .rt-demo-grid { grid-template-columns:1fr !important; }
+    .rt-trustgrid { grid-template-columns:1fr; }
+    .rt-manifesto { padding:26px 22px; }
+  }
+  @media (max-width: 460px) { .rt-statband { grid-template-columns:repeat(2,1fr); } }
   [data-reveal] { animation: riseIn 0.9s cubic-bezier(0.2,0.8,0.2,1) both; }
   @media (max-width: 920px) {
     [data-chip] { display:none !important; }
@@ -288,6 +355,274 @@
     </div>
   </header>
 
+  <!-- ── The desktop companion's own About page, mirrored here ──────────
+       Same sections in the same order as ropeteam-app's Home.jsx: carousel,
+       stat band, live-narration demo, usage, recent activity, feature panels,
+       manifesto. Figures and copy are representative — the real ones only
+       exist on a member's own machine. -->
+
+    <!-- Value-prop carousel — the desktop app's own, auto-rotating with a timer bar. -->
+    <div class="cx" data-cx="1" style="max-width:1160px; margin:0 auto; padding:0 36px 30px;">
+      <div class="cx-stage">
+        <div class="cx-slide active" data-cx-slide="0" aria-hidden="false">
+          <div class="cx-copy">
+            <div class="cx-eyebrow" style="color:#6FB5D8;">PRICED &amp; CHARTED</div>
+            <h2 class="cx-title">Every token, <em>accounted for</em>.</h2>
+            <p class="cx-text">Cost and tokens by model at real Anthropic pricing — cache math included, deduplicated at the source, across any window from today to all-time.</p>
+          </div>
+          <div class="cx-media"><span class="cx-glow" style="background:radial-gradient(closest-side, #6FB5D833, transparent 70%);"></span><img src="assets/feat-analytics.png" alt="" loading="lazy"></div>
+        </div>
+        <div class="cx-slide" data-cx-slide="1" aria-hidden="true">
+          <div class="cx-copy">
+            <div class="cx-eyebrow" style="color:#8FA2FF;">WORK AS NARRATIVE</div>
+            <h2 class="cx-title">Your work, <em>told as a story</em>.</h2>
+            <p class="cx-text">Sessions cluster into projects and sittings. Open one and it becomes a narrative timeline — an account grounded in the files you touched and the commands you ran.</p>
+          </div>
+          <div class="cx-media"><span class="cx-glow" style="background:radial-gradient(closest-side, #8FA2FF33, transparent 70%);"></span><img src="assets/feat-feed.png" alt="" loading="lazy"></div>
+        </div>
+        <div class="cx-slide" data-cx-slide="2" aria-hidden="true">
+          <div class="cx-copy">
+            <div class="cx-eyebrow" style="color:#4E6BFF;">THE MANAGER AGENT</div>
+            <h2 class="cx-title">The whole team, <em>in one context</em>.</h2>
+            <p class="cx-text">Consented summaries flow to a cloud agent with a million-token window that sees every teammate at once — briefing, connecting people around blockers, surfacing the anchors worth following.</p>
+          </div>
+          <div class="cx-media"><span class="cx-glow" style="background:radial-gradient(closest-side, #4E6BFF33, transparent 70%);"></span><img src="assets/agent.jpg" alt="" loading="lazy"></div>
+        </div>
+        <div class="cx-slide" data-cx-slide="3" aria-hidden="true">
+          <div class="cx-copy">
+            <div class="cx-eyebrow" style="color:#D9B96C;">ALWAYS ON</div>
+            <h2 class="cx-title">Always on, <em>never in the way</em>.</h2>
+            <p class="cx-text">Today's spend rides in the menu bar. It starts at login, keeps tracking when every window is closed, and never phones home — all parsed locally from files Claude Code already writes.</p>
+          </div>
+          <div class="cx-media"><span class="cx-glow" style="background:radial-gradient(closest-side, #D9B96C33, transparent 70%);"></span><img src="assets/feat-menubar.png" alt="" loading="lazy"></div>
+        </div>
+      </div>
+      <div class="cx-dots">
+        <button class="cx-dot active" data-cx-dot="0" aria-label="Slide 1"><span class="cx-fill"></span></button>
+        <button class="cx-dot" data-cx-dot="1" aria-label="Slide 2"><span class="cx-fill"></span></button>
+        <button class="cx-dot" data-cx-dot="2" aria-label="Slide 3"><span class="cx-fill"></span></button>
+        <button class="cx-dot" data-cx-dot="3" aria-label="Slide 4"><span class="cx-fill"></span></button>
+      </div>
+    </div>
+
+  <!-- LIVE STAT BAND -->
+  <section style="position:relative; z-index:1;">
+    <div style="max-width:1160px; margin:0 auto; padding:10px 36px 70px;">
+      <div data-reveal="1" class="rt-statband">
+        <div class="rt-stat"><div class="rt-stat-v" style="color:#7FD1AE;">$21,138</div><div class="rt-stat-k">tracked all-time</div></div>
+        <div class="rt-stat"><div class="rt-stat-v" style="color:#7FD1AE;">776,944</div><div class="rt-stat-k">words you typed</div></div>
+        <div class="rt-stat"><div class="rt-stat-v" style="color:#4E6BFF;">23.33B</div><div class="rt-stat-k">AI tokens out</div></div>
+        <div class="rt-stat"><div class="rt-stat-v" style="color:#8FA2FF;">5,250</div><div class="rt-stat-k">prompts sent</div></div>
+        <div class="rt-stat"><div class="rt-stat-v" style="color:#5FC7D4;">739</div><div class="rt-stat-k">sessions</div></div>
+        <div class="rt-stat"><div class="rt-stat-v" style="color:#9D8CFF;">43</div><div class="rt-stat-k">projects</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PRODUCT DEMO -->
+  <section style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
+    <div style="max-width:1160px; margin:0 auto; padding:90px 36px;">
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:13px; max-width:70ch; margin-bottom:40px;">
+        <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#7FD1AE;">SEE IT WORK</span>
+        <h2 style="margin:0; font-size:clamp(28px,3.4vw,44px); font-weight:600; letter-spacing:-0.035em; text-wrap:balance;">Live narration &amp; the detailed feed</h2>
+        <p style="margin:0; font-size:15.5px; line-height:1.65; color:#9CA1B2; max-width:62ch; text-wrap:pretty;">The app narrating a session as it happens, and the same session written up afterwards.</p>
+      </div>
+      <div data-grid="1" class="rt-demo-grid">
+        <div>
+          <div class="rt-demo-label">The live module — narrates as you work, breadcrumbs mark each phase</div>
+          <div class="rt-live">
+            <div class="rt-live-head">
+              <span class="rt-livechip"><span class="rt-livedot"></span>LIVE</span>
+              <span class="rt-live-proj">ropeteam-api</span>
+            </div>
+            <div class="rt-trail">
+              <div class="rt-crumb"><span class="rt-crumb-t">09:45 AM</span><span class="rt-crumb-x">Building the onboarding flow — wiring the invite screen to the enrolment endpoint and checking the six-digit path end to end…</span></div>
+              <div class="rt-crumb"><span class="rt-crumb-t">09:55 AM</span><span class="rt-crumb-x">Refactoring the email templates so the invite and the one-time code share one layout and one set of brand tokens…</span></div>
+              <div class="rt-crumb"><span class="rt-crumb-t">10:07 AM</span><span class="rt-crumb-x">Verifying the whole path on a clean install: invite, code, first sync, first session summary.</span></div>
+            </div>
+            <p class="rt-live-text">Working through the onboarding path end to end — the invite screen, the one-time code, and the first sync — then rebuilding to confirm a clean install lands on a real session summary.<span class="rt-caret"></span></p>
+            <div class="rt-live-meta">started 09:43 AM · 24m · 24.5M tok · $35.08</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="rt-demo-label">The detailed feed — summary, token curve with explainable spikes, stages newest-first</div>
+          <div class="rt-feedcard">
+            <div class="rt-fc-head">
+              <div>
+                <div class="rt-fc-title">Onboarding flow and branded invite emails</div>
+                <div class="rt-fc-meta"><span class="rt-chip">ropeteam-api</span><span class="rt-mchip"><span class="rt-dot" style="background:#9D8CFF;"></span>Opus 4.8</span><span class="rt-fc-time">just now</span></div>
+              </div>
+              <div style="text-align:right; white-space:nowrap;">
+                <div class="rt-fc-cost">$403.24</div>
+                <div class="rt-fc-sub">336.3M · 721 req · over 3d 21h</div>
+              </div>
+            </div>
+            <p class="rt-fc-desc">Wired the invite screen to the enrolment endpoint, unified the two email templates on one set of brand tokens, then rebuilt and walked a clean install through to its first synced session.</p>
+            <div class="rt-spark"><span class="" style="height:8%;"></span><span class="" style="height:14%;"></span><span class="" style="height:6%;"></span><span class="" style="height:4%;"></span><span class="" style="height:3%;"></span><span class="" style="height:5%;"></span><span class="" style="height:4%;"></span><span class="" style="height:6%;"></span><span class="" style="height:30%;"></span><span class="rt-peak" style="height:88%;"></span><span class="" style="height:34%;"></span><span class="" style="height:12%;"></span><span class="" style="height:18%;"></span><span class="" style="height:46%;"></span><span class="" style="height:22%;"></span></div>
+            <div class="rt-stage">
+              <div class="rt-stage-head">28 Jul 09:43–10:07 AM · 24m · 24.5M tok · $35.08</div>
+              <div class="rt-step"><div class="rt-step-when">10:03 AM</div><div><div class="rt-step-label">Make the invite email and the OTP email share one layout…</div><div class="rt-step-meta">✎ invite.template.ts · 5 calls · 3.4M tok · $3.71</div></div></div>
+              <div class="rt-step"><div class="rt-step-when">09:43 AM</div><div><div class="rt-step-label">Wire the onboarding screen to the enrolment endpoint…</div><div class="rt-step-meta">✎ onboarding.tsx, enroll.service.ts +2 · 18 calls · 15.2M tok · $24.57</div></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- USAGE AT A GLANCE -->
+  <section id="usage" style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
+<div style="max-width:1160px; margin:0 auto; padding:100px 36px;">
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:14px; max-width:70ch; margin-bottom:44px;">
+        <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">On your machine</span>
+        <h2 style="margin:0; font-size:clamp(28px,3.4vw,44px); font-weight:600; letter-spacing:-0.035em; text-wrap:balance;">Your usage at a glance.</h2>
+        <p style="margin:0; font-size:15.5px; line-height:1.65; color:#9CA1B2; max-width:60ch; text-wrap:pretty;">Human input in, AI output out — parsed locally from <code style="font-family:'Geist Mono',monospace; font-size:14px; color:#B7BBC9;">~/.claude/projects</code>, deduplicated, priced, updated every 30 seconds. <span style="color:#62677A;">Figures below are illustrative.</span></p>
+      </div>
+
+      <div data-grid="1" style="display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:16px;">
+        <div class="glass" style="border:1px solid rgba(255,255,255,0.07); border-radius:18px; padding:24px 26px;">
+          <p style="margin:0 0 20px; font-size:15px; font-weight:600;">Spend over time <span style="font-weight:400; color:#62677A;">· all-time, monthly</span></p>
+          <svg viewBox="0 0 1120 300" preserveAspectRatio="xMidYMid meet" style="width:100%; height:auto; display:block;" role="img" aria-label="Spend over time, illustrative"><defs><linearGradient id="spendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#4E6BFF" stop-opacity="0.42"></stop><stop offset="100%" stop-color="#4E6BFF" stop-opacity="0"></stop></linearGradient></defs><line x1="62.0" y1="266.0" x2="1106.0" y2="266.0" stroke="rgba(255,255,255,0.07)"></line><line x1="62.0" y1="203.0" x2="1106.0" y2="203.0" stroke="rgba(255,255,255,0.07)"></line><line x1="62.0" y1="140.0" x2="1106.0" y2="140.0" stroke="rgba(255,255,255,0.07)"></line><line x1="62.0" y1="77.0" x2="1106.0" y2="77.0" stroke="rgba(255,255,255,0.07)"></line><line x1="62.0" y1="14.0" x2="1106.0" y2="14.0" stroke="rgba(255,255,255,0.07)"></line><text x="52.0" y="266.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="end" dominant-baseline="middle">$0.00</text><text x="52.0" y="203.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="end" dominant-baseline="middle">$300</text><text x="52.0" y="140.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="end" dominant-baseline="middle">$600</text><text x="52.0" y="77.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="end" dominant-baseline="middle">$900</text><text x="52.0" y="14.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="end" dominant-baseline="middle">$1200</text><text x="62.0" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">6 Mar</text><text x="192.5" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">1 Apr</text><text x="323.0" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">22 Apr</text><text x="453.5" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">7 May</text><text x="584.0" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">22 May</text><text x="714.5" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">7 Jun</text><text x="845.0" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">23 Jun</text><text x="975.5" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">7 Jul</text><text x="1106.0" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">27 Jul</text><path d="M62.0,266.0 L62.0,257.6 L78.6,179.5 L95.1,182.5 L111.7,200.7 L128.3,219.5 L144.9,266.0 L161.4,266.0 L178.0,245.6 L194.6,209.1 L211.1,219.0 L227.7,220.6 L244.3,261.4 L260.9,266.0 L277.4,266.0 L294.0,266.0 L310.6,266.0 L327.1,224.9 L343.7,174.5 L360.3,203.5 L376.9,266.0 L393.4,266.0 L410.0,246.8 L426.6,233.9 L443.1,178.3 L459.7,140.1 L476.3,197.1 L492.9,265.5 L509.4,266.0 L526.0,266.0 L542.6,266.0 L559.1,234.8 L575.7,187.5 L592.3,211.5 L608.9,225.0 L625.4,239.8 L642.0,266.0 L658.6,251.2 L675.1,163.2 L691.7,127.2 L708.3,131.9 L724.9,135.3 L741.4,193.4 L758.0,266.0 L774.6,263.5 L791.1,216.5 L807.7,201.1 L824.3,172.9 L840.9,155.3 L857.4,214.9 L874.0,266.0 L890.6,239.5 L907.1,201.7 L923.7,162.0 L940.3,84.1 L956.9,55.3 L973.4,115.0 L990.0,158.3 L1006.6,166.4 L1023.1,186.4 L1039.7,161.6 L1056.3,90.4 L1072.9,58.1 L1089.4,39.2 L1106.0,20.3 L1106.0,266.0 Z" fill="url(#spendFill)"></path><polyline points="62.0,257.6 78.6,179.5 95.1,182.5 111.7,200.7 128.3,219.5 144.9,266.0 161.4,266.0 178.0,245.6 194.6,209.1 211.1,219.0 227.7,220.6 244.3,261.4 260.9,266.0 277.4,266.0 294.0,266.0 310.6,266.0 327.1,224.9 343.7,174.5 360.3,203.5 376.9,266.0 393.4,266.0 410.0,246.8 426.6,233.9 443.1,178.3 459.7,140.1 476.3,197.1 492.9,265.5 509.4,266.0 526.0,266.0 542.6,266.0 559.1,234.8 575.7,187.5 592.3,211.5 608.9,225.0 625.4,239.8 642.0,266.0 658.6,251.2 675.1,163.2 691.7,127.2 708.3,131.9 724.9,135.3 741.4,193.4 758.0,266.0 774.6,263.5 791.1,216.5 807.7,201.1 824.3,172.9 840.9,155.3 857.4,214.9 874.0,266.0 890.6,239.5 907.1,201.7 923.7,162.0 940.3,84.1 956.9,55.3 973.4,115.0 990.0,158.3 1006.6,166.4 1023.1,186.4 1039.7,161.6 1056.3,90.4 1072.9,58.1 1089.4,39.2 1106.0,20.3" fill="none" stroke="#4E6BFF" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"></polyline></svg>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:16px;">
+          <div class="glass" style="border:1px solid rgba(255,255,255,0.07); border-radius:18px; padding:24px 26px;">
+            <p style="margin:0 0 16px; font-size:15px; font-weight:600;">Cost by model</p>
+            <div style="display:grid; place-items:center; margin-bottom:18px;">
+              <svg viewBox="0 0 200 200" style="width:170px; height:170px;" aria-hidden="true"><circle cx="100" cy="100" r="70" fill="none" stroke="#4E6BFF" stroke-width="30" stroke-dasharray="178.96 260.86" stroke-dashoffset="0.00" transform="rotate(-90 100 100)"></circle><circle cx="100" cy="100" r="70" fill="none" stroke="#8FA2FF" stroke-width="30" stroke-dasharray="121.84 317.98" stroke-dashoffset="-181.96" transform="rotate(-90 100 100)"></circle><circle cx="100" cy="100" r="70" fill="none" stroke="#5FC7D4" stroke-width="30" stroke-dasharray="117.45 322.37" stroke-dashoffset="-306.80" transform="rotate(-90 100 100)"></circle><circle cx="100" cy="100" r="70" fill="none" stroke="#7FD1AE" stroke-width="30" stroke-dasharray="9.57 430.25" stroke-dashoffset="-427.25" transform="rotate(-90 100 100)"></circle></svg>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:10px;"><div style="display:flex; align-items:center; gap:10px; font-size:13.5px;"><span style="width:9px; height:9px; border-radius:50%; background:#4E6BFF; flex:0 0 auto;"></span><span style="flex:1; color:#B7BBC9;">Opus 4.7</span><span style="font-family:'Geist Mono',monospace; color:#F5F6FA;">$8,454</span></div><div style="display:flex; align-items:center; gap:10px; font-size:13.5px;"><span style="width:9px; height:9px; border-radius:50%; background:#8FA2FF; flex:0 0 auto;"></span><span style="flex:1; color:#B7BBC9;">Opus 4.8</span><span style="font-family:'Geist Mono',monospace; color:#F5F6FA;">$5,800</span></div><div style="display:flex; align-items:center; gap:10px; font-size:13.5px;"><span style="width:9px; height:9px; border-radius:50%; background:#5FC7D4; flex:0 0 auto;"></span><span style="flex:1; color:#B7BBC9;">Fable 5</span><span style="font-family:'Geist Mono',monospace; color:#F5F6FA;">$5,596</span></div><div style="display:flex; align-items:center; gap:10px; font-size:13.5px;"><span style="width:9px; height:9px; border-radius:50%; background:#7FD1AE; flex:0 0 auto;"></span><span style="flex:1; color:#B7BBC9;">Opus 4.6</span><span style="font-family:'Geist Mono',monospace; color:#F5F6FA;">$584</span></div></div>
+          </div>
+          <div class="glass" style="border:1px solid rgba(255,255,255,0.07); border-radius:18px; padding:24px 26px;">
+            <p style="margin:0 0 16px; font-size:15px; font-weight:600;">Top projects by spend</p>
+            <div style="display:flex; flex-direction:column; gap:9px;"><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">orangepill</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:100.0%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">ui</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:49.1%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">mobile</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:31.9%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">speakthrough</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:29.3%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">api</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:24.3%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">virels</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:20.7%;"></span></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RECENT ACTIVITY -->
+  <section style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
+    <div style="max-width:1160px; margin:0 auto; padding:90px 36px;">
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:13px; max-width:70ch; margin-bottom:40px;">
+        <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">RECENT ACTIVITY</span>
+        <h2 style="margin:0; font-size:clamp(28px,3.4vw,44px); font-weight:600; letter-spacing:-0.035em; text-wrap:balance;">What just happened</h2>
+        
+      </div>
+      <div class="rt-ra">
+        <div data-reveal="1" class="rt-ra-item">
+          <span class="rt-ra-node"></span>
+          <div>
+            <div class="rt-ra-top"><span class="rt-ra-title">Onboarding flow and branded invite emails</span><span class="rt-ra-chip">ropeteam-api</span></div>
+            <div class="rt-ra-meta">28 Jul, 09:43 · 24m · 24.5M tok · <b>$35.08</b></div>
+          </div>
+        </div>
+        <div data-reveal="1" class="rt-ra-item">
+          <span class="rt-ra-node"></span>
+          <div>
+            <div class="rt-ra-top"><span class="rt-ra-title">Desktop analytics brought to parity with the web</span><span class="rt-ra-chip">ropeteam-app</span></div>
+            <div class="rt-ra-meta">27 Jul, 14:02 · 1h 12m · 57.8M tok · <b>$39.00</b></div>
+          </div>
+        </div>
+        <div data-reveal="1" class="rt-ra-item">
+          <span class="rt-ra-node"></span>
+          <div>
+            <div class="rt-ra-top"><span class="rt-ra-title">History floor now prunes stored sessions retroactively</span><span class="rt-ra-chip">ropeteam-api</span></div>
+            <div class="rt-ra-meta">27 Jul, 11:20 · 35m · 47.5M tok · <b>$32.83</b></div>
+          </div>
+        </div>
+        <div data-reveal="1" class="rt-ra-item">
+          <span class="rt-ra-node"></span>
+          <div>
+            <div class="rt-ra-top"><span class="rt-ra-title">Team feed moved to its own route with click-to-expand</span><span class="rt-ra-chip">ropeteam-ui</span></div>
+            <div class="rt-ra-meta">26 Jul, 16:38 · 52m · 29.4M tok · <b>$21.40</b></div>
+          </div>
+        </div>
+        <div data-reveal="1" class="rt-ra-item">
+          <span class="rt-ra-node"></span>
+          <div>
+            <div class="rt-ra-top"><span class="rt-ra-title">Check-in call recap wired into the 1:1 prep card</span><span class="rt-ra-chip">ropeteam-api</span></div>
+            <div class="rt-ra-meta">26 Jul, 09:05 · 18m · 7.4M tok · <b>$8.26</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FEATURE PANELS -->
+  <section id="inside" style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
+    <div style="max-width:1160px; margin:0 auto; padding:0 36px 90px; display:flex; flex-direction:column; gap:18px;">
+
+      <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
+        <div style="position:relative;" data-feature-media="1">
+          <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(111,181,216,0.28), transparent 70%); filter:blur(6px);"></span>
+          <img src="assets/feat-analytics.png" alt="Ropeteam analytics — cost and tokens by model, charted over time" loading="lazy" style="position:relative; display:block; width:100%; max-height:340px; height:auto; object-fit:contain; border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.5);">
+        </div>
+        <div style="display:flex; flex-direction:column; gap:11px;">
+          <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#6FB5D8;">Analytics</span>
+          <h3 style="margin:0; font-size:clamp(21px,2.4vw,29px); font-weight:600; letter-spacing:-0.025em; text-wrap:balance;">Every token, priced and charted</h3>
+          <p style="margin:0; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty;">Cost and tokens by model — Opus, Sonnet, Haiku — across today, week, month, quarter, year, or all-time. The cost-over-time chart carries its own range selector, cache writes and reads are priced correctly, and duplicate request entries are collapsed so totals are honest.</p>
+        </div>
+      </div>
+
+      <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
+        <div style="display:flex; flex-direction:column; gap:11px;">
+          <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">The story view</span>
+          <h3 style="margin:0; font-size:clamp(21px,2.4vw,29px); font-weight:600; letter-spacing:-0.025em; text-wrap:balance;">Work, reconstructed as a narrative</h3>
+          <p style="margin:0; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty;">Sessions group into projects and continuous sittings — split automatically by real breaks. Open a session and it becomes a timeline: an overview, code-review commentary, and a "where the tokens went" story, every step anchored to the files touched and commands run.</p>
+        </div>
+        <div style="position:relative;" data-feature-media="1">
+          <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(124,144,255,0.28), transparent 70%); filter:blur(6px);"></span>
+          <img src="assets/feat-feed.png" alt="Ropeteam feed — a session opened into a narrative timeline" loading="lazy" style="position:relative; display:block; width:100%; max-height:340px; height:auto; object-fit:contain; border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.5);">
+        </div>
+      </div>
+
+      <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
+        <div style="position:relative;" data-feature-media="1">
+          <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(127,209,174,0.26), transparent 70%); filter:blur(6px);"></span>
+          <img src="assets/feat-checkin.png" alt="Ropeteam check-ins — logging what you're doing, what's blocking you, what worked" loading="lazy" style="position:relative; display:block; width:100%; max-height:340px; height:auto; object-fit:contain; border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.5);">
+        </div>
+        <div style="display:flex; flex-direction:column; gap:11px;">
+          <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#7FD1AE;">Check-ins</span>
+          <h3 style="margin:0; font-size:clamp(21px,2.4vw,29px); font-weight:600; letter-spacing:-0.025em; text-wrap:balance;">The telemetry shows what — you add why</h3>
+          <p style="margin:0; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty;">Log what you are doing, what is blocking you, and what worked — right from the chat box in the Activity window. Blockers are the signal a lead acts on fastest; wins become routes others can follow.</p>
+        </div>
+      </div>
+
+      <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
+        <div style="display:flex; flex-direction:column; gap:11px;">
+          <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#D9B96C;">Always on</span>
+          <h3 style="margin:0; font-size:clamp(21px,2.4vw,29px); font-weight:600; letter-spacing:-0.025em; text-wrap:balance;">Lives in your menu bar, out of the way</h3>
+          <p style="margin:0; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty;">Today's spend rides in the menu bar as the tray title. It starts at login, keeps tracking when every window is closed, and reads everything locally from files Claude Code already writes.</p>
+        </div>
+        <div style="position:relative;" data-feature-media="1">
+          <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(217,185,108,0.24), transparent 70%); filter:blur(6px);"></span>
+          <img src="assets/feat-menubar.png" alt="Ropeteam in the macOS menu bar, showing today's spend" loading="lazy" style="position:relative; display:block; width:100%; max-height:340px; height:auto; object-fit:contain; border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.5);">
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- MANIFESTO -->
+  <section style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
+    <div style="max-width:1160px; margin:0 auto; padding:90px 36px;">
+      <div data-reveal="1" class="rt-manifesto">
+        <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">Why this exists</span>
+        <h2 style="margin:12px 0 14px; font-size:clamp(26px,3vw,38px); font-weight:600; letter-spacing:-0.035em;">The Rope Team</h2>
+        <p style="margin:0; font-size:15.5px; line-height:1.7; color:#9CA1B2; max-width:74ch; text-wrap:pretty;">On an alpine rope team, the rope makes the team visible to itself: the strong set anchors the rest can follow, a slip is felt instantly, and nobody falls through the cracks. This app is one climber's harness — and when a team runs it together, the metrics serve the relationships, never the other way round.</p>
+        <div class="rt-trustgrid">
+        <div data-reveal="1" class="rt-trust"><b>Local-first.</b> Raw transcripts and prompts stay on the machine that made them — only summaries you agree to share ever leave.</div>
+        <div data-reveal="1" class="rt-trust"><b>Opt-out, per session.</b> Every session has a private toggle: its name, prompts and files stay local, and a copy that already synced is deleted.</div>
+        <div data-reveal="1" class="rt-trust"><b>No leaderboards, ever.</b> Tokens are a cost, not a score — you are compared only to your own past.</div>
+        <div data-reveal="1" class="rt-trust"><b>Honest accounting.</b> The app's own AI calls are metered separately and excluded from your totals.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- Quiet principles strip -->
   <div style="position:relative; z-index:1; max-width:1160px; margin:0 auto; padding:72px 36px 0; display:flex; justify-content:center; gap:14px 34px; flex-wrap:wrap; font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#4E5366;">
     <span>No standups</span><span>·</span><span>No leaderboards</span><span>·</span><span>No status reports</span><span>·</span><span>Opt-in by design</span>
@@ -371,154 +706,8 @@
     </div>
   </section>
 
-  <!-- Inside the app — the desktop companion's own feature panels, screenshots
-       and all. Alternating sides; [data-feature] flips to a single column and
-       drops the image below the copy under 780px. -->
-  <section id="inside" style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
-    <div style="max-width:1160px; margin:0 auto; padding:100px 36px 40px;">
-      <div data-reveal="1" style="display:flex; flex-direction:column; gap:14px; max-width:70ch;">
-        <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#7FD1AE;">Inside the app</span>
-        <h2 style="margin:0; font-size:clamp(28px,3.4vw,44px); font-weight:600; letter-spacing:-0.035em; text-wrap:balance;">What it actually looks like.</h2>
-        <p style="margin:0; font-size:15.5px; line-height:1.65; color:#9CA1B2; max-width:58ch; text-wrap:pretty;">The desktop companion, from the four angles people use it most.</p>
-      </div>
-    </div>
 
 
-    <!-- Value-prop carousel — the desktop app's own, auto-rotating with a timer bar. -->
-    <div class="cx" data-cx="1" style="max-width:1160px; margin:0 auto; padding:0 36px 30px;">
-      <div class="cx-stage">
-        <div class="cx-slide active" data-cx-slide="0" aria-hidden="false">
-          <div class="cx-copy">
-            <div class="cx-eyebrow" style="color:#6FB5D8;">PRICED &amp; CHARTED</div>
-            <h2 class="cx-title">Every token, <em>accounted for</em>.</h2>
-            <p class="cx-text">Cost and tokens by model at real Anthropic pricing — cache math included, deduplicated at the source, across any window from today to all-time.</p>
-          </div>
-          <div class="cx-media"><span class="cx-glow" style="background:radial-gradient(closest-side, #6FB5D833, transparent 70%);"></span><img src="assets/feat-analytics.png" alt="" loading="lazy"></div>
-        </div>
-        <div class="cx-slide" data-cx-slide="1" aria-hidden="true">
-          <div class="cx-copy">
-            <div class="cx-eyebrow" style="color:#8FA2FF;">WORK AS NARRATIVE</div>
-            <h2 class="cx-title">Your work, <em>told as a story</em>.</h2>
-            <p class="cx-text">Sessions cluster into projects and sittings. Open one and it becomes a narrative timeline — an account grounded in the files you touched and the commands you ran.</p>
-          </div>
-          <div class="cx-media"><span class="cx-glow" style="background:radial-gradient(closest-side, #8FA2FF33, transparent 70%);"></span><img src="assets/feat-feed.png" alt="" loading="lazy"></div>
-        </div>
-        <div class="cx-slide" data-cx-slide="2" aria-hidden="true">
-          <div class="cx-copy">
-            <div class="cx-eyebrow" style="color:#4E6BFF;">THE MANAGER AGENT</div>
-            <h2 class="cx-title">The whole team, <em>in one context</em>.</h2>
-            <p class="cx-text">Consented summaries flow to a cloud agent with a million-token window that sees every teammate at once — briefing, connecting people around blockers, surfacing the anchors worth following.</p>
-          </div>
-          <div class="cx-media"><span class="cx-glow" style="background:radial-gradient(closest-side, #4E6BFF33, transparent 70%);"></span><img src="assets/agent.jpg" alt="" loading="lazy"></div>
-        </div>
-        <div class="cx-slide" data-cx-slide="3" aria-hidden="true">
-          <div class="cx-copy">
-            <div class="cx-eyebrow" style="color:#D9B96C;">ALWAYS ON</div>
-            <h2 class="cx-title">Always on, <em>never in the way</em>.</h2>
-            <p class="cx-text">Today's spend rides in the menu bar. It starts at login, keeps tracking when every window is closed, and never phones home — all parsed locally from files Claude Code already writes.</p>
-          </div>
-          <div class="cx-media"><span class="cx-glow" style="background:radial-gradient(closest-side, #D9B96C33, transparent 70%);"></span><img src="assets/feat-menubar.png" alt="" loading="lazy"></div>
-        </div>
-      </div>
-      <div class="cx-dots">
-        <button class="cx-dot active" data-cx-dot="0" aria-label="Slide 1"><span class="cx-fill"></span></button>
-        <button class="cx-dot" data-cx-dot="1" aria-label="Slide 2"><span class="cx-fill"></span></button>
-        <button class="cx-dot" data-cx-dot="2" aria-label="Slide 3"><span class="cx-fill"></span></button>
-        <button class="cx-dot" data-cx-dot="3" aria-label="Slide 4"><span class="cx-fill"></span></button>
-      </div>
-    </div>
-
-    <div style="max-width:1160px; margin:0 auto; padding:0 36px 90px; display:flex; flex-direction:column; gap:18px;">
-
-      <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
-        <div style="position:relative;" data-feature-media="1">
-          <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(111,181,216,0.28), transparent 70%); filter:blur(6px);"></span>
-          <img src="assets/feat-analytics.png" alt="Ropeteam analytics — cost and tokens by model, charted over time" loading="lazy" style="position:relative; display:block; width:100%; max-height:340px; height:auto; object-fit:contain; border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.5);">
-        </div>
-        <div style="display:flex; flex-direction:column; gap:11px;">
-          <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#6FB5D8;">Analytics</span>
-          <h3 style="margin:0; font-size:clamp(21px,2.4vw,29px); font-weight:600; letter-spacing:-0.025em; text-wrap:balance;">Every token, priced and charted</h3>
-          <p style="margin:0; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty;">Cost and tokens by model — Opus, Sonnet, Haiku — across today, week, month, quarter, year, or all-time. The cost-over-time chart carries its own range selector, cache writes and reads are priced correctly, and duplicate request entries are collapsed so totals are honest.</p>
-        </div>
-      </div>
-
-      <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
-        <div style="display:flex; flex-direction:column; gap:11px;">
-          <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">The story view</span>
-          <h3 style="margin:0; font-size:clamp(21px,2.4vw,29px); font-weight:600; letter-spacing:-0.025em; text-wrap:balance;">Work, reconstructed as a narrative</h3>
-          <p style="margin:0; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty;">Sessions group into projects and continuous sittings — split automatically by real breaks. Open a session and it becomes a timeline: an overview, code-review commentary, and a "where the tokens went" story, every step anchored to the files touched and commands run.</p>
-        </div>
-        <div style="position:relative;" data-feature-media="1">
-          <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(124,144,255,0.28), transparent 70%); filter:blur(6px);"></span>
-          <img src="assets/feat-feed.png" alt="Ropeteam feed — a session opened into a narrative timeline" loading="lazy" style="position:relative; display:block; width:100%; max-height:340px; height:auto; object-fit:contain; border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.5);">
-        </div>
-      </div>
-
-      <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
-        <div style="position:relative;" data-feature-media="1">
-          <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(127,209,174,0.26), transparent 70%); filter:blur(6px);"></span>
-          <img src="assets/feat-checkin.png" alt="Ropeteam check-ins — logging what you're doing, what's blocking you, what worked" loading="lazy" style="position:relative; display:block; width:100%; max-height:340px; height:auto; object-fit:contain; border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.5);">
-        </div>
-        <div style="display:flex; flex-direction:column; gap:11px;">
-          <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#7FD1AE;">Check-ins</span>
-          <h3 style="margin:0; font-size:clamp(21px,2.4vw,29px); font-weight:600; letter-spacing:-0.025em; text-wrap:balance;">The telemetry shows what — you add why</h3>
-          <p style="margin:0; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty;">Log what you are doing, what is blocking you, and what worked — right from the chat box in the Activity window. Blockers are the signal a lead acts on fastest; wins become routes others can follow.</p>
-        </div>
-      </div>
-
-      <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
-        <div style="display:flex; flex-direction:column; gap:11px;">
-          <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#D9B96C;">Always on</span>
-          <h3 style="margin:0; font-size:clamp(21px,2.4vw,29px); font-weight:600; letter-spacing:-0.025em; text-wrap:balance;">Lives in your menu bar, out of the way</h3>
-          <p style="margin:0; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty;">Today's spend rides in the menu bar as the tray title. It starts at login, keeps tracking when every window is closed, and reads everything locally from files Claude Code already writes.</p>
-        </div>
-        <div style="position:relative;" data-feature-media="1">
-          <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(217,185,108,0.24), transparent 70%); filter:blur(6px);"></span>
-          <img src="assets/feat-menubar.png" alt="Ropeteam in the macOS menu bar, showing today's spend" loading="lazy" style="position:relative; display:block; width:100%; max-height:340px; height:auto; object-fit:contain; border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.5);">
-        </div>
-      </div>
-
-    </div>
-  </section>
-
-
-  <!-- Usage at a glance — the shape of the desktop app's own dashboard.
-       Figures are representative, not a live feed: this is a public page and
-       the real numbers only ever exist on the member's own machine. -->
-  <section id="usage" style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
-    <div style="max-width:1160px; margin:0 auto; padding:100px 36px;">
-      <div data-reveal="1" style="display:flex; flex-direction:column; gap:14px; max-width:70ch; margin-bottom:44px;">
-        <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">On your machine</span>
-        <h2 style="margin:0; font-size:clamp(28px,3.4vw,44px); font-weight:600; letter-spacing:-0.035em; text-wrap:balance;">Your usage at a glance.</h2>
-        <p style="margin:0; font-size:15.5px; line-height:1.65; color:#9CA1B2; max-width:60ch; text-wrap:pretty;">Human input in, AI output out — parsed locally from <code style="font-family:'Geist Mono',monospace; font-size:14px; color:#B7BBC9;">~/.claude/projects</code>, deduplicated, priced, updated every 30 seconds. <span style="color:#62677A;">Figures below are illustrative.</span></p>
-      </div>
-
-      <div data-grid="1" style="display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:16px;">
-        <div class="glass" style="border:1px solid rgba(255,255,255,0.07); border-radius:18px; padding:24px 26px;">
-          <p style="margin:0 0 20px; font-size:15px; font-weight:600;">Spend over time <span style="font-weight:400; color:#62677A;">· all-time, monthly</span></p>
-          <svg viewBox="0 0 1080 210" preserveAspectRatio="none" style="width:100%; height:230px; display:block;" aria-hidden="true">
-            <defs><linearGradient id="spendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#4E6BFF" stop-opacity="0.42"></stop><stop offset="100%" stop-color="#4E6BFF" stop-opacity="0"></stop></linearGradient></defs>
-            <path d="M0,200 L0.0,187.6 L18.3,155.2 L36.6,143.4 L54.9,157.8 L73.2,184.5 L91.5,196.9 L109.8,195.0 L128.1,170.1 L146.4,147.2 L164.7,145.7 L183.1,169.9 L201.4,196.9 L219.7,196.9 L238.0,196.9 L256.3,196.9 L274.6,172.7 L292.9,165.9 L311.2,182.3 L329.5,196.9 L347.8,196.9 L366.1,196.9 L384.4,170.6 L402.7,138.3 L421.0,127.8 L439.3,143.4 L457.6,170.5 L475.9,186.7 L494.2,179.2 L512.5,154.1 L530.8,131.8 L549.2,131.6 L567.5,156.2 L585.8,189.8 L604.1,196.9 L622.4,196.9 L640.7,175.3 L659.0,148.2 L677.3,140.9 L695.6,156.5 L713.9,179.9 L732.2,189.1 L750.5,172.3 L768.8,137.3 L787.1,105.7 L805.4,96.9 L823.7,114.1 L842.0,141.7 L860.3,157.3 L878.6,148.8 L896.9,123.3 L915.3,101.8 L933.6,102.6 L951.9,127.4 L970.2,159.7 L988.5,176.7 L1006.8,166.5 L1025.1,136.7 L1043.4,108.5 L1061.7,100.8 L1080.0,115.9 L1080,200 Z" fill="url(#spendFill)"></path>
-            <polyline points="0.0,187.6 18.3,155.2 36.6,143.4 54.9,157.8 73.2,184.5 91.5,196.9 109.8,195.0 128.1,170.1 146.4,147.2 164.7,145.7 183.1,169.9 201.4,196.9 219.7,196.9 238.0,196.9 256.3,196.9 274.6,172.7 292.9,165.9 311.2,182.3 329.5,196.9 347.8,196.9 366.1,196.9 384.4,170.6 402.7,138.3 421.0,127.8 439.3,143.4 457.6,170.5 475.9,186.7 494.2,179.2 512.5,154.1 530.8,131.8 549.2,131.6 567.5,156.2 585.8,189.8 604.1,196.9 622.4,196.9 640.7,175.3 659.0,148.2 677.3,140.9 695.6,156.5 713.9,179.9 732.2,189.1 750.5,172.3 768.8,137.3 787.1,105.7 805.4,96.9 823.7,114.1 842.0,141.7 860.3,157.3 878.6,148.8 896.9,123.3 915.3,101.8 933.6,102.6 951.9,127.4 970.2,159.7 988.5,176.7 1006.8,166.5 1025.1,136.7 1043.4,108.5 1061.7,100.8 1080.0,115.9" fill="none" stroke="#4E6BFF" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"></polyline>
-          </svg>
-        </div>
-
-        <div style="display:flex; flex-direction:column; gap:16px;">
-          <div class="glass" style="border:1px solid rgba(255,255,255,0.07); border-radius:18px; padding:24px 26px;">
-            <p style="margin:0 0 16px; font-size:15px; font-weight:600;">Cost by model</p>
-            <div style="display:grid; place-items:center; margin-bottom:18px;">
-              <svg viewBox="0 0 200 200" style="width:170px; height:170px;" aria-hidden="true"><circle cx="100" cy="100" r="70" fill="none" stroke="#4E6BFF" stroke-width="30" stroke-dasharray="178.96 260.86" stroke-dashoffset="0.00" transform="rotate(-90 100 100)"></circle><circle cx="100" cy="100" r="70" fill="none" stroke="#8FA2FF" stroke-width="30" stroke-dasharray="121.84 317.98" stroke-dashoffset="-181.96" transform="rotate(-90 100 100)"></circle><circle cx="100" cy="100" r="70" fill="none" stroke="#5FC7D4" stroke-width="30" stroke-dasharray="117.45 322.37" stroke-dashoffset="-306.80" transform="rotate(-90 100 100)"></circle><circle cx="100" cy="100" r="70" fill="none" stroke="#7FD1AE" stroke-width="30" stroke-dasharray="9.57 430.25" stroke-dashoffset="-427.25" transform="rotate(-90 100 100)"></circle></svg>
-            </div>
-            <div style="display:flex; flex-direction:column; gap:10px;"><div style="display:flex; align-items:center; gap:10px; font-size:13.5px;"><span style="width:9px; height:9px; border-radius:50%; background:#4E6BFF; flex:0 0 auto;"></span><span style="flex:1; color:#B7BBC9;">Opus 4.7</span><span style="font-family:'Geist Mono',monospace; color:#F5F6FA;">$8,454</span></div><div style="display:flex; align-items:center; gap:10px; font-size:13.5px;"><span style="width:9px; height:9px; border-radius:50%; background:#8FA2FF; flex:0 0 auto;"></span><span style="flex:1; color:#B7BBC9;">Opus 4.8</span><span style="font-family:'Geist Mono',monospace; color:#F5F6FA;">$5,800</span></div><div style="display:flex; align-items:center; gap:10px; font-size:13.5px;"><span style="width:9px; height:9px; border-radius:50%; background:#5FC7D4; flex:0 0 auto;"></span><span style="flex:1; color:#B7BBC9;">Fable 5</span><span style="font-family:'Geist Mono',monospace; color:#F5F6FA;">$5,596</span></div><div style="display:flex; align-items:center; gap:10px; font-size:13.5px;"><span style="width:9px; height:9px; border-radius:50%; background:#7FD1AE; flex:0 0 auto;"></span><span style="flex:1; color:#B7BBC9;">Opus 4.6</span><span style="font-family:'Geist Mono',monospace; color:#F5F6FA;">$584</span></div></div>
-          </div>
-          <div class="glass" style="border:1px solid rgba(255,255,255,0.07); border-radius:18px; padding:24px 26px;">
-            <p style="margin:0 0 16px; font-size:15px; font-weight:600;">Top projects by spend</p>
-            <div style="display:flex; flex-direction:column; gap:9px;"><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">orangepill</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:100.0%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">ui</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:49.1%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">mobile</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:31.9%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">speakthrough</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:29.3%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">api</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:24.3%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">virels</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:20.7%;"></span></div></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
 
   <!-- Check-in story -->
   <section style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06); background:radial-gradient(60% 80% at 80% 20%, rgba(138,92,246,0.07), transparent 70%);">
@@ -579,14 +768,16 @@
     </div>
   </section>
 
-  <!-- Why this exists — the rope, full-bleed -->
+  <!-- The shift, full-bleed. This used to repeat the rope metaphor verbatim —
+       same eyebrow and same paragraph as the manifesto above it. Re-pointed at
+       the thing the page doesn't otherwise say: what stops happening. -->
   <section style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06); overflow:hidden;">
     <img src="assets/flow.jpg" alt="" aria-hidden="true" loading="lazy" decoding="async" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center 62%; opacity:0.52;">
     <div style="position:absolute; inset:0; background:linear-gradient(180deg, #08090F 0%, rgba(8,9,15,0.5) 32%, rgba(8,9,15,0.5) 68%, #08090F 100%);"></div>
     <div style="position:relative; max-width:1160px; margin:0 auto; padding:150px 36px 160px; display:flex; flex-direction:column; align-items:center; text-align:center; gap:18px;">
-      <span data-reveal="1" style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#A78BFF;">Why this exists</span>
-      <h2 data-reveal="1" style="margin:0; font-size:clamp(30px,4vw,52px); font-weight:600; letter-spacing:-0.04em; line-height:1.06; text-wrap:balance; max-width:24ch;">Every session leaves a token trail.<br>Ropeteam makes it a rope.</h2>
-      <p data-reveal="1" style="margin:0; font-size:16px; line-height:1.7; color:#C6CAD8; max-width:64ch; text-wrap:pretty;">On an alpine rope team, the rope makes the team visible to itself: the strong set anchors the rest can follow, a slip is felt instantly, and nobody falls through the cracks. Ropeteam turns the invisible current of AI-assisted work into that rope — the metrics serve the relationships, never the other way round.</p>
+      <span data-reveal="1" style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#A78BFF;">The shift</span>
+      <h2 data-reveal="1" style="margin:0; font-size:clamp(30px,4vw,52px); font-weight:600; letter-spacing:-0.04em; line-height:1.06; text-wrap:balance; max-width:24ch;">A blocker shouldn't have to wait until Monday.</h2>
+      <p data-reveal="1" style="margin:0; font-size:16px; line-height:1.7; color:#C6CAD8; max-width:64ch; text-wrap:pretty;">Most of what a lead needs to know is already sitting in the work — the session that went three days without closing, the project quietly absorbing half the spend, the person who has been circling the same problem since Tuesday. Ropeteam surfaces it the day it happens, while it is still cheap to fix.</p>
     </div>
   </section>
 
