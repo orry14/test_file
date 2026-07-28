@@ -32,10 +32,11 @@ export function KPICard({ label, value, sub, color, flash }) {
 // `live={false}` swaps the pulsing dot for a plain provenance string — a
 // member whose app has never synced isn't live, and saying so beats a green
 // dot next to "—".
-export function WinHeader({ title, subtitle, updatedStr, onRefresh, actions, live = true }) {
+export function WinHeader({ title, subtitle, updatedStr, onRefresh, actions, live = true, eyebrow }) {
   return (
     <header className="win-header">
       <div className="wh-title">
+        {eyebrow && <p className="wh-eyebrow">{eyebrow}</p>}
         <div className="wh-titlerow">
           <img className="win-mark" src={appIcon} alt="" />
           <h1>{title}</h1>

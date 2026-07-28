@@ -20,10 +20,13 @@ import WorkReport from './components/WorkReport.jsx';
 import OneOnOne from './components/OneOnOne.jsx';
 import MemberAnalytics from './components/MemberAnalytics.jsx';
 import { WinHeader, KPICard, CostTooltip, MODEL_COLORS, TOKEN_COLORS } from './components/WinChrome.jsx';
+import { setTheme } from './lib/theme.js';
+import useTheme from './lib/use-theme.js';
+import { chartTheme } from './lib/chart-theme.js';
 import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
   Settings as SettingsIcon, Info, LayoutDashboard, ChevronRight, UserMinus,
-  Brain as BrainIcon,
+  Brain as BrainIcon, Sun, Moon, LogOut,
 } from 'lucide-react';
 
 // Accounts that own/operate the check-in companion — the floating check-in bot
@@ -37,11 +40,6 @@ const CHECKIN_HIDDEN_EMAILS = new Set([
 ]);
 
 const showCheckinBot = (email) => !CHECKIN_HIDDEN_EMAILS.has((email || '').trim().toLowerCase());
-
-// Hidden toggle for the Team view: Cmd/Ctrl+Shift+M reveals the manager's own
-// card (dropped by default). A manager can flip it on to see their own numbers.
-const SELF_CARD_HOTKEY = (e) =>
-  (e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'm' || e.key === 'M');
 
 function useUsage() {
   const [payload, setPayload] = useState(null);
@@ -59,6 +57,10 @@ function useUsage() {
 
 // ---------- Analytics window ----------
 function AnalyticsWindow({ payload, reload }) {
+  // Subscribing re-renders on a theme flip, which is what re-reads the
+  // chart tokens below — Recharts props can't track a CSS variable.
+  useTheme();
+  const CT = chartTheme();
   const records = payload?.records || [];
   const inputs = payload?.inputs || [];
   const [win, setWin] = useState('today'); // land on today's numbers; tabs switch ranges
@@ -112,13 +114,13 @@ function AnalyticsWindow({ payload, reload }) {
                       <stop offset="100%" stopColor="#4E6BFF" stopOpacity={0.03} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
+                  <CartesianGrid stroke={CT.grid} vertical={false} />
                   <XAxis
                     dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
                     tickFormatter={(v) => bucketLabel(v, chartWin)}
-                    tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.10)' }} minTickGap={42}
+                    tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={{ stroke: CT.axisLine }} minTickGap={42}
                   />
-                  <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={false} width={52} />
+                  <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={false} width={52} />
                   <Tooltip content={<CostTooltip />} />
                   <Area type="monotone" dataKey="cost" stroke="#4E6BFF" strokeWidth={1.6} dot={false} fill="url(#gCost)" />
                 </AreaChart>
@@ -132,13 +134,13 @@ function AnalyticsWindow({ payload, reload }) {
             {chartAgg.input.words === 0 ? <div className="empty">No typed input in this range.</div> : (
               <ResponsiveContainer width="100%" height={200}>
                 <BarChart data={chartAgg.series} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
+                  <CartesianGrid stroke={CT.grid} vertical={false} />
                   <XAxis
                     dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
                     tickFormatter={(v) => bucketLabel(v, chartWin)}
-                    tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.10)' }} minTickGap={42}
+                    tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={{ stroke: CT.axisLine }} minTickGap={42}
                   />
-                  <YAxis tickFormatter={(v) => fmtInt(v)} tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
+                  <YAxis tickFormatter={(v) => fmtInt(v)} tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
                   <Tooltip content={({ active, payload }) => {
                     if (!active || !payload?.length) return null;
                     const p = payload[0].payload;
@@ -167,7 +169,7 @@ function AnalyticsWindow({ payload, reload }) {
                     <Pie data={agg.models} dataKey="cost" nameKey="name" cx="50%" cy="50%" innerRadius={52} outerRadius={82} paddingAngle={2} stroke="none">
                       {agg.models.map((m, i) => <Cell key={m.name} fill={MODEL_COLORS[i % MODEL_COLORS.length]} />)}
                     </Pie>
-                    <Tooltip formatter={(v, n) => [fmtUSD(v), n]} contentStyle={{ background: '#13151F', border: '1px solid rgba(255,255,255,0.10)', borderRadius: 10 }} />
+                    <Tooltip formatter={(v, n) => [fmtUSD(v), n]} contentStyle={{ background: CT.tooltipBg, border: `1px solid ${CT.tooltipBorder}`, borderRadius: 10 }} />
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="legend">
@@ -191,10 +193,10 @@ function AnalyticsWindow({ payload, reload }) {
             {tokenTypeData.length === 0 ? <div className="empty">No usage in this window.</div> : (
               <ResponsiveContainer width="100%" height={220}>
                 <BarChart data={tokenTypeData} layout="vertical" margin={{ left: 20, right: 20 }}>
-                  <CartesianGrid stroke="rgba(255,255,255,0.07)" horizontal={false} />
-                  <XAxis type="number" tickFormatter={fmtTokens} tick={{ fill: '#9BA2BC', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis type="category" dataKey="name" tick={{ fill: '#C1C7DB', fontSize: 12 }} axisLine={false} tickLine={false} width={90} />
-                  <Tooltip formatter={(v) => fmtInt(v) + ' tokens'} contentStyle={{ background: '#13151F', border: '1px solid rgba(255,255,255,0.10)', borderRadius: 10 }} cursor={{ fill: '#ffffff08' }} />
+                  <CartesianGrid stroke={CT.grid} horizontal={false} />
+                  <XAxis type="number" tickFormatter={fmtTokens} tick={{ fill: CT.tick, fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis type="category" dataKey="name" tick={{ fill: CT.tickStrong, fontSize: 12 }} axisLine={false} tickLine={false} width={90} />
+                  <Tooltip formatter={(v) => fmtInt(v) + ' tokens'} contentStyle={{ background: CT.tooltipBg, border: `1px solid ${CT.tooltipBorder}`, borderRadius: 10 }} cursor={{ fill: CT.cursorFill }} />
                   <Bar dataKey="value" radius={[0, 6, 6, 0]}>
                     {tokenTypeData.map((d) => <Cell key={d.key} fill={TOKEN_COLORS[d.key]} />)}
                   </Bar>
@@ -902,7 +904,7 @@ function OverviewBar({ m, maxMetric, height, onHover, onLeave, matched, isHovere
 // specific project) have no equivalent in Ropeteam's synced DevSnapshot —
 // there's no dotted-line field in the sync payload at all. Not fixable
 // without a new data source, so it's simply absent rather than faked.
-function OverviewWindow({ goto, scopeId, isAdmin }) {
+function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
   const { team, loading, error } = useTeamSnapshot();
   const teams = useMyTeams();
 
@@ -1098,11 +1100,22 @@ function OverviewWindow({ goto, scopeId, isAdmin }) {
     }
   };
 
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const firstName = (myName || '').trim().split(/\s+/)[0] || '';
+
   return (
     <div className="single-col">
+      {/* Greeting header, same as the web's Overview — an eyebrow, who you are
+          and what time it is, then what the page is showing. */}
       <WinHeader
-        title={scopeDev ? `Overview · ${scopeDev.displayName}` : 'Overview'}
-        subtitle={scopeDev ? (isLeaf ? 'Manager view · individual' : "Manager view · this person's team") : 'Manager view · team at a glance'}
+        eyebrow="Team overview"
+        title={scopeDev ? `Overview · ${scopeDev.displayName}` : `${greeting}${firstName ? `, ${firstName}` : ''}.`}
+        subtitle={
+          scopeDev
+            ? (isLeaf ? 'Manager view · individual' : "Manager view · this person's team")
+            : "Here's the whole team at a glance — each bar is one member, coral means someone needs a belay."
+        }
         updatedStr={loading ? 'loading…' : error ? 'error' : 'synced'}
       />
       {/* Explicit base size: unlike the rest of this app, nothing here sets a
@@ -1683,26 +1696,17 @@ function ManagerTeamView({ teams, isManager, myId, goto }) {
   // team narrows within that — a member-role team naturally shows only them.
   const [teamFilter, setTeamFilter] = useState('all');
 
-  // The manager's own card is dropped by default (you manage a team, you don't
-  // review yourself in it). Cmd/Ctrl+Shift+M reveals it — a deliberate hidden
-  // toggle so a manager can peek at their own numbers without cluttering the
-  // default view.
-  const [showSelf, setShowSelf] = useState(false);
-  useEffect(() => {
-    const onKey = (e) => { if (SELF_CARD_HOTKEY(e)) { e.preventDefault(); setShowSelf((v) => !v); } };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
+  // Your own card is in the list, same as the web's team analytics. It used to
+  // be dropped unless you found a hidden Cmd+Shift+M — which made the app's
+  // headcount and team-spend numbers disagree with the web's for the same team.
   const devs = useMemo(() => {
     let all = Object.values(team).map(toDevCardShape);
     if (teamFilter !== 'all') {
       const t = teams.find((x) => x.id === teamFilter);
       if (t) all = all.filter((d) => t.memberIds.includes(d.id));
     }
-    if (myId && !showSelf) all = all.filter((d) => d.id !== myId);
     return all;
-  }, [team, teamFilter, teams, myId, showSelf]);
+  }, [team, teamFilter, teams]);
   const active = devs.filter((d) => d.status === 'active').length;
   const todayCost = devs.reduce((s, d) => s + (d.windows?.today?.cost || 0), 0);
   const todayTok = devs.reduce((s, d) => s + (d.windows?.today?.tokens || 0), 0);
@@ -1719,7 +1723,7 @@ function ManagerTeamView({ teams, isManager, myId, goto }) {
     <div className="single-col">
       <WinHeader
         title="Team analytics"
-        subtitle={(isManager ? 'Manager view · real team data' : 'Your teams · your activity') + (showSelf ? ' · incl. your card' : '')}
+        subtitle={isManager ? 'Manager view · real team data' : 'Your teams · your activity'}
         updatedStr={loading ? 'loading…' : error ? 'error' : 'synced'}
       />
       <main className="content">
@@ -1991,6 +1995,99 @@ function SideNav({ active, onSelect, items }) {
   );
 }
 
+// Minute-level display, so a 30s tick is plenty — at most half a minute of lag,
+// at a fraction of the wakeups. Same cadence and format as the web's TopBar.
+function useClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  return {
+    time: now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+    date: `${now.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })} · ${now.getFullYear()}`,
+  };
+}
+
+// The web's TopBar. The one part a desktop client has no use for is the org
+// switcher — this device is enrolled to a single member.
+function TopBar({ onLoggedOut }) {
+  const { time, date } = useClock();
+  const theme = useTheme();
+  const dark = theme === 'dark';
+  // Signing out here un-enrolls the device, so it asks first — same guard the
+  // web puts on its sign-out, and the stakes are higher on this side.
+  const [confirmOut, setConfirmOut] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const signOut = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await window.tokenAPI.syncLogout();
+      setConfirmOut(false);
+      onLoggedOut?.();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <header className="app-topbar">
+      <span className="tb-brand">ropeteam<span className="tb-dot">.</span></span>
+      <div className="tb-right">
+        <div className="tb-clock">
+          <div className="tb-time">{time}</div>
+          <div className="tb-date">{date}</div>
+        </div>
+        <button
+          type="button"
+          className="tb-icon"
+          onClick={() => setTheme(dark ? 'light' : 'dark')}
+          title={dark ? 'Light mode' : 'Dark mode'}
+          aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+        >
+          {dark ? <Sun size={16} /> : <Moon size={16} />}
+        </button>
+        <button
+          type="button"
+          className="tb-icon"
+          onClick={() => setConfirmOut(true)}
+          title="Sign out"
+          aria-label="Sign out"
+        >
+          <LogOut size={16} />
+        </button>
+      </div>
+
+      {confirmOut && (
+        <div className="ma-modal" onClick={() => setConfirmOut(false)} role="presentation">
+          <div
+            className="ma-modal-card glass-overlay tb-confirm"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog" aria-modal="true" aria-label="Sign out"
+          >
+            <div className="ma-modal-head">
+              <div>
+                <div className="md-sec-title" style={{ marginBottom: 4 }}>Sign out</div>
+                <p className="ma-dim" style={{ margin: 0 }}>
+                  This un-enrolls the device. Syncing stops and you'll need a fresh code to link it again.
+                </p>
+              </div>
+            </div>
+            <div className="tb-confirm-actions">
+              <button type="button" className="refresh-btn" onClick={() => setConfirmOut(false)}>Cancel</button>
+              <button type="button" className="refresh-btn tb-danger" onClick={signOut} disabled={busy}>
+                {busy ? 'Signing out…' : 'Sign out'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </header>
+  );
+}
+
 // Bundles what used to be six separate BrowserWindows (Activity, Analytics,
 // Feed, Settings, Team, About) into one window with a persistent nav rail.
 // `nav` is the single source of truth for which view is showing; it starts
@@ -2090,6 +2187,10 @@ export default function App() {
         onSelect={(mode) => goto(mode)}
         items={visibleNavItems}
       />
+      {/* Rail on the left, bar across the content beside it — the web's
+          MainLayout shape, so the two shells read the same. */}
+      <div className="app-main">
+      <TopBar onLoggedOut={markLoggedOut} />
       <div className="app-content">
         {nav.mode === 'activity' && (
           <ActivityWindow payload={payload} reload={reload} err={err} loading={loading} focusTick={focusTick} />
@@ -2103,8 +2204,9 @@ export default function App() {
         {nav.mode === 'settings' && <SettingsWindow onLoggedOut={markLoggedOut} aiAvailable={!!payload?.aiAvailable} />}
         {nav.mode === 'home' && <HomeWindow payload={payload} />}
         {nav.mode === 'team' && <TeamWindow isManager={isManager} mySnapshot={payload?.mySnapshot} myId={payload?.memberId} goto={goto} />}
-        {nav.mode === 'overview' && isManager && <OverviewWindow goto={goto} scopeId={nav.arg} isAdmin={isAdmin} />}
+        {nav.mode === 'overview' && isManager && <OverviewWindow goto={goto} scopeId={nav.arg} isAdmin={isAdmin} myName={payload?.developerName} />}
         {nav.mode === 'brain' && isManager && <BrainWindow goto={goto} />}
+      </div>
       </div>
       {/* Edo — the check-in bot, floating over every view. Members only: see
           showCheckinBot for who it's hidden from and why. */}

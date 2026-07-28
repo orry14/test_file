@@ -9,6 +9,8 @@ import {
   displayIdentity, toDevCardShape, belayStatus, closurePct, isResolvedBlocker, timeAgo,
 } from '../lib/devshape.js';
 import { useTeamSnapshot } from '../lib/use-team-snapshot.js';
+import useTheme from '../lib/use-theme.js';
+import { chartTheme } from '../lib/chart-theme.js';
 import { WinHeader, KPICard, CostTooltip, MODEL_COLORS, TOKEN_COLORS } from './WinChrome.jsx';
 import WorkReport from './WorkReport.jsx';
 import ProgressStory from './ProgressStory.jsx';
@@ -76,16 +78,27 @@ function Panel({ title, sub, children }) {
   );
 }
 
+const NO_VALUE = '—';
+
 function StatTile({ label, value, color }) {
+  const empty = value === NO_VALUE;
   return (
     <div className="ma-tile">
       <div className="ma-tile-k">{label}</div>
-      <div className="ma-tile-v" style={color ? { color } : undefined}>{value}</div>
+      <div
+        className={'ma-tile-v' + (empty ? ' empty-val' : '')}
+        style={!empty && color ? { color } : undefined}
+      >
+        {value}
+      </div>
     </div>
   );
 }
 
 export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
+  // See AnalyticsWindow — the subscription is what recolours the charts.
+  useTheme();
+  const CT = chartTheme();
   const { team, loading, error, refreshedAt, reload } = useTeamSnapshot();
   const raw = team[memberId];
   const dev = useMemo(() => (raw ? toDevCardShape(raw) : null), [raw]);
@@ -421,13 +434,13 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
                       <stop offset="100%" stopColor="#4E6BFF" stopOpacity={0.03} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
+                  <CartesianGrid stroke={CT.grid} vertical={false} />
                   <XAxis
                     dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
                     tickFormatter={(v) => bucketLabel(v, win)}
-                    tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.10)' }} minTickGap={42}
+                    tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={{ stroke: CT.axisLine }} minTickGap={42}
                   />
-                  <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={false} width={52} />
+                  <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={false} width={52} />
                   <Tooltip content={<CostTooltip />} />
                   <Area type="monotone" dataKey="cost" stroke="#4E6BFF" strokeWidth={1.6} dot={false} fill="url(#gCostM)" />
                 </AreaChart>
@@ -442,13 +455,13 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
             {!trailHasWords ? <div className="empty">No typed input synced yet for this range.</div> : (
               <ResponsiveContainer width="100%" height={260}>
                 <BarChart data={trail} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
+                  <CartesianGrid stroke={CT.grid} vertical={false} />
                   <XAxis
                     dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
                     tickFormatter={(v) => bucketLabel(v, win)}
-                    tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.10)' }} minTickGap={42}
+                    tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={{ stroke: CT.axisLine }} minTickGap={42}
                   />
-                  <YAxis tickFormatter={(v) => fmtInt(v)} tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
+                  <YAxis tickFormatter={(v) => fmtInt(v)} tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
                   <Tooltip content={({ active, payload }) => {
                     if (!active || !payload?.length) return null;
                     const p = payload[0].payload;
@@ -514,7 +527,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
                   <Pie data={models} dataKey="cost" nameKey="name" cx="50%" cy="50%" innerRadius={52} outerRadius={82} paddingAngle={2} stroke="none">
                     {models.map((m, i) => <Cell key={m.name} fill={MODEL_COLORS[i % MODEL_COLORS.length]} />)}
                   </Pie>
-                  <Tooltip formatter={(v, n) => [fmtUSD(v), n]} contentStyle={{ background: '#13151F', border: '1px solid rgba(255,255,255,0.10)', borderRadius: 10 }} />
+                  <Tooltip formatter={(v, n) => [fmtUSD(v), n]} contentStyle={{ background: CT.tooltipBg, border: `1px solid ${CT.tooltipBorder}`, borderRadius: 10 }} />
                 </PieChart>
               </ResponsiveContainer>
               <div className="legend">
@@ -551,10 +564,10 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
             <Panel title="Tokens by type" sub="Input · output · cache write · cache read">
               <ResponsiveContainer width="100%" height={220}>
                 <BarChart data={tokenTypeData} layout="vertical" margin={{ left: 20, right: 20 }}>
-                  <CartesianGrid stroke="rgba(255,255,255,0.07)" horizontal={false} />
-                  <XAxis type="number" tickFormatter={fmtTokens} tick={{ fill: '#9BA2BC', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis type="category" dataKey="name" tick={{ fill: '#C1C7DB', fontSize: 12 }} axisLine={false} tickLine={false} width={90} />
-                  <Tooltip formatter={(v) => fmtInt(v) + ' tokens'} contentStyle={{ background: '#13151F', border: '1px solid rgba(255,255,255,0.10)', borderRadius: 10 }} cursor={{ fill: '#ffffff08' }} />
+                  <CartesianGrid stroke={CT.grid} horizontal={false} />
+                  <XAxis type="number" tickFormatter={fmtTokens} tick={{ fill: CT.tick, fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis type="category" dataKey="name" tick={{ fill: CT.tickStrong, fontSize: 12 }} axisLine={false} tickLine={false} width={90} />
+                  <Tooltip formatter={(v) => fmtInt(v) + ' tokens'} contentStyle={{ background: CT.tooltipBg, border: `1px solid ${CT.tooltipBorder}`, borderRadius: 10 }} cursor={{ fill: CT.cursorFill }} />
                   <Bar dataKey="value" radius={[0, 6, 6, 0]}>
                     {tokenTypeData.map((d) => <Cell key={d.key} fill={TOKEN_COLORS[d.key]} />)}
                   </Bar>

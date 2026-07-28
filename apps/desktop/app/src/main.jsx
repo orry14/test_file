@@ -1,7 +1,11 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
+import { initTheme } from './lib/theme.js';
 import './index.css';
+
+// Before the first paint, or the window flashes dark on the way to light.
+initTheme();
 
 // Fold renderer crashes into the main-process log file so a stuck/blank screen
 // leaves a trace we can read from Settings → Open logs (see logger.cjs).
