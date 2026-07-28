@@ -3,10 +3,12 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getAnalyticsMember } from '@data/analyticsMembers';
 import { belayStatus, closurePct, isResolvedBlocker } from '@data/ropeteamDerive';
 import { fmtTokens, fmtLeverage } from '@data/format';
+import { effortBaseline } from '@data/effortBaseline';
 import type { MemberStatus } from '@appTypes/models';
 import {
   Area,
   AreaChart,
+  ReferenceLine,
   Bar,
   BarChart,
   CartesianGrid,
@@ -604,6 +606,26 @@ export const MemberAnalytics: React.FC = () => {
   // them (older clients only ever sent tok).
   const usesDailyTrail =
     win === 'month' || win === 'quarter' || win === 'year' || win === 'all';
+
+  /**
+   * Reference lines for the two effort charts, from this member's OWN trailing
+   * daily history — not the window on screen, so switching timeframe does not
+   * move the baseline under the reader's feet. Active days only; suppressed
+   * below five, where percentiles are noise.
+   */
+  const BASELINE_DAYS = 90;
+  const recentDaily = useMemo(
+    () => (snap?.dailyTrail ?? []).slice(-BASELINE_DAYS),
+    [snap?.dailyTrail],
+  );
+  const costBaseline = useMemo(
+    () => effortBaseline(recentDaily.map((p) => p.cost ?? 0)),
+    [recentDaily],
+  );
+  const wordsBaseline = useMemo(
+    () => effortBaseline(recentDaily.map((p) => p.words ?? 0)),
+    [recentDaily],
+  );
   const trail = useMemo(
     () =>
       (usesDailyTrail ? (snap?.dailyTrail ?? []) : (snap?.trail ?? []))
@@ -1136,6 +1158,18 @@ export const MemberAnalytics: React.FC = () => {
                         width={56}
                       />
                       <Tooltip content={<CostTrailTooltip />} cursor={{ stroke: 'rgba(255,255,255,.2)' }} />
+                      {/* Reference lines from THIS person's own active days —
+                          never a team population, which would let a manager
+                          rank someone against peers without any per-person
+                          aggregate ever being stored. */}
+                      {costBaseline && (
+                        <>
+                          <ReferenceLine y={costBaseline.p90} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.5} label={{ value: 'top', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={costBaseline.mean} stroke={AXIS} strokeDasharray="2 3" strokeOpacity={0.45} label={{ value: 'avg', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={costBaseline.p50} stroke={AXIS} strokeDasharray="6 3" strokeOpacity={0.45} label={{ value: 'median', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={costBaseline.p10} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.35} label={{ value: 'low', position: 'right', fill: AXIS, fontSize: 10 }} />
+                        </>
+                      )}
                       <Area
                         type="monotone"
                         dataKey="cost"
@@ -1185,6 +1219,14 @@ export const MemberAnalytics: React.FC = () => {
                         width={44}
                       />
                       <Tooltip content={<InputTrailTooltip />} cursor={{ fill: 'rgba(255,255,255,.04)' }} />
+                      {wordsBaseline && (
+                        <>
+                          <ReferenceLine y={wordsBaseline.p90} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.5} label={{ value: 'top', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={wordsBaseline.mean} stroke={AXIS} strokeDasharray="2 3" strokeOpacity={0.45} label={{ value: 'avg', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={wordsBaseline.p50} stroke={AXIS} strokeDasharray="6 3" strokeOpacity={0.45} label={{ value: 'median', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={wordsBaseline.p10} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.35} label={{ value: 'low', position: 'right', fill: AXIS, fontSize: 10 }} />
+                        </>
+                      )}
                       <Bar dataKey="words" name="Words" fill={AMBER} radius={[3, 3, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
