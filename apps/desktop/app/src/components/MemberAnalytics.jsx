@@ -274,9 +274,9 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
         </nav>
         <main className="content">
           <div className="ma-empty-page">
-            <p>{loading ? 'Loading…' : 'Hasn’t synced yet.'}</p>
+            <p>{loading ? 'Loading…' : 'Nothing to show yet.'}</p>
             <p className="ma-empty-sub">
-              {error || 'Once their Ropeteam app is enrolled and syncing, real analytics show here — no fabricated numbers in the meantime.'}
+              {error || 'Their analytics appear here once they start working. Nothing is estimated in the meantime.'}
             </p>
           </div>
         </main>

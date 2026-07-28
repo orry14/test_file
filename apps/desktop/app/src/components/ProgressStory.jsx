@@ -70,31 +70,16 @@ function isInactive(dev) {
   return Date.now() - last > 2 * 60 * 60 * 1000; // >2h since last activity
 }
 
-// Diagnostic: the member's story-generator health, reported on their heartbeat.
-// Lets a manager see WHY a member's stories aren't appearing (no Claude CLI,
-// an error, hasn't run) without touching their machine. Returns { text, warn }
-// or null when the member is on an old build (no storyGen sent yet).
-function genStatus(dev) {
-  const sg = dev?.storyGen;
-  if (!sg) return null;
-  if (sg.binary === 'missing') {
-    return { warn: true, text: 'their Claude CLI wasn’t found — stories can’t generate on their machine' };
-  }
-  if (typeof sg.lastOutcome === 'string' && sg.lastOutcome.startsWith('err:')) {
-    return { warn: true, text: `generator error — ${sg.lastOutcome.slice(4)}` };
-  }
-  if (!sg.lastAt) return { warn: false, text: 'generator ready · hasn’t run yet' };
-  const mins = Math.round((Date.now() - sg.lastAt) / 60000);
-  return { warn: false, text: `generator ok · last ran ${mins <= 0 ? 'just now' : `${mins}m ago`}` };
-}
-
+// Upstream text can carry an exit code, a stack, or a message written on
+// somebody else's laptop. None of that belongs on a manager's screen, so the
+// raw value picks a fixed sentence and is never interpolated into one.
 function friendlyErr(raw) {
   const s = String(raw || '');
-  if (/503/.test(s)) return 'Story generation is unavailable — the AI key is not configured on the server yet.';
+  if (/503/.test(s)) return 'Summaries aren’t available right now — try again shortly.';
   if (/422/.test(s)) return 'Not enough activity in this timeframe to write a summary.';
-  if (/403/.test(s)) return 'You do not have access to this member’s summary.';
-  if (/not enrolled|sync disabled/i.test(s)) return 'Enable sync / enroll this device to generate summaries.';
-  return 'Could not generate the summary. ' + s;
+  if (/403/.test(s)) return 'You do not have access to this summary.';
+  if (/not enrolled|sync disabled/i.test(s)) return 'Turn on sharing for this device to generate summaries.';
+  return 'Couldn’t write a summary just now — it will try again.';
 }
 
 // `hostWindow` ({ from: ISO, label }) lets a host page drive the timeframe from
@@ -187,7 +172,6 @@ export default function ProgressStory({ dev, windowKey, onWindowChange, hostWind
 
   const busy = status === 'loading';
   const typing = status === 'done' && revealed < text.length;
-  const gen = genStatus(dev); // generator-health diagnostic (null on old builds)
   const pickWindow = (key) => { setWin(key); onWindowChange?.(key); };
   const regenerate = () => setNonce((n) => n + 1);
 
@@ -274,9 +258,6 @@ export default function ProgressStory({ dev, windowKey, onWindowChange, hostWind
               'AI-generated from check-ins & session summaries · for manager review'
             )}
           </span>
-          {gen && (
-            <span className={'ps-note ps-diag' + (gen.warn ? ' ps-error' : '')}>· {gen.text}</span>
-          )}
         </div>
       )}
     </section>

@@ -614,8 +614,8 @@ export default function BrainView({ members = [], loading = false, error = null,
               {loading
                 ? 'Loading your team…'
                 : error
-                  ? String(error)
-                  : 'The brain fills in as your team works — nobody has synced yet.'}
+                  ? 'Couldn’t load your team right now.'
+                  : 'The brain fills in as your team works — no activity yet.'}
             </p>
           </div>
         )}

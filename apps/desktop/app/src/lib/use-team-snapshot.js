@@ -22,10 +22,12 @@ export function useTeamSnapshot() {
           setTeam(snap.team);
           setError(null);
         } else {
-          setError((snap && (snap.error || snap.skipped)) || 'No team data yet');
+          // Never pipe the upstream string through: it is written for a log,
+          // and every consumer renders this straight to a manager.
+          setError('No team data yet');
         }
       } catch (e) {
-        if (!cancelled) setError(String(e.message || e));
+        if (!cancelled) setError('Couldn’t load your team right now.');
       } finally {
         if (!cancelled) { setLoading(false); setRefreshedAt(Date.now()); }
       }
