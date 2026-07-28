@@ -989,13 +989,29 @@ async function querySigned(endpoint, pathName) {
   return result && result.data !== undefined ? result.data : result;
 }
 
-/** `{ isManager }` for the current device's account — gates the Team tab. */
+/**
+ * `{ isManager }` for the current device's account — gates the Team tab, and
+ * the one place the device re-learns who it is.
+ *
+ * Identity used to be captured once, in the enroll response, and kept forever.
+ * A device enrolled before the server sent an email — or one whose enroll-time
+ * lookup quietly failed — held a blank email permanently, and everything gated
+ * on "who am I" misbehaved with no way to notice. The server now returns it on
+ * every role check, so a stale file heals itself on the next tick.
+ */
 async function fetchMyRole({ settings }) {
   const cfg = settings && settings.sync;
-  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+  const ident = getIdentity();
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !ident) {
     return { skipped: 'sync disabled or not enrolled', isManager: false, isAdmin: false };
   }
-  return querySigned(cfg.endpoint, '/me/role');
+  const res = await querySigned(cfg.endpoint, '/me/role');
+  try {
+    if (res && res.email && res.email !== ident.email) {
+      setIdentity({ ...ident, email: res.email, name: res.name || ident.name || '' });
+    }
+  } catch { /* identity refresh is best-effort — never break the role read */ }
+  return res;
 }
 
 /** Full team snapshot — only resolves if the account is an admin (server-checked). */

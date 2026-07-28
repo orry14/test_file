@@ -39,7 +39,17 @@ const CHECKIN_HIDDEN_EMAILS = new Set([
   'edosegal@gmail.com',
 ]);
 
-const showCheckinBot = (email) => !CHECKIN_HIDDEN_EMAILS.has((email || '').trim().toLowerCase());
+// Fails CLOSED: an unknown account does not get the bot.
+//
+// This read `!HIDDEN.has(email || '')`, so a blank email — a device enrolled
+// before the server returned one, or whose enroll-time lookup quietly failed —
+// matched nothing and the bot appeared for exactly the people it exists to skip.
+// Waiting until we actually know who this is costs a frame on startup; guessing
+// costs showing someone their own check-in companion.
+const showCheckinBot = (email) => {
+  const e = (email || '').trim().toLowerCase();
+  return !!e && !CHECKIN_HIDDEN_EMAILS.has(e);
+};
 
 function useUsage() {
   const [payload, setPayload] = useState(null);
