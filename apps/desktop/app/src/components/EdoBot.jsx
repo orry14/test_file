@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, X, Phone } from 'lucide-react';
-import SamiCallEmbed from './SamiCallEmbed.jsx';
+import SamiCallEmbed, { isToolPayload } from './SamiCallEmbed.jsx';
 import { buildCheckinInstructions } from '../lib/sami-instructions.js';
 import { buildActivityBrief } from '../lib/activity-brief.js';
 import { parseRecap, findRecapTurn } from '../lib/parse-recap.js';
@@ -57,7 +57,7 @@ export default function EdoBot() {
     });
     if (!loadedHistory) {
       const seed = last && Array.isArray(last.transcript)
-        ? last.transcript.map((t) => mkTurn(t.role, t.text))
+        ? last.transcript.filter((t) => !isToolPayload(t.text)).map((t) => mkTurn(t.role, t.text))
         : [];
       setHistory(seed);
       setLoadedHistory(true);

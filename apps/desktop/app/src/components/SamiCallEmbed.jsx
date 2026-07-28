@@ -35,6 +35,22 @@ function isWsError(msg) {
 
 const MAX_WS_RETRIES = 2;
 
+// The platform sometimes emits the model's tool-call arguments as an assistant
+// message — raw JSON like {"memberId": …, "done": …} that Edo never said.
+// Nothing a person speaks parses as a JSON object, so that's the whole test.
+// Exported: EdoBot filters re-seeded history and the web replay filters stored
+// calls with the same rule.
+export function isToolPayload(text) {
+  const t = String(text || '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
+  if (!t.startsWith('{') || !t.endsWith('}')) return false;
+  try {
+    const v = JSON.parse(t);
+    return v !== null && typeof v === 'object';
+  } catch {
+    return false;
+  }
+}
+
 // Hidden priming turn sent once the call connects so the avatar SPEAKS FIRST —
 // greets and opens the check-in instead of waiting for the user. Filtered out of
 // the visible transcript (it's an instruction, not something the user said).
@@ -203,12 +219,17 @@ export default function SamiCallEmbed({ instructions, companionId, voiceId, post
               if (action && action !== 'completed') return;
               // Never surface the hidden greeting-priming turn as a user message.
               if (role === 'user' && text.trim() === GREETING_PROMPT) return;
+              // Tool-call arguments are not speech — keep them out of the
+              // bubble AND the recorded transcript (this is the one choke
+              // point every turn passes through).
+              if (isToolPayload(text)) return;
               onTranscript?.({ role, text });
             }
             if (ev === 'response.audio_transcript.done') {
               const text = data?.transcript ?? data?.text ?? '';
               if (!text) return;
               heardAssistantRef.current = true;
+              if (isToolPayload(text)) return;
               onTranscript?.({ role: 'assistant', text });
             }
           },
