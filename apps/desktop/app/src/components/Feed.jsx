@@ -324,7 +324,7 @@ function SessionStory({ s, aiAvailable, isPrivate, onSetPrivate }) {
           narrErr && <div className="story-overview dimmed">Narrative unavailable ({narrErr}) — showing raw prompts.</div>
         ) : (
           <div className="story-overview dimmed">
-            Install the Claude Code CLI to get a written narrative of this session.
+            A written narrative appears here once this machine can run Claude.
             Showing raw prompts meanwhile.
           </div>
         )}

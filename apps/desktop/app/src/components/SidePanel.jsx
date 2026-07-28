@@ -447,7 +447,7 @@ export default function SidePanel({ sessions, checkins, records, inputs, pulses,
 
       {!aiAvailable && (
         <div className="sp-keyhint sp-keyhint-static">
-          Live session summaries need the Claude Code CLI — install it and they start on their own.
+          Live summaries turn on by themselves once this machine can run Claude.
         </div>
       )}
 
