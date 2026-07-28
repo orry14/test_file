@@ -19,6 +19,25 @@ app.setName('Ropeteam');
 // Start file logging as early as possible so startup issues are captured too.
 try { logger.init(app.getPath('userData')); } catch { /* best-effort */ }
 
+// A background failure must not take the app down without saying why.
+//
+// Node terminates on an unhandled rejection, and this process is full of
+// fire-and-forget async work — the 30s tray rebuild, sync, story and report
+// generation. One rejected promise anywhere in that meant "Ropeteam quit
+// unexpectedly" with nothing in the log and nothing to go on, which is the
+// worst possible failure for software running on someone else's machine.
+//
+// These handlers keep the app alive and write the reason to the log file, so a
+// recurring crash becomes something a teammate can send us in one line instead
+// of a screenshot of macOS's dialog.
+process.on('unhandledRejection', (reason) => {
+  const e = reason instanceof Error ? reason : new Error(String(reason));
+  console.error('[main] unhandled rejection (app kept alive):', e.stack || e.message);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[main] uncaught exception (app kept alive):', err?.stack || err?.message || err);
+});
+
 // Pull the shared companion config (Napster key / companion / voice) from the
 // backend and cache it, so members get the keys centrally instead of pasting
 // their own. Best-effort and no-op unless enrolled + an endpoint is configured.
@@ -277,8 +296,17 @@ function createTray() {
   // Empty template image + text title — the cost itself is the icon.
   tray = new Tray(nativeImage.createEmpty());
   tray.setToolTip('Ropeteam');
-  rebuildTray();
-  setInterval(rebuildTray, TRAY_REFRESH_MS);
+  // rebuildTray is async and only its traySummary() call is guarded — anything
+  // after it (menu construction, autostart lookup, a disposed tray) rejects
+  // into nowhere. setInterval never awaits, so that rejection was unhandled and
+  // killed the process every 30 seconds.
+  const safeRebuild = () => {
+    Promise.resolve()
+      .then(rebuildTray)
+      .catch((e) => console.warn('[main] tray rebuild failed:', e?.message || e));
+  };
+  safeRebuild();
+  setInterval(safeRebuild, TRAY_REFRESH_MS);
 }
 
 // ---------- IPC ----------
