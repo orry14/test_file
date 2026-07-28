@@ -344,21 +344,24 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
             <div>
               <p className="n-label-medium mb-2 text-text-secondary">From the digest</p>
               <div className="flex flex-col gap-2">
+                {/* Chip column + a full-width text column, the action on its own
+                    line beneath the text — a long action used to sit shrink-0 in
+                    a flex row, crushing the text and floating in the gap. */}
                 {digest.needs.slice(0, 5).map((need, i) => (
                   <div
                     key={i}
-                    className="flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3"
+                    className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3"
                   >
                     <span
-                      className={`shrink-0 rounded-md px-2 py-1 font-mono text-[11px] ${NEED_TONE[need.kind]}`}
+                      className={`h-fit shrink-0 rounded-md px-2 py-1 font-mono text-[11px] ${NEED_TONE[need.kind]}`}
                     >
                       {fmtAgeHours(need.ageHours)}
                     </span>
-                    <span className="min-w-0 flex-1 n-p3 text-text-primary">{need.text}</span>
+                    <span className="n-p3 text-text-primary">{need.text}</span>
                     {need.action && (
-                      <span className="shrink-0 n-label-medium text-primary-light">
-                        {need.action}
-                      </span>
+                      <p className="col-start-2 n-label-medium text-primary-light">
+                        → {need.action}
+                      </p>
                     )}
                   </div>
                 ))}
