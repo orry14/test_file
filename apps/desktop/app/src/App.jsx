@@ -5,7 +5,7 @@ import {
 } from 'recharts';
 import { WINDOWS, windowStart, aggregate, aggregateTrail, bucketLabel, fmtUSD, fmtTokens, fmtInt, fmtDuration } from './lib/aggregate.js';
 import { REFRESH_MS, useTeamSnapshot } from './lib/use-team-snapshot.js';
-import { displayIdentity, toDevCardShape, devClock, devWhen, belayStatus, closurePct } from './lib/devshape.js';
+import { displayIdentity, toDevCardShape, devClock, devWhen, belayStatus, closurePct, headlineFor } from './lib/devshape.js';
 import appIcon from './assets/landing/appicon.png';
 import Feed from './components/Feed.jsx';
 import SidePanel, { useTypedText } from './components/SidePanel.jsx';
@@ -365,10 +365,7 @@ const dayKeyOf = (d) => new Date(d).toLocaleDateString('en-CA');
 function DevCard({ dev, liveText, onSelect }) {
   // A stale live sitting (member's app stopped syncing mid-session) must not
   // read as "working on X" with a blinking cursor a day later.
-  const live = dev.status === 'away' ? null : dev.live;
-  const target = (liveText != null && liveText !== '' ? liveText : live?.text)
-    || (dev.status === 'active' ? 'Working…' : 'No active session right now.');
-  const { shown, editing } = useTypedText(target);
+  const { shown, editing } = useTypedText(headlineFor(dev, liveText));
 
   // Per-day graph: the synced trail carries up to 7 days of hourly points, so
   // the card offers a day picker (defaults to today) scoping the chart.

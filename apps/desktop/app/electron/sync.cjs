@@ -441,7 +441,7 @@ function buildSessionSummaries(sessions, privateIds = new Set(), records = [], i
       sessionId: s.id,
       title: safeTitle(s),
       description: safeDescription(s, settings),
-      project: s.project,
+      project: s.projectName || s.project,
       source: s.source, // 'code' | 'cowork' — drives the Cowork tag in the UI
       startedAt: s.firstTs,
       endedAt: s.lastTs,

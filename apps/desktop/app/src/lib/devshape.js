@@ -37,8 +37,12 @@ export function toDevCardShape(dev) {
   // — recompute from lastActivity so a laptop that slept at 10 PM yesterday
   // doesn't show a green "online" dot (same thresholds as the backend:
   // 10 min active, 2 h idle).
+  // 'active' also needs a live sitting, matching the server: lastActivity is
+  // stamped on every heartbeat and every 3-minute batch, so on its own it only
+  // proves the app is running — not that anyone is working.
   const ageMs = last ? Date.now() - last.getTime() : Infinity;
-  shaped.status = ageMs <= 10 * 60e3 ? 'active' : ageMs <= 2 * 3600e3 ? 'idle' : 'away';
+  shaped.status =
+    ageMs <= 10 * 60e3 ? (dev.live ? 'active' : 'idle') : ageMs <= 2 * 3600e3 ? 'idle' : 'away';
   if (last && dev.windows) {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
@@ -121,4 +125,26 @@ export function isResolvedBlocker(dev, c) {
 // not a guess.
 export function closurePct(dev) {
   return Math.round((dev.signals?.closureRate ?? 0) * 100);
+}
+
+/**
+ * What a member card says they are doing.
+ *
+ * Mirrors the web's DevCard: the live sitting first, then the newest shared
+ * session's AI summary or title. The old fallback printed "Working…" whenever
+ * the app was merely connected, which claims something the payload does not say.
+ */
+export function headlineFor(dev, liveText) {
+  const live = dev?.status === 'away' ? null : dev?.live;
+  const hinted = liveText != null && liveText !== '' ? liveText : null;
+  const newest = [...(dev?.sessions ?? [])]
+    .filter((s) => !s.private)
+    .sort((a, b) => (b.endedAt ?? '').localeCompare(a.endedAt ?? ''))[0];
+  return (
+    hinted ||
+    live?.text?.trim() ||
+    newest?.description ||
+    newest?.title ||
+    (dev?.status === 'active' ? 'Working now.' : 'No active session right now.')
+  );
 }

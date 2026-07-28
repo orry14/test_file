@@ -167,6 +167,27 @@ function listJsonlFiles(dir) {
   return out;
 }
 
+/**
+ * The project a transcript belongs to.
+ *
+ * Claude Code names its project directory by encoding the working directory
+ * with every `/` rewritten as `-`, which is lossy: a hyphen that was in the
+ * folder name is indistinguishable from one that was a slash. Reading the
+ * encoded name therefore cannot recover "ropeteam-api" — the old code kept the
+ * last token and got "api", turned "learn-admin-ui" into "ui", and collapsed
+ * every *-app repo into one bucket.
+ *
+ * The transcript records its own `cwd`, so use that and fall back to the
+ * encoded label only when a file carries none.
+ */
+function projectNameFromContent(content, fallbackLabel) {
+  const m = content.match(/"cwd"\s*:\s*"([^"]+)"/);
+  if (!m) return fallbackLabel;
+  const dir = m[1].replace(/\\\\/g, '/').replace(/\/+$/, '');
+  const base = dir.split('/').pop();
+  return base || fallbackLabel;
+}
+
 function projectLabelFromPath(filePath) {
   // The first segment under the projects root is the encoded project dir,
   // even for nested subagent/workflow transcripts.
@@ -453,13 +474,23 @@ function readAll() {
     // Never count the app's own story-generation runs (see STORY_SCRATCH_MARKER):
     // they'd otherwise show up as phantom sessions/tokens/activity for the member.
     if (file.includes(STORY_SCRATCH_MARKER)) continue;
-    const { label: project, kind: agentKind } = projectLabelFromPath(file);
+    const { label: pathLabel, kind: agentKind } = projectLabelFromPath(file);
     let content;
     try {
       content = fs.readFileSync(file, 'utf8');
     } catch {
       continue;
     }
+
+    // The real project name is the working directory's basename, and the
+    // transcript carries it — but `project` used to be bound from the encoded
+    // directory name above, before the file was even read. That encoding writes
+    // both `/` and `-` as `-`, so keeping the last token turned ropeteam-api
+    // into "api", learn-admin-ui into "ui", and merged every *-app repo into one
+    // bucket. Pre-scan for the first cwd so everything downstream — usage
+    // records, the projects rollup, the orphan-fold key, the session row — gets
+    // the real name instead of a guess.
+    const project = projectNameFromContent(content, pathLabel);
 
     const sessionId = path.basename(file).replace(/\.jsonl$/, '');
     let aiTitle = null;
@@ -589,7 +620,7 @@ function readAll() {
       inputChars,
       prompts,
       project,
-      projectName: cwd ? path.basename(cwd) : project,
+      projectName: project, // alias — kept so the 12 `projectName || project` readers stay valid
       projectPath: cwd || null,
       agentKind,
       parentId: agentKind === 'main' ? null : parentSessionIdFromPath(file),
@@ -720,4 +751,4 @@ function hasClaudeCodeData() {
   return refreshRoots().some((root) => listJsonlFiles(root).length > 0);
 }
 
-module.exports = { readAll, readAllCached, readAllUsage, hasClaudeCodeData, PROJECTS_DIR, STORY_SCRATCH_MARKER, resolveProjectDirs, resolveCoworkDirs };
+module.exports = { projectNameFromContent, projectLabelFromPath, readAll, readAllCached, readAllUsage, hasClaudeCodeData, PROJECTS_DIR, STORY_SCRATCH_MARKER, resolveProjectDirs, resolveCoworkDirs };
