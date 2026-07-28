@@ -591,3 +591,79 @@ describe('ReportService — structured work reports and the team digest', () => 
     });
   });
 });
+
+describe('ReportService — the server-side digest fallback actually lands', () => {
+  // The rest of this file stubs isStoryConfigured() to false, so the whole
+  // server-fallback branch was never executed by a test. In production it is
+  // the ONLY path that fills the digest for a team whose managers do not run
+  // the desktop app, and it was silently doing nothing.
+  const WINDOW = { from: '2026-07-27T00:00:00.000Z', label: 'This Week' };
+  let repo: RopeteamRepository;
+  let service: ReportService;
+  let generated: number;
+
+  beforeEach(async () => {
+    const usersRepo = new UsersRepository();
+    const users = new UsersService(usersRepo, {} as AppConfigService);
+    const teams = new TeamsService(new TeamsRepository(), users);
+    const mail = new MailService({} as AppConfigService);
+    const kbSync = { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService;
+    const napster = {
+      env: () => ({ apiKey: '', companionId: '', voiceId: '', provider: '', functionIds: [] }),
+    } as unknown as NapsterClient;
+    const cfg = {
+      ropeteam: { titlingApiKey: '', historyFrom: '', storyApiKey: 'k' },
+      isStoryConfigured: () => true,
+    } as unknown as AppConfigService;
+
+    repo = new RopeteamRepository();
+    const ropeteam = new RopeteamService(
+      repo,
+      users,
+      teams,
+      mail,
+      kbSync,
+      napster,
+      cfg,
+      new ToolSessionStore(),
+      shotStorageStub,
+    );
+
+    generated = 0;
+    const llm = new ReportLlmClient(cfg);
+    llm.generateJson = async () => {
+      generated++;
+      return { headline: 'server built this', items: [] };
+    };
+    service = new ReportService(ropeteam, repo, llm, teams);
+
+    await usersRepo.create(user('edo', { role: 'admin' }));
+    await usersRepo.create(user('abhi'));
+    await repo.saveSnapshot(
+      snapshot('abhi', { name: 'Abhi', lastActivity: '2099-01-01T00:00:00.000Z' }),
+    );
+    await service.saveReport('abhi', 'abhi', WINDOW, REPORT_PAYLOAD);
+  });
+
+  it('writes a fresh digest when a stale one is read', async () => {
+    await inOrg('edo', 'admin', () =>
+      service.saveDigest('edo', WINDOW, { headline: 'old', items: [] }, undefined, 'admin'),
+    );
+    await inOrg('edo', 'admin', () => service.getDigest('edo', WINDOW, 'admin'));
+    // The refresh is deliberately fire-and-forget, so give the detached promise
+    // a turn before asserting on what it wrote.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(generated).toBe(1);
+    const after = await inOrg('edo', 'admin', () => service.getDigest('edo', WINDOW, 'admin'));
+    expect(after?.headline).toBe('server built this');
+  });
+
+  it('generates when there is no digest at all yet', async () => {
+    const first = await inOrg('edo', 'admin', () => service.getDigest('edo', WINDOW, 'admin'));
+    expect(first).toBeNull();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(generated).toBe(1);
+    const after = await inOrg('edo', 'admin', () => service.getDigest('edo', WINDOW, 'admin'));
+    expect(after?.headline).toBe('server built this');
+  });
+});
