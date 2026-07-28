@@ -394,8 +394,22 @@ existing, never on whether a story was on screen. That note is gone.
 
 ## Open work, highest value first
 
-1. **Local-only marker on the desktop feed** — "on this machine only, never
-   shared". The privacy gap above. Most important item on this list.
+1. ~~**Local-only marker on the desktop feed**~~ Done, together with the naming
+   collision that caused it. "Feed" meant two different things: on the web it is
+   the whole TEAM's activity (manager-only, synced, never a prompt); on the
+   desktop it was the member's OWN local history WITH raw prompts. Same word,
+   opposite audiences — and nothing on screen distinguished them.
+
+   The desktop tab is **"My feed"** now and carries a `.local-only-note` saying
+   "On this machine only… your manager sees titles, AI summaries and totals,
+   never this". The desktop also gained **"Team feed"** (`components/TeamFeed.jsx`,
+   manager-only, reading the same `useTeamSnapshot` Brain and Team analytics
+   already poll, so it costs no request) — the web's Feed page, on the app.
+
+   **"My feed" cannot exist on the web, and that is structural, not missing
+   work.** It is built from local transcripts and shows raw prompts; that data
+   never syncs, because the About page promises it never leaves the machine.
+   Anyone proposing to add it is proposing to break that promise.
 2. ~~**Brain is decorative**~~ Done — it is the spatial insight layer now, same
    on both surfaces (`pages/Brain` + `components/Brain/BrainField` on web,
    `BrainView.jsx` on app). It reads the SAME cached digest the Overview story
