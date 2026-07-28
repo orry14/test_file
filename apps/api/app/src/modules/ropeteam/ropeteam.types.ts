@@ -559,6 +559,67 @@ export type ExecutionLabel = 'clean solve' | 'solid' | 'hard-won' | 'still churn
  * for. There is deliberately no combined/overall score — averaging the three
  * axes destroys the only thing that makes them actionable.
  */
+/**
+ * When a stretch of work last ran, at the only resolution a manager view is
+ * allowed to show.
+ *
+ * Three bands, never a clock time. The rule against hourly granularity exists
+ * so this never becomes a presence signal, and there is deliberately no evening
+ * or night band: work before 08:00 or after 18:00 clamps to the nearest one, so
+ * "they were up at 2am" is not a thing this product can say.
+ */
+export type DayBand = 'morning' | 'midday' | 'afternoon';
+
+/** How a stretch of work ended. Never stored without `outcomeReason`. */
+export type BlockOutcome = 'landed' | 'progressed' | 'stuck' | 'switched';
+
+/**
+ * One stretch of work on the day spine — a session, placed on the local day of
+ * its LAST activity.
+ *
+ * Last activity, not first, for the same reason the history floor keys on it:
+ * Claude Code sessions routinely span weeks, so a session opened in May and
+ * still being worked in July belongs on a July dot. Each session appears
+ * exactly once; one that started earlier carries `spanning`.
+ *
+ * Everything factual here is the server's: the id, which sessions it covers,
+ * the project, the day, the band, the token count. The model supplies prose
+ * and an outcome, and echoes the id back.
+ */
+export interface WorkBlock {
+  id: string;
+  sessionIds: string[];
+  project: string;
+  band: DayBand;
+  /** First activity predates this day — rendered as "continued from earlier". */
+  spanning: boolean;
+  effort: { tokens: number };
+  /** ≤14 words: what this stretch was about. */
+  headline: string;
+  bullets: string[];
+  outcome: BlockOutcome;
+  /** Required. An outcome without a reason is as worthless as a score without one. */
+  outcomeReason: string;
+  /** Which report items came out of this block. */
+  itemIds: string[];
+}
+
+/**
+ * One day of the spine.
+ *
+ * `effort` comes from the member's `dailyTrail`, NOT from summing the blocks:
+ * a session spanning three days would otherwise count its whole token total
+ * into each of them, and the server cannot split a session across days because
+ * it has no sub-session timestamps. Narrative from sessions, arithmetic from
+ * the trail, and the two never mix.
+ */
+export interface WorkDay {
+  /** YYYY-MM-DD in the ORG's timezone. */
+  date: string;
+  effort: { tokens: number; words?: number };
+  blocks: WorkBlock[];
+}
+
 export interface WorkItemRubric {
   /** How hard it was to build: 1 mechanical → 5 architectural. */
   complexity: RubricScore;
@@ -586,10 +647,22 @@ export interface WorkItem {
   /** 2–4 specific, evidence-grounded lines. */
   bullets: string[];
   rubric: WorkItemRubric;
-  /** The receipts — what the UI links to so a manager can verify the claim. */
+  /**
+   * The receipts — what the UI links to so a manager can verify the claim.
+   *
+   * `costUsd` and `tokens` are SUMMED SERVER-SIDE from the cited sessions. They
+   * used to be read straight out of the model's reply, which meant every money
+   * figure a manager saw — and everything built on it: spend-by-impact, the
+   * churning-project detector, the scoping reference — rested on a number the
+   * model had guessed. Same rule as the project name and the item's owner: if
+   * the server knows it, the server says it.
+   */
   evidence: {
     sessionIds: string[];
+    /** Which blocks of the day spine this item came out of. */
+    blockIds?: string[];
     costUsd: number;
+    tokens?: number;
     files: number;
     commands: number;
   };
@@ -616,6 +689,17 @@ export interface WorkReport {
   /** The one-paragraph read-this-first summary that opens the report. */
   headline: string;
   items: WorkItem[];
+  /**
+   * The day spine — what happened, in the order it happened. Optional so every
+   * report stored before this existed still renders; the UI falls back to the
+   * flat item list when it is absent.
+   *
+   * Note there is deliberately no per-report spend total. A stored, first-class
+   * money figure on a member-keyed artifact is exactly what "cost never appears
+   * beside a name" exists to prevent — the consumers that need money read it
+   * per item, off the work it bought.
+   */
+  days?: WorkDay[];
   model: string;
   /** Which machine produced it — a member device, or the server fallback. */
   source: 'device' | 'server';

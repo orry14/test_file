@@ -9,9 +9,10 @@ import { RopeteamService } from './ropeteam.service.js';
 import { ReportLlmClient } from './report-llm.client.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { callerIsOrgStaff } from '../teams/org-staff.js';
-import { currentOrgId } from '../../common/context/org-context.js';
+import { currentOrgContextOrNull, currentOrgId } from '../../common/context/org-context.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
 import { digestWindowFrom } from './digest-window.js';
+import { buildDaySpine } from './day-spine.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { buildInsights, buildOnePager } from './insights.js';
 import type {
@@ -27,6 +28,8 @@ import type {
   TeamInsights,
   TeamNeed,
   WorkItem,
+  WorkBlock,
+  WorkDay,
   WorkItemStatus,
   WorkReport,
 } from './ropeteam.types.js';
@@ -166,6 +169,102 @@ function projectBySession(
 }
 
 /**
+ * What each session actually cost and consumed — the numbers the SERVER holds.
+ *
+ * The report used to take `evidence.costUsd` straight from the model's reply.
+ * That number then flowed into spend-by-impact, the churning-project detector
+ * and the scoping reference, so every money figure a manager read was a guess
+ * dressed as arithmetic. Sessions carry the real thing; this is what an item's
+ * receipts are summed from.
+ */
+function metricsBySession(
+  sessions: readonly SessionSummary[] | undefined,
+): Map<string, { costUsd: number; tokens: number }> {
+  const map = new Map<string, { costUsd: number; tokens: number }>();
+  for (const s of sessions ?? []) {
+    if (!s.sessionId) continue;
+    map.set(s.sessionId, {
+      costUsd: typeof s.costUsd === 'number' && s.costUsd > 0 ? s.costUsd : 0,
+      tokens: typeof s.tokens?.total === 'number' && s.tokens.total > 0 ? s.tokens.total : 0,
+    });
+  }
+  return map;
+}
+
+/** Sum the receipts across the sessions an item cites. */
+function receiptsFor(
+  sessionIds: string[],
+  metrics?: Map<string, { costUsd: number; tokens: number }>,
+): { costUsd: number; tokens: number } | null {
+  if (!metrics) return null;
+  let costUsd = 0;
+  let tokens = 0;
+  let hit = false;
+  for (const id of sessionIds) {
+    const m = metrics.get(id);
+    if (!m) continue;
+    hit = true;
+    costUsd += m.costUsd;
+    tokens += m.tokens;
+  }
+  return hit ? { costUsd, tokens } : null;
+}
+
+/**
+ * Fill the server-built spine with the model's prose.
+ *
+ * The skeleton is not negotiable: which blocks exist, on which day, in which
+ * band, on which project, and their ids are all the server's answer. The model
+ * contributes a headline, a few lines, and an outcome — and an id it invented
+ * matches nothing and is discarded, the same posture `normalizeItem` takes.
+ *
+ * A block whose outcome has no reason keeps the outcome but loses the claim to
+ * having explained it, exactly as a score cannot be stored without a rationale.
+ * A block the model skipped survives with empty prose rather than vanishing —
+ * silently dropping a stretch of someone's work is the worse failure.
+ */
+function mergeSpineProse(spine: WorkDay[], raw: unknown, items: WorkItem[]): WorkDay[] {
+  const written = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(raw)) {
+    for (const b of raw) {
+      if (!b || typeof b !== 'object') continue;
+      const r = b as Record<string, unknown>;
+      const id = str(r.id, 20);
+      if (id) written.set(id, r);
+    }
+  }
+  const itemsByBlock = new Map<string, string[]>();
+  for (const it of items) {
+    for (const bid of it.evidence.blockIds ?? []) {
+      itemsByBlock.set(bid, [...(itemsByBlock.get(bid) ?? []), it.id]);
+    }
+  }
+  const OUTCOMES = new Set(['landed', 'progressed', 'stuck', 'switched']);
+
+  return spine.map((day) => ({
+    ...day,
+    blocks: day.blocks.map((b) => {
+      const w = written.get(b.id) ?? {};
+      const outcome = str(w.outcome, 20);
+      const reason = str(w.outcomeReason, 300);
+      return {
+        ...b,
+        headline: str(w.headline, 140),
+        bullets: Array.isArray(w.bullets)
+          ? w.bullets
+              .map((x) => str(x, 300))
+              .filter(Boolean)
+              .slice(0, 3)
+          : [],
+        outcome: (OUTCOMES.has(outcome) ? outcome : 'progressed') as WorkBlock['outcome'],
+        outcomeReason: reason,
+        itemIds: itemsByBlock.get(b.id) ?? [],
+      };
+    }),
+  }));
+}
+
+/**
  * sessionId → the member who actually did it. Session ids are unique across the
  * platform, so a snapshot owning one settles the question of whose work it is.
  */
@@ -227,6 +326,7 @@ function normalizeItem(
   raw: unknown,
   index: number,
   projectBySession?: Map<string, string>,
+  metrics?: Map<string, { costUsd: number; tokens: number }>,
 ): WorkItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
@@ -244,6 +344,8 @@ function normalizeItem(
         .filter(Boolean)
         .slice(0, 40)
     : [];
+
+  const receipts = receiptsFor(sessionIds, metrics);
 
   const item: WorkItem = {
     id: `i${index + 1}`,
@@ -271,7 +373,19 @@ function normalizeItem(
     },
     evidence: {
       sessionIds,
-      costUsd: Number(num(evidenceRaw.costUsd).toFixed(2)),
+      ...(Array.isArray(evidenceRaw.blockIds)
+        ? {
+            blockIds: evidenceRaw.blockIds
+              .map((b) => str(b, 20))
+              .filter(Boolean)
+              .slice(0, 40),
+          }
+        : {}),
+      // Summed from the sessions, never read from the reply. The model is not
+      // shown a dollar figure at all now, so anything it claimed here would be
+      // invention on top of invention.
+      costUsd: Number((receipts?.costUsd ?? num(evidenceRaw.costUsd)).toFixed(2)),
+      ...(receipts ? { tokens: receipts.tokens } : {}),
       files: Math.floor(num(evidenceRaw.files)),
       commands: Math.floor(num(evidenceRaw.commands)),
     },
@@ -293,11 +407,15 @@ function normalizeItem(
   return item;
 }
 
-function normalizeItems(raw: unknown, projectBySession?: Map<string, string>): WorkItem[] {
+function normalizeItems(
+  raw: unknown,
+  projectBySession?: Map<string, string>,
+  metrics?: Map<string, { costUsd: number; tokens: number }>,
+): WorkItem[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .slice(0, MAX_ITEMS)
-    .map((r, i) => normalizeItem(r, i, projectBySession))
+    .map((r, i) => normalizeItem(r, i, projectBySession, metrics))
     .filter((i): i is WorkItem => i !== null);
 }
 
@@ -427,7 +545,13 @@ export class ReportService {
     }
 
     const name = displayName(snap);
-    const { text, counts } = this.buildReportEvidence(snap, name, from, to);
+    const { text, counts } = this.buildReportEvidence(
+      snap,
+      name,
+      from,
+      to,
+      await this.orgTimeZone(),
+    );
     if (counts.sessions === 0 && counts.checkins === 0 && counts.checkinCalls === 0) {
       return { status: 'insufficient' };
     }
@@ -464,12 +588,22 @@ export class ReportService {
     const to = window.to || new Date().toISOString();
     const body = (payload ?? {}) as Record<string, unknown>;
     const headline = str(body.headline, 2000);
-    const items = normalizeItems(body.items, projectBySession(snap.sessions));
+    const items = normalizeItems(
+      body.items,
+      projectBySession(snap.sessions),
+      metricsBySession(snap.sessions),
+    );
+    // The spine is rebuilt here rather than taken from the reply: days, bands,
+    // projects and ids are facts, and the model is only allowed to describe
+    // them. A block id it invented matches nothing and is dropped.
+    const { spine } = this.buildReportEvidence(snap, '', from, to, await this.orgTimeZone());
+    const days = mergeSpineProse(spine, body.blocks, items);
     if (!headline && items.length === 0) {
       throw new UnprocessableEntityException('Pushed report has neither a headline nor items.');
     }
 
     return this.repo.saveReport({
+      ...(days.length ? { days } : {}),
       id: `${memberId}:${from}`,
       memberId,
       windowFrom: from,
@@ -671,7 +805,7 @@ export class ReportService {
 
     const name = displayName(snap);
     const to = window.to || new Date().toISOString();
-    const { text } = this.buildReportEvidence(snap, name, from, to);
+    const { text } = this.buildReportEvidence(snap, name, from, to, await this.orgTimeZone());
     try {
       const json = (await this.llm.generateJson(
         this.llm.buildPrepPrompt({
@@ -736,7 +870,13 @@ export class ReportService {
       const cached = await this.repo.getPrep(snap.id, from);
       if (cached && !hasActivitySince(cached.createdAt, snap)) continue;
       const name = displayName(snap);
-      const { text, counts } = this.buildReportEvidence(snap, name, from, to);
+      const { text, counts } = this.buildReportEvidence(
+        snap,
+        name,
+        from,
+        to,
+        await this.orgTimeZone(),
+      );
       // Prep is built from their own words; with no check-ins there is nothing
       // to build it from, and inventing one would defeat the point.
       if (counts.checkins === 0 && counts.checkinCalls === 0) continue;
@@ -1057,7 +1197,13 @@ export class ReportService {
     // hold, which is also the only case where nobody can be wronged by it.
     const memberOfSession = memberBySession(snapshots);
 
-    const items: TeamDigestItem[] = normalizeItems(rawItems, projectOfSession).map((item, idx) => {
+    const metricsOfSession = metricsBySession(snapshots.flatMap((s) => s.sessions ?? []));
+
+    const items: TeamDigestItem[] = normalizeItems(
+      rawItems,
+      projectOfSession,
+      metricsOfSession,
+    ).map((item, idx) => {
       const src = (rawItems[idx] ?? {}) as Record<string, unknown>;
       const claimed = str(src.memberId, 80);
       const memberId = ownerOf(item.evidence.sessionIds, memberOfSession) || claimed;
@@ -1202,7 +1348,12 @@ export class ReportService {
     name: string,
     from: string,
     to: string,
-  ): { text: string; counts: { sessions: number; checkins: number; checkinCalls: number } } {
+    timeZone?: string,
+  ): {
+    text: string;
+    counts: { sessions: number; checkins: number; checkinCalls: number };
+    spine: WorkDay[];
+  } {
     const fromMs = Date.parse(from);
     const toMs = Date.parse(to);
     const inWindow = (iso?: string): boolean => {
@@ -1215,8 +1366,20 @@ export class ReportService {
     const windowSessions = (snap.sessions ?? []).filter(
       (s: SessionSummary) => !s.private && inWindow(s.endedAt || s.startedAt),
     );
+    const spine = buildDaySpine(
+      (snap.sessions ?? []).filter(
+        (x: SessionSummary) => !x.private && inWindow(x.endedAt || x.startedAt),
+      ),
+      snap.dailyTrail,
+      timeZone,
+    );
+
+    // Which sessions the model is even shown must not be decided by money.
+    // This was `costUsd + subTasks * 0.25`, so spend silently chose what work
+    // was visible to the report at all. Volume and sub-task count say the same
+    // thing without laundering a price into an editorial decision.
     const significance = (s: SessionSummary): number =>
-      (s.costUsd || 0) + (s.subTasks?.length ?? 0) * 0.25;
+      (s.tokens?.total || 0) / 1000 + (s.subTasks?.length ?? 0) * 0.25;
     const detailed = [...windowSessions]
       .sort((a, b) => significance(b) - significance(a))
       .slice(0, DETAIL_CAP)
@@ -1240,6 +1403,29 @@ export class ReportService {
       );
     }
 
+    // The spine the model writes up. Days and bands are the server's answer —
+    // the model is handed the skeleton and supplies only prose and an outcome.
+    if (spine.length) {
+      lines.push(
+        '\nDAY SPINE — write up every block, in this order. Ids are ours; echo them back.',
+      );
+      for (const day of spine) {
+        const eff = day.effort.words
+          ? `${day.effort.tokens} tok · ${day.effort.words} words typed`
+          : `${day.effort.tokens} tok`;
+        lines.push(`\n${day.date}  (${eff})`);
+        for (const b of day.blocks) {
+          lines.push(
+            `  BLOCK ${b.id} · ${b.band} · ${b.project}` +
+              (b.spanning ? ' · continued from an earlier day' : ''),
+          );
+          const s = detailed.find((d) => d.sessionId === b.sessionIds[0]);
+          if (s?.description) lines.push(`    summary: ${s.description.slice(0, 300)}`);
+          else if (s?.title) lines.push(`    title: ${s.title.slice(0, 160)}`);
+        }
+      }
+    }
+
     if (detailed.length) {
       lines.push(
         windowSessions.length > detailed.length
@@ -1250,8 +1436,11 @@ export class ReportService {
       for (const s of detailed) {
         const files = (s.subTasks ?? []).length;
         lines.push(
+          // No dollar figure reaches the model. It used to see one and echo it
+          // back into evidence.costUsd, which the whole money layer then treated
+          // as measured. The server sums the real number from these sessions.
           `- sessionId: ${s.sessionId} | project: ${s.project ?? 'unknown'} | ` +
-            `cost: $${(s.costUsd ?? 0).toFixed(2)} | started: ${s.startedAt?.slice(0, 10) ?? '?'}` +
+            `tokens: ${s.tokens?.total ?? 0} | started: ${s.startedAt?.slice(0, 10) ?? '?'}` +
             (s.title ? `\n  title: ${s.title.slice(0, 160)}` : ''),
         );
         if (s.description) lines.push(`  summary: ${s.description.slice(0, 300)}`);
@@ -1288,6 +1477,26 @@ export class ReportService {
         checkins: checkins.length,
         checkinCalls: calls.length,
       },
+      spine,
     };
+  }
+
+  /**
+   * The org's timezone — the day boundary the spine uses.
+   *
+   * Degrades to UTC rather than throwing when there is no tenant scope. Unlike
+   * the digest bucket, which must be exact because it is a storage key, this
+   * only decides which side of midnight a block is drawn on. Making a report
+   * refuse to save because a timezone was unavailable would be the wrong trade.
+   */
+  private async orgTimeZone(): Promise<string> {
+    const ctx = currentOrgContextOrNull();
+    if (!ctx) return 'UTC';
+    try {
+      const org = await this.orgs.findById(ctx.orgId);
+      return org?.timezone || 'UTC';
+    } catch {
+      return 'UTC';
+    }
   }
 }

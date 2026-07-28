@@ -1033,3 +1033,133 @@ describe('ReportService — a digest item belongs to whoever did the work', () =
     expect(saved.items[0].memberId).toBe('kailas');
   });
 });
+
+describe('ReportService — the money in a report is measured, not claimed', () => {
+  const WINDOW = { from: '2026-07-27T00:00:00.000Z', label: 'This Week' };
+  let repo: RopeteamRepository;
+  let service: ReportService;
+
+  const session = (id: string, costUsd: number, tokens: number) => ({
+    sessionId: id,
+    title: 't',
+    project: 'ropeteam-api',
+    startedAt: '2026-07-27T09:00:00.000Z',
+    endedAt: '2026-07-27T11:00:00.000Z',
+    costUsd,
+    tokens: { total: tokens },
+  });
+
+  beforeEach(async () => {
+    const usersRepo = new UsersRepository();
+    const users = new UsersService(usersRepo, {} as AppConfigService);
+    const teams = new TeamsService(new TeamsRepository(), users);
+    const cfg = {
+      ropeteam: { titlingApiKey: '', historyFrom: '', storyApiKey: '' },
+      isStoryConfigured: () => false,
+    } as unknown as AppConfigService;
+    repo = new RopeteamRepository();
+    const ropeteam = new RopeteamService(
+      repo,
+      users,
+      teams,
+      new MailService({} as AppConfigService),
+      { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService,
+      {
+        env: () => ({ apiKey: '', companionId: '', voiceId: '', provider: '', functionIds: [] }),
+      } as unknown as NapsterClient,
+      cfg,
+      new ToolSessionStore(),
+      shotStorageStub,
+    );
+    service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
+    await usersRepo.create(user('abhi'));
+    await repo.saveSnapshot(
+      snapshot('abhi', {
+        name: 'Abhi',
+        sessions: [
+          session('s1', 12.5, 40_000),
+          session('s2', 7.5, 10_000),
+        ] as DevSnapshot['sessions'],
+      }),
+    );
+  });
+
+  const payloadClaiming = (costUsd: number, sessionIds: string[]) => ({
+    headline: 'h',
+    items: [
+      {
+        title: 'Some work',
+        project: 'ropeteam-api',
+        status: 'shipped',
+        rubric: { complexity: 3, impact: 3, execution: 3, rationale: 'r' },
+        evidence: { sessionIds, costUsd, files: 3, commands: 2 },
+      },
+    ],
+  });
+
+  it('sums item cost from the cited sessions, ignoring what the model claimed', async () => {
+    // The bug: evidence.costUsd was read straight from the reply and then fed
+    // spend-by-impact, the churn detector and the scoping reference — so every
+    // money figure a manager read rested on a number the model guessed.
+    const saved = await service.saveReport(
+      'abhi',
+      'abhi',
+      WINDOW,
+      payloadClaiming(999, ['s1', 's2']),
+    );
+    expect(saved.items[0].evidence.costUsd).toBe(20);
+    expect(saved.items[0].evidence.tokens).toBe(50_000);
+  });
+
+  it('keeps the model figure only when it cites nothing we hold', async () => {
+    const saved = await service.saveReport('abhi', 'abhi', WINDOW, payloadClaiming(4.25, ['gone']));
+    expect(saved.items[0].evidence.costUsd).toBe(4.25);
+  });
+
+  it('never shows the model a dollar figure', async () => {
+    const prep = await inOrg('abhi', 'member', () => service.prepareReport('abhi', 'abhi', WINDOW));
+    expect(prep.status).toBe('ok');
+    if (prep.status !== 'ok') return;
+    expect(prep.prompt).not.toMatch(/cost: \$/);
+    expect(prep.prompt).toContain('NEVER NAME A COST');
+  });
+
+  it('stores no per-member spend total on the report', async () => {
+    // A first-class money figure on a member-keyed artifact is exactly what
+    // "cost never appears beside a name" exists to prevent.
+    const saved = await service.saveReport('abhi', 'abhi', WINDOW, payloadClaiming(0, ['s1']));
+    expect(saved).not.toHaveProperty('totals');
+    expect(JSON.stringify(saved)).not.toMatch(/"totalCost|"spendUsd/);
+  });
+
+  it('builds a day spine the model did not get to invent', async () => {
+    const saved = await service.saveReport('abhi', 'abhi', WINDOW, {
+      ...payloadClaiming(0, ['s1']),
+      blocks: [
+        {
+          id: 'b1',
+          headline: 'Wrote the thing',
+          bullets: ['did x'],
+          outcome: 'landed',
+          outcomeReason: 'committed',
+        },
+      ],
+    });
+    expect(saved.days?.[0].blocks[0]).toMatchObject({
+      id: 'b1',
+      headline: 'Wrote the thing',
+      outcome: 'landed',
+      project: 'ropeteam-api',
+    });
+  });
+
+  it('drops a block id the server never issued', async () => {
+    const saved = await service.saveReport('abhi', 'abhi', WINDOW, {
+      ...payloadClaiming(0, ['s1']),
+      blocks: [{ id: 'made-up', headline: 'nope', outcome: 'landed', outcomeReason: 'x' }],
+    });
+    const ids = (saved.days ?? []).flatMap((d) => d.blocks.map((b) => b.id));
+    expect(ids).not.toContain('made-up');
+    expect(ids.every((i) => /^b\d+$/.test(i))).toBe(true);
+  });
+});
