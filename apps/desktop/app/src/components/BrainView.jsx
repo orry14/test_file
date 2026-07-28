@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { fmtUSD, fmtTokens } from '../lib/aggregate.js';
+import { Check, CheckCircle2 } from 'lucide-react';
+import { fmtUSD } from '../lib/aggregate.js';
+import { INSIGHT_TONE, insightIcon } from './TeamStory.jsx';
 
 // The Team Brain — the org drawn as a brain-shaped constellation of member
 // nodes, wired by the relationships the synced team snapshot actually carries:
@@ -17,13 +19,30 @@ import { fmtUSD, fmtTokens } from '../lib/aggregate.js';
 //     reason, work, statusLabel, statusColor, tokensToday, costToday,
 //     active, inSession }
 
+const TONE_COLOR = {
+  danger: 'var(--coral)',
+  warn: 'var(--amber)',
+  good: 'var(--green)',
+  calm: 'var(--text-dim)',
+};
+
+// Which way a finding leans — same buckets TeamStory's tone map draws from.
+const insightTone = (kind) => {
+  if (kind === 'repeat-blocker' || kind === 'aging-blocker' || kind === 'quiet-risk') return 'danger';
+  if (kind === 'coverage-gap' || kind === 'systemic-churn' || kind === 'fragmentation') return 'warn';
+  if (kind === 'knowledge-spread' || kind === 'unacknowledged-win') return 'good';
+  return 'calm';
+};
+
 const EDGE_STYLE = {
+  work: { color: 'var(--cyan)', label: 'Worked together' },
   team: { color: 'var(--accent)', label: 'Same team' },
   report: { color: 'rgba(255,255,255,0.5)', label: 'Reporting line' },
   belay: { color: 'var(--coral)', label: 'Shared blocker' },
 };
 
 const EDGE_FILTERS = [
+  { kind: 'work', label: 'Worked together' },
   { kind: 'team', label: 'Team' },
   { kind: 'report', label: 'Reporting' },
   { kind: 'belay', label: 'Blockers' },
@@ -185,10 +204,14 @@ const initialsOf = (name) =>
     .map((w) => w[0].toUpperCase())
     .join('') || '?';
 
-export default function BrainView({ members = [], loading = false, error = null, onSelect }) {
-  const [visible, setVisible] = useState({ team: true, report: true, belay: true });
+export default function BrainView({ members = [], loading = false, error = null, signals = null, onSelect }) {
+  const [visible, setVisible] = useState({ work: true, team: false, report: true, belay: true });
   const [hover, setHover] = useState(null);
   const [cursor, setCursor] = useState(null);
+  // Members a rail row points at — the field dims to them while it's hovered.
+  const [focusIds, setFocusIds] = useState(null);
+  // Findings ticked off this session, hidden ahead of the server's answer.
+  const [dismissed, setDismissed] = useState(() => new Set());
 
   const placed = useMemo(() => {
     // Intensity: today's tokens, the same window the cards' TODAY tile reads.
@@ -202,7 +225,11 @@ export default function BrainView({ members = [], loading = false, error = null,
       .sort((a, b) => String(a.id).localeCompare(String(b.id)))
       .map((m) => {
         const intensity = max > 0 ? Math.sqrt((m.tokensToday || 0) / max) : 0;
-        const r = 10 + 4 * intensity; // 20-28px discs
+        // With a digest, size answers "who carried shipped impact this window";
+        // without one, fall back to activity so the field still breathes.
+        const r = signals && signals.maxImpact > 0
+          ? 10 + 8 * Math.sqrt((signals.facts.get(m.id)?.impact || 0) / signals.maxImpact)
+          : 10 + 4 * intensity;
         const rnd = mulberry32(hashId(m.id));
         let x = CX;
         let y = CY;
@@ -244,7 +271,7 @@ export default function BrainView({ members = [], loading = false, error = null,
       }
     }
     return list;
-  }, [members]);
+  }, [members, signals]);
 
   const edges = useMemo(() => {
     const at = new Map(placed.map((p) => [p.m.id, p]));
@@ -256,6 +283,13 @@ export default function BrainView({ members = [], loading = false, error = null,
       if (!out.has(key)) out.set(key, { key, kind, a, b, weight });
     };
     const teamsOf = (p) => (p.m.teams && p.m.teams.length ? p.m.teams : [p.m.team]).filter(Boolean);
+
+    // Worked together — same project this window. The collision signal: two
+    // people in one area either share context or are about to trip over each
+    // other, and both are worth seeing.
+    for (const pair of (signals && signals.workPairs) || []) {
+      add('work', at.get(pair.a), at.get(pair.b), 2 + pair.projects.length + (pair.churn ? 1 : 0));
+    }
 
     // Same team — chained by activity so a team reads as a thread, not a hairball.
     const byTeam = new Map();
@@ -293,10 +327,11 @@ export default function BrainView({ members = [], loading = false, error = null,
       .filter((e) => visible[e.kind])
       .sort((x, y) => y.weight - x.weight)
       .slice(0, MAX_EDGES);
-  }, [placed, visible]);
+  }, [placed, visible, signals]);
 
   // Everyone one edge away from the hovered node — they stay lit, the rest dim.
   const linked = useMemo(() => {
+    if (focusIds && focusIds.length) return new Set(focusIds);
     if (!hover) return null;
     const ids = new Set([hover.m.id]);
     for (const e of edges) {
@@ -304,12 +339,69 @@ export default function BrainView({ members = [], loading = false, error = null,
       if (e.b.m.id === hover.m.id) ids.add(e.a.m.id);
     }
     return ids;
-  }, [hover, edges]);
+  }, [hover, edges, focusIds]);
 
   const activeNow = members.filter((m) => m.active).length;
   const belayCount = members.filter((m) => m.blocked).length;
   const spendToday = members.reduce((s, m) => s + (m.costToday || 0), 0);
   const sparse = placed.length < 3;
+
+  // The queue the pulses point at: findings ranked worst-first, then blocked
+  // members the detectors didn't already name — a belay call never hides.
+  const rail = useMemo(() => {
+    const order = { danger: 0, warn: 1, calm: 2, good: 3 };
+    const rows = ((signals && signals.insights) || [])
+      .filter((i) => i.key && !dismissed.has(i.key))
+      .map((i) => ({
+        key: i.key,
+        tone: insightTone(i.kind),
+        title: i.title,
+        detail: i.detail,
+        action: i.action,
+        memberIds: i.memberIds || [],
+        insight: i,
+      }))
+      .sort(
+        (a, b) =>
+          Number(b.insight.severity === 'high') - Number(a.insight.severity === 'high') ||
+          order[a.tone] - order[b.tone],
+      );
+    const named = new Set(rows.flatMap((r) => r.memberIds));
+    for (const m of members) {
+      if (!m.blocked || named.has(m.id)) continue;
+      rows.unshift({
+        key: `belay-${m.id}`,
+        tone: 'danger',
+        title: `${m.name} needs a belay`,
+        detail: m.reason || '',
+        action: 'Reach out privately',
+        memberIds: [m.id],
+        insight: null,
+      });
+    }
+    return rows;
+  }, [signals, dismissed, members]);
+
+  const markHandled = (ins) => {
+    setDismissed((prev) => new Set(prev).add(ins.key));
+    const rollBack = () =>
+      setDismissed((prev) => {
+        const next = new Set(prev);
+        next.delete(ins.key);
+        return next;
+      });
+    Promise.resolve(
+      window.tokenAPI?.adjustItem?.({
+        insightKey: ins.key,
+        windowFrom: signals && signals.windowFrom,
+        ...(ins.kind === 'unacknowledged-win' ? { acknowledge: true } : { handled: true }),
+      }),
+    )
+      .then((res) => { if (!res || res.error) rollBack(); })
+      .catch(rollBack);
+  };
+
+  const allClear = !!(signals && signals.allClear) && belayCount === 0 && rail.length === 0;
 
   return (
     <>
@@ -347,6 +439,7 @@ export default function BrainView({ members = [], loading = false, error = null,
         </div>
       </div>
 
+      <div className="bf-grid">
       <div className="card" style={{ position: 'relative', padding: 12 }}>
         <svg
           viewBox="0 0 900 640"
@@ -371,14 +464,19 @@ export default function BrainView({ members = [], loading = false, error = null,
                 cx={d.x}
                 cy={d.y}
                 r={5.5}
-                fill="rgba(255,255,255,0.06)"
-                stroke="rgba(255,255,255,0.10)"
+                fill="rgba(var(--tint-rgb),0.06)"
+                stroke="rgba(var(--tint-rgb),0.10)"
               />
             ))}
 
           {edges.map((e) => {
             const mine = hover !== null && (e.a.m.id === hover.m.id || e.b.m.id === hover.m.id);
-            const base = e.kind === 'team' ? 0.5 : e.kind === 'report' ? 0.35 : 0.7;
+            const base = e.kind === 'work' ? 0.55 : e.kind === 'team' ? 0.5 : e.kind === 'report' ? 0.35 : 0.7;
+            // A shared project that's churning is the overlap most worth a look.
+            const churn = e.kind === 'work' && ((signals && signals.workPairs) || []).some(
+              (pr) => pr.churn &&
+                ((pr.a === e.a.m.id && pr.b === e.b.m.id) || (pr.a === e.b.m.id && pr.b === e.a.m.id)),
+            );
             return (
               <path
                 key={e.key}
@@ -388,7 +486,7 @@ export default function BrainView({ members = [], loading = false, error = null,
                 strokeDasharray="5 9"
                 strokeLinecap="round"
                 style={{
-                  stroke: EDGE_STYLE[e.kind].color,
+                  stroke: churn ? 'var(--amber)' : EDGE_STYLE[e.kind].color,
                   strokeWidth: mine ? 1.6 : 1.1,
                   opacity: hover ? (mine ? 0.95 : 0.15) : base,
                 }}
@@ -400,6 +498,13 @@ export default function BrainView({ members = [], loading = false, error = null,
             const dimmed = linked !== null && !linked.has(p.m.id);
             const base = p.m.blocked ? 1 : !p.m.active ? 0.4 : 0.55 + 0.45 * p.intensity;
             const clipId = `bf-clip-${String(p.m.id).replace(/[^\w-]/g, '')}`;
+            const pinned = (signals && signals.insightsBy.get(p.m.id)) || [];
+            // Badge takes the worst tone pinned to this person; the pulse means
+            // "look here first" — blocked, or a high-severity finding.
+            const worst = ['danger', 'warn', 'calm', 'good'].find((t) =>
+              pinned.some((i) => insightTone(i.kind) === t)) || null;
+            const urgent = !p.m.blocked && pinned.some((i) => i.severity === 'high');
+            const uncovered = signals != null && !signals.covered.has(p.m.id);
             return (
               <g
                 key={p.m.id}
@@ -433,8 +538,15 @@ export default function BrainView({ members = [], loading = false, error = null,
                     <circle className="bf-belay" r={p.r + 3.5} fill="none" stroke="var(--coral)" strokeWidth={1.8} />
                   </>
                 )}
-                {p.m.inSession && !p.m.blocked && (
+                {urgent && (
+                  <circle className="bf-belay" r={p.r + 3.5} fill="none" stroke="var(--amber)" strokeWidth={1.6} />
+                )}
+                {p.m.inSession && !p.m.blocked && !urgent && (
                   <circle r={p.r + 3} fill="none" strokeWidth={1.4} opacity={0.9} style={{ stroke: 'var(--accent)' }} />
+                )}
+                {/* No report fed the digest — an honest hollow, not a small zero. */}
+                {uncovered && !p.m.blocked && !urgent && (
+                  <circle r={p.r + 3} fill="none" stroke="rgba(var(--tint-rgb),0.28)" strokeWidth={1} strokeDasharray="2.5 4" />
                 )}
                 {p.m.avatarUrl ? (
                   <>
@@ -454,7 +566,7 @@ export default function BrainView({ members = [], loading = false, error = null,
                   </>
                 ) : (
                   <>
-                    <circle r={p.r} fill="#10131E" stroke={p.m.teamColor} strokeOpacity={0.55} strokeWidth={1} />
+                    <circle r={p.r} fill="var(--bg)" stroke={p.m.teamColor} strokeOpacity={0.55} strokeWidth={1} />
                     <text
                       textAnchor="middle"
                       dominantBaseline="central"
@@ -475,6 +587,22 @@ export default function BrainView({ members = [], loading = false, error = null,
                   stroke="var(--bg)"
                   strokeWidth={1}
                 />
+                {/* Insight badge — worst tone pinned here, with a count past one */}
+                {worst && (
+                  <g transform={`translate(${(-p.r * 0.72).toFixed(1)} ${(-p.r * 0.72).toFixed(1)})`}>
+                    <circle
+                      r={pinned.length > 1 ? 6 : 4}
+                      fill={TONE_COLOR[worst]}
+                      stroke="var(--bg)"
+                      strokeWidth={1.2}
+                    />
+                    {pinned.length > 1 && (
+                      <text textAnchor="middle" dominantBaseline="central" fontSize={7.5} fontWeight={700} fill="var(--bg)">
+                        {pinned.length}
+                      </text>
+                    )}
+                  </g>
+                )}
               </g>
             );
           })}
@@ -516,9 +644,18 @@ export default function BrainView({ members = [], loading = false, error = null,
                 Needs a belay
               </span>
               <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--text-faint)' }}>
-                <span aria-hidden style={{ display: 'inline-block', width: 9, height: 9, borderRadius: '50%', background: 'rgba(255,255,255,0.2)' }} />
+                <span aria-hidden style={{ display: 'inline-block', width: 9, height: 9, borderRadius: '50%', background: 'rgba(var(--tint-rgb),0.2)' }} />
                 Quiet today
               </span>
+              {signals && (
+                <>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--text-faint)' }}>
+                    <span aria-hidden style={{ display: 'inline-block', width: 11, height: 11, borderRadius: '50%', border: '1px dashed rgba(var(--tint-rgb),0.3)' }} />
+                    No report in the digest
+                  </span>
+                  <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>Bigger disc = more shipped impact</span>
+                </>
+              )}
             </div>
           </div>
 
@@ -539,6 +676,73 @@ export default function BrainView({ members = [], loading = false, error = null,
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Needs you now — the queue the pulses point at. Hover a row and the
+          field dims to the people it's about; the tick is the same
+          mark-handled the Overview records. */}
+      <div className="card bf-rail">
+        <div className="md-sec-title" style={{ marginBottom: 10 }}>{allClear ? 'All clear' : 'Needs you now'}</div>
+
+        {allClear && (
+          <div className="ts-allclear" style={{ marginTop: 0 }}>
+            <CheckCircle2 size={16} className="ts-allclear-icon" />
+            <p>Nothing needs you — no blockers, no findings. The field is just the team working.</p>
+          </div>
+        )}
+
+        {!signals && !allClear && rail.length === 0 && (
+          <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.55, color: 'var(--text-faint)' }}>
+            Findings appear once a team digest exists — open Overview to generate one, then this
+            rail ranks what to act on and lights up who it's about.
+          </p>
+        )}
+
+        <div className="ts-list">
+          {rail.slice(0, 8).map((row) => (
+            <div
+              key={row.key}
+              className={'ts-ins bf-railrow ' + (row.insight ? (INSIGHT_TONE[row.insight.kind] || 'ts-ins--calm') : 'ts-ins--danger')}
+              role={row.memberIds.length ? 'button' : undefined}
+              tabIndex={row.memberIds.length ? 0 : undefined}
+              onMouseEnter={() => setFocusIds(row.memberIds.length ? row.memberIds : null)}
+              onMouseLeave={() => setFocusIds(null)}
+              onClick={() => { if (row.memberIds[0]) onSelect?.({ id: row.memberIds[0] }); }}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && row.memberIds[0]) {
+                  e.preventDefault();
+                  onSelect?.({ id: row.memberIds[0] });
+                }
+              }}
+            >
+              {row.insight
+                ? insightIcon(row.insight.kind, row.insight.severity)
+                : <span aria-hidden style={{ flexShrink: 0, marginTop: 4, width: 9, height: 9, borderRadius: '50%', background: 'var(--coral)' }} />}
+              <div className="ts-ins-body">
+                <div className="ts-ins-title">{row.title}</div>
+                {row.detail && <div className="ts-ins-detail">{row.detail}</div>}
+                {row.action && <div className="ts-ins-detail" style={{ color: 'var(--text-dim)' }}>→ {row.action}</div>}
+              </div>
+              {row.insight && (
+                <button
+                  className="ts-tick"
+                  onClick={(e) => { e.stopPropagation(); markHandled(row.insight); }}
+                  title={row.insight.kind === 'unacknowledged-win' ? 'Mark as acknowledged' : 'Mark as handled'}
+                  aria-label="Mark as handled"
+                >
+                  <Check size={12} />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {rail.length > 8 && (
+          <p style={{ margin: '10px 0 0', fontSize: 11, color: 'var(--text-faint)' }}>
+            +{rail.length - 8} more on the Overview page.
+          </p>
+        )}
+      </div>
       </div>
 
       {/* Floating member card, following the cursor */}
@@ -576,14 +780,28 @@ export default function BrainView({ members = [], loading = false, error = null,
               {hover.m.work}
             </div>
           )}
-          <div className="tt-row" style={{ display: 'flex', justifyContent: 'space-between', gap: 10, marginTop: 6 }}>
-            <span>Tokens today</span>
-            <span style={{ fontFamily: 'var(--mono)', color: 'var(--text)' }}>{fmtTokens(hover.m.tokensToday || 0)}</span>
-          </div>
-          <div className="tt-row" style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-            <span>Spend today</span>
-            <span style={{ fontFamily: 'var(--mono)', color: 'var(--text)' }}>{fmtUSD(hover.m.costToday || 0)}</span>
-          </div>
+          {signals && (() => {
+            const facts = signals.facts.get(hover.m.id);
+            const uncovered = !signals.covered.has(hover.m.id);
+            const line = facts
+              ? [
+                  facts.shipped ? `${facts.shipped} shipped` : '',
+                  facts.doing ? `${facts.doing} in motion` : '',
+                  facts.blocked ? `${facts.blocked} blocked` : '',
+                ].filter(Boolean).join(' · ')
+              : '';
+            return (
+              <div className="tt-row" style={{ marginTop: 6 }}>
+                {signals.windowLabel} · {uncovered ? 'no report in this digest yet' : line || 'no work items'}
+              </div>
+            );
+          })()}
+          {((signals && signals.insightsBy.get(hover.m.id)) || []).slice(0, 2).map((i) => (
+            <div key={i.key} className="tt-row" style={{ display: 'flex', alignItems: 'flex-start', gap: 6, marginTop: 4 }}>
+              <span aria-hidden style={{ flexShrink: 0, marginTop: 4, width: 7, height: 7, borderRadius: '50%', background: TONE_COLOR[insightTone(i.kind)] }} />
+              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.title}</span>
+            </div>
+          ))}
           {onSelect && (
             <div className="tt-row" style={{ marginTop: 6, color: 'var(--text-faint)' }}>Click for analytics</div>
           )}

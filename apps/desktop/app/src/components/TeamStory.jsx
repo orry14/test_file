@@ -56,7 +56,7 @@ function fmtSince(iso) {
 // Four tones, and the tone is the message: coral needs you, amber is worth
 // watching, plain is context, green is good news. Unknown kinds fall back to
 // plain rather than vanishing — the server can add kinds before this build ships.
-const INSIGHT_TONE = {
+export const INSIGHT_TONE = {
   'repeat-blocker': 'ts-ins--danger',
   'aging-blocker': 'ts-ins--danger',
   'quiet-risk': 'ts-ins--danger',
@@ -78,7 +78,7 @@ const NEED_TONE = {
 
 // Positive and contextual findings get their own mark — not every row here is a
 // problem, and a wall of warning triangles trains the eye to skip all of them.
-function insightIcon(kind, severity) {
+export function insightIcon(kind, severity) {
   if (kind === 'unacknowledged-win') {
     return <PartyPopper size={14} className="ts-ins-icon" style={{ color: 'var(--success)' }} />;
   }

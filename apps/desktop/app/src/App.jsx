@@ -1479,6 +1479,82 @@ function BrainWindow({ goto }) {
   const { team, loading, error } = useTeamSnapshot();
   const teams = useMyTeams();
 
+  // The same cached This-Week digest the Overview's Team story reads — one
+  // fetch, no new generation. Null (no digest yet, or not a manager) leaves
+  // the field on activity sizing with an honest note in the rail.
+  const [digest, setDigest] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve(window.tokenAPI?.teamDigest?.({}))
+      .catch(() => null)
+      .then((d) => {
+        if (!cancelled && d && (d.headline || (d.items || []).length)) setDigest(d);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  // Digest findings reshaped for the field: per-member work-item facts (impact
+  // = Σ rubric.impact of shipped items), insights pinned to their people, and
+  // who-worked-with-whom pairs — digest projects unioned with live synced
+  // sessions so the wiring stays current between digests.
+  const signals = useMemo(() => {
+    if (!digest) return null;
+    const facts = new Map();
+    for (const it of digest.items || []) {
+      const f = facts.get(it.memberId) || { shipped: 0, doing: 0, blocked: 0, impact: 0 };
+      if (it.status === 'shipped') { f.shipped += 1; f.impact += it.rubric?.impact || 0; }
+      else if (it.status === 'blocked') f.blocked += 1;
+      else f.doing += 1;
+      facts.set(it.memberId, f);
+    }
+    const insightsBy = new Map();
+    for (const ins of digest.insights || []) {
+      for (const id of ins.memberIds || []) {
+        if (!insightsBy.has(id)) insightsBy.set(id, []);
+        insightsBy.get(id).push(ins);
+      }
+    }
+    const byProject = new Map();
+    for (const p of digest.projects || []) {
+      byProject.set(p.name, { ids: new Set(p.memberIds || []), churn: p.trend === 'churning' });
+    }
+    const weekAgo = Date.now() - 7 * 86400e3;
+    for (const raw of Object.values(team)) {
+      for (const s of raw.sessions || []) {
+        if (!s.project || !s.startedAt || Date.parse(s.startedAt) < weekAgo) continue;
+        const entry = byProject.get(s.project) || { ids: new Set(), churn: false };
+        entry.ids.add(raw.id);
+        byProject.set(s.project, entry);
+      }
+    }
+    const pairs = new Map();
+    for (const [name, entry] of byProject) {
+      const ids = [...entry.ids].sort();
+      for (let i = 0; i < ids.length; i++) {
+        for (let j = i + 1; j < ids.length; j++) {
+          const key = `${ids[i]}:${ids[j]}`;
+          const pair = pairs.get(key) || { a: ids[i], b: ids[j], projects: [], churn: false };
+          pair.projects.push(name);
+          pair.churn = pair.churn || entry.churn;
+          pairs.set(key, pair);
+        }
+      }
+    }
+    let maxImpact = 0;
+    for (const f of facts.values()) maxImpact = Math.max(maxImpact, f.impact);
+    return {
+      facts,
+      insightsBy,
+      insights: digest.insights || [],
+      workPairs: [...pairs.values()],
+      covered: new Set(digest.coveredMemberIds || []),
+      maxImpact,
+      windowLabel: digest.windowLabel || 'This Week',
+      windowFrom: digest.windowFrom,
+      allClear: !!digest.allClear,
+    };
+  }, [digest, team]);
+
   // Every team a member belongs to, not just the first — the brain's "same
   // team" wiring is per-team, so someone on two teams threads into both.
   const teamsOf = useMemo(() => {
@@ -1524,7 +1600,10 @@ function BrainWindow({ goto }) {
     <div className="single-col">
       <WinHeader
         title="Brain"
-        subtitle="Manager view · the org as one field"
+        subtitle={
+          'Manager view · where attention is needed' +
+          (signals ? ` · sized by shipped impact · ${signals.windowLabel}` : '')
+        }
         updatedStr={loading ? 'loading…' : error ? 'error' : 'synced'}
       />
       <main className="content" style={{ fontSize: 13 }}>
@@ -1532,6 +1611,7 @@ function BrainWindow({ goto }) {
           members={members}
           loading={loading}
           error={error}
+          signals={signals}
           onSelect={(m) => goto('dashboard', m.id)}
         />
       </main>
