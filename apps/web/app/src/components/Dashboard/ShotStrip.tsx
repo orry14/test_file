@@ -22,7 +22,11 @@ export const ShotStrip: React.FC<{ shots: StripShot[] }> = ({ shots }) => {
     return () => document.removeEventListener('keydown', onKey);
   }, [open]);
 
-  if (!shots.length) return null;
+  // R2-backed deploys send a presigned `url`; an unconfigured one still sends
+  // inline bytes. Either renders, and a shot with neither is skipped.
+  const src = (sh: StripShot): string => sh.url || sh.dataUrl || '';
+  const usable = shots.filter((sh) => src(sh));
+  if (!usable.length) return null;
 
   const when = (iso?: string): string =>
     iso
@@ -37,7 +41,7 @@ export const ShotStrip: React.FC<{ shots: StripShot[] }> = ({ shots }) => {
   return (
     <>
       <div className="mt-2.5 flex flex-wrap gap-2">
-        {shots.map((sh, i) => (
+        {usable.map((sh, i) => (
           <button
             key={(sh.sessionId ?? '') + sh.ts + i}
             type="button"
@@ -47,7 +51,7 @@ export const ShotStrip: React.FC<{ shots: StripShot[] }> = ({ shots }) => {
             style={{ cursor: 'zoom-in' }}
           >
             <img
-              src={sh.dataUrl}
+              src={src(sh)}
               alt={sh.caption || 'Build screenshot'}
               loading="lazy"
               className="block h-[74px] w-auto max-w-[180px] object-cover"
@@ -70,7 +74,7 @@ export const ShotStrip: React.FC<{ shots: StripShot[] }> = ({ shots }) => {
             aria-label="Build screenshot"
           >
             <img
-              src={open.dataUrl}
+              src={src(open)}
               alt={open.caption || 'Build screenshot'}
               className="max-h-[calc(86vh-70px)] max-w-full rounded-xl object-contain"
             />

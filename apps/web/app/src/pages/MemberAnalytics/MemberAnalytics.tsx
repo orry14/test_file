@@ -33,6 +33,7 @@ import {
   CheckinTypeBadge,
   ProgressStoryCard,
   WorkReportCard,
+  type StripShot,
   OneOnOneCard,
   STATUS_META,
   timeAgo,
@@ -729,7 +730,7 @@ export const MemberAnalytics: React.FC = () => {
   // Latest build shot per synced session — report items join on these, and
   // the story shows the window's strip under its narrative.
   const shotsBySession = useMemo(() => {
-    const m = new Map<string, { ts: string; caption?: string; dataUrl: string; sessionId: string }>();
+    const m = new Map<string, StripShot>();
     for (const s of snap?.sessions ?? []) {
       if (s.shot) m.set(s.sessionId, { ...s.shot, sessionId: s.sessionId });
     }

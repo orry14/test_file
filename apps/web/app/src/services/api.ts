@@ -848,7 +848,10 @@ export interface ApiRopeSubTask {
 export interface ApiRopeSessionShot {
   ts: string;
   caption?: string;
-  dataUrl: string;
+  /** Inline bytes — only when the deploy has no object storage configured. */
+  dataUrl?: string;
+  /** Short-lived presigned GET. Present when shots live in R2; prefer it. */
+  url?: string;
 }
 
 export interface ApiRopeSessionSummary {
