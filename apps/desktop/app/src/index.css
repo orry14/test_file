@@ -2023,3 +2023,12 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .tf-subtasks { margin: 8px 0 0; padding-left: 18px; font-size: 12px; color: var(--text-dim); line-height: 1.65; }
 .tf-more { margin-top: 12px; background: none; border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; color: var(--text-dim); font-size: 12px; cursor: pointer; }
 .tf-more:hover { color: var(--text); }
+
+/* Feed tabs — one destination, two audiences. Same pattern the web uses for
+   Work; the Team tab only ever renders for a manager. */
+.feed-tabs { display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 14px;
+  border: 1px solid var(--border); border-radius: 999px; background: transparent; }
+.feed-tab { padding: 5px 14px; border: 0; border-radius: 999px; cursor: pointer;
+  background: none; color: var(--text-dim); font-size: 12.5px; }
+.feed-tab:hover { color: var(--text); }
+.feed-tab.on { background: color-mix(in oklab, var(--accent) 16%, transparent); color: var(--text-strong); font-weight: 600; }

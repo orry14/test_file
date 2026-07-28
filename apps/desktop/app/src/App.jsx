@@ -27,7 +27,7 @@ import { chartTheme } from './lib/chart-theme.js';
 import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
   Settings as SettingsIcon, Info, LayoutDashboard, ChevronRight, UserMinus,
-  Brain as BrainIcon, Sun, Moon, LogOut, Lock, Newspaper,
+  Brain as BrainIcon, Sun, Moon, LogOut, Lock, FileText,
 } from 'lucide-react';
 
 // Accounts that own/operate the check-in companion — the floating check-in bot
@@ -269,37 +269,25 @@ function AnalyticsWindow({ payload, reload }) {
   );
 }
 
-// ---------- Team feed window ----------
+// ---------- Team feed tab ----------
 // The web's Feed page, on the desktop. Reads the shared team snapshot, so it
-// adds no request; the member's own raw history lives in "My feed" and is a
-// different surface entirely.
-function TeamFeedWindow({ goto }) {
-  const { team, loading, error, refreshedAt, reload } = useTeamSnapshot();
-  const updatedStr = refreshedAt ? new Date(refreshedAt).toLocaleTimeString() : '—';
-  return (
-    <div className="single-col">
-      <WinHeader
-        title="Team feed"
-        subtitle="Everything your team shipped, blocked on and checked in — newest first"
-        updatedStr={updatedStr}
-        onRefresh={reload}
-      />
-      <main className="content">
-        {loading && !Object.keys(team || {}).length ? (
-          <div className="empty">Loading your team…</div>
-        ) : error ? (
-          <div className="empty">{error}</div>
-        ) : (
-          <TeamFeed team={team} onOpenMember={(id) => goto && goto('dashboard', id)} />
-        )}
-      </main>
-    </div>
-  );
+// costs no extra request — Brain and Team analytics already poll it.
+function TeamFeedTab({ goto }) {
+  const { team, loading, error } = useTeamSnapshot();
+  if (loading && !Object.keys(team || {}).length) return <div className="empty">Loading your team…</div>;
+  if (error) return <div className="empty">{error}</div>;
+  return <TeamFeed team={team} onOpenMember={(id) => goto && goto('dashboard', id)} />;
 }
 
 // ---------- Feed window ----------
-function FeedWindow({ payload, reload, initialSession }) {
+function FeedWindow({ payload, reload, initialSession, isManager, goto }) {
   const sessions = payload?.sessions || [];
+  // One destination, two tabs — the same shape the web uses for Work. A deep
+  // link always carries a session id from THIS machine, so it pins the tab to
+  // mine; otherwise a tray "Open Feed" would land a manager on the team tab
+  // and silently drop the session they clicked.
+  const [tab, setTab] = useState(initialSession ? 'mine' : 'mine');
+  useEffect(() => { if (initialSession) setTab('mine'); }, [initialSession]);
   const [selected, setSelected] = useState(initialSession || null);
   // Re-sync whenever navigation hands Feed a (possibly new) session id —
   // replaces the old cross-window 'select-session' IPC channel now that
@@ -324,12 +312,40 @@ function FeedWindow({ payload, reload, initialSession }) {
   return (
     <div className="single-col">
       <WinHeader
-        title={`${who} — my feed`}
-        subtitle="Every session on THIS machine, newest first: summary, token curve, stages, and build screenshots"
+        title={tab === 'mine' ? `${who} — my feed` : 'Team feed'}
+        subtitle={
+          tab === 'mine'
+            ? 'Every session on THIS machine, newest first: summary, token curve, stages, and build screenshots'
+            : 'Everything your team shipped, blocked on and checked in — newest first'
+        }
         updatedStr={updatedStr}
         onRefresh={reload}
       />
       <main className="content">
+        {isManager && (
+          <div className="feed-tabs" role="tablist" aria-label="Feed">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'mine'}
+              className={'feed-tab' + (tab === 'mine' ? ' on' : '')}
+              onClick={() => setTab('mine')}
+            >
+              My feed
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'team'}
+              className={'feed-tab' + (tab === 'team' ? ' on' : '')}
+              onClick={() => setTab('team')}
+            >
+              Team feed
+            </button>
+          </div>
+        )}
+        {isManager && tab === 'team' && <TeamFeedTab goto={goto} />}
+        {tab === 'team' ? null : (<>
         {/* The one thing a member cannot otherwise tell by looking. This view is
             built from local transcripts and shows raw prompts; none of it syncs.
             Saying so is the difference between a correct privacy model and a
@@ -351,6 +367,7 @@ function FeedWindow({ payload, reload, initialSession }) {
           privateIds={privateIds}
           onSetPrivate={setPrivate}
         />
+        </>)}
       </main>
     </div>
   );
@@ -2019,9 +2036,13 @@ function ActivityWindow({ payload, reload, err, loading, focusTick }) {
 const NAV_ITEMS = [
   { key: 'activity', label: 'Activity', Icon: ActivityIcon },
   { key: 'dashboard', label: 'My usage', Icon: BarChart3 },
-  { key: 'feed', label: 'My feed', Icon: Rss },
-  { key: 'teamfeed', label: 'Team feed', Icon: Newspaper },
+  { key: 'feed', label: 'My feed', managerLabel: 'Feed', Icon: Rss },
   { key: 'team', label: 'Team analytics', Icon: Users },
+  // A plain member's own work page. Team analytics used to be their only way
+  // in — it scoped server-side to a "team" of one, which was a confusing
+  // door to your own report. Managers keep Team analytics and reach their own
+  // page the same way they reach anyone's.
+  { key: 'mywork', label: 'My work', Icon: FileText },
   { key: 'overview', label: 'Overview', Icon: LayoutDashboard },
   // The org as a living brain of member nodes — Overview's data, spatial.
   { key: 'brain', label: 'Brain', Icon: BrainIcon },
@@ -2038,11 +2059,11 @@ const NAV_ITEMS = [
 // Managers keep Activity and Feed too: they write code on this machine like
 // anyone else, and leaving them off meant that opening Overview stranded them —
 // the bar dropped the tab they arrived on and offered no way back.
-const MANAGER_NAV = ['overview', 'brain', 'teamfeed', 'activity', 'feed', 'team', 'dashboard', 'settings', 'home'];
-const MEMBER_NAV = ['activity', 'dashboard', 'feed', 'team', 'settings', 'home'];
+const MANAGER_NAV = ['overview', 'brain', 'activity', 'feed', 'team', 'dashboard', 'settings', 'home'];
+const MEMBER_NAV = ['activity', 'dashboard', 'feed', 'mywork', 'settings', 'home'];
 // Pages only a manager/admin may see at all — the render gates below refuse to
 // draw them otherwise, and no bar ever shows them to a plain member.
-const MANAGER_PAGES = new Set(['overview', 'brain', 'teamfeed']);
+const MANAGER_PAGES = new Set(['overview', 'brain', 'team']);
 
 // Real device signature, not a login — the app has no auth of its own, so
 // this asks the backend "is this device's account an admin" the same way
@@ -2277,7 +2298,19 @@ export default function App() {
   const visibleNavItems = useMemo(() => {
     const keys = isManager ? MANAGER_NAV : MEMBER_NAV;
     const current = keys.includes(nav.mode) || MANAGER_PAGES.has(nav.mode) ? [] : [nav.mode];
-    return [...current, ...keys].map((key) => NAV_ITEMS.find((n) => n.key === key)).filter(Boolean);
+    return [...current, ...keys]
+      .map((key) => NAV_ITEMS.find((n) => n.key === key))
+      .filter(Boolean)
+      // Feed holds both tabs for a manager, so "My feed" understates it there.
+      .map((n) => (isManager && n.managerLabel ? { ...n, label: n.managerLabel } : n));
+  }, [isManager, nav.mode]);
+
+  // A staff-only destination reached by someone who is not staff — the tray can
+  // still send 'team', and it used to be a page members legitimately used. Land
+  // them on their own work page instead of a blank screen. Only fires once the
+  // role is actually known; `null` means still loading.
+  useEffect(() => {
+    if (isManager === false && MANAGER_PAGES.has(nav.mode)) setNav({ mode: 'mywork', arg: null });
   }, [isManager, nav.mode]);
 
   useEffect(() => {
@@ -2314,7 +2347,7 @@ export default function App() {
           would otherwise light up "My usage" while showing someone else.
           Point it at the tab you got there from instead. */}
       <SideNav
-        active={nav.mode === 'dashboard' && nav.arg ? 'team' : nav.mode}
+        active={nav.mode === 'dashboard' && nav.arg ? (isManager ? 'team' : 'mywork') : nav.mode}
         onSelect={(mode) => goto(mode)}
         items={visibleNavItems}
       />
@@ -2331,13 +2364,19 @@ export default function App() {
             ? <MemberAnalytics memberId={nav.arg} goto={goto} isAdmin={isAdmin} myId={payload?.memberId} />
             : <AnalyticsWindow payload={payload} reload={reload} />
         )}
-        {nav.mode === 'feed' && <FeedWindow payload={payload} reload={reload} initialSession={nav.arg} />}
+        {nav.mode === 'feed' && <FeedWindow payload={payload} reload={reload} initialSession={nav.arg} isManager={isManager} goto={goto} />}
         {nav.mode === 'settings' && <SettingsWindow onLoggedOut={markLoggedOut} aiAvailable={!!payload?.aiAvailable} />}
         {nav.mode === 'home' && <HomeWindow payload={payload} />}
-        {nav.mode === 'team' && <TeamWindow isManager={isManager} mySnapshot={payload?.mySnapshot} myId={payload?.memberId} goto={goto} />}
+        {nav.mode === 'mywork' && (
+          payload?.memberId
+            ? <MemberAnalytics memberId={payload.memberId} goto={goto} isAdmin={isAdmin} myId={payload.memberId} />
+            : <div className="single-col"><main className="content"><div className="empty">
+                Your work page appears once this device is enrolled and has synced.
+              </div></main></div>
+        )}
+        {nav.mode === 'team' && isManager && <TeamWindow isManager={isManager} mySnapshot={payload?.mySnapshot} myId={payload?.memberId} goto={goto} />}
         {nav.mode === 'overview' && isManager && <OverviewWindow goto={goto} scopeId={nav.arg} isAdmin={isAdmin} myName={payload?.developerName} />}
         {nav.mode === 'brain' && isManager && <BrainWindow goto={goto} />}
-        {nav.mode === 'teamfeed' && isManager && <TeamFeedWindow goto={goto} />}
       </div>
       </div>
       {/* Edo — the check-in bot, floating over every view. Members only: see
