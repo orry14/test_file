@@ -51,8 +51,11 @@ function reportWindows() {
 const IDLE_GAP_MS = 5 * 60 * 1000;
 // One window per step, spread across ticks rather than fired as a batch.
 const PER_WINDOW_GAP_MS = 30 * 1000;
-// A report is bigger than a story; give it room but still kill a wedged run.
-const RUN_TIMEOUT_MS = 180 * 1000;
+// A report is bigger than a story, and bigger again since it became a day
+// spine — several paragraphs per session rather than a handful of items. 180s
+// was sized for the old shape and would kill a normal week's report on a
+// member's own machine, quietly pushing them onto the server fallback.
+const RUN_TIMEOUT_MS = 420 * 1000;
 // The digest re-scores the whole team in one pass, so it scales with headcount:
 // measured at ~6 minutes for 18 members. At 240s it was killed every time on any
 // real team, which is why no manager machine ever produced one — the free path
