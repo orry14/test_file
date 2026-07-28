@@ -12,7 +12,11 @@ export default function ShotStrip({ shots }) {
     return () => document.removeEventListener('keydown', onKey);
   }, [open]);
 
-  if (!shots || !shots.length) return null;
+  // R2-backed deploys send a presigned `url`; an unconfigured one still sends
+  // inline bytes. Either renders, and a shot with neither is skipped.
+  const src = (sh) => sh.url || sh.dataUrl || '';
+  const usable = (shots || []).filter((sh) => src(sh));
+  if (!usable.length) return null;
 
   const when = (iso) =>
     iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
@@ -20,7 +24,7 @@ export default function ShotStrip({ shots }) {
   return (
     <>
       <div className="shot-strip">
-        {shots.map((sh, i) => (
+        {usable.map((sh, i) => (
           <button
             key={(sh.sessionId || '') + (sh.ts || i)}
             type="button"
@@ -28,7 +32,7 @@ export default function ShotStrip({ shots }) {
             onClick={() => setOpen(sh)}
             title={sh.caption || 'Build screenshot'}
           >
-            <img src={sh.dataUrl} alt={sh.caption || 'Build screenshot'} loading="lazy" />
+            <img src={src(sh)} alt={sh.caption || 'Build screenshot'} loading="lazy" />
           </button>
         ))}
       </div>
@@ -42,7 +46,7 @@ export default function ShotStrip({ shots }) {
             aria-modal="true"
             aria-label="Build screenshot"
           >
-            <img src={open.dataUrl} alt={open.caption || 'Build screenshot'} />
+            <img src={src(open)} alt={open.caption || 'Build screenshot'} />
             <p className="shot-light-cap">
               {open.caption || 'Build screenshot'}
               {open.ts ? <span> · {when(open.ts)}</span> : null}

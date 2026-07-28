@@ -532,7 +532,9 @@ function OverviewMemberContent({ dev, goto }) {
   const activity = (dev.trail || []).map((p) => ({ ts: new Date(p.t).getTime(), value: p.tok }));
   const W = dev.windows || {};
   const projects = [...new Set(sessions.map((s) => s.project).filter(Boolean))];
-  const shotSrc = dev.lastShot ? (dev.lastShot.dataUrl || (dev.lastShot.path ? 'file://' + dev.lastShot.path : '')) : '';
+  // Presigned url (R2) → inline bytes (unconfigured deploy) → the local file
+  // path, which only ever exists on the member's own machine.
+  const shotSrc = dev.lastShot ? (dev.lastShot.url || dev.lastShot.dataUrl || (dev.lastShot.path ? 'file://' + dev.lastShot.path : '')) : '';
   const when = (iso) => (iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
   const CHECKIN_LABEL = { doing: 'Working on', blocker: 'Blocker', win: 'Win', note: 'Done' };
 
