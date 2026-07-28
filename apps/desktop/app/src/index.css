@@ -37,7 +37,7 @@
   --amber: #D9B96C;
   --pink: #9D8CFF;
   --cyan: #6FB5D8;
-  /* "needs a belay" / error state — same role as the web dashboard's --belay. */
+  /* "needs help" / error state — same role as the web dashboard's --belay. */
   --belay: #FF6B6B;
   --coral: #FF6B6B;
 

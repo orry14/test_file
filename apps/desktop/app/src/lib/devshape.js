@@ -89,7 +89,7 @@ export const timeAgo = (iso) => {
   return `${Math.floor(h / 24)}d ago`;
 };
 
-// A member "needs a belay" on the same terms the web dashboard uses, so this
+// A member "needs help" on the same terms the web dashboard uses, so this
 // app and the web agree on who's stuck. Two independent signals, either is
 // enough: `signals.divergenceFlag` (computed client-side, uploaded on this
 // app's own sync cadence) or a `blocker` check-in FROM THE MOST RECENT

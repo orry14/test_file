@@ -594,7 +594,7 @@ function OverviewMemberContent({ dev, goto }) {
           {dev.signals?.climbStage && <span className="chip">climb: {dev.signals.climbStage}</span>}
           {belay.blocked && (
             <span className="chip" style={{ background: 'rgba(255,107,107,0.12)', borderColor: 'rgba(255,107,107,0.35)', color: 'var(--coral)' }}>
-              needs a belay{belay.reason ? ` — ${belay.reason}` : ''}
+              needs help{belay.reason ? ` — ${belay.reason}` : ''}
             </span>
           )}
         </div>
@@ -1078,7 +1078,7 @@ function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
   const matchCount = useMemo(() => (q ? bars.filter(isMatch).length : 0), [bars, q]);
   const maxMetric = Math.max(1, ...scoped.map((d) => (height === 'tokens' ? d.metricTokens : d.closure)));
 
-  // Subtree size + how many need a belay, for a Direct Reports row — web's
+  // Subtree size + how many need help, for a Direct Reports row — web's
   // getSubtreeSummary, but counting the REAL blocked signal Ropeteam already
   // computes (belayStatus) rather than the demo helper's `status !== 'active'`
   // proxy, since real data is what's available here.
@@ -1124,7 +1124,7 @@ function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
         subtitle={
           scopeDev
             ? (isLeaf ? 'Manager view · individual' : "Manager view · this person's team")
-            : "Here's the whole team at a glance — each bar is one member, coral means someone needs a belay."
+            : "Here's the whole team at a glance — each bar is one member, coral means someone needs help."
         }
         updatedStr={loading ? 'loading…' : error ? 'error' : 'synced'}
       />
@@ -1210,7 +1210,7 @@ function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
                   <p style={{ fontSize: 17, fontWeight: 750, marginTop: 2 }}>{scoped.length}</p>
                 </div>
                 <div className="card" style={{ margin: 0, padding: '10px 14px', borderColor: 'rgba(255,107,107,0.35)', background: 'rgba(255,107,107,0.08)' }}>
-                  <p className="set-note" style={{ color: 'var(--coral)' }}>Need a belay</p>
+                  <p className="set-note" style={{ color: 'var(--coral)' }}>Needs help</p>
                   <p style={{ fontSize: 17, fontWeight: 750, marginTop: 2, color: 'var(--coral)' }}>{belayList.length}</p>
                 </div>
                 <div className="card" style={{ margin: 0, padding: '10px 14px' }}>
@@ -1264,7 +1264,7 @@ function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
                 </div>
                 <div style={{ marginLeft: 'auto', maxWidth: 260, fontSize: 11.5, lineHeight: 1.4, color: 'var(--text-dim)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px' }}>
                   <div>Tokens — effort burned · Closure — % of work closed (vs reopened)</div>
-                  <div style={{ color: 'var(--coral)', marginTop: 2 }}>coral — needs a belay (high effort, low closure)</div>
+                  <div style={{ color: 'var(--coral)', marginTop: 2 }}>coral — needs help (high effort, low closure)</div>
                 </div>
               </div>
 
@@ -1336,7 +1336,7 @@ function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
                       color: hovered.blocked ? 'var(--coral)' : 'var(--green)',
                     }}
                   >
-                    {hovered.blocked ? `Needs a belay — ${hovered.reason}` : 'On track'}
+                    {hovered.blocked ? `Needs help — ${hovered.reason}` : 'On track'}
                   </div>
                   {/* Straight into this person's analytics — mirrors the web's
                       hover-card button, which navigates to /analytics/:id. */}
@@ -1352,12 +1352,12 @@ function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
                 </div>
               )}
 
-              {/* Needs a belay list */}
+              {/* Needs help list */}
               <div style={{ marginTop: 18 }}>
-                <p className="panel-title" style={{ color: 'var(--coral)' }}>Needs a belay</p>
+                <p className="panel-title" style={{ color: 'var(--coral)' }}>Needs help</p>
                 <p className="panel-sub">Reach out privately, never public.</p>
                 {belayList.length === 0 ? (
-                  <div className="empty">Nobody needs a belay in this view.</div>
+                  <div className="empty">Nobody needs help in this view.</div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
                     {belayList.map((m) => (
@@ -1422,13 +1422,13 @@ function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
                         >
                           <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             {d.displayName}
-                            {d.blocked && <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--coral)' }} title="Needs a belay" />}
+                            {d.blocked && <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--coral)' }} title="Needs help" />}
                           </span>
                           <span style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-dim)', fontSize: 12 }}>
                             {sub.count > 0 && (
                               <span>
                                 {sub.count} {sub.count === 1 ? 'person' : 'people'}
-                                {sub.belay > 0 && <span style={{ color: 'var(--coral)' }}> · {sub.belay} need{sub.belay === 1 ? 's' : ''} a belay</span>}
+                                {sub.belay > 0 && <span style={{ color: 'var(--coral)' }}> · {sub.belay} need{sub.belay === 1 ? 's' : ''} help</span>}
                               </span>
                             )}
                             <ChevronRight size={14} />

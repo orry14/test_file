@@ -347,7 +347,7 @@ export default function BrainView({ members = [], loading = false, error = null,
   const sparse = placed.length < 3;
 
   // The queue the pulses point at: findings ranked worst-first, then blocked
-  // members the detectors didn't already name — a belay call never hides.
+  // members the detectors didn't already name — help call never hides.
   const rail = useMemo(() => {
     const order = { danger: 0, warn: 1, calm: 2, good: 3 };
     const rows = ((signals && signals.insights) || [])
@@ -372,7 +372,7 @@ export default function BrainView({ members = [], loading = false, error = null,
       rows.unshift({
         key: `belay-${m.id}`,
         tone: 'danger',
-        title: `${m.name} needs a belay`,
+        title: `${m.name} needs help`,
         detail: m.reason || '',
         action: 'Reach out privately',
         memberIds: [m.id],
@@ -641,7 +641,7 @@ export default function BrainView({ members = [], loading = false, error = null,
               </span>
               <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--text-faint)' }}>
                 <span aria-hidden style={{ display: 'inline-block', width: 11, height: 11, borderRadius: '50%', border: '1px solid var(--coral)' }} />
-                Needs a belay
+                Needs help
               </span>
               <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--text-faint)' }}>
                 <span aria-hidden style={{ display: 'inline-block', width: 9, height: 9, borderRadius: '50%', background: 'rgba(var(--tint-rgb),0.2)' }} />
@@ -665,7 +665,7 @@ export default function BrainView({ members = [], loading = false, error = null,
               <p className="bf-tile-v">{activeNow}</p>
             </div>
             <div className="bf-tile" style={{ borderColor: 'rgba(255,107,107,0.35)', background: 'rgba(255,107,107,0.10)' }}>
-              <p className="bf-tile-k" style={{ color: 'var(--coral)' }}>Need a belay</p>
+              <p className="bf-tile-k" style={{ color: 'var(--coral)' }}>Needs help</p>
               <p className="bf-tile-v" style={{ color: 'var(--coral)' }}>{belayCount}</p>
             </div>
             <div className="bf-tile">

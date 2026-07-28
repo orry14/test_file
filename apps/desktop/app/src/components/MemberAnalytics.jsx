@@ -32,7 +32,7 @@ const DAY_MS = 86_400_000;
 const CHECKIN_LABEL = { doing: 'Working on', blocker: 'Blocker', win: 'Win', note: 'Done' };
 
 const RECENT_META = {
-  blocked: { label: 'Needs a belay', color: 'var(--coral)' },
+  blocked: { label: 'Needs help', color: 'var(--coral)' },
   'on-track': { label: 'On track', color: 'var(--green)' },
   'checked-in': { label: 'Checked in', color: 'var(--accent)' },
   idle: { label: 'No signal', color: 'var(--text-faint)' },
