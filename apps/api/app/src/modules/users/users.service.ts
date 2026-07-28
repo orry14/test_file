@@ -9,8 +9,11 @@ import {
 import { v5 as uuidv5 } from 'uuid';
 import { currentOrgContextOrNull, GLOBAL_ORG } from '../../common/context/org-context.js';
 import { AppConfigService } from '../config/config.service.js';
+import { InvitesRepository } from '../orgs/invites.repository.js';
 import { MembershipsRepository } from '../orgs/memberships.repository.js';
+import { OrgsRepository } from '../orgs/orgs.repository.js';
 import type { OrgMembership } from '../orgs/orgs.types.js';
+import { seatLimitMessage, seatUsage, type SeatUsage } from '../orgs/seats.js';
 import type { RosterImportResult, RosterRow } from './roster-import.js';
 import { UsersRepository } from './users.repository.js';
 import type { User, UserRole } from './users.types.js';
@@ -50,7 +53,34 @@ export class UsersService {
     // provides it — and the roster methods below fail CLOSED without it, so
     // "optional" never degrades into "global roster for everyone".
     @Optional() private readonly memberships?: MembershipsRepository,
+    @Optional() private readonly invites?: InvitesRepository,
+    @Optional() private readonly orgs?: OrgsRepository,
   ) {}
+
+  /**
+   * Seats in use right now, or null when the orgs domain isn't wired (the seed
+   * tools construct this service without it).
+   *
+   * Both roster doors below go through here rather than counting for
+   * themselves, so they can never disagree with the invite endpoint — or with
+   * `pnpm org:seats`, which prints the same numbers from the same function.
+   */
+  private async seats(): Promise<{ usage: SeatUsage; orgName: string } | null> {
+    const ctx = currentOrgContextOrNull();
+    if (!ctx || ctx.orgId === GLOBAL_ORG || !this.memberships || !this.invites || !this.orgs) {
+      return null;
+    }
+    const org = await this.orgs.findById(ctx.orgId);
+    if (!org) return null;
+    return {
+      usage: seatUsage(
+        await this.memberships.listForOrg(ctx.orgId),
+        await this.invites.listPendingForOrg(ctx.orgId),
+        org.seatLimit,
+      ),
+      orgName: org.name,
+    };
+  }
 
   /**
    * The current org's roster, as a userId → membership map.
@@ -249,6 +279,64 @@ export class UsersService {
   }
 
   /**
+   * Put one person on THIS org's roster — what `POST /users/invite` calls, and
+   * the single-row twin of {@link importRoster}.
+   *
+   * {@link inviteUser} alone is not enough and used to be all this endpoint
+   * did. USER is a global doc type, so creating the user row put nobody in an
+   * org: the person never appeared on the roster, could not be assigned, and
+   * surfaced only if they later signed in from an auto-join domain. The
+   * membership write below is what actually adds them.
+   *
+   * Someone who already exists globally (they belong to another org, or signed
+   * in before) is reused rather than rejected — the duplicate that matters
+   * under multi-tenancy is the membership in THIS org, exactly as the bulk
+   * import treats it.
+   */
+  async addToRoster(
+    email: string,
+    profile: { name?: string; role?: 'admin' | 'member' } = {},
+  ): Promise<User> {
+    const orgRoster = await this.orgMemberships();
+    const ctx = currentOrgContextOrNull();
+    const normalized = email.trim().toLowerCase();
+    if (!EMAIL_RE.test(normalized)) {
+      throw new ConflictException(`"${email}" is not an email address.`);
+    }
+
+    const seats = await this.seats();
+    if (seats && seats.usage.used + 1 > seats.usage.limit) {
+      throw new ConflictException(seatLimitMessage(seats.orgName, seats.usage, 1));
+    }
+
+    let user = await this.repo.findByEmail(normalized);
+    if (user && orgRoster.has(user.id)) {
+      const status = orgRoster.get(user.id)?.status;
+      throw new ConflictException(
+        status === 'deactivated'
+          ? `${normalized} was deactivated — reactivate them instead of re-adding.`
+          : `${normalized} is already on this organization's roster.`,
+      );
+    }
+    if (!user) user = await this.inviteUser(normalized, profile);
+
+    if (this.memberships && ctx) {
+      await this.memberships.create({
+        id: '', // repository derives the deterministic `${orgId}:${userId}` id
+        orgId: ctx.orgId,
+        userId: user.id,
+        email: user.email,
+        role: profile.role === 'admin' ? 'admin' : 'member',
+        status: 'invited',
+        joinedAt: new Date().toISOString(),
+        tokenVersion: 1,
+        ...(profile.name?.trim() ? { displayName: profile.name.trim() } : {}),
+      });
+    }
+    return user;
+  }
+
+  /**
    * Bulk roster import — the multi-row counterpart to {@link inviteUser}. Each
    * valid row is invited (created with status `invited`); a `role: 'admin'` cell
    * elevates that user after creation. A row whose user already exists is
@@ -268,6 +356,14 @@ export class UsersService {
     const orgRoster = await this.orgMemberships();
     const ctx = currentOrgContextOrNull();
 
+    // Seats are counted once and then spent down as rows land. A file that runs
+    // past the limit imports everyone it can and reports the rest as per-row
+    // errors — the same way a bad address is handled — rather than aborting:
+    // rejecting all 200 rows because the last 3 overflow loses the 197 that
+    // fit, and the admin has no way to tell which 3 to remove.
+    const seats = await this.seats();
+    let budget = seats ? seats.usage.free : Number.POSITIVE_INFINITY;
+
     for (let i = 0; i < rows.length; i++) {
       const raw = rows[i];
       // Report the file line the admin sees (title/blank lines counted), or the
@@ -284,12 +380,26 @@ export class UsersService {
         // matters under multi-tenancy is the MEMBERSHIP in this org.
         let user = await this.repo.findByEmail(email);
         const isNewUser = !user;
-        if (!user) user = await this.inviteUser(email, { name: raw.name });
 
-        if (orgRoster.has(user.id)) {
+        // Someone already on this org's roster costs nothing and is skipped
+        // before the seat is charged. Checked ahead of the user-row write so an
+        // out-of-seats file doesn't leave orphan user docs behind: a brand new
+        // person is never on the roster, so this reads the same either way.
+        if (user && orgRoster.has(user.id)) {
           skipped.push({ email, reason: 'Already a member of this organization' });
           continue;
         }
+        if (budget < 1) {
+          errors.push({
+            row: rowNo,
+            email,
+            reason: `No seats left — ${seats?.orgName ?? 'this organization'} is full at ${seats?.usage.limit} seat(s). Everyone above was imported.`,
+          });
+          continue;
+        }
+
+        if (!user) user = await this.inviteUser(email, { name: raw.name });
+
         if (this.memberships && ctx) {
           const membership = await this.memberships.create({
             id: '', // repository derives the deterministic `${orgId}:${userId}` id
@@ -303,6 +413,7 @@ export class UsersService {
             ...(raw.name?.trim() ? { displayName: raw.name.trim() } : {}),
           });
           orgRoster.set(user.id, membership);
+          budget -= 1;
         }
         created.push(email);
         if (isNewUser) {

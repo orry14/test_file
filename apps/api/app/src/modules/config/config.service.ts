@@ -114,6 +114,19 @@ export class AppConfigService {
   }
 
   /**
+   * Is this a platform operator — one of us, rather than a customer admin?
+   *
+   * Exact-match against an env-only list (see `platformOperatorEmails`). Grants
+   * nothing inside any tenant: the only thing it opens is the seat-limit
+   * surface, which writes org records rather than org contents.
+   */
+  isPlatformOperator(email: string | undefined | null): boolean {
+    if (!email) return false;
+    const normalized = email.trim().toLowerCase();
+    return this.cfg.auth.platformOperatorEmails.some((e) => e.trim().toLowerCase() === normalized);
+  }
+
+  /**
    * The whole mail section — transport choice, From identity, and the
    * per-provider credential blocks (`mail.ses`, `mail.resend`). Transports read
    * their own sub-object from here rather than having a getter each, so adding

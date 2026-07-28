@@ -17,6 +17,7 @@ import { MailService } from '../mail/mail.service.js';
 import { InvitesRepository } from '../orgs/invites.repository.js';
 import { MembershipsRepository } from '../orgs/memberships.repository.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
+import { seatLimitMessage, seatUsage } from '../orgs/seats.js';
 import {
   deriveMembershipId,
   type Invite,
@@ -199,18 +200,12 @@ export class InvitesService {
       }
     }
 
-    // Seats are counted as active members PLUS outstanding invitations: a
-    // pending invite is a seat already promised, and ignoring it lets an org
-    // invite its way past the limit and only discover it when acceptances start
-    // failing one by one.
-    const activeSeats = await this.memberships.countActiveForOrg(orgId);
-    const projected = activeSeats + pending.length + toCreate.length;
-    if (toCreate.length > 0 && projected > org.seatLimit) {
-      throw new ConflictException(
-        `${org.name} has ${org.seatLimit} seat(s): ${activeSeats} in use and ` +
-          `${pending.length} invitation(s) outstanding. Inviting ${toCreate.length} more would ` +
-          `need ${projected}. Revoke a pending invitation, deactivate a member, or upgrade the plan.`,
-      );
+    // Shared with the roster doors — see `seatUsage`. This used to count active
+    // members only, which ignored everyone sitting on the roster unsigned-in
+    // and let an org quietly commit past its own limit.
+    const usage = seatUsage(roster, pending, org.seatLimit);
+    if (toCreate.length > 0 && usage.used + toCreate.length > org.seatLimit) {
+      throw new ConflictException(seatLimitMessage(org.name, usage, toCreate.length));
     }
 
     const invited: CreateInvitesResult['invited'] = [];

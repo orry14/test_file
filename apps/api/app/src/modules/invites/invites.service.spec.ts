@@ -348,7 +348,19 @@ describe('InvitesService — seat limit', () => {
     await h.memberships.create(membership());
 
     await expect(h.service.createInvites(actor(), { emails: ['raj@acme.com'] })).rejects.toThrow(
-      /1 seat\(s\): 1 in use/,
+      /1 seat\(s\): 1 active/,
+    );
+  });
+
+  it('counts the roster, not just who has signed in', async () => {
+    // The bug this pins: seats used to mean `active` memberships only, so an
+    // org whose seat was already promised to somebody on the roster could
+    // invite a second person into the same seat.
+    await h.orgs.create(org({ seatLimit: 1 }));
+    await h.memberships.create(membership({ status: 'invited' }));
+
+    await expect(h.service.createInvites(actor(), { emails: ['raj@acme.com'] })).rejects.toThrow(
+      /1 seat\(s\): 0 active, 1 on the roster/,
     );
   });
 

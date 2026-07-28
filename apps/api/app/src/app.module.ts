@@ -18,6 +18,7 @@ import { AuthModule } from './modules/auth/auth.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { OrgsModule } from './modules/orgs/orgs.module.js';
 import { InvitesModule } from './modules/invites/invites.module.js';
+import { PlatformModule } from './modules/platform/platform.module.js';
 import { TeamsModule } from './modules/teams/teams.module.js';
 import { TasksModule } from './modules/tasks/tasks.module.js';
 import { GmailModule } from './modules/gmail/gmail.module.js';
@@ -59,6 +60,7 @@ import { MetaController } from './meta.controller.js';
     // JwtAuthGuard resolves the caller's membership on every request.
     OrgsModule,
     InvitesModule,
+    PlatformModule,
     TeamsModule,
     TasksModule,
     GmailModule,

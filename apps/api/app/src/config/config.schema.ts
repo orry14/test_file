@@ -84,6 +84,18 @@ const AuthConfigSchema = z.object({
    * a proper RBAC store comes later.
    */
   bootstrapAdminEmails: z.array(z.string()).default([]),
+
+  /**
+   * Platform operators — us, not a customer. These addresses can read the org
+   * list and change any org's seat limit, which no tenant role can do.
+   *
+   * Deliberately env-only, and deliberately not a role on a membership row: a
+   * stored role can be granted from inside the product, so an admin who found a
+   * privilege-escalation bug in any tenant surface would inherit the whole
+   * platform. This list can only change by a deploy. Empty = nobody, and the
+   * endpoints 404 rather than advertising that they exist.
+   */
+  platformOperatorEmails: z.array(z.string()).default([]),
 });
 
 /**

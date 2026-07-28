@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from '@jest/globals';
 import { runInOrg } from '../../common/context/org-context.js';
 import type { AppConfigService } from '../config/config.service.js';
+import { InvitesRepository } from '../orgs/invites.repository.js';
 import { MembershipsRepository } from '../orgs/memberships.repository.js';
+import { OrgsRepository } from '../orgs/orgs.repository.js';
 import { buildRosterTemplateCsv, parseRosterCsv } from './roster-import.js';
 import { UsersRepository } from './users.repository.js';
 import { UsersService } from './users.service.js';
@@ -388,6 +390,110 @@ describe('UsersService.importRoster', () => {
     expect(parsed.errors).toHaveLength(1);
     expect(res.created.length + res.skipped.length + res.errors.length + parsed.errors.length).toBe(
       4,
+    );
+  });
+});
+
+describe('UsersService — seat limits on the roster doors', () => {
+  let repo: UsersRepository;
+  let memberships: MembershipsRepository;
+  let invites: InvitesRepository;
+  let orgs: OrgsRepository;
+  let service: UsersService;
+
+  const cfg = {
+    isEmailDomainAllowed: (email: string | undefined | null) => /@napster\.com$/i.test(email ?? ''),
+    isAdminEmail: () => false,
+  } as unknown as AppConfigService;
+
+  const ORG = '33333333-3333-4333-8333-333333333333';
+  const inOrg = <T>(fn: () => Promise<T>) =>
+    runInOrg({ orgId: ORG, userId: 'actor', role: 'admin' }, fn);
+
+  const seed = async (seatLimit: number) => {
+    await orgs.create({
+      id: ORG,
+      slug: 'napster',
+      name: 'Napster',
+      autoJoinDomains: [],
+      timezone: 'Asia/Kolkata',
+      plan: 'standard',
+      seatLimit,
+      createdBy: 'founder',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+  };
+
+  beforeEach(() => {
+    repo = new UsersRepository();
+    memberships = new MembershipsRepository();
+    invites = new InvitesRepository();
+    orgs = new OrgsRepository();
+    service = new UsersService(repo, cfg, memberships, invites, orgs);
+  });
+
+  it('adds a single person to the org roster, not just the global user table', async () => {
+    // The bug this pins: POST /users/invite used to create only the global USER
+    // row, so the person never appeared on any org's roster.
+    await seed(10);
+    await inOrg(() => service.addToRoster('one@napster.com'));
+    const roster = await inOrg(() => memberships.listForOrg(ORG));
+    expect(roster.map((m) => m.email)).toEqual(['one@napster.com']);
+    expect(roster[0].status).toBe('invited');
+  });
+
+  it('refuses a single add when the org is full', async () => {
+    await seed(1);
+    await inOrg(() => service.addToRoster('one@napster.com'));
+    await expect(inOrg(() => service.addToRoster('two@napster.com'))).rejects.toThrow(
+      /1 seat\(s\)/,
+    );
+  });
+
+  it('imports everyone who fits and reports the overflow per row', async () => {
+    // Not an abort: rejecting all 3 because the last one overflows would lose
+    // the 2 that fit, and the admin has no way to tell which row to remove.
+    await seed(2);
+    const res = await inOrg(() =>
+      service.importRoster('actor', [
+        { email: 'a@napster.com' },
+        { email: 'b@napster.com' },
+        { email: 'c@napster.com' },
+      ]),
+    );
+    expect(res.created).toEqual(['a@napster.com', 'b@napster.com']);
+    expect(res.errors).toHaveLength(1);
+    expect(res.errors[0]).toMatchObject({ email: 'c@napster.com' });
+    expect(res.errors[0].reason).toMatch(/No seats left/);
+  });
+
+  it('does not charge a seat for someone already on the roster', async () => {
+    await seed(2);
+    await inOrg(() => service.addToRoster('a@napster.com'));
+    const res = await inOrg(() =>
+      service.importRoster('actor', [{ email: 'a@napster.com' }, { email: 'b@napster.com' }]),
+    );
+    expect(res.skipped).toHaveLength(1);
+    expect(res.created).toEqual(['b@napster.com']);
+    expect(res.errors).toEqual([]);
+  });
+
+  it('counts an outstanding invitation against the roster doors too', async () => {
+    await seed(1);
+    await inOrg(() =>
+      invites.create({
+        id: 'inv-1',
+        orgId: ORG,
+        email: 'pending@napster.com',
+        role: 'member',
+        tokenHash: 'x',
+        invitedBy: 'actor',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      }),
+    );
+    await expect(inOrg(() => service.addToRoster('one@napster.com'))).rejects.toThrow(
+      /1 invitation\(s\) outstanding/,
     );
   });
 });

@@ -54,7 +54,12 @@ export interface Org {
   /** IANA zone, e.g. `Asia/Kolkata` — the org's "day" for check-ins and digests. */
   timezone: string;
   plan: string;
-  /** Max `active` memberships. Enforced against countActiveForOrg on join/accept. */
+  /**
+   * Max seats. A seat is an active OR invited membership, plus any outstanding
+   * invitation without a membership behind it — see `seatUsage`, which every
+   * door enforces with. Raised only by a platform operator (there is no
+   * self-serve upgrade): `pnpm org:seats`, or PATCH /platform/orgs/:id/seat-limit.
+   */
   seatLimit: number;
   /** userId of the creator. Kept even if they later leave, so the audit trail holds. */
   createdBy: string;

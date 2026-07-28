@@ -9,8 +9,10 @@ import {
 import { v4 as uuidv4 } from 'uuid';
 import { runInOrg } from '../../common/context/org-context.js';
 import { TokenService } from '../auth/token.service.js';
+import { InvitesRepository } from './invites.repository.js';
 import { MembershipsRepository } from './memberships.repository.js';
 import { OrgsRepository } from './orgs.repository.js';
+import { seatUsage } from './seats.js';
 import {
   deriveMembershipId,
   isReservedSlug,
@@ -169,6 +171,7 @@ export class OrgsService {
     private readonly orgs: OrgsRepository,
     private readonly memberships: MembershipsRepository,
     private readonly tokens: TokenService,
+    private readonly invites: InvitesRepository,
   ) {}
 
   // ── slugs ───────────────────────────────────────────────────────────────
@@ -577,11 +580,15 @@ export class OrgsService {
           const existing = await this.memberships.findByOrgAndUser(org.id, user.id);
           if (existing) return null;
 
-          const seatsUsed = await this.memberships.countActiveForOrg(org.id);
-          if (seatsUsed >= org.seatLimit) {
+          const usage = seatUsage(
+            await this.memberships.listForOrg(org.id),
+            await this.invites.listPendingForOrg(org.id),
+            org.seatLimit,
+          );
+          if (usage.free < 1) {
             this.logger.warn(
               `Auto-join into ${org.slug} refused for ${user.email}: ` +
-                `${seatsUsed}/${org.seatLimit} seats in use`,
+                `${usage.used}/${usage.limit} seats in use`,
             );
             return null;
           }

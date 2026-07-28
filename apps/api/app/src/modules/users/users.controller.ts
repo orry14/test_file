@@ -114,12 +114,14 @@ export class UsersController {
   @Roles('owner', 'admin')
   @ApiOperation({
     summary:
-      'Invite a teammate by email (admin only). Creates their row at the ' +
-      'deterministic id with status `invited`, so they can be assigned to ' +
-      'teams before their first sign-in. Domain must be on the allowlist.',
+      'Add a teammate to this org’s roster by email (admin only). Creates ' +
+      'their row at the deterministic id and an `invited` membership, so they ' +
+      'can be assigned to teams before their first sign-in. Sends nothing — ' +
+      'use POST /orgs/current/invites to email a join link. Domain must be on ' +
+      'the allowlist, and the org must have a free seat.',
   })
   invite(@Body() dto: InviteUserDto) {
-    return this.users.inviteUser(dto.email, { name: dto.name });
+    return this.users.addToRoster(dto.email, { name: dto.name });
   }
 
   @Get('users/import/template')

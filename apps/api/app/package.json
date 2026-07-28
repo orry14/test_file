@@ -19,6 +19,7 @@
     "seed:users": "nest build && node build/tools/seed-users.js",
     "seed:users:demo": "DATA_MODE=demo nest build && DATA_MODE=demo node build/tools/seed-users.js",
     "org:bootstrap": "nest build && node build/tools/bootstrap-org.js",
+    "org:seats": "nest build && node build/tools/org-seats.js",
     "seed:checkins": "nest build && node build/tools/seed-checkins.js",
     "seed:checkins:demo": "DATA_MODE=demo nest build && DATA_MODE=demo node build/tools/seed-checkins.js",
     "org:lines": "nest build && node build/tools/org-lines.js",

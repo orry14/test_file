@@ -227,6 +227,11 @@ function buildEnvOverlay(): { overlay: JsonObject; supplied: string[] } {
     'auth.bootstrapAdminEmails',
     csv(env.AUTH_BOOTSTRAP_ADMIN_EMAILS),
   );
+  put(
+    'AUTH_PLATFORM_OPERATOR_EMAILS',
+    'auth.platformOperatorEmails',
+    csv(env.AUTH_PLATFORM_OPERATOR_EMAILS),
+  );
 
   put('DB_DRIVER', 'dbDriver', driver(env.DB_DRIVER));
   put('DATABASE_URL', 'database.url', str(env.DATABASE_URL));
@@ -266,6 +271,7 @@ const ENV_VAR_BY_PATH: Record<string, string> = {
   'auth.openSignup': 'AUTH_OPEN_SIGNUP',
   'auth.turnstileSecret': 'TURNSTILE_SECRET_KEY',
   'auth.bootstrapAdminEmails': 'AUTH_BOOTSTRAP_ADMIN_EMAILS',
+  'auth.platformOperatorEmails': 'AUTH_PLATFORM_OPERATOR_EMAILS',
   dbDriver: 'DB_DRIVER',
   'database.url': 'DATABASE_URL',
   'database.ssl': 'PG_SSL',
