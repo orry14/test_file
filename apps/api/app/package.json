@@ -4,7 +4,7 @@
   "type": "module",
   "private": true,
   "packageManager": "pnpm@10.15.1",
-  "description": "Ropeteam API — NestJS backend with email + OTP authentication",
+  "description": "Ropeteam API \u2014 NestJS backend with email + OTP authentication",
   "engines": {
     "node": ">= 20.0.0"
   },
@@ -41,7 +41,8 @@
     "verify": "pnpm format && pnpm check:all && pnpm test && pnpm build",
     "rope:purge": "nest build && node build/tools/purge-member-data.js",
     "rope:purge-floor": "nest build && node build/tools/purge-below-floor.js",
-    "rope:digest-events": "nest build && node build/tools/digest-event-bodies.js"
+    "rope:digest-events": "nest build && node build/tools/digest-event-bodies.js",
+    "digest:probe": "nest build && node build/tools/digest-probe.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1096.0",

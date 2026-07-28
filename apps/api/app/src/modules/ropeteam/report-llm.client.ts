@@ -88,6 +88,16 @@ const GROUNDING_RULES = [
   '  its summary or leave it out.',
   '  Do NOT cite raw volume (tokens, prompts, sessions) as an accomplishment. Outcomes only.',
   '  sessionIds on each item must be a subset of the session ids given in the evidence.',
+  '',
+  'COST IS NOT THE STORY. Spend is supporting evidence, never the subject.',
+  '  Lead with what was produced, what is stuck, and what needs a decision. A reader should learn',
+  '  what happened before they learn what it cost.',
+  '  Name a figure ONLY when the money is itself the finding — a project accumulating spend with',
+  '  nothing shipped — and then say what is not shipping, not just how much was spent.',
+  '  Never put a cost next to a person. Cost describes work, never someone who did it, and',
+  '  "expensive" is not a judgement about a person.',
+  '  Effort is not achievement in either direction: a cheap item that unblocked the team beats an',
+  '  expensive one that did not.',
 ].join('\n');
 
 @Injectable()
@@ -130,8 +140,9 @@ export class ReportLlmClient {
       '',
       'OUTPUT — respond with ONLY a JSON object, no prose around it, in exactly this shape:',
       '{',
-      '  "headline": "2-4 sentences a manager reads first: the most important outcome, anything stuck,',
-      '               and any item where the effort looks out of proportion to the value. Plain text.",',
+      '  "headline": "2-4 sentences a manager reads first. Open with what was actually produced,',
+      '               then anything stuck. Effort-vs-value comes last, and only when it is genuinely',
+      '               the story. Plain text.",',
       '  "items": [',
       '    {',
       '      "title": "what was done, as a manager would say it (max ~12 words)",',
@@ -186,12 +197,15 @@ export class ReportLlmClient {
       '  "collision" — two or more members working the same area without apparent coordination. Look for',
       '                overlapping projects and near-identical item titles across DIFFERENT members.',
       '  "churn"     — a project accumulating spend with nothing shipped, or several items still churning.',
+      '                Say what is not landing and what would land it — the figure is evidence, not the point.',
+      '                Say what is not landing and what would land it — the figure is evidence, not the point.',
       'Each need carries a concrete action the manager can take today. No vague advice.',
       '',
       'OUTPUT — respond with ONLY a JSON object in exactly this shape:',
       '{',
-      '  "headline": "3-5 sentences: what the team produced, what needs the manager, and any project',
-      '               trending the wrong way. Plain text, no markdown.",',
+      '  "headline": "3-5 sentences. Open with what the team produced, then what needs the manager,',
+      '               then any project trending the wrong way. A spend figure belongs in that last',
+      '               part if anywhere — never in the opening sentence. Plain text, no markdown.",',
       '  "needs": [',
       '    { "kind": "blocker"|"collision"|"churn", "severity": "high"|"medium", "ageHours": 0,',
       '      "text": "what is true", "action": "the smallest thing the manager can do",',
@@ -263,12 +277,64 @@ export class ReportLlmClient {
   }
 
   /**
+   * Collect a streamed completion into one string.
+   *
+   * Only two event types matter: `content_block_delta` carries the text, and
+   * `message_delta` carries the final stop_reason. Everything else (ping,
+   * message_start, block start/stop) is skipped. A malformed line is ignored
+   * rather than thrown on — a dropped ping must not lose a finished answer.
+   */
+  private async readStream(res: Response): Promise<{ text: string; stopReason?: string }> {
+    if (!res.body) return { text: '' };
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    let text = '';
+    let stopReason: string | undefined;
+
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      // SSE frames are newline-delimited; keep the trailing partial line.
+      const lines = buf.split('\n');
+      buf = lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        try {
+          const evt = JSON.parse(payload) as {
+            type?: string;
+            delta?: { type?: string; text?: string; stop_reason?: string };
+          };
+          if (evt.type === 'content_block_delta' && typeof evt.delta?.text === 'string') {
+            text += evt.delta.text;
+          } else if (evt.type === 'message_delta' && evt.delta?.stop_reason) {
+            stopReason = evt.delta.stop_reason;
+          }
+        } catch {
+          continue;
+        }
+      }
+    }
+    return { text, stopReason };
+  }
+
+  /**
    * Server-side generation — the fallback for when no manager device is running.
    * Only reachable when a story key is configured; callers check `isConfigured()`
    * first and degrade to a cached read otherwise.
    */
   async generateJson(prompt: string, maxTokens: number): Promise<unknown> {
     this.assertConfigured();
+    // STREAMED, and it has to be. A team digest re-scores every member's work in
+    // one pass and takes minutes to write; a plain request sits silent while it
+    // does, and Node's fetch drops the socket at 300s with a bare "fetch failed".
+    // That is exactly what was happening — every server-side digest refresh died
+    // at five minutes, the catch logged a warning nobody read, and the Overview
+    // served an eleven-hour-old digest while each read dutifully asked for a new
+    // one. Streaming keeps bytes moving, so the idle timeout never fires.
     const res = await fetch(ANTHROPIC_URL, {
       method: 'POST',
       headers: {
@@ -279,6 +345,7 @@ export class ReportLlmClient {
       body: JSON.stringify({
         model: MODEL,
         max_tokens: maxTokens,
+        stream: true,
         messages: [{ role: 'user', content: prompt }],
       }),
     });
@@ -287,14 +354,8 @@ export class ReportLlmClient {
       this.logger.error(`Report generation failed: ${res.status} ${detail.slice(0, 300)}`);
       throw new ServiceUnavailableException('Report generation is unavailable right now.');
     }
-    const data = (await res.json()) as {
-      content?: { type: string; text?: string }[];
-      stop_reason?: string;
-    };
-    const text = (data.content ?? [])
-      .filter((b) => b.type === 'text')
-      .map((b) => b.text ?? '')
-      .join('');
+    const { text, stopReason } = await this.readStream(res);
+    const data = { stop_reason: stopReason };
     const parsed = extractJson(text);
     if (!parsed) {
       // Distinguish "ran out of room" from "wrote something unusable". They look
