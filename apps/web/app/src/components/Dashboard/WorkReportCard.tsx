@@ -291,7 +291,7 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
 
       {state === 'empty' && (
         <p className="n-p3 text-text-secondary">
-          No report for this timeframe yet — one appears once they’ve synced some work.
+          No report for this timeframe yet — one appears once there’s work in this window.
         </p>
       )}
 

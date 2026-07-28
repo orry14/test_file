@@ -354,7 +354,9 @@ export const TeamAnalytics: React.FC = () => {
       setError(null);
       setLastUpdated(new Date());
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load the team snapshot.');
+      // Never the raw message: it can be a network or runtime string that was
+      // not written for anyone to read.
+      setError("Couldn't load your team right now.");
     } finally {
       setLoading(false);
     }
@@ -555,9 +557,9 @@ export const TeamAnalytics: React.FC = () => {
         <p className="text-sm text-text-muted">Loading the team…</p>
       ) : allMembers.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-10 text-center">
-          <p className="n-p2 text-text-secondary">No one has connected the Ropeteam app yet.</p>
+          <p className="n-p2 text-text-secondary">No one on your team is on Ropeteam yet.</p>
           <p className="mt-1 text-sm text-text-muted">
-            Cards appear here as members enroll their device and their first sync lands.
+            Cards appear here as people join and start working.
           </p>
         </div>
       ) : members.length === 0 ? (

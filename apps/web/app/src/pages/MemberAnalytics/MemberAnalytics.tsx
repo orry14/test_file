@@ -844,7 +844,7 @@ export const MemberAnalytics: React.FC = () => {
               }
             >
               <Radio size={12} />
-              {isSample ? 'Sample data' : snap ? 'Live' : 'Not synced yet'}
+              {isSample ? 'Sample data' : snap ? 'Live' : 'No activity yet'}
               {lastRefreshedAt && ` · ${new Date(lastRefreshedAt).toLocaleTimeString()}`}
             </span>
             {/* Gated on the member having ANY sessions, not on the selected
@@ -876,10 +876,10 @@ export const MemberAnalytics: React.FC = () => {
 
       {!snap ? (
         <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
-          <p className="n-p2 text-text-secondary">Hasn't synced yet.</p>
+          <p className="n-p2 text-text-secondary">Nothing to show yet.</p>
           <p className="mt-1.5 n-p3 text-text-muted">
-            Once their Ropeteam app is enrolled and syncing, real analytics will show here — no
-            fabricated numbers in the meantime.
+            Their analytics appear here once they start working. Nothing is estimated in the
+            meantime.
           </p>
         </div>
       ) : (
@@ -937,7 +937,6 @@ export const MemberAnalytics: React.FC = () => {
               windowLabel={winLabel}
               lastActivity={snap.lastActivity}
               status={snap.status}
-              storyGen={snap.storyGen}
               shots={storyShots}
             />
           )}
@@ -947,7 +946,7 @@ export const MemberAnalytics: React.FC = () => {
                 an honest message rather than tiles quietly reading "$0". */}
             {!w ? (
               <p className="n-p3 text-text-muted">
-                Not synced yet for this range — their app hasn't sent {winLabel.toLowerCase()} totals.
+                No {winLabel.toLowerCase()} totals for them yet.
               </p>
             ) : (
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -1439,7 +1438,7 @@ export const MemberAnalytics: React.FC = () => {
           )}
 
           {/* Judgment signals */}
-          <Panel title="Signals" sub="Computed on their machine — states, never a score to chase">
+          <Panel title="Signals" sub="States, never a score to chase">
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <StatTile
                 label="Climb stage"

@@ -5,7 +5,6 @@ import {
   ApiError,
   ropeteamApi,
   type ApiProgressStory,
-  type ApiRopeStoryGen,
   type RopeDevStatus,
 } from '@services/api';
 
@@ -45,7 +44,6 @@ interface ProgressStoryCardProps<K extends string> {
   lastActivity?: string | null;
   status?: RopeDevStatus;
   /** Generator health from the member's app — why their stories aren't landing. */
-  storyGen?: ApiRopeStoryGen;
   /** Build screenshots inside this window, newest first — shown under the narrative. */
   shots?: StripShot[];
 }
@@ -88,26 +86,6 @@ const isInactive = (status: RopeDevStatus | undefined, lastActivity?: string | n
   return !Number.isNaN(last) && Date.now() - last > AWAY_MS;
 };
 
-/**
- * The member's story-generator health, as reported on their heartbeat — lets a
- * manager see WHY stories aren't appearing without touching that machine.
- * Null on older desktop builds, which send nothing.
- */
-const genStatus = (sg: ApiRopeStoryGen | undefined): { text: string; warn: boolean } | null => {
-  if (!sg) return null;
-  if (sg.binary === 'missing') {
-    return { warn: true, text: 'their Claude CLI wasn’t found — stories can’t generate on their machine' };
-  }
-  if (sg.lastOutcome?.startsWith('err:')) {
-    // The raw outcome is a CLI exit code / message from the member's machine —
-    // useful in a log, meaningless to a manager reading a dashboard.
-    return { warn: true, text: 'their machine couldn’t write one — it will try again' };
-  }
-  if (!sg.lastAt) return { warn: false, text: 'ready · hasn’t run yet' };
-  const mins = Math.round((Date.now() - sg.lastAt) / 60000);
-  return { warn: false, text: `last checked ${mins <= 0 ? 'just now' : `${mins}m ago`}` };
-};
-
 export function ProgressStoryCard<K extends string>({
   memberId,
   memberName,
@@ -118,7 +96,6 @@ export function ProgressStoryCard<K extends string>({
   onSelect,
   lastActivity,
   status,
-  storyGen,
   shots,
 }: ProgressStoryCardProps<K>): React.ReactElement {
   const [state, setState] = useState<StoryState>('loading');
@@ -169,7 +146,7 @@ export function ProgressStoryCard<K extends string>({
           httpStatus === 403
             ? 'You don’t have access to this member’s progress story.'
             : httpStatus === 503
-              ? 'Story generation is unavailable on the server right now.'
+              ? 'Progress stories aren’t available right now — try again shortly.'
               : 'Couldn’t load the progress story.',
         );
       });
@@ -185,7 +162,6 @@ export function ProgressStoryCard<K extends string>({
   const [headline, ...rest] = (story?.narrative ?? '').split(/\n\s*\n/);
   const body = rest.join('\n\n');
 
-  const gen = genStatus(storyGen);
   const stale = story ? isStale(lastActivity, story.createdAt) : false;
   const inactive = isInactive(status, lastActivity);
   const firstName = (memberName ?? '').trim().split(/\s+/)[0] || 'They';
@@ -242,7 +218,7 @@ export function ProgressStoryCard<K extends string>({
 
       {state === 'empty' && (
         <p className="n-p3 text-text-muted">
-          No story for this timeframe yet — one appears once they’ve synced some work.
+          No story for this timeframe yet — one appears once there’s work to summarise.
         </p>
       )}
 
@@ -279,11 +255,6 @@ export function ProgressStoryCard<K extends string>({
               'AI-generated from check-ins & session summaries · for manager review'
             )}
           </span>
-          {gen && (
-            <span className={`n-label-regular ${gen.warn ? 'text-error' : 'text-text-muted'}`}>
-              · {gen.text}
-            </span>
-          )}
         </div>
       )}
     </section>

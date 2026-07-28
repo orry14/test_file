@@ -180,7 +180,7 @@ const MemberCard: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
             <h4 className="text-xs font-semibold uppercase tracking-wide text-text-muted">Signals</h4>
             {!hasSignal ? (
               <p className="text-xs text-text-dim">
-                No signal yet — computed on the member's own laptop, not synced yet.
+                No signal yet for this person.
               </p>
             ) : (
               <>
@@ -367,7 +367,7 @@ export const RopeteamFeed: React.FC<{ embedded?: boolean }> = ({ embedded = fals
           <p className="text-sm text-text-muted">Loading…</p>
         ) : members.length === 0 ? (
           <p className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-8 text-center text-sm text-text-muted">
-            Nobody's laptop has synced to Ropeteam yet.
+            No one on your team has any activity yet.
           </p>
         ) : (
           <div className="flex flex-col gap-3">

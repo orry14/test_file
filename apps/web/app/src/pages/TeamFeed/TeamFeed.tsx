@@ -49,17 +49,16 @@ export const TeamFeed: React.FC = () => {
         <>
           <p className="n-p2 text-text-secondary">Couldn't load the team's activity</p>
           <p className="mt-1.5 n-p3 text-text-muted">
-            The request didn't come back ({err.status ? `HTTP ${err.status}` : 'no response'}
-            {err.message ? ` — ${err.message}` : ''}). Nothing here is a statement about anyone's
-            work; it keeps retrying on its own.
+            We couldn't load this just now — it keeps trying on its own. Nothing here is a
+            statement about anyone's work.
           </p>
         </>
       ) : (
         <>
           <p className="n-p2 text-text-secondary">No activity to show yet</p>
           <p className="mt-1.5 n-p3 text-text-muted">
-            Nobody on the roster has a device sending sessions or check-ins, so there's nothing to
-            stream here. Entries appear as members enroll their device and their first sync lands.
+            Nobody has shared any work yet, so there's nothing to stream here. Entries appear as
+            people join and start working.
           </p>
         </>
       )}
