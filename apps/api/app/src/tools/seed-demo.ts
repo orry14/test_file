@@ -85,7 +85,7 @@ const CAST = [
   'Soren Kane',
   'Tess Rivera',
   'Uri Mandel',
-  // The six who "need a belay" in the fixture.
+  // The six who "need help" in the fixture.
   'Maya Prasad',
   'Nia Gardner',
   'Leo Lombardi',
@@ -236,7 +236,7 @@ async function main(): Promise<void> {
     });
     checkins++;
   }
-  console.log(`  ${checkins} check-ins for ${day} (${BLOCKED.size} need a belay)`);
+  console.log(`  ${checkins} check-ins for ${day} (${BLOCKED.size} need help)`);
 
   console.log(`\nDone. "${table}" now holds fictional people only.`);
   await app.close();
