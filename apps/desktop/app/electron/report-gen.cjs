@@ -53,8 +53,11 @@ const IDLE_GAP_MS = 5 * 60 * 1000;
 const PER_WINDOW_GAP_MS = 30 * 1000;
 // A report is bigger than a story; give it room but still kill a wedged run.
 const RUN_TIMEOUT_MS = 180 * 1000;
-// The digest re-scores the whole team — longer still, and rarer.
-const DIGEST_TIMEOUT_MS = 240 * 1000;
+// The digest re-scores the whole team in one pass, so it scales with headcount:
+// measured at ~6 minutes for 18 members. At 240s it was killed every time on any
+// real team, which is why no manager machine ever produced one — the free path
+// looked simply absent rather than broken. Sized for a team several times larger.
+const DIGEST_TIMEOUT_MS = 900 * 1000;
 // Manager role is asked for once and reused; it changes about never.
 const ROLE_TTL_MS = 60 * 60 * 1000;
 // The digest covers the team, so it does not need per-window rotation — the
