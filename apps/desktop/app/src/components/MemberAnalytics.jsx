@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
-  PieChart, Pie, Cell, BarChart, Bar,
+  PieChart, Pie, Cell, BarChart, Bar, ReferenceLine,
 } from 'recharts';
 import { ListChecks, X } from 'lucide-react';
 import { WINDOWS, windowStart, bucketLabel, fmtUSD, fmtTokens, fmtInt } from '../lib/aggregate.js';
@@ -95,6 +95,46 @@ function StatTile({ label, value, color }) {
   );
 }
 
+// Reference lines from the SUBJECT'S OWN active days — mirrors effortBaseline
+// in the API's day-spine.ts and the web's data/effortBaseline.ts; change them
+// together. Never a team population: a band pooled from colleagues would let a
+// manager rank someone precisely without any per-person aggregate being stored.
+// Zero days are excluded so the median does not collapse for anyone who does
+// not work seven days a week.
+function effortBaseline(values) {
+  const active = values.filter((v) => typeof v === 'number' && v > 0).sort((a, b) => a - b);
+  if (active.length < 5) return null; // percentiles on 4 points are noise
+  const at = (q) => active[Math.min(active.length - 1, Math.floor(q * active.length))];
+  return {
+    p10: at(0.1),
+    p50: at(0.5),
+    mean: Math.round(active.reduce((s, v) => s + v, 0) / active.length),
+    p90: at(0.9),
+    activeDays: active.length,
+  };
+}
+
+// Four dashed lines, drawn the same way on every effort chart.
+function BaselineLines({ base, ReferenceLine, stroke }) {
+  if (!base) return null;
+  const line = (y, dash, op, label) => (
+    <ReferenceLine
+      key={label}
+      y={y}
+      stroke={stroke}
+      strokeDasharray={dash}
+      strokeOpacity={op}
+      label={{ value: label, position: 'right', fill: stroke, fontSize: 9 }}
+    />
+  );
+  return [
+    line(base.p90, '4 4', 0.5, 'top'),
+    line(base.mean, '2 3', 0.45, 'avg'),
+    line(base.p50, '6 3', 0.45, 'median'),
+    line(base.p10, '4 4', 0.35, 'low'),
+  ];
+}
+
 export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
   // See AnalyticsWindow — the subscription is what recolours the charts.
   useTheme();
@@ -111,6 +151,18 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
   const [showAllCheckins, setShowAllCheckins] = useState(false);
 
   const winLabel = WINDOWS.find((w) => w.key === win)?.label || win;
+
+  // From this member's OWN trailing history, not the window on screen, so
+  // switching timeframe does not move the baseline under the reader's feet.
+  const recentDaily = useMemo(() => (dev?.dailyTrail || []).slice(-90), [dev?.dailyTrail]);
+  const costBaseline = useMemo(
+    () => effortBaseline(recentDaily.map((p) => p.cost || 0)),
+    [recentDaily],
+  );
+  const wordsBaseline = useMemo(
+    () => effortBaseline(recentDaily.map((p) => p.words || 0)),
+    [recentDaily],
+  );
   const from = useMemo(() => rangeFrom(win, dev?.windows), [win, dev?.windows]);
 
   // Floored to local midnight: the server caches stories per (member, from),
@@ -450,6 +502,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
                   />
                   <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={false} width={52} />
                   <Tooltip content={<CostTooltip />} />
+                  <BaselineLines base={costBaseline} ReferenceLine={ReferenceLine} stroke="#8891A8" />
                   <Area type="monotone" dataKey="cost" stroke="#4E6BFF" strokeWidth={1.6} dot={false} fill="url(#gCostM)" />
                 </AreaChart>
               </ResponsiveContainer>
@@ -481,6 +534,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
                       </div>
                     );
                   }} />
+                  <BaselineLines base={wordsBaseline} ReferenceLine={ReferenceLine} stroke="#8891A8" />
                   <Bar dataKey="words" fill="#7FD1AE" radius={[2, 2, 0, 0]} maxBarSize={22} />
                 </BarChart>
               </ResponsiveContainer>
