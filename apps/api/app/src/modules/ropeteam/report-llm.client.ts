@@ -20,8 +20,15 @@ const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_VERSION = '2023-06-01';
 /** Reports carry several items with bullets and rationales — roomier than a story. */
 const REPORT_MAX_TOKENS = 4000;
-/** The digest re-scores every member's items in one pass, so it needs more. */
-const DIGEST_MAX_TOKENS = 8000;
+/**
+ * The digest re-scores every member's items in one pass and is told to keep all
+ * of them, so its output grows with the size of the team. At 8000 it fit a
+ * one-person team and silently truncated from roughly six people upwards — the
+ * reply was cut mid-JSON, parsed to nothing, and every regeneration failed.
+ * Raised well clear of a realistic team, and `MAX_DIGEST_ITEMS_PER_MEMBER` caps
+ * the input so it cannot outgrow this again.
+ */
+const DIGEST_MAX_TOKENS = 32000;
 
 export interface ReportPromptInput {
   personName?: string;
@@ -280,14 +287,28 @@ export class ReportLlmClient {
       this.logger.error(`Report generation failed: ${res.status} ${detail.slice(0, 300)}`);
       throw new ServiceUnavailableException('Report generation is unavailable right now.');
     }
-    const data = (await res.json()) as { content?: { type: string; text?: string }[] };
+    const data = (await res.json()) as {
+      content?: { type: string; text?: string }[];
+      stop_reason?: string;
+    };
     const text = (data.content ?? [])
       .filter((b) => b.type === 'text')
       .map((b) => b.text ?? '')
       .join('');
     const parsed = extractJson(text);
     if (!parsed) {
-      this.logger.error('Report generation returned no parseable JSON');
+      // Distinguish "ran out of room" from "wrote something unusable". They look
+      // identical from here — both end in unparseable text — but only one is
+      // fixed by raising the budget, and a team digest silently stopped working
+      // for months because a truncated reply was reported as a bad reply.
+      if (data.stop_reason === 'max_tokens') {
+        this.logger.error(
+          `Generation hit the ${maxTokens}-token ceiling and the JSON was cut off — ` +
+            'the output is too large for the budget, not malformed.',
+        );
+        throw new ServiceUnavailableException('Generation ran out of room before it finished.');
+      }
+      this.logger.error(`Report generation returned no parseable JSON (stop: ${data.stop_reason})`);
       throw new ServiceUnavailableException('Report generation returned an unusable response.');
     }
     return parsed;

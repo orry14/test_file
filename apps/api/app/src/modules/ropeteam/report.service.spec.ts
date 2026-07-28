@@ -667,3 +667,66 @@ describe('ReportService — the server-side digest fallback actually lands', () 
     expect(after?.headline).toBe('server built this');
   });
 });
+
+describe('ReportService — the digest cannot outgrow its own token budget', () => {
+  // What actually happened in production: the digest is told to keep every item
+  // it is shown, the reply is capped, and past a handful of members the JSON was
+  // cut off mid-object. extractJson returned null, the refresh threw, the catch
+  // logged a warning, and the team story silently froze for eleven hours while
+  // every read dutifully asked for a new one.
+  const WINDOW = { from: '2026-07-27T00:00:00.000Z', label: 'This Week' };
+
+  it('shows the model a bounded number of items however large the team is', async () => {
+    const usersRepo = new UsersRepository();
+    const users = new UsersService(usersRepo, {} as AppConfigService);
+    const teams = new TeamsService(new TeamsRepository(), users);
+    const cfg = {
+      ropeteam: { titlingApiKey: '', historyFrom: '', storyApiKey: 'k' },
+      isStoryConfigured: () => true,
+    } as unknown as AppConfigService;
+    const repo = new RopeteamRepository();
+    const ropeteam = new RopeteamService(
+      repo,
+      users,
+      teams,
+      new MailService({} as AppConfigService),
+      { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService,
+      {
+        env: () => ({ apiKey: '', companionId: '', voiceId: '', provider: '', functionIds: [] }),
+      } as unknown as NapsterClient,
+      cfg,
+      new ToolSessionStore(),
+      shotStorageStub,
+    );
+    const service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams);
+
+    await usersRepo.create(user('edo', { role: 'admin' }));
+    // 12 members, 12 items each — comfortably past the point the old 8000-token
+    // ceiling was truncating at.
+    for (let m = 0; m < 12; m++) {
+      const id = `m${m}`;
+      await usersRepo.create(user(id));
+      await repo.saveSnapshot(snapshot(id, { name: `Member ${m}` }));
+      await service.saveReport(id, id, WINDOW, {
+        headline: 'h',
+        items: Array.from({ length: 12 }, (_, i) => ({
+          title: `item ${i}`,
+          project: 'p',
+          status: 'shipped',
+          rubric: { complexity: 3, impact: i, execution: 3, rationale: 'r' },
+          evidence: {},
+        })),
+      });
+    }
+
+    const prep = await inOrg('edo', 'admin', () => service.prepareDigest('edo', WINDOW, 'admin'));
+    expect(prep.status).toBe('ok');
+    if (prep.status !== 'ok') return;
+
+    const shown = JSON.parse(
+      prep.prompt.slice(prep.prompt.indexOf('[{'), prep.prompt.lastIndexOf('}]') + 2),
+    ) as { items: unknown[] }[];
+    expect(shown).toHaveLength(12);
+    for (const m of shown) expect(m.items.length).toBeLessThanOrEqual(5);
+  });
+});

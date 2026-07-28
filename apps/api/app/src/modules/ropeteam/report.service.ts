@@ -102,6 +102,12 @@ function previousWindowFrom(from: string, to: string): string {
 const MAX_ITEMS = 24;
 const MAX_BULLETS = 6;
 const MAX_NEEDS = 12;
+/**
+ * How many of one member's items the team digest is shown. The digest keeps
+ * every item it is given, so this is what stops one large team from producing a
+ * reply too long to finish — see DIGEST_MAX_TOKENS.
+ */
+const MAX_DIGEST_ITEMS_PER_MEMBER = 5;
 
 const EXECUTION_LABELS: ExecutionLabel[] = [
   'stalled',
@@ -133,11 +139,6 @@ const labelForScore = (score: RubricScore, given: unknown): ExecutionLabel => {
     : canonical;
 };
 
-/**
- * Turn whatever the model returned into a WorkItem we are willing to store.
- * Everything is clamped and truncated: this input came from a model running on
- * someone else's machine, so it is treated as untrusted.
- */
 /**
  * The project an item belongs to, taken from the sessions it cites.
  *
@@ -174,6 +175,11 @@ function projectFor(sessionIds: string[], projectBySession?: Map<string, string>
   return best;
 }
 
+/**
+ * Turn whatever the model returned into a WorkItem we are willing to store.
+ * Everything is clamped and truncated: this input came from a model running on
+ * someone else's machine, so it is treated as untrusted.
+ */
 function normalizeItem(
   raw: unknown,
   index: number,
@@ -872,18 +878,27 @@ export class ReportService {
     const nameOf = new Map(snapshots.map((s) => [s.id, displayName(s)]));
 
     // Only the fields the grader needs — no raw prompts, no transcripts.
+    //
+    // Items are capped per member because the digest is told to keep every one
+    // it is given: without a cap the reply grows with the team until it runs
+    // past the token ceiling and truncates, which is how this stopped producing
+    // anything at all once the roster passed a handful of people. Highest
+    // impact first, so what survives the cap is what a manager needed to see.
     const memberItems = reports.map((r) => ({
       memberId: r.memberId,
       memberName: nameOf.get(r.memberId) ?? r.memberId,
-      items: r.items.map((i) => ({
-        title: i.title,
-        project: i.project,
-        status: i.status,
-        bullets: i.bullets,
-        priorScores: i.rubric,
-        evidence: i.evidence,
-        ...(i.blocker ? { blocker: i.blocker } : {}),
-      })),
+      items: [...r.items]
+        .sort((a, b) => (b.rubric?.impact ?? 0) - (a.rubric?.impact ?? 0))
+        .slice(0, MAX_DIGEST_ITEMS_PER_MEMBER)
+        .map((i) => ({
+          title: i.title,
+          project: i.project,
+          status: i.status,
+          bullets: i.bullets,
+          priorScores: i.rubric,
+          evidence: i.evidence,
+          ...(i.blocker ? { blocker: i.blocker } : {}),
+        })),
     }));
 
     const contextLines: string[] = [];
