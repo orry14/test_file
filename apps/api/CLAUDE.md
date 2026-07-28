@@ -258,6 +258,34 @@ that proves a manager sees a timeline, because it exercises `mergeSpineProse`.
 **If you widen what a prompt asks for, re-measure its ceiling in the same
 change** — the output budget is part of the format, not a constant.
 
+**The story grew too, and the interesting failures were in the prompt.** It is a
+full arc now — headline, the headline work, the breadth, a THROUGHLINE paragraph
+(what the threads add up to, which is the one thing a per-session report cannot
+give a manager), then friction and next only if the inputs hold them. `pnpm
+story:probe -- --org X --email Y --generate --print` measures and prints it.
+Three things learned by measuring rather than reasoning:
+
+- **One adjective out-argued the whole length rule.** The prompt opened "you are
+  writing a SHORT progress STORY"; asking for ~400 words underneath that changed
+  nothing until the word went.
+- **Per-paragraph sentence counts beat any total.** 4 paragraphs × 5 sentences
+  cannot reach 400 words, and two of the four are conditional, so the model was
+  obeying the shape and ignoring the target. Fix the shape, not the number.
+- **Extra length gets filled with file names.** The first longer draft listed
+  `boot.js, runtime.js, avatar-bridge.ts` — a file inventory is volume wearing
+  the costume of detail, and it is the same failure Edo flagged as "too much
+  focus on cost". The prompt now bans source file names outright: name the
+  feature, subsystem or product area.
+
+Length still had to be capped honestly: a truncated STORY is more dangerous than
+a truncated report, because prose cut mid-sentence saves cleanly and reads as
+finished, where the report's JSON fails to parse and is discarded. Hence
+`MAX_TOKENS = 2200` against ~460 measured, plus a `stop_reason` check that says
+so out loud. The story stays NON-streaming on purpose — measured at 13s, the
+300s socket drop is not in play; the rule is how long the model writes, not
+which endpoint it is. The desktop's story call also had to stop inheriting the
+90s CLI default (`story-gen.cjs` now passes 240s).
+
 **One bucket per org per week, and the server decides which.** Three surfaces
 used to name it for themselves — the web sent nothing (EPOCH), the weekly email
 used the SERVER's Monday, a manager's desktop used Monday on that laptop. So a

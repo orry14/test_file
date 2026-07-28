@@ -70,6 +70,12 @@ async function main(): Promise<void> {
         `prompt: ${prep.prompt.length} chars (~${Math.round(prep.prompt.length / 4)} tokens in)`,
       );
       console.log(`evidence: ${JSON.stringify(prep.evidence)}`);
+      if (argv.includes('--dump-prompt')) {
+        const fs = await import('node:fs');
+        fs.writeFileSync(String(flag(argv, '--dump-prompt')), prep.prompt);
+        console.log('prompt written');
+        return;
+      }
       if (!doGenerate) {
         console.log('(pass --generate to actually call the model)');
         return;
