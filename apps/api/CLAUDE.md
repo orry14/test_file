@@ -260,6 +260,39 @@ sitting older than `ACTIVE_WINDOW_MS` is dropped on read. `devshape.js` on the
 desktop recomputes status client-side and mirrors the same rule; changing one
 without the other silently reintroduces the bug.
 
+## A project is the REPO, not the folder you ran claude from
+
+Two bugs live here and the second is the dangerous one.
+
+Claude Code's project-directory name encodes the cwd with every `/` written as
+`-`, which is lossy — that is why the old reader turned `ropeteam-api` into
+`api` and `learn-admin-ui` into `ui`. The transcript records its real `cwd`, so
+`projectNameFromContent` reads that.
+
+But the cwd's own basename is not the project either. Anyone who runs claude
+from a subdirectory reports the subdirectory: measured on one machine, **`app`
+was a single "project" spanning 11 unrelated repos and 434 sessions** —
+ropeteam-api, ropeteam-ui, comex-api, mentorsite-ui and more. Wrongly MERGING
+has no symptom; it silently suppresses genuine single-owner risk, where wrongly
+splitting at least produces a card somebody questions. So: collapse
+`<repo>/.claude/worktrees/<slug>` to the repo, walk up to the nearest `.git`,
+and keep the folder name only when the work is in no repo at all (HR notes,
+content, one-off scripts — where it really is the best answer).
+
+`repoRootOf` memoizes per directory and uses `existsSync` only. **Never shell
+out to `git`** — a packaged Electron app may have no git on PATH, and a call
+blocking on an unmounted volume stalls the whole read. A test asserts the file
+contains no `child_process`.
+
+**The git remote was considered and rejected on measurement**, not taste: zero
+of 122 origins on a real machine mapped to more than one folder, so its only
+unique power — joining clones across machines — had no observed instance, while
+20 folders had names differing from their remote and template clones would merge
+invisibly. Repo-root walk-up reached 46 identities from 80 cwds; adding the
+remote reached the same and bought five new failure modes plus repo URLs
+leaving the machine, which contradicts the About-page promise. Instrument for
+cross-machine duplicate clones before paying for it.
+
 ## Project names come from `cwd`, never from the transcript path
 
 Claude Code encodes the working directory into its project directory name by
