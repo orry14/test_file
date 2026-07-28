@@ -223,9 +223,20 @@ computes the week start in the ORG's timezone and every digest path normalizes
 through it, ignoring whatever the caller sent. The desktop needed no change: it
 pushes back the `from` the server handed it.
 
-Note Napster has `timezone: UTC` while its team works in IST, so their week
-starts 05:30 local. Setting the org timezone to `Asia/Kolkata` would move it to
-their real Monday — a data change, not a code one.
+**The org timezone is load-bearing, not cosmetic.** Each member's desktop keys
+its REPORT to that laptop's local week start, and the digest reads one bucket
+keyed to the ORG's timezone — so the two only meet when the org timezone matches
+where people actually work. Napster was set to `UTC` while its team is on IST:
+20 members' reports sat at `2026-07-26T18:30Z` (their Monday) while the digest
+looked at `2026-07-27T00:00Z` and found one. Set to `Asia/Kolkata`, they line up.
+If a team's digest suddenly covers almost nobody, check this before anything else.
+
+Known limitation that follows: a member whose machine is in a distant timezone
+writes their weekly report into the adjacent bucket and drops out of the digest.
+The "N of M people aren't in this digest" line will show it, but will read as
+"their app hasn't run" rather than the truth. Fixing it properly means matching
+a member's week report by range rather than exact key, and the trap there is
+that a "Today" window on a Monday falls inside the same range.
 
 **Presence is not "app is running".** `lastActivity` is stamped on every
 heartbeat (45s) and every batch (3 min), so a status derived from it alone made
