@@ -189,15 +189,30 @@ Three surfaces, three different clocks, and the failure modes are quiet:
 - `digestIsStale` is "any visible member worked since it was written", so on a
   working team it is true essentially always. There is no TTL.
 
-**The digest silently stopped working once the team grew.** It is told to keep
-every item of every member, its reply was capped at 8000 tokens, and past a
-handful of people the JSON was cut mid-object. `extractJson` returned null, the
-refresh threw, the catch logged a warning, and the Overview kept serving an
-eleven-hour-old digest covering one person while every read asked for a new one.
-Now: the ceiling is 32000, `MAX_DIGEST_ITEMS_PER_MEMBER` caps the input so it
-cannot outgrow it again, and a `stop_reason: 'max_tokens'` reply is reported as
-"ran out of room" rather than "unusable response" — the distinction that would
-have made this visible on day one.
+**The digest silently stopped working once the team grew — twice over.** It is
+told to keep every item of every member, so its output scales with headcount.
+Measured on an 18-person team: ~16k input tokens, 68 items, **366 seconds**.
+
+Two independent ceilings were killing it, and each hid behind the other:
+
+1. `max_tokens` was 8000. The reply was cut mid-JSON at ~105s, `extractJson`
+   returned null, and it read as a malformed answer rather than a truncated one.
+2. Raising the ceiling exposed the next one: a non-streaming request sits silent
+   while the model writes, and Node's fetch drops the socket at **300s** with a
+   bare `fetch failed`. So the fix for (1) walked straight into (2).
+
+Now: 32000 tokens, **streamed** (bytes keep moving, so no idle timeout),
+`MAX_DIGEST_ITEMS_PER_MEMBER` caps the input, and a `stop_reason: 'max_tokens'`
+reply is reported as "ran out of room" rather than "unusable response".
+
+The desktop had the same shape of bug: `DIGEST_TIMEOUT_MS` was 240s against a
+366s job, so a manager's own machine — the FREE path — was killed every time.
+That is why only one digest ever existed and its source was `server`. Now 900s.
+
+`pnpm digest:probe -- --org <slug> [--generate] [--max N]` reproduces the whole
+thing against any database and says exactly which ceiling it hit. Reach for it
+first: the server fallback swallows every failure by design, so a digest that
+has not regenerated in eleven hours looks identical to one with nothing to do.
 
 Known and still open: the desktop generates the digest at its **local Monday**
 window key while every read surface omits `from` and therefore reads the
