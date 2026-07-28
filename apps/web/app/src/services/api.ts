@@ -1052,6 +1052,9 @@ export interface ApiWorkBlock {
   project: string;
   band: ApiDayBand;
   spanning: boolean;
+  /** For a spanning block, the local date the session began — "continued since
+   *  7 Apr" and "continued since yesterday" are very different facts. */
+  since?: string;
   effort: { tokens: number };
   headline: string;
   detail?: string;

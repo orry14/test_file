@@ -84,7 +84,9 @@ export const DaySpine: React.FC<{ days: ApiWorkDay[] }> = ({ days }) => {
                       {b.project}
                     </span>
                     {b.spanning && (
-                      <span className="n-label-regular text-text-dim">continued from earlier</span>
+                      <span className="n-label-regular text-text-dim">
+                        continued{b.since ? ` since ${dayLabel(b.since)}` : ''}
+                      </span>
                     )}
                     <span className={`ml-auto inline-flex items-center gap-1 n-label-regular ${o.tone}`}>
                       <Icon size={13} /> {o.label}
@@ -108,9 +110,14 @@ export const DaySpine: React.FC<{ days: ApiWorkDay[] }> = ({ days }) => {
                   {b.outcomeReason && (
                     <p className="mt-1.5 n-label-regular text-text-muted">{b.outcomeReason}</p>
                   )}
-                  <p className="mt-1 n-label-regular tabular-nums text-text-dim">
-                    {fmtTok(b.effort.tokens)} tok
-                  </p>
+                  {/* A continued block reports no figure — its session total
+                      covers months, and printing it here reads as this day's
+                      effort. Better silent than off by the session's length. */}
+                  {b.effort.tokens > 0 && (
+                    <p className="mt-1 n-label-regular tabular-nums text-text-dim">
+                      {fmtTok(b.effort.tokens)} tok
+                    </p>
+                  )}
                 </li>
               );
             })}
