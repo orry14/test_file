@@ -16,6 +16,7 @@ import { UsersService } from '../users/users.service.js';
 import { AVATAR_DATA_URL, AVATAR_MAX_LENGTH } from '../users/dto/update-me.dto.js';
 import type { RopeSyncContext } from './device-signature.guard.js';
 import { NapsterClient } from './napster-client.js';
+import { ShotStorageService } from './shot-storage.service.js';
 import { NapsterKbSyncService } from './napster-kb-sync.service.js';
 import {
   formatEnrollToken,
@@ -441,7 +442,26 @@ export class RopeteamService {
     private readonly napster: NapsterClient,
     private readonly cfg: AppConfigService,
     private readonly toolSessions: ToolSessionStore,
+    private readonly shots: ShotStorageService,
   ) {}
+
+  /**
+   * Swap stored shot keys for short-lived presigned URLs. Called on the READ
+   * paths only, after the caller has already passed the visibility check —
+   * so a URL only ever reaches someone entitled to the member's data, and
+   * expires on its own if it escapes. Inline (dev) shots pass through
+   * untouched; the UI reads `url ?? dataUrl` either way.
+   */
+  private async signShots(sessions: SessionSummary[]): Promise<void> {
+    if (!this.shots.configured) return;
+    await Promise.all(
+      sessions.map(async (s) => {
+        if (!s.shot?.key) return;
+        const url = await this.shots.presign(s.shot.key);
+        if (url) s.shot = { ...s.shot, url };
+      }),
+    );
+  }
 
   // ── enrollment ──────────────────────────────────────────────────────────
 
@@ -873,6 +893,7 @@ export class RopeteamService {
         envelope.payloadType,
         envelope.body,
         envelope.issuedAt,
+        ctx.orgId,
       );
     }
     return { accepted: true, seq: envelope.seq };
@@ -926,6 +947,9 @@ export class RopeteamService {
     payloadType: RopePayloadType,
     body: Record<string, unknown>,
     issuedAt: string,
+    /** The DEVICE's org, from the guard — never ambient scope, which this
+     *  path does not establish, and never a request body. */
+    orgId: string,
   ): Promise<void> {
     const snapshot = await this.ensureSnapshot(memberId);
     const next: DevSnapshot = { ...snapshot, lastActivity: issuedAt };
@@ -943,6 +967,20 @@ export class RopeteamService {
         const admitted = excluded.size
           ? normalized.filter((s) => !s.project || !excluded.has(s.project.toLowerCase()))
           : normalized;
+        // Offload new shots to object storage before they ever reach a row.
+        // Unconfigured, this is a no-op and the base64 stays inline.
+        if (this.shots.configured) {
+          await Promise.all(
+            admitted.map(async (s) => {
+              if (!s.shot?.dataUrl) return;
+              const key = this.shots.key(orgId, memberId, s.sessionId, s.shot.ts);
+              const stored = await this.shots.put(key, s.shot.dataUrl);
+              // Upload failed → drop the shot rather than inline a payload the
+              // deploy is explicitly configured not to store.
+              s.shot = stored ? { ts: s.shot.ts, caption: s.shot.caption, key: stored } : undefined;
+            }),
+          );
+        }
         const byId = new Map(next.sessions.map((s) => [s.sessionId, s]));
         // A shot is sent once and then omitted from the 3-minute batches to
         // keep them light — an incoming session without one must not erase
@@ -969,7 +1007,17 @@ export class RopeteamService {
             return Number.isNaN(t) || t >= floor;
           })
           .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''));
-        next.sessions = merged.slice(0, MAX_SESSIONS_KEPT);
+        const kept = merged.slice(0, MAX_SESSIONS_KEPT);
+        // Every object whose session just left the snapshot — forgotten,
+        // below the history floor, or simply aged past the cap — is deleted
+        // here. This is the ONLY place sessions are dropped, so it is the
+        // only place an orphan could be created.
+        const keptIds = new Set(kept.map((s) => s.sessionId));
+        const orphaned = next.sessions
+          .filter((s) => s.shot?.key && !keptIds.has(s.sessionId))
+          .map((s) => s.shot!.key!);
+        if (orphaned.length) void this.shots.remove(orphaned);
+        next.sessions = kept;
         // "Latest build" for real synced members — derived from the kept
         // sessions, so the floor, private exclusion and retraction all apply
         // to it for free.
@@ -980,7 +1028,8 @@ export class RopeteamService {
               ts: s.shot.ts,
               sessionId: s.sessionId,
               caption: s.shot.caption,
-              dataUrl: s.shot.dataUrl,
+              // Whichever form the shot is stored in — key in R2, bytes in dev.
+              ...(s.shot.key ? { key: s.shot.key } : { dataUrl: s.shot.dataUrl }),
             };
         }
         if (newest) next.lastShot = newest;
@@ -1397,6 +1446,16 @@ export class RopeteamService {
       } catch {
         /* user deleted — keep the stored name */
       }
+      // The team read loads EVERY member — carrying each session's shot here
+      // would multiply the payload for a view that never renders one. Strip
+      // them and sign only `lastShot`, which the Overview member card shows.
+      snap.sessions = snap.sessions.map((sess) =>
+        sess.shot ? { ...sess, shot: undefined } : sess,
+      );
+      if (snap.lastShot?.key) {
+        const url = await this.shots.presign(snap.lastShot.key);
+        snap.lastShot = url ? { ...snap.lastShot, url } : { ...snap.lastShot, key: undefined };
+      }
       team[snap.id] = snap;
       if (snap.status === 'active') rollup.activeNow++;
       else if (snap.status === 'idle') rollup.idle++;
@@ -1444,6 +1503,13 @@ export class RopeteamService {
       refreshed.avatarDataUrl = (await this.users.findById(userId)).avatarDataUrl;
     } catch {
       /* user deleted — keep whatever the snapshot had */
+    }
+    // The caller is past the visibility check above, so signing here is what
+    // makes the report and story able to render their screenshots.
+    await this.signShots(refreshed.sessions);
+    if (refreshed.lastShot?.key) {
+      const url = await this.shots.presign(refreshed.lastShot.key);
+      if (url) refreshed.lastShot = { ...refreshed.lastShot, url };
     }
     return refreshed;
   }

@@ -348,8 +348,16 @@ export interface SubTask {
 export interface SessionShot {
   ts: string;
   caption?: string;
-  /** data:image/jpeg|png;base64 — size-capped at ingest. */
-  dataUrl: string;
+  /**
+   * Inline bytes. Only when R2 is unconfigured (local dev, and the first
+   * release) — otherwise the object lives in the bucket and `key` names it.
+   * Exactly one of `dataUrl` / `key` is set on a stored shot.
+   */
+  dataUrl?: string;
+  /** R2 object key. Never served raw — reads swap it for a presigned `url`. */
+  key?: string;
+  /** Short-lived presigned GET, added at READ time only. Never persisted. */
+  url?: string;
 }
 
 export interface SessionSummary {
@@ -394,7 +402,12 @@ export interface LastShot {
   ts: string;
   sessionId?: string;
   caption?: string;
+  /** Inline bytes — only when R2 is unconfigured. See SessionShot. */
   dataUrl?: string | null;
+  /** R2 object key; reads swap it for a presigned `url`. */
+  key?: string;
+  /** Short-lived presigned GET, added at READ time only. Never persisted. */
+  url?: string;
 }
 
 /**

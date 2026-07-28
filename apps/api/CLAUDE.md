@@ -94,6 +94,19 @@ the session, so private exclusion and retraction delete it with the row; the
 report and story UIs join on it via `evidence.sessionIds` at render, so the
 stored report artifact stays text.
 
+**Where the bytes live.** With the four `R2_*` vars set, ingest uploads to a
+PRIVATE Cloudflare R2 bucket and the snapshot keeps only a key; reads mint a
+15-minute presigned URL, and only after the caller has passed the same
+visibility check that gates the rest of that member's data — so the image is
+exactly as reachable as the report it sits in. No public r2.dev URL, no custom
+domain, nothing readable without a signature. Unset, shots stay inline as
+base64 on the row (local dev, and what the first release shipped) — `ShotStrip`
+reads `url ?? dataUrl` on both surfaces, so neither client cares which. Objects
+are deleted wherever a session leaves the snapshot (retraction, history floor,
+ageing past `MAX_SESSIONS_KEPT`), which is the one place an orphan could be
+created. The team-wide read strips session shots entirely and signs only
+`lastShot` — that payload loads every member, and it renders no strip.
+
 **Full-detail sharing** (`ROPETEAM_SHARE_FULL_DETAIL=true`, off by default, served
 centrally per org) additionally shares opening prompts and sub-task labels, run
 through `electron/redact.cjs` first — 19 tests, strips vendor keys, JWTs, bearer

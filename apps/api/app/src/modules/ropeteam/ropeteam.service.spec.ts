@@ -12,7 +12,18 @@ import type { NapsterClient } from './napster-client.js';
 import type { NapsterKbSyncService } from './napster-kb-sync.service.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
 import { RopeteamService } from './ropeteam.service.js';
+import type { ShotStorageService } from './shot-storage.service.js';
 import { ToolSessionStore } from './tool-session.store.js';
+
+/** R2 unconfigured in tests — shots stay inline, exactly like local dev. */
+const shotStorageStub = {
+  configured: false,
+  key: () => '',
+  put: async () => null,
+  presign: async () => null,
+  remove: async () => undefined,
+} as unknown as ShotStorageService;
+
 import {
   MAX_FORGET_SESSION_IDS,
   type OneOnOnePrep,
@@ -91,7 +102,17 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
     const cfg = { ropeteam: { titlingApiKey: '', historyFrom: '' } } as unknown as AppConfigService;
     toolSessions = new ToolSessionStore();
     repo = new RopeteamRepository();
-    service = new RopeteamService(repo, users, teams, mail, kbSync, napster, cfg, toolSessions);
+    service = new RopeteamService(
+      repo,
+      users,
+      teams,
+      mail,
+      kbSync,
+      napster,
+      cfg,
+      toolSessions,
+      shotStorageStub,
+    );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi', { role: 'member' }));
@@ -401,6 +422,96 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       expect(snap.sessions).toHaveLength(3);
       expect(snap.sessions.every((s) => s.shot === undefined)).toBe(true);
       expect(snap.lastShot).toBeNull();
+    });
+
+    it('offloads to object storage and hands back a presigned url when R2 is configured', async () => {
+      // A configured deploy stores a KEY, never the bytes — and the read path
+      // swaps that key for a short-lived signed URL.
+      const puts: string[] = [];
+      const configured = {
+        configured: true,
+        key: (org: string, member: string, session: string, ts: string) =>
+          `shots/${org}/${member}/${session}-${ts}.jpg`,
+        put: async (key: string) => {
+          puts.push(key);
+          return key;
+        },
+        presign: async (key: string) => `https://signed.example/${key}?sig=abc`,
+        remove: async (keys: string[]) => {
+          removed.push(...keys);
+        },
+      } as unknown as ShotStorageService;
+      const removed: string[] = [];
+      const svc = new RopeteamService(
+        repo,
+        users,
+        teamsService,
+        new MailService({} as AppConfigService),
+        { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService,
+        {} as unknown as NapsterClient,
+        { ropeteam: { titlingApiKey: '', historyFrom: '' } } as unknown as AppConfigService,
+        toolSessions,
+        configured,
+      );
+
+      await svc.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 1,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions: [shotSession('a', { ts: '2026-07-24T11:00:00.000Z', dataUrl: PNG })] },
+        contentHash: 'unused-in-these-tests',
+      });
+
+      expect(puts).toHaveLength(1);
+      const snap = await svc.getMemberSnapshot('abhi', 'abhi');
+      const shot = snap.sessions[0]?.shot;
+      // The bytes are gone; a signed URL is what reaches the client.
+      expect(shot?.dataUrl).toBeUndefined();
+      expect(shot?.url).toContain('https://signed.example/');
+      expect(snap.lastShot?.url).toContain('https://signed.example/');
+    });
+
+    it('deletes the object when its session leaves the snapshot', async () => {
+      const removed: string[] = [];
+      const configured = {
+        configured: true,
+        key: (o: string, m: string, ses: string, ts: string) => `shots/${o}/${m}/${ses}-${ts}.jpg`,
+        put: async (key: string) => key,
+        presign: async () => null,
+        remove: async (keys: string[]) => {
+          removed.push(...keys);
+        },
+      } as unknown as ShotStorageService;
+      const svc = new RopeteamService(
+        repo,
+        users,
+        teamsService,
+        new MailService({} as AppConfigService),
+        { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService,
+        {} as unknown as NapsterClient,
+        { ropeteam: { titlingApiKey: '', historyFrom: '' } } as unknown as AppConfigService,
+        toolSessions,
+        configured,
+      );
+      const send = (seq: number, body: Record<string, unknown>) =>
+        svc.acceptSync(ctxFor('abhi'), {
+          memberId: 'abhi',
+          deviceId: 'abhi-device',
+          seq,
+          issuedAt: new Date().toISOString(),
+          payloadType: 'session_summaries',
+          body,
+          contentHash: 'unused-in-these-tests',
+        });
+
+      await send(1, {
+        sessions: [shotSession('gone', { ts: '2026-07-24T11:00:00.000Z', dataUrl: PNG })],
+      });
+      // Retracting the session must take its object with it — the orphan case.
+      await send(2, { sessions: [], forgetSessionIds: ['gone'] });
+      expect(removed.some((k) => k.includes('gone'))).toBe(true);
     });
 
     it('preserves a stored shot when the next batch omits it', async () => {

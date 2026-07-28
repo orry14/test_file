@@ -14,8 +14,18 @@ import { ReportLlmClient } from './report-llm.client.js';
 import { ReportService } from './report.service.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
 import { RopeteamService } from './ropeteam.service.js';
+import type { ShotStorageService } from './shot-storage.service.js';
 import { ToolSessionStore } from './tool-session.store.js';
 import type { DevSnapshot } from './ropeteam.types.js';
+
+/** R2 unconfigured in tests — shots stay inline, exactly like local dev. */
+const shotStorageStub = {
+  configured: false,
+  key: () => '',
+  put: async () => null,
+  presign: async () => null,
+  remove: async () => undefined,
+} as unknown as ShotStorageService;
 
 function user(id: string, over: Partial<User> = {}): User {
   return {
@@ -121,6 +131,7 @@ describe('ReportService — structured work reports and the team digest', () => 
       napster,
       cfg,
       new ToolSessionStore(),
+      shotStorageStub,
     );
     service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams);
 

@@ -335,6 +335,23 @@ const RopeteamConfigSchema = z.object({
   toolBaseUrl: z.string().default(''),
   /** Team-wide activity history start date, e.g. "2026-07-14". */
   historyFrom: z.string().default(''),
+  /**
+   * Cloudflare R2 for build screenshots. Unset (the default) keeps shots
+   * inline as base64 on the snapshot row — fine for local dev, and what the
+   * first release shipped. Set on Railway and shots move to object storage,
+   * with the snapshot carrying only a key and reads handing out short-lived
+   * presigned URLs. The bucket stays PRIVATE either way: no public r2.dev
+   * URL, no custom domain, nothing readable without a signature.
+   */
+  r2: z
+    .object({
+      /** Full S3 API endpoint, e.g. https://<acct>.eu.r2.cloudflarestorage.com */
+      endpoint: z.string().default(''),
+      accessKeyId: z.string().default(''),
+      secretAccessKey: z.string().default(''),
+      bucket: z.string().default(''),
+    })
+    .default({}),
 });
 
 const AppConfigObjectSchema = z.object({

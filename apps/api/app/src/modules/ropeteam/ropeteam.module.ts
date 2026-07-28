@@ -7,6 +7,7 @@ import { TeamsModule } from '../teams/teams.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { DeviceSignatureGuard } from './device-signature.guard.js';
 import { NapsterClient } from './napster-client.js';
+import { ShotStorageService } from './shot-storage.service.js';
 import { NapsterKbSyncService } from './napster-kb-sync.service.js';
 import { NapsterProvisioningService } from './napster-provisioning.service.js';
 import { RopeteamController } from './ropeteam.controller.js';
@@ -35,6 +36,7 @@ import { ToolSessionStore } from './tool-session.store.js';
     ReportLlmClient,
     DigestMailService,
     NapsterClient,
+    ShotStorageService,
     NapsterKbSyncService,
     NapsterProvisioningService,
     ToolKeyGuard,

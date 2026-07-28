@@ -48,6 +48,28 @@ export class AppConfigService {
   }
 
   /**
+   * Cloudflare R2 for build screenshots. Env wins over the JSON value so the
+   * keys live on Railway, never in the repo. All four must be present — a
+   * half-set config disables the integration rather than failing at upload
+   * time, which is the difference between "shots stay inline" and "shots
+   * silently vanish".
+   */
+  get r2(): AppConfig['ropeteam']['r2'] & { configured: boolean } {
+    const r2 = this.cfg.ropeteam.r2;
+    const endpoint = process.env.R2_ENDPOINT || r2.endpoint;
+    const accessKeyId = process.env.R2_ACCESS_KEY_ID || r2.accessKeyId;
+    const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY || r2.secretAccessKey;
+    const bucket = process.env.R2_BUCKET || r2.bucket;
+    return {
+      endpoint,
+      accessKeyId,
+      secretAccessKey,
+      bucket,
+      configured: Boolean(endpoint && accessKeyId && secretAccessKey && bucket),
+    };
+  }
+
+  /**
    * Anthropic key for SERVER-SIDE Individual Progress Story generation. Env
    * (`STORY_API_KEY` / `ROPETEAM_STORY_API_KEY`) wins over the JSON value, so
    * the secret can live outside the repo. Unlike `titlingApiKey`, this key is
