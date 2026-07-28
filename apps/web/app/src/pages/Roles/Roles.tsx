@@ -6,6 +6,7 @@ import {
   ShieldCheck,
   Trash2,
   Upload,
+  UserPlus,
   User as UserIcon,
   X,
 } from 'lucide-react';
@@ -22,10 +23,12 @@ import {
   selectRoster,
   selectSelectedTeam,
   selectTeamsError,
+  selectTeams,
 } from '@store/slices/teamsSlice';
 import { usersApi } from '@services/api';
 import { UserAvatar } from '@components/UserAvatar';
 import { ImportRosterModal } from '@components/Teams/ImportRosterModal';
+import { AddMemberModal } from '@components/Teams/AddMemberModal';
 import ConfirmDialog from '@components/Feedback/ConfirmDialog';
 import type { TeamMember, TeamRole } from '@appTypes/models';
 
@@ -109,6 +112,8 @@ export const Roles: React.FC = () => {
   const [scope, setScope] = useState<ScopeFilter>('all');
   // Org-level CSV import — adds people to the org, never to a team.
   const [showImport, setShowImport] = useState(false);
+  const [showAdd, setShowAdd] = useState(false);
+  const allTeams = useAppSelector(selectTeams);
   /** The X only ARMS a removal — see the confirm row below. */
 
   // Platform role (admin ⇄ member) — DB-authoritative via PATCH /users/:id/role.
@@ -206,8 +211,18 @@ export const Roles: React.FC = () => {
           </p>
         </div>
 
-        {/* Org-level roster import — the endpoint is admin-only, so is the button. */}
+        {/* Org-level roster changes — both endpoints are admin-only, so are the
+            buttons. Add is the single-person path; Import is the bulk one. */}
         {me?.role === 'admin' && (
+          <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowAdd(true)}
+            className="flex shrink-0 items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-sm font-semibold text-white transition-[filter] hover:brightness-110"
+          >
+            <UserPlus size={15} />
+            Add members
+          </button>
           <button
             type="button"
             onClick={() => setShowImport(true)}
@@ -216,6 +231,7 @@ export const Roles: React.FC = () => {
             <Upload size={15} />
             Import members
           </button>
+          </div>
         )}
       </div>
 
@@ -417,6 +433,16 @@ export const Roles: React.FC = () => {
           )}
         </ul>
       </div>
+
+      {showAdd && (
+        <AddMemberModal
+          teams={allTeams}
+          onClose={() => setShowAdd(false)}
+          onAdded={() => {
+            void dispatch(fetchRoster());
+          }}
+        />
+      )}
 
       {showImport && (
         <ImportRosterModal

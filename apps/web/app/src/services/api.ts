@@ -273,7 +273,40 @@ export interface InviteAccepted {
   teamId?: string;
 }
 
+/** One row of the pending-invitations list (GET /api/orgs/current/invites). */
+export interface ApiPendingInvite {
+  id: string;
+  email: string;
+  role: ApiOrgRole;
+  invitedBy: string;
+  createdAt: string;
+  expiresAt: string;
+  teamId?: string;
+}
+
+/**
+ * Outcome of an invite batch. `skipped` is not an error list — already-members
+ * and already-invited addresses are expected, and the admin needs to see which
+ * were which rather than have the whole request fail.
+ */
+export interface ApiCreateInvitesResult {
+  invited: { id: string; email: string; role: ApiOrgRole; expiresAt: string }[];
+  skipped: { email: string; reason: string }[];
+  /** Created but the email bounced at send time — they exist, nobody was told. */
+  failed: { email: string; reason: string }[];
+}
+
 export const invitesApi = {
+  /** Invite addresses into the current org — each is emailed a single-use link. */
+  create: (emails: string[], opts: { role?: ApiOrgRole; teamId?: string } = {}) =>
+    request<ApiCreateInvitesResult>('/api/orgs/current/invites', {
+      body: { emails, ...(opts.role ? { role: opts.role } : {}), ...(opts.teamId ? { teamId: opts.teamId } : {}) },
+    }),
+  /** Outstanding invitations for the current org (admin-only). */
+  listPending: () => request<ApiPendingInvite[]>('/api/orgs/current/invites'),
+  /** Revoke a pending invitation — its link stops working. */
+  revoke: (id: string) =>
+    request<void>(`/api/orgs/current/invites/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   /** Preview an invite (public). */
   preview: (token: string) =>
     request<ApiInvitePreview>(`/api/invites/${encodeURIComponent(token)}`, { noAuth: true }),
