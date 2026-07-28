@@ -505,6 +505,15 @@ export const MemberAnalytics: React.FC = () => {
   const [snap, setSnap] = useState<ApiDevSnapshot | null>(null);
   const [isSample, setIsSample] = useState(false);
   const [loading, setLoading] = useState(true);
+  /**
+   * Which half of the page you are looking at.
+   *
+   * Money used to sit interleaved with the work, which is how it came to
+   * dominate a page that is meant to answer "what did this person do". Cost is
+   * a real question, just a different one — so it gets its own view rather than
+   * competing for the same scroll.
+   */
+  const [section, setSection] = useState<'work' | 'cost'>('work');
   const [win, setWin] = useState<WindowKey>('week');
   // "Live · {time}" + a manual refresh, matching the desktop app's own header.
   const [lastRefreshedAt, setLastRefreshedAt] = useState<number | null>(null);
@@ -918,6 +927,25 @@ export const MemberAnalytics: React.FC = () => {
         </div>
       ) : (
         <>
+          {/* Work vs Cost. Both read the same timeframe below. */}
+          <div className="flex flex-wrap items-center gap-2">
+            {(['work', 'cost'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setSection(k)}
+                className={
+                  'rounded-lg border px-3.5 py-1.5 n-label-medium capitalize transition-colors ' +
+                  (section === k
+                    ? 'border-primary-border bg-primary/10 text-text-primary'
+                    : 'border-white/10 bg-white/[0.03] text-text-secondary hover:text-text-primary')
+                }
+              >
+                {k === 'work' ? 'Work' : 'Cost'}
+              </button>
+            ))}
+          </div>
+
           {/* One timeframe control for the whole page — the story, the tiles and
               the charts all read `win`, so it sits above everything it governs. */}
           <div className="inline-flex w-fit rounded-full border border-white/10 bg-white/5 p-0.5">
@@ -1138,7 +1166,8 @@ export const MemberAnalytics: React.FC = () => {
               and these trend charts together. Quarter/Year/All Time switch to
               the daily-bucketed trail so the chart has real data that far back
               — the hourly trail's ~83-day point cap can't reach those ranges. */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6">
+            {section === 'cost' && (
             <Panel
               title="Cost over time"
               sub={`${winLabel} · ${chartBucketLabel} · ${fmtUsd(w?.cost ?? 0)} total`}
@@ -1195,11 +1224,13 @@ export const MemberAnalytics: React.FC = () => {
                 </div>
               )}
             </Panel>
+            )}
 
-            {/* Your input over time — matches the desktop app's own panel.
-                Always renders its shell (same as "Cost over time" alongside
-                it) so a member without word data yet reads as "not synced",
-                not as a panel that silently vanished. */}
+            {/* Your input over time — words typed is effort, not spend, so it
+                stays on the Work side. Always renders its shell so a member
+                without word data yet reads as "nothing yet", not as a panel
+                that silently vanished. */}
+            {section === 'work' && (
             <Panel
               title={
                 <>
@@ -1245,6 +1276,7 @@ export const MemberAnalytics: React.FC = () => {
                 </div>
               )}
             </Panel>
+            )}
           </div>
 
           {/* Top projects — Requests/Input/Output/Cache-read/Cost, matching
@@ -1360,6 +1392,7 @@ export const MemberAnalytics: React.FC = () => {
               windowed rollup once the desktop app syncs it, so this respects
               the selected window like desktop does — falls back to the flat,
               unwindowed snapshot field for older clients. */}
+          {section === 'cost' && (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {(richModels ?? []).length > 0 && (
             <Panel title="Cost by model" sub={`Share of spend · ${winLabel}`}>
@@ -1454,7 +1487,9 @@ export const MemberAnalytics: React.FC = () => {
             </Panel>
           )}
           </div>
+          )}
 
+          {section === 'work' && (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {/* Tokens by type — matches the desktop app's own chart, only once
               the token-type breakdown is actually synced. */}
@@ -1530,6 +1565,7 @@ export const MemberAnalytics: React.FC = () => {
             </div>
           </Panel>
           </div>
+          )}
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {/* Check-ins — their own real Doing/Blocker/Win/Note entries, not a score.
@@ -1581,7 +1617,7 @@ export const MemberAnalytics: React.FC = () => {
           </div>
 
           {/* Sub-task costs */}
-          {subTasks.length > 0 && (
+          {section === 'cost' && subTasks.length > 0 && (
             <Panel title="Costliest sub-tasks" sub="Per-task spend — resolved vs still circling">
               <div className="flex flex-col gap-1.5">
                 {subTasks.map((t, i) => (
