@@ -137,12 +137,12 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       // DeviceSignatureGuard resolved from edo's membership in this org — not
       // on the legacy global User.role.
       const result = await service.getMyRole(ctxFor('edo', 'admin'));
-      expect(result).toEqual({ isManager: true, isAdmin: true });
+      expect(result).toMatchObject({ isManager: true, isAdmin: true });
     });
 
     it('reports both flags false for a plain member device', async () => {
       const result = await service.getMyRole(ctxFor('abhi'));
-      expect(result).toEqual({ isManager: false, isAdmin: false });
+      expect(result).toMatchObject({ isManager: false, isAdmin: false });
     });
 
     it('promotes to isManager — but NOT isAdmin — once the member becomes a TEAM manager on the web', async () => {
@@ -152,7 +152,25 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       // not confer platform admin.
       await makeAbhiATeamManager();
       const result = await service.getMyRole(ctxFor('abhi'));
-      expect(result).toEqual({ isManager: true, isAdmin: false });
+      expect(result).toMatchObject({ isManager: true, isAdmin: false });
+    });
+  });
+
+  describe('getMyRole — identity a device can re-learn', () => {
+    it('returns the account identity so a stale enrollment heals itself', async () => {
+      // The bug: a device learned its email once, in the enroll response, and
+      // kept it forever. A blank one made every "who am I" gate misfire — the
+      // check-in companion appeared for the very accounts it exists to skip —
+      // and nothing could ever correct it.
+      const result = await service.getMyRole(ctxFor('edo', 'admin'));
+      expect(result.memberId).toBe('edo');
+      expect(result.email).toBe('edo@napster.com');
+    });
+
+    it('still answers the role when the member record has gone', async () => {
+      await usersRepo.delete?.('edo');
+      const result = await service.getMyRole(ctxFor('edo', 'admin'));
+      expect(result.isAdmin).toBe(true);
     });
   });
 

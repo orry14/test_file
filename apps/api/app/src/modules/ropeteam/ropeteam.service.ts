@@ -1597,13 +1597,35 @@ export class RopeteamService {
    * team manager (isManager: true, role: not admin) would see an editable
    * control that then 403s on submit instead of never being offered it.
    */
-  async getMyRole(ctx: RopeSyncContext): Promise<{ isManager: boolean; isAdmin: boolean }> {
+  async getMyRole(ctx: RopeSyncContext): Promise<{
+    isManager: boolean;
+    isAdmin: boolean;
+    memberId: string;
+    email: string;
+    name: string;
+  }> {
     // ctx.role is the member's role in the DEVICE's org, resolved by
     // DeviceSignatureGuard from the membership row — the per-org answer, where
     // the legacy User.role would say "admin" in every org they touch.
     const isAdmin = ctx.role === 'owner' || ctx.role === 'admin';
     const isManager = isAdmin || (await this.teams.isManagerAnywhere(ctx.device.memberId));
-    return { isManager, isAdmin };
+
+    // Identity rides along so a device can REFRESH what it knows about itself.
+    // It used to learn its email exactly once, in the enroll response, and keep
+    // it forever — so a device enrolled before that field existed (or one whose
+    // enroll-time lookup quietly failed) was left with an empty email for good.
+    // Anything gated on "who am I" then silently misbehaved, and the desktop had
+    // no way to notice or recover.
+    let email = '';
+    let name = '';
+    try {
+      const user = await this.users.findById(ctx.device.memberId);
+      email = user.email;
+      name = user.name ?? '';
+    } catch {
+      /* member removed — role still answers, identity stays blank */
+    }
+    return { isManager, isAdmin, memberId: ctx.device.memberId, email, name };
   }
 
   /**
