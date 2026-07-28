@@ -61,6 +61,14 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
   const [configEndpoint, setConfigEndpoint] = useState('');
   const [version, setVersion] = useState('');
   const [logMsg, setLogMsg] = useState('');
+  const [cap, setCap] = useState(null);
+  useEffect(() => {
+    let dead = false;
+    Promise.resolve(window.tokenAPI?.captureStatus?.())
+      .then((r) => { if (!dead && r) setCap(r); })
+      .catch(() => {});
+    return () => { dead = true; };
+  }, []);
 
   const openLogs = async () => {
     try {
@@ -461,6 +469,20 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
           <button className="diag-btn" type="button" onClick={revealLogs}>Show in Finder</button>
         </div>
         {logMsg && <p className="set-note" style={{ marginTop: 6 }}>{logMsg}</p>}
+
+        {/* Screenshots fail silently otherwise: macOS only lists an app in
+            Screen Recording once it has asked, so "no screenshots" and "never
+            granted" look identical from the outside. */}
+        <p className="set-note" style={{ marginTop: 12 }}>
+          <strong>Build screenshots</strong>{' '}
+          {cap
+            ? cap.permission === 'granted'
+              ? `— screen recording allowed · last check: ${cap.lastReason}`
+              : cap.permission === 'n/a'
+                ? `— last check: ${cap.lastReason}`
+                : `— screen recording is ${cap.permission}. Allow Ropeteam under System Settings › Privacy & Security › Screen Recording, then reopen the app.`
+            : '— checking…'}
+        </p>
       </div>
 
       <div className="save-bar">

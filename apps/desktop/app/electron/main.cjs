@@ -99,6 +99,9 @@ function readAllAsync() {
   return usageInFlight;
 }
 
+// Last capture outcome, so the log records transitions rather than every tick.
+let lastCaptureReason = null;
+
 async function buildPayload() {
   const t0 = Date.now();
   const { records, sessions, inputs } = await readAllAsync();
@@ -130,7 +133,21 @@ async function buildPayload() {
     reportGen.refreshReports({ settings: store.getSettings(), lastActivityMs }).catch(() => {});
   }
   // Build-event screenshots: visuals attached above; just look for new ones.
-  capture.maybeCapture(sessions, { productName: app.getName() }).catch(() => {});
+  // Log why a shot did NOT happen. maybeCapture returns a precise reason —
+  // 'no-permission', 'no-build-event', 'no-window-match', 'empty-thumbnail' —
+  // and this used to discard all of it, so "no screenshots anywhere, ever"
+  // was indistinguishable from "nothing to capture". Only state changes are
+  // logged, or a 30s poll would fill the file with the same line.
+  capture
+    .maybeCapture(sessions, { productName: app.getName() })
+    .then((r) => {
+      const reason = r && r.skipped ? r.skipped : r && r.saved ? 'captured' : 'none';
+      if (reason !== lastCaptureReason) {
+        lastCaptureReason = reason;
+        console.log(`[capture] ${reason}`);
+      }
+    })
+    .catch((e) => console.warn('[capture] failed:', e?.message || e));
   const settings = store.getSettings();
   // Same local-only computation either way: published to the Manager Hub
   // (WS viewers, local test path) AND handed to the renderer as `mySnapshot`
@@ -464,6 +481,17 @@ ipcMain.handle('logs:reveal', () => {
   return { ok: true, path: p };
 });
 ipcMain.handle('logs:path', () => ({ path: logger.getPath() || '' }));
+// Why screenshots are or are not appearing. Screen recording is the usual
+// answer and it is invisible otherwise: macOS only lists an app once it has
+// asked, and an ad-hoc-signed build gets a fresh identity every rebuild, so a
+// grant does not carry over.
+ipcMain.handle('capture:status', () => {
+  let permission = 'n/a';
+  try {
+    if (process.platform === 'darwin') permission = systemPreferences.getMediaAccessStatus('screen');
+  } catch { permission = 'unknown'; }
+  return { permission, lastReason: lastCaptureReason || 'not run yet' };
+});
 // Renderer-side errors (connection failures, crashes) folded into the same log.
 ipcMain.on('log:renderer', (_e, { level, text } = {}) => logger.fromRenderer(level, text));
 

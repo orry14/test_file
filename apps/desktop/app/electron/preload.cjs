@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('tokenAPI', {
   // Report layer. Each resolves the server payload or null — the views treat
   // null as "nothing generated for this window yet".
   teamDigest: (args) => ipcRenderer.invoke('sync:teamDigest', args),
+  captureStatus: () => ipcRenderer.invoke('capture:status'),
   workReport: (args) => ipcRenderer.invoke('sync:workReport', args),
   oneOnOnePrep: (args) => ipcRenderer.invoke('sync:oneOnOnePrep', args),
   onePager: (args) => ipcRenderer.invoke('sync:onePager', args),
