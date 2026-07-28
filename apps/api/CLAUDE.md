@@ -214,10 +214,18 @@ thing against any database and says exactly which ceiling it hit. Reach for it
 first: the server fallback swallows every failure by design, so a digest that
 has not regenerated in eleven hours looks identical to one with nothing to do.
 
-Known and still open: the desktop generates the digest at its **local Monday**
-window key while every read surface omits `from` and therefore reads the
-**EPOCH** bucket, so a manager-machine digest lands where no screen looks. The
-weekly email reads the Monday key, which is why it works while the page is blank.
+**One bucket per org per week, and the server decides which.** Three surfaces
+used to name it for themselves — the web sent nothing (EPOCH), the weekly email
+used the SERVER's Monday, a manager's desktop used Monday on that laptop. So a
+digest generated free on a manager's machine landed where no screen looked, the
+page stayed empty, and the server paid to build it again. `digest-window.ts`
+computes the week start in the ORG's timezone and every digest path normalizes
+through it, ignoring whatever the caller sent. The desktop needed no change: it
+pushes back the `from` the server handed it.
+
+Note Napster has `timezone: UTC` while its team works in IST, so their week
+starts 05:30 local. Setting the org timezone to `Asia/Kolkata` would move it to
+their real Monday — a data change, not a code one.
 
 **Presence is not "app is running".** `lastActivity` is stamped on every
 heartbeat (45s) and every batch (3 min), so a status derived from it alone made
