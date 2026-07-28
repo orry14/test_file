@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { forgetSessionsInEventBody } from './ropeteam.types.js';
 import type {
   DevSnapshot,
   ProgressStory,
@@ -100,23 +99,24 @@ export class RopeteamRepository {
   }
 
   /**
-   * Stored envelopes whose body still names one of these sessions — the 90-day
-   * copy of the content a retraction has to reach into. Bounded: the caller
-   * rewrites the page it gets and asks again until this comes back empty.
+   * Envelopes still holding a verbatim body — rows written before ingest started
+   * digesting. `memberId` null is every member in the org, which is what the
+   * backfill tool wants. Bounded: the caller digests the page it gets and asks
+   * again until this comes back empty, since a digested row stops matching.
    */
-  async listEventsNamingSessions(
-    memberId: string,
-    sessionIds: string[],
-    limit: number,
-  ): Promise<RopeEvent[]> {
-    const forget = new Set(sessionIds);
+  async listEventsWithStoredBody(memberId: string | null, limit: number): Promise<RopeEvent[]> {
     return this.events
-      .filter((e) => e.memberId === memberId && forgetSessionsInEventBody(e.body, forget) !== null)
+      .filter((e) => (memberId === null || e.memberId === memberId) && !!e.body)
       .slice(0, limit);
   }
 
-  /** Overwrite a stored envelope's body, keeping the original 90-day expiry. */
-  async saveScrubbedEvent(event: RopeEvent): Promise<void> {
+  async countEventsWithStoredBody(memberId: string | null): Promise<number> {
+    return this.events.filter((e) => (memberId === null || e.memberId === memberId) && !!e.body)
+      .length;
+  }
+
+  /** Replace a stored envelope with its digested form, keeping the original 90-day expiry. */
+  async saveDigestedEvent(event: RopeEvent): Promise<void> {
     const at = this.events.findIndex((e) => e.id === event.id);
     if (at >= 0) this.events[at] = event;
   }

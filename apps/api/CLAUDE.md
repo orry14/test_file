@@ -11,7 +11,7 @@ cold.
 | `ropeteam-ui` | React 18 + Vite + Tailwind v4. `app/` = the web app, `home/` = the marketing site | Vercel, two projects: root dir `app` → app.ropeteam.ai, root dir `home` → www.ropeteam.ai |
 | `ropeteam-app` | Electron desktop: `electron/*.cjs` main process, `src/*.jsx` renderer | `npm run package` → a universal .dmg |
 
-Verify commands: API `pnpm check:all && pnpm test` (406 tests). Web `pnpm build`
+Verify commands: API `pnpm check:all && pnpm test` (432 tests). Web `pnpm build`
 (tsc runs as part of it). Desktop `npx vite build` plus `node --check` on every
 `.cjs`, and `npm run test:cli` / `test:signals`.
 

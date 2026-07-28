@@ -170,7 +170,32 @@ export interface RopeSyncEnvelope {
   contentHash: string;
 }
 
-/** One accepted envelope, kept for audit + future digest sourcing. pk = memberId. TTL ~90d. */
+/**
+ * A content-free description of one envelope's payload — what the audit trail
+ * keeps instead of the payload.
+ *
+ * Every key in `counts` is a literal from `DIGEST_FIELDS`, so nothing a client
+ * chose can appear here: not a title, a description, a project, a sub-task
+ * summary or a prompt, and not a field name either. Sizes only.
+ */
+export interface RopeEventDigest {
+  /**
+   * How much each payload field carried: entries for a list, characters for a
+   * string, 1 for a block that was simply present. An absent field is omitted
+   * rather than zeroed, so a batch that sent an empty list and one that sent no
+   * list at all stay distinguishable — the difference between a client with
+   * nothing to report and a client that stopped reporting.
+   */
+  counts: Record<string, number>;
+  /** Top-level fields in the payload. The only handle on a shape `DIGEST_FIELDS`
+   *  does not name — a `signals` body's keys ARE the signal names. */
+  fields: number;
+  /** Serialized size of the payload that was applied and dropped. Separates an
+   *  empty batch from a truncated one without saying what was in either. */
+  bytes: number;
+}
+
+/** One accepted envelope, kept for audit. pk = memberId. TTL ~90d. */
 export interface RopeEvent {
   id: string; // `${memberId}:${deviceId}:${seq}`
   memberId: string;
@@ -178,7 +203,13 @@ export interface RopeEvent {
   seq: number;
   issuedAt: string;
   payloadType: RopePayloadType;
-  body: Record<string, unknown>;
+  digest: RopeEventDigest;
+  /**
+   * The verbatim payload, on rows written before ingest started digesting. Only
+   * the backfill tool and the legacy sweep in RopeteamService touch it — nothing
+   * reads it, and no new row has it.
+   */
+  body?: Record<string, unknown>;
   contentHash: string;
   receivedAt: string;
   ttl?: number;
@@ -801,13 +832,13 @@ export const MAX_CHECKIN_CALLS_KEPT = 20;
  */
 export const MAX_FORGET_SESSION_IDS = 2000;
 /**
- * How many stored audit envelopes one retraction pass rewrites, and the page it
- * reads them in. Every batch repeats the whole session list, so a session that
- * lived for a month is named by thousands of 90-day event bodies — the pass
- * resumes on the next batch until it comes up empty (see `forgetHash`).
+ * How many pre-digest envelopes one retraction pass rewrites, and the page it
+ * reads them in. A member accumulates an envelope every 45 seconds, so 90 days
+ * of them is six figures of rows — the pass resumes on the next batch until it
+ * comes up empty (see `forgetHash`).
  */
-export const MAX_FORGET_EVENT_SCRUB = 5000;
-export const FORGET_EVENT_PAGE = 500;
+export const MAX_LEGACY_DIGEST_REWRITES = 5000;
+export const LEGACY_DIGEST_PAGE = 500;
 /**
  * Hourly-bucketed token points. 2000 ≈ 83 days of nonstop hourly activity —
  * in practice (working hours only) months of history from the team-wide
@@ -839,29 +870,59 @@ export const emptyUsageWindow = (): UsageWindow => ({
 });
 
 /**
- * Strip forgotten sessions out of one stored audit envelope body. Returns the
- * rewritten body, or null when it never named them — the caller skips the write
- * on null, which is what makes a repeated retraction free.
+ * The payload fields a digest may describe. An allowlist rather than "every key
+ * we find" for one reason: a body is `Record<string, unknown>` off the wire, so
+ * its keys are as client-chosen as its values. Naming only these keeps every
+ * string in a digest a literal from this file.
  *
- * Two payload shapes carry a session id: `session_summaries` holds the whole
- * list with titles, descriptions and sub-task summaries, and `heartbeat`'s
- * `live` block holds the working title of the session being sat in. Lives here
- * with the payload types so both the in-memory repository's predicate and the
- * rewrite itself answer to one definition of "this body names that session".
+ * Lives beside the payload types because that is what it tracks — a new
+ * collection in the protocol wants a line here, or it shows up only in `fields`.
  */
-export function forgetSessionsInEventBody(
-  body: Record<string, unknown>,
-  forget: Set<string>,
-): Record<string, unknown> | null {
-  const named = (v: unknown): boolean =>
-    !!v && typeof v === 'object' && forget.has(String((v as { sessionId?: unknown }).sessionId));
-  let next: Record<string, unknown> | null = null;
-  if (Array.isArray(body.sessions)) {
-    const kept = body.sessions.filter((s) => !named(s));
-    if (kept.length !== body.sessions.length) next = { ...body, sessions: kept };
+const DIGEST_FIELDS = [
+  'sessions',
+  'checkins',
+  'calls',
+  'trail',
+  'dailyTrail',
+  'trailFull',
+  'models',
+  'projects',
+  'windows',
+  'live',
+  'signals',
+  'storyGen',
+  'reportGen',
+  'forgetSessionIds',
+  'narrative',
+  'evidence',
+  'avatarDataUrl',
+] as const;
+
+/** How much of one field there was; null when it wasn't there in a countable form. */
+function digestFieldSize(value: unknown): number | null {
+  if (Array.isArray(value)) return value.length;
+  if (typeof value === 'string') return value.length;
+  if (value === true) return 1;
+  if (value !== null && typeof value === 'object') return 1;
+  return null;
+}
+
+/**
+ * Describe an envelope's payload without keeping any of it.
+ *
+ * `avatarDataUrl` counted as characters is the old `avatarBytes` audit field
+ * generalized — profile syncs were already digested this way, because a base64
+ * image is bulk with no replay value. Every other payload is the same bargain:
+ * bulk with no replay value, and a second copy of content someone may later ask
+ * back.
+ */
+export function digestEnvelopeBody(body: Record<string, unknown>): RopeEventDigest {
+  const counts: Record<string, number> = {};
+  for (const field of DIGEST_FIELDS) {
+    const size = digestFieldSize(body[field]);
+    if (size !== null) counts[field] = size;
   }
-  if (named(body.live)) next = { ...(next ?? body), live: null };
-  return next;
+  return { counts, fields: Object.keys(body).length, bytes: JSON.stringify(body).length };
 }
 
 export const emptyWindows = (): Windows => ({

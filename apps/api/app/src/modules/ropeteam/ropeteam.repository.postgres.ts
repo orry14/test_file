@@ -128,30 +128,34 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
   /**
    * Filtering in SQL, not in Node: a member accumulates an envelope every 45
    * seconds, so 90 days is six figures of rows and loading them to test a field
-   * is not an option. `pk = $2` rides the (org_id, type, pk) index, and a
-   * rewritten body stops matching — which is what lets the caller page until
-   * this returns nothing and makes a repeated retraction one empty query.
+   * is not an option. A digested row has no `body` and stops matching — which is
+   * what lets the caller page until this returns nothing without an offset, and
+   * makes a repeat pass one empty query.
    */
-  override async listEventsNamingSessions(
-    memberId: string,
-    sessionIds: string[],
+  override async listEventsWithStoredBody(
+    memberId: string | null,
     limit: number,
   ): Promise<RopeEvent[]> {
-    return this.base.queryDocs<RopeEvent>(
-      `type = $1 AND pk = $2 AND (
-         (jsonb_typeof(doc->'body'->'sessions') = 'array' AND EXISTS (
-            SELECT 1 FROM jsonb_array_elements(doc->'body'->'sessions') s
-            WHERE s->>'sessionId' = ANY($3::text[])))
-         OR doc->'body'->'live'->>'sessionId' = ANY($3::text[])
-       )`,
-      [DOC_TYPE.ROPE_EVENT, memberId, sessionIds],
-      { limit },
-    );
+    const [where, params] = this.storedBodyPredicate(memberId);
+    return this.base.queryDocs<RopeEvent>(where, params, { limit });
   }
 
-  override async saveScrubbedEvent(event: RopeEvent): Promise<void> {
+  override async countEventsWithStoredBody(memberId: string | null): Promise<number> {
+    const [where, params] = this.storedBodyPredicate(memberId);
+    return this.base.count(where, params);
+  }
+
+  /** `pk = $2` rides the (org_id, type, pk) index when a member is named. */
+  private storedBodyPredicate(memberId: string | null): [string, unknown[]] {
+    const stored = `jsonb_typeof(doc->'body') = 'object'`;
+    return memberId === null
+      ? [`type = $1 AND ${stored}`, [DOC_TYPE.ROPE_EVENT]]
+      : [`type = $1 AND pk = $2 AND ${stored}`, [DOC_TYPE.ROPE_EVENT, memberId]];
+  }
+
+  override async saveDigestedEvent(event: RopeEvent): Promise<void> {
     // No ttlSeconds on purpose: an UPDATE without one PRESERVES expires_at, so
-    // rewriting a body doesn't restart the 90 days it was already counting down.
+    // digesting a row doesn't restart the 90 days it was already counting down.
     await this.base.upsert(DOC_TYPE.ROPE_EVENT, event.memberId, event);
   }
 

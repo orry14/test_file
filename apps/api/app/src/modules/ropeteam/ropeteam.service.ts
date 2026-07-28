@@ -33,15 +33,15 @@ import {
   MAX_CHECKIN_CALL_TURNS,
   MAX_CHECKIN_SUMMARY_CHARS,
   MAX_CHECKIN_TURN_CHARS,
-  FORGET_EVENT_PAGE,
+  LEGACY_DIGEST_PAGE,
   MAX_DAILY_TRAIL_POINTS,
-  MAX_FORGET_EVENT_SCRUB,
   MAX_FORGET_SESSION_IDS,
+  MAX_LEGACY_DIGEST_REWRITES,
   MAX_SESSIONS_KEPT,
   MAX_TRAIL_POINTS,
+  digestEnvelopeBody,
   emptyWindows,
   emptyUsageWindow,
-  forgetSessionsInEventBody,
   type Checkin,
   type CheckinCall,
   type CheckinTurn,
@@ -814,20 +814,13 @@ export class RopeteamService {
   ): Promise<{ accepted: boolean; seq: number }> {
     if (ctx.duplicateOf) return { accepted: true, seq: ctx.duplicateOf.seq };
 
-    // A profile avatar is a base64 image (tens of KB, up to ~1 MB) — it would
-    // bloat the 90-day audit event and, unlike every other Tier-1 payload, it
-    // isn't telemetry worth replaying. Record only its size in the audit trail;
-    // the image itself lands on the User record via applyProfile below.
-    const auditBody =
-      envelope.payloadType === 'profile'
-        ? {
-            avatarBytes:
-              typeof envelope.body.avatarDataUrl === 'string'
-                ? envelope.body.avatarDataUrl.length
-                : 0,
-          }
-        : envelope.body;
-
+    // The payload is applied below and then dropped. Keeping it verbatim for 90
+    // days meant a second, admin-readable copy of every session title,
+    // description and sub-task — and a retraction that had to reach thousands of
+    // rows to take that copy back. What an audit trail needs is that the envelope
+    // arrived, that it was this device's, and what shape it had: the identity and
+    // `contentHash` below, plus a digest of the payload's sizes. Nothing to scrub,
+    // because nothing sensitive is written.
     const event: RopeEvent = {
       id: `${envelope.memberId}:${envelope.deviceId}:${envelope.seq}`,
       memberId: envelope.memberId,
@@ -835,7 +828,7 @@ export class RopeteamService {
       seq: envelope.seq,
       issuedAt: envelope.issuedAt,
       payloadType: envelope.payloadType,
-      body: auditBody,
+      digest: digestEnvelopeBody(envelope.body),
       contentHash: envelope.contentHash,
       receivedAt: new Date().toISOString(),
     };
@@ -1005,10 +998,10 @@ export class RopeteamService {
             // from this snapshot, so a resync is what removes the copy that
             // already left for a third party.
             this.kbSync.scheduleMemberSync(memberId);
-            // Stamped only once the 90-day envelope copies are actually clean —
-            // an unfinished pass clears the stamp so the next batch resumes it
+            // Stamped only once any pre-digest envelope copies are gone — an
+            // unfinished pass clears the stamp so the next batch resumes it
             // instead of declaring the retraction done.
-            next.forgetHash = (await this.forgetFromEvents(memberId, forget)) ? hash : undefined;
+            next.forgetHash = (await this.digestLegacyEvents(memberId)) ? hash : undefined;
           }
         }
         break;
@@ -1267,35 +1260,31 @@ export class RopeteamService {
   }
 
   /**
-   * Rewrite the accepted envelopes so the retracted session is gone from the
-   * 90-day audit copy too. That store keeps each body verbatim, and an admin can
-   * read it — "only internal" is not a promise anyone made.
+   * Digest any of this member's envelopes still holding a verbatim body.
    *
-   * Returns false when the pass ran out of budget with matches still standing,
-   * which is normal: every batch repeats the whole session list, so one session
-   * can be named by thousands of rows. The caller leaves the snapshot unstamped
-   * on false and the next batch picks up where this left off.
+   * Ingest stopped writing bodies, and `rope:digest-events` rewrites the rows
+   * that predate that — but a retraction cannot wait to find out whether an
+   * operator ran it. A member asking for a session back is exactly when the old
+   * copy has to go, so it goes wholesale: the body of a shared session is content
+   * we have decided not to keep either, and digesting is one rule instead of a
+   * second definition of "names that session".
+   *
+   * Returns false when the pass ran out of budget with rows still standing. The
+   * caller leaves the snapshot unstamped on false and the next batch resumes.
    */
-  private async forgetFromEvents(memberId: string, forget: Set<string>): Promise<boolean> {
-    const ids = [...forget];
-    let scrubbed = 0;
-    while (scrubbed < MAX_FORGET_EVENT_SCRUB) {
-      const page = await this.repo.listEventsNamingSessions(memberId, ids, FORGET_EVENT_PAGE);
+  private async digestLegacyEvents(memberId: string): Promise<boolean> {
+    let done = 0;
+    while (done < MAX_LEGACY_DIGEST_REWRITES) {
+      const page = await this.repo.listEventsWithStoredBody(memberId, LEGACY_DIGEST_PAGE);
       if (page.length === 0) return true;
-      let rewritten = 0;
-      for (const event of page) {
-        const body = forgetSessionsInEventBody(event.body, forget);
-        if (!body) continue;
-        await this.repo.saveScrubbedEvent({ ...event, body });
-        rewritten++;
+      for (const { body, ...rest } of page) {
+        await this.repo.saveDigestedEvent({ ...rest, digest: digestEnvelopeBody(body ?? {}) });
       }
-      scrubbed += rewritten;
-      this.logger.log(`Scrubbed ${rewritten} stored sync envelopes for ${memberId}`);
-      // A match we cannot rewrite would otherwise re-select forever.
-      if (rewritten === 0) return true;
+      done += page.length;
+      this.logger.log(`Digested ${page.length} pre-digest sync envelopes for ${memberId}`);
     }
     this.logger.warn(
-      `Stopped after scrubbing ${scrubbed} envelopes for ${memberId} — more remain, resuming on the next batch`,
+      `Stopped after digesting ${done} envelopes for ${memberId} — more remain, resuming on the next batch`,
     );
     return false;
   }

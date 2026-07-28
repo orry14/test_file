@@ -39,7 +39,8 @@
     "test:cov": "node --experimental-vm-modules node_modules/jest/bin/jest.js --coverage",
     "verify": "pnpm format && pnpm check:all && pnpm test && pnpm build",
     "rope:purge": "nest build && node build/tools/purge-member-data.js",
-    "rope:purge-floor": "nest build && node build/tools/purge-below-floor.js"
+    "rope:purge-floor": "nest build && node build/tools/purge-below-floor.js",
+    "rope:digest-events": "nest build && node build/tools/digest-event-bodies.js"
   },
   "dependencies": {
     "@aws-sdk/client-sesv2": "^3.1053.0",

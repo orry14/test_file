@@ -18,6 +18,7 @@ import {
   type OneOnOnePrep,
   type ProgressStory,
   type RopeDevice,
+  type RopePayloadType,
   type TeamDigest,
   type WorkReport,
 } from './ropeteam.types.js';
@@ -678,30 +679,37 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       expect(keys).toEqual([`abhi:Something else entirely`, `edo:${retracted}`]);
     });
 
-    it('scrubs the forgotten session out of the stored audit envelopes', async () => {
+    it('digests any envelope still holding a body, written before ingest stopped', async () => {
+      // Ingest writes digests now, so a retraction normally has nothing to reach
+      // into. These two rows are what a pre-digest build left behind: a full
+      // session list, and a heartbeat naming the session being sat in.
       await sync(1, { sessions: [session('shared'), session('regretted')] });
-      await sync(2, { sessions: [], forgetSessionIds: ['regretted'] });
-
-      // The envelope store keeps every accepted body verbatim for 90 days and an
-      // admin can read it, so the deletion has to reach in there too.
-      const kept = await repo.findEvent('abhi', 'abhi-device', 1);
-      expect((kept!.body.sessions as { sessionId: string }[]).map((s) => s.sessionId)).toEqual([
-        'shared',
-      ]);
-    });
-
-    it('clears the live block out of a stored heartbeat envelope', async () => {
+      await repo.saveDigestedEvent({
+        ...(await repo.findEvent('abhi', 'abhi-device', 1))!,
+        body: { sessions: [session('shared'), session('regretted')] },
+      });
       await service.acceptSync(ctxFor('abhi'), {
         memberId: 'abhi',
         deviceId: 'abhi-device',
-        seq: 1,
+        seq: 2,
         issuedAt: new Date().toISOString(),
         payloadType: 'heartbeat',
         body: { live: { project: 'wordambush', sessionId: 'regretted', text: 'raw prompt text' } },
         contentHash: 'unused-in-these-tests',
       });
-      await sync(2, { sessions: [], forgetSessionIds: ['regretted'] });
-      expect((await repo.findEvent('abhi', 'abhi-device', 1))!.body.live).toBeNull();
+      await repo.saveDigestedEvent({
+        ...(await repo.findEvent('abhi', 'abhi-device', 2))!,
+        body: { live: { project: 'wordambush', sessionId: 'regretted', text: 'raw prompt text' } },
+      });
+
+      await sync(3, { sessions: [], forgetSessionIds: ['regretted'] });
+
+      // Wholesale, not surgically: the body of a shared session is content we no
+      // longer keep either, and the digest that replaces it says only how much
+      // there was.
+      expect(await repo.countEventsWithStoredBody('abhi')).toBe(0);
+      expect((await repo.findEvent('abhi', 'abhi-device', 1))!.digest.counts.sessions).toBe(2);
+      expect((await repo.findEvent('abhi', 'abhi-device', 2))!.digest.counts.live).toBe(1);
     });
 
     it('touches no derived data when the field is absent', async () => {
@@ -715,7 +723,165 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       expect(await repo.getStory('abhi', '2026-07-20T00:00:00.000Z')).not.toBeNull();
       expect(await repo.getPrep('abhi', '2026-07-20T00:00:00.000Z')).not.toBeNull();
       expect((await service.getMemberSnapshot('abhi', 'abhi')).windows.today.cost).toBe(9);
-      expect((await repo.findEvent('abhi', 'abhi-device', 1))!.body.sessions).toHaveLength(1);
+      expect((await repo.findEvent('abhi', 'abhi-device', 1))!.digest.counts.sessions).toBe(1);
+    });
+  });
+
+  describe('audit envelopes — content-free digest', () => {
+    const accept = (seq: number, payloadType: RopePayloadType, body: Record<string, unknown>) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType,
+        body,
+        contentHash: `hash-${seq}`,
+      });
+
+    const loaded = {
+      sessions: [
+        {
+          sessionId: 's1',
+          title: 'Rewrite the JSONL parser',
+          description: 'Refactored the tokenizer and fixed the dedup pass',
+          project: 'wordambush',
+          startedAt: '2026-07-24T10:00:00.000Z',
+          endedAt: '2026-07-24T12:00:00.000Z',
+          tokens: { total: 10 },
+          costUsd: 0.1,
+          subTasks: [{ label: 'Split the reader', summary: 'Pulled the stream reader apart' }],
+        },
+        {
+          sessionId: 's2',
+          title: 'Chase the flaky tenancy test',
+          description: 'Turned out to be an unscoped read in the digest job',
+          project: 'ropeteam-api',
+          startedAt: '2026-07-25T10:00:00.000Z',
+          endedAt: '2026-07-25T11:00:00.000Z',
+          tokens: { total: 20 },
+          costUsd: 0.2,
+        },
+      ],
+      models: [{ model: 'claude-opus-4', cost: 3, tokens: 100, requests: 4 }],
+      privateSessionCount: 2,
+      forgetSessionIds: ['s3'],
+    };
+
+    it('keeps no trace of a title, description, project or sub-task', async () => {
+      await accept(1, 'session_summaries', loaded);
+
+      const event = (await repo.findEvent('abhi', 'abhi-device', 1))!;
+      expect(event.body).toBeUndefined();
+      // Not "no `sessions` key" — no content anywhere in the row, whatever shape a
+      // future field arrives in. Every string in a digest is a literal from
+      // DIGEST_FIELDS, so this holds by construction and this test is the guard on
+      // that construction.
+      const serialized = JSON.stringify(event);
+      for (const secret of [
+        'Rewrite the JSONL parser',
+        'Refactored the tokenizer',
+        'wordambush',
+        'Split the reader',
+        'Pulled the stream reader apart',
+        'Chase the flaky tenancy test',
+        'unscoped read',
+      ]) {
+        expect(serialized).not.toContain(secret);
+      }
+    });
+
+    it('counts entries per collection, and omits fields the batch never sent', async () => {
+      await accept(1, 'session_summaries', loaded);
+
+      const { digest } = (await repo.findEvent('abhi', 'abhi-device', 1))!;
+      expect(digest.counts).toEqual({
+        sessions: 2,
+        models: 1,
+        forgetSessionIds: 1,
+      });
+      // `windows` absent rather than zero is the point: it separates a client with
+      // nothing to report from one that stopped reporting.
+      expect(digest.counts.windows).toBeUndefined();
+      expect(digest.fields).toBe(4);
+      expect(digest.bytes).toBe(JSON.stringify(loaded).length);
+    });
+
+    it('records an empty collection as 0, not as absent', async () => {
+      await accept(1, 'session_summaries', { sessions: [], windows: {} });
+      const { digest } = (await repo.findEvent('abhi', 'abhi-device', 1))!;
+      expect(digest.counts.sessions).toBe(0);
+      expect(digest.counts.windows).toBe(1);
+    });
+
+    it('sizes a heartbeat, a check-in batch and a story without their content', async () => {
+      await accept(1, 'heartbeat', {
+        live: { project: 'wordambush', sessionId: 's1', text: 'the raw opening prompt' },
+        trail: [{ t: '2026-07-24T10:00:00.000Z', tok: 400 }],
+        trailFull: true,
+        dailyTrail: [],
+      });
+      await accept(2, 'checkins', {
+        checkins: [
+          { ts: '2026-07-24T09:00:00.000Z', type: 'doing', text: 'writing the report' },
+          { ts: '2026-07-24T15:00:00.000Z', type: 'blocker', text: 'waiting on review' },
+        ],
+      });
+      await accept(3, 'progress_story', {
+        narrative: 'Spent the week on the parser rewrite.',
+        windowFrom: '2026-07-20T00:00:00.000Z',
+      });
+
+      expect((await repo.findEvent('abhi', 'abhi-device', 1))!.digest.counts).toEqual({
+        trail: 1,
+        dailyTrail: 0,
+        trailFull: 1,
+        live: 1,
+      });
+      expect((await repo.findEvent('abhi', 'abhi-device', 2))!.digest.counts).toEqual({
+        checkins: 2,
+      });
+      // A narrative counts its characters — a length, and nothing it said.
+      const story = (await repo.findEvent('abhi', 'abhi-device', 3))!;
+      expect(story.digest.counts.narrative).toBe('Spent the week on the parser rewrite.'.length);
+      expect(JSON.stringify(story)).not.toContain('parser rewrite');
+    });
+
+    it('sizes a profile avatar the way the old avatarBytes field did', async () => {
+      const avatarDataUrl = `data:image/png;base64,${'A'.repeat(64)}`;
+      await accept(1, 'profile', { avatarDataUrl });
+      const { digest } = (await repo.findEvent('abhi', 'abhi-device', 1))!;
+      expect(digest.counts.avatarDataUrl).toBe(avatarDataUrl.length);
+      // The image still lands on the User record — only the audit copy is a size.
+      expect((await usersRepo.findById('abhi'))?.avatarDataUrl).toBe(avatarDataUrl);
+    });
+
+    it('keeps contentHash intact, so a retry is still recognised as one', async () => {
+      await accept(7, 'session_summaries', loaded);
+      // What DeviceSignatureGuard compares a resent envelope against. It never
+      // looked at the body, which is why dropping it changes nothing here.
+      const stored = (await repo.findEvent('abhi', 'abhi-device', 7))!;
+      expect(stored.contentHash).toBe('hash-7');
+      expect(stored.seq).toBe(7);
+    });
+
+    it('acks a duplicate without reprocessing the payload', async () => {
+      await accept(1, 'session_summaries', loaded);
+      const first = await repo.findEvent('abhi', 'abhi-device', 1);
+
+      const ctx = { ...ctxFor('abhi'), duplicateOf: first! };
+      const ack = await service.acceptSync(ctx, {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 1,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: loaded,
+        contentHash: 'hash-1',
+      });
+
+      expect(ack).toEqual({ accepted: true, seq: 1 });
+      expect(await repo.findEvent('abhi', 'abhi-device', 1)).toEqual(first);
     });
   });
 
