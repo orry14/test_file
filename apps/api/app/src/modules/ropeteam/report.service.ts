@@ -1481,7 +1481,9 @@ export class ReportService {
         for (const b of day.blocks) {
           lines.push(
             `  BLOCK ${b.id} · ${b.band} · ${b.project}` +
-              (b.spanning ? ' · continued from an earlier day' : ''),
+              (b.spanning
+                ? ` · CONTINUED — began ${b.since ?? 'earlier'}, evidence covers the whole session`
+                : ''),
           );
           const s = detailed.find((d) => d.sessionId === b.sessionIds[0]);
           if (s?.description) lines.push(`    summary: ${s.description.slice(0, 300)}`);

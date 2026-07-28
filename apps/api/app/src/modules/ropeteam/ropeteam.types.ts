@@ -593,6 +593,10 @@ export interface WorkBlock {
   band: DayBand;
   /** First activity predates this day — rendered as "continued from earlier". */
   spanning: boolean;
+  /** For a spanning block, the local date the session actually began — so a
+   *  manager can tell "continued since 7 Apr" from "continued since yesterday".
+   *  Without it, four months of work and one overnight read identically. */
+  since?: string;
   effort: { tokens: number };
   /** ≤14 words: what this stretch was about. */
   headline: string;

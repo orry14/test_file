@@ -94,7 +94,14 @@ export function buildDaySpine(
       project: s.project ?? 'unassigned',
       band: bandForHour(at.hour),
       spanning: !!startAt && startAt.date < at.date,
-      effort: { tokens: s.tokens?.total ?? 0 },
+      ...(startAt && startAt.date < at.date ? { since: startAt.date } : {}),
+      // A session's token total covers its WHOLE life, and Claude Code sessions
+      // run for months — one here started 7 Apr and carried 4.3B tokens into a
+      // 28 Jul block. Printing that beside a morning reads as a day's effort and
+      // is off by the length of the session. We do not hold a per-day split
+      // (sub-tasks carry no timestamps), so a continued session states no
+      // figure rather than a false one.
+      effort: { tokens: startAt && startAt.date < at.date ? 0 : (s.tokens?.total ?? 0) },
       headline: '',
       bullets: [],
       outcome: 'progressed',
@@ -123,7 +130,12 @@ export function buildDaySpine(
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([date, blocks]) => ({
       date,
-      effort: effortByDate.get(date) ?? { tokens: blocks.reduce((t, b) => t + b.effort.tokens, 0) },
+      // NEVER fall back to summing blocks. That is the exact triple-count the
+      // comment above warns about: block totals are whole-session lifetimes, so
+      // a day with three long-running sessions reported billions of tokens. If
+      // the member's own buckets do not cover this day, we do not know the
+      // day's effort and must say nothing.
+      effort: effortByDate.get(date) ?? { tokens: 0 },
       blocks: blocks.sort((a, b) => BAND_ORDER[a.band] - BAND_ORDER[b.band]),
     }));
 }

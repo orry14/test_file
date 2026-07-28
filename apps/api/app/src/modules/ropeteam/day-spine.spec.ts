@@ -120,3 +120,49 @@ describe('day spine — effort baseline', () => {
     expect(b).toMatchObject({ p10: 20, p50: 60, p90: 100, mean: 55, activeDays: 10 });
   });
 });
+
+describe('spanning sessions do not fabricate a day', () => {
+  const S = (id: string, from: string, to: string, tok: number) => ({
+    sessionId: id,
+    startedAt: from,
+    endedAt: to,
+    project: 'p',
+    tokens: { total: tok },
+  });
+
+  it('states no per-block figure for a session that began on an earlier day', () => {
+    // Real shape from production: opened 7 Apr, still worked 28 Jul, 4.3B
+    // lifetime tokens. Printed beside a morning it read as that morning's work.
+    const [day] = buildDaySpine(
+      [S('s1', '2026-04-07T09:00:00Z', '2026-07-28T09:00:00Z', 4_333_600_000) as never],
+      [{ t: '2026-07-28T00:00:00Z', tok: 120_000 }] as never,
+      'UTC',
+    );
+    expect(day.blocks[0].spanning).toBe(true);
+    expect(day.blocks[0].since).toBe('2026-04-07');
+    expect(day.blocks[0].effort.tokens).toBe(0);
+  });
+
+  it('keeps the real total for a session that began and ended the same day', () => {
+    const [day] = buildDaySpine(
+      [S('s2', '2026-07-28T09:00:00Z', '2026-07-28T11:00:00Z', 50_000) as never],
+      [{ t: '2026-07-28T00:00:00Z', tok: 50_000 }] as never,
+      'UTC',
+    );
+    expect(day.blocks[0].spanning).toBe(false);
+    expect(day.blocks[0].effort.tokens).toBe(50_000);
+  });
+
+  it('never invents a day total by summing lifetime block totals', () => {
+    // No trail for this date. Summing blocks would report 6B tokens for one day.
+    const [day] = buildDaySpine(
+      [
+        S('a', '2026-04-07T09:00:00Z', '2026-07-28T09:00:00Z', 4_333_600_000) as never,
+        S('b', '2026-07-24T09:00:00Z', '2026-07-28T10:00:00Z', 1_345_900_000) as never,
+      ],
+      [],
+      'UTC',
+    );
+    expect(day.effort.tokens).toBe(0);
+  });
+});

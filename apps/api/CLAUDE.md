@@ -162,7 +162,21 @@ every number are the server's.
   A test holds the clamp.
 - **Day effort comes from `dailyTrail`, never from summing blocks.** A session
   spanning three days carries one token total that cannot be split, so summing
-  would count it three times.
+  would count it three times. There is now NO fallback: a day the trail does not
+  cover reports nothing. The old `?? blocks.reduce(...)` fallback was the very
+  triple-count this rule forbids, and it printed **1345.9M tok** on a single day.
+- **A CONTINUED block states no token figure at all.** `tokens.total` is the
+  session's whole life, and these run for months — one measured session opened
+  **7 Apr**, was still touched **28 Jul**, and carried **4.3B** tokens into a
+  July block. Beside a morning that reads as that morning's work. We hold no
+  per-day split (sub-tasks carry no timestamps), so a spanning block reports
+  `since` instead — "continued since 7 Apr" — and no number. 8 of one member's
+  20 sessions span more than a day, so this is the common case, not the edge.
+  The prompt also warns that a continued block's evidence covers the WHOLE
+  session: it must say where the work stands, never narrate April on a Tuesday.
+  **The real fix needs the desktop to send per-day (or per-sitting) token and
+  sub-task timestamps** — until then the server genuinely cannot attribute a
+  spanning session's work to a day, and saying nothing is the honest answer.
 - **`evidence.costUsd` used to come from the MODEL.** It fed spend-by-impact,
   the churn detector and the scoping reference, so every money figure a manager
   read was a guess. It is summed from the cited sessions now, and the model is
