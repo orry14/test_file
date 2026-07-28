@@ -192,6 +192,28 @@ function metricsBySession(
 }
 
 /** Sum the receipts across the sessions an item cites. */
+/**
+ * Remove any money the model must never see.
+ *
+ * Fails closed on purpose. The digest prompt states "you are not shown a cost",
+ * and enforcing that only where we currently generate text would be true today
+ * and false tomorrow: reports written BEFORE the no-cost rule are still stored,
+ * and their rubric rationales say things like "seven sub-tasks at $10.15". That
+ * history is what kept putting dollar figures into a manager's team story long
+ * after the prompt forbade them. Strip at the boundary, so no stored text —
+ * however old — can reintroduce it.
+ */
+function stripMoney(text: string): string {
+  return text
+    .replace(/\([^)]*[$£€]\s?\d[\d,]*(?:\.\d+)?[^)]*\)/g, '')
+    .replace(/\s*(?:at|for|costing|worth|totalling|totaling)\s+[$£€]\s?\d[\d,]*(?:\.\d+)?/gi, '')
+    .replace(/[$£€]\s?\d[\d,]*(?:\.\d+)?/g, '')
+    .replace(/\b(?:highest|lowest|high|low)-cost\b/gi, 'largest')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([,;.])/g, '$1')
+    .trim();
+}
+
 function receiptsFor(
   sessionIds: string[],
   metrics?: Map<string, { costUsd: number; tokens: number }>,
@@ -1128,18 +1150,31 @@ export class ReportService {
         .sort((a, b) => (b.rubric?.impact ?? 0) - (a.rubric?.impact ?? 0))
         .slice(0, MAX_DIGEST_ITEMS_PER_MEMBER)
         .map((i) => ({
-          title: i.title,
+          title: stripMoney(i.title),
           project: i.project,
           status: i.status,
-          bullets: i.bullets,
-          priorScores: i.rubric,
+          bullets: i.bullets.map(stripMoney),
+          // The rationale is the PREVIOUS model's justification, and the digest
+          // re-scores every item on one scale anyway — so it is a hint at best,
+          // and stored ones predate the no-cost rule. Keep the numbers, drop
+          // the prose that carried "$10.15" into the team story.
+          priorScores: i.rubric
+            ? {
+                complexity: i.rubric.complexity,
+                impact: i.rubric.impact,
+                execution: i.rubric.execution,
+                executionLabel: i.rubric.executionLabel,
+              }
+            : undefined,
           // costUsd is deliberately withheld. The prompt tells the model it is
           // shown no money and must name none — and it was being handed a
           // dollar figure on every single item, so it kept writing them into
           // the team story. sessionIds still ride along because ownership and
           // the server's own cost sum are both derived from them.
           evidence: { ...i.evidence, costUsd: undefined },
-          ...(i.blocker ? { blocker: i.blocker } : {}),
+          ...(i.blocker
+            ? { blocker: { ...i.blocker, text: stripMoney(i.blocker.text ?? '') } }
+            : {}),
         })),
     }));
 
