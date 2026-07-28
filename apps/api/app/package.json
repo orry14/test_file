@@ -42,7 +42,8 @@
     "rope:purge": "nest build && node build/tools/purge-member-data.js",
     "rope:purge-floor": "nest build && node build/tools/purge-below-floor.js",
     "rope:digest-events": "nest build && node build/tools/digest-event-bodies.js",
-    "digest:probe": "nest build && node build/tools/digest-probe.js"
+    "digest:probe": "nest build && node build/tools/digest-probe.js",
+    "report:probe": "nest build && node build/tools/report-probe.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1096.0",
