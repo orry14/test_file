@@ -458,9 +458,21 @@ const Panel: React.FC<{
   /** e.g. a chart-local toggle, like desktop's per-panel window switcher on
    *  "Cost over time" — sits opposite the title, same row. */
   headerRight?: React.ReactNode;
+  /**
+   * Size to content instead of stretching to the tallest panel in the row.
+   *
+   * Grid items stretch by default, so a short panel sitting beside a fixed
+   * chart height inflates and shows a band of empty space inside its own
+   * border — which reads as a rendering bug rather than a layout choice.
+   */
+  fitContent?: boolean;
   children: React.ReactNode;
-}> = ({ title, sub, headerRight, children }) => (
-  <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-5 md:p-6">
+}> = ({ title, sub, headerRight, fitContent, children }) => (
+  <div
+    className={`flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-5 md:p-6${
+      fitContent ? ' self-start' : ''
+    }`}
+  >
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 className="n-h4 text-text-primary">{title}</h2>
@@ -1480,7 +1492,7 @@ export const MemberAnalytics: React.FC = () => {
           )}
 
           {/* Judgment signals */}
-          <Panel title="Signals" sub="States, never a score to chase">
+          <Panel title="Signals" sub="States, never a score to chase" fitContent>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <StatTile
                 label="Climb stage"
