@@ -492,6 +492,33 @@ existing, never on whether a story was on screen. That note is gone.
 `PENDING.md` has the longer list. `ADMIN.local.md` (gitignored) has the runbook:
 purge shortcut, history floor, env knobs.
 
+## The voice agent's tools
+
+A member on a check-in call was asked, out loud, for their **"member ID"** while
+the agent wrapped up. Three things had to be true, and the root one is the rule
+this codebase keeps relearning: **identity must never be a model-supplied
+argument.**
+
+- `save_checkin` fires at the END of a call and declared `required:
+  ['memberId', ...]`. A required argument is one the agent will ask a human for.
+- The webhook's own error text said `'memberId is required'` — handing a voice
+  agent, mid-conversation, a string it can read out as a question. Tool errors
+  are now ONE instruction that names no parameter and says *do not ask*; the
+  real reason is logged server-side.
+- `TOOL_SESSION_TTL_MS` was 30 min, so a longer call expired its own session and
+  failed exactly when it told the member their check-in was saved. Now 4h.
+
+Identity is resolved server-side from `sessionRef` (`resolveToolSession`), which
+is injected into the agent's per-call instructions along with `memberId` — the
+model never needed to carry either. Nothing identity-shaped is `required` now.
+
+**Changing a live tool** (measured, and the script's old docs had it backwards):
+a function's `id` IS its `name`, so `ROPETEAM_NAPSTER_FUNCTION_IDS` holds names
+and a definition change needs **no env edit and no agent migration**. `POST
+/public/functions` on an existing name is **409**; `PUT /public/functions/{name}`
+replaces it in place and applies immediately (`PATCH` is 405). GET it first —
+that response is your rollback.
+
 ## Things that have bitten us
 
 - **Electron 31 was flagged malicious by macOS** — Apple *revoked* 31.7.7's

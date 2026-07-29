@@ -16,8 +16,24 @@
  *
  * Afterwards, put the printed ids in ROPETEAM_NAPSTER_FUNCTION_IDS (comma-
  * separated). They attach to each member's agent at provisioning time.
- * Idempotence note: re-running creates NEW functions — update the env var and
- * let stale ones rot (agents reference ids, not names).
+ *
+ * THIS SCRIPT ONLY CREATES. It is for standing the tools up the first time.
+ * Measured against the live platform:
+ *
+ *   - A function's `id` IS its `name` ("save_checkin"), not a UUID. The env
+ *     therefore holds names, and every agent already references them — so a
+ *     definition change needs no env edit and no agent migration.
+ *   - POST /public/functions on an existing name returns 409
+ *     FunctionAlreadyExists. Re-running this can never update anything.
+ *   - PUT /public/functions/{name} replaces the definition in place and takes
+ *     effect immediately. PATCH is 405.
+ *
+ * So to CHANGE a live tool, PUT the full definition to
+ * /public/functions/{name} — send it complete, since it replaces rather than
+ * merges. Read the current one back with GET /public/functions/{name} first;
+ * that is also your rollback.
+ *
+ * The parameter schemas below are the source of truth for what to PUT.
  */
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../app.module.js';
@@ -59,21 +75,30 @@ async function main(): Promise<void> {
         },
         memberId: {
           type: 'string',
-          description: 'The member id given in your instructions for this call. Pass it exactly.',
+          description:
+            'The member id given in your instructions for this call. Pass it exactly if you ' +
+            'have it. Never ask the member for it and never invent one.',
         },
       },
-      // sessionRef stays optional at the schema level so agents provisioned
-      // before it existed keep working — the server then falls back to "does
-      // this member have a call open right now", which is weaker but still
-      // refuses cold reads. See RopeteamService.resolveToolSession.
-      required: ['memberId'],
+      // NOTHING identity-shaped is required. A required argument is an argument
+      // the agent will ask a human for when it cannot find one — which is
+      // exactly what happened: a member was asked out loud for their "member
+      // ID" while wrapping up a call. Both identifiers are injected into the
+      // agent's per-call instructions by the server, and the server resolves
+      // the call from sessionRef alone; memberId only survives as the fallback
+      // for agents provisioned before sessionRef existed. If neither arrives,
+      // the webhook returns an instruction that cannot be turned into a
+      // question. See RopeteamService.resolveToolSession.
+      required: [],
     },
     url: `${baseUrl}/api/ropeteam/tools/context`,
     headers,
     prompt:
       'Call this once near the start of a check-in call to ground your questions in the ' +
-      "member's actual recent work. Always pass the memberId exactly as given in your " +
-      'instructions — never invent one.',
+      "member's actual recent work. Pass sessionRef and memberId exactly as given in your " +
+      'instructions. NEVER ask the member for an id or reference — they do not have one and ' +
+      'would not know it. If you do not have them, call anyway and follow whatever the tool ' +
+      'tells you.',
   });
   console.log(`get_member_context: ${contextId}`);
 
@@ -92,20 +117,26 @@ async function main(): Promise<void> {
         },
         memberId: {
           type: 'string',
-          description: 'The member id given in your instructions for this call. Pass it exactly.',
+          description:
+            'The member id given in your instructions for this call. Pass it exactly if you ' +
+            'have it. Never ask the member for it and never invent one.',
         },
         done: { type: 'string', description: 'What they finished since the last check-in.' },
         today: { type: 'string', description: "What they're focused on today." },
         blockers: { type: 'string', description: "What's blocking them, or 'none'." },
         wins: { type: 'string', description: "Wins worth noting, or 'none'." },
       },
-      required: ['memberId', 'done', 'today'],
+      // Only the CONTENT is required. Identity is the server's job — see the
+      // note on get_member_context above.
+      required: ['done', 'today'],
     },
     url: `${baseUrl}/api/ropeteam/tools/save-checkin`,
     headers,
     prompt:
       'Call exactly once, at the END of the check-in after covering all the questions. After ' +
-      'it succeeds, tell the member their check-in is saved and sign off.',
+      'it succeeds, tell the member their check-in is saved and sign off. NEVER ask the member ' +
+      'for an id or reference — they do not have one. If the tool reports a problem, do exactly ' +
+      'what it says and end the call warmly; never turn it into a question.',
   });
   console.log(`save_checkin: ${saveId}`);
 
