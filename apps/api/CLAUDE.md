@@ -519,6 +519,28 @@ and a definition change needs **no env edit and no agent migration**. `POST
 replaces it in place and applies immediately (`PATCH` is 405). GET it first —
 that response is your rollback.
 
+## Screen Recording is a one-way door
+
+macOS never re-prompts once a user declines, and TCC keys on the **code
+signature**, so reinstalling the app does not reset it either. A member who
+clicked Deny had to be told to run
+`open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"`
+in a terminal, because nothing on screen could take them there:
+
+- the native dialog fires at most **once per 24h**, 2.5s after launch, so it is
+  easy to miss and gone once dismissed;
+- the only other surface was a **sentence** in the feed describing where to
+  click — and the renderer could not have opened it anyway, since
+  `shell:openExternal` refuses anything that is not `http(s)`, deliberately.
+
+There is now a dedicated `perm:openScreenRecording` channel with a **hard-coded**
+destination — the renderer picks nothing, so the no-renderer-controlled-URL rule
+still holds — plus `perm:screenStatus` for live state. Both the feed note and a
+Settings section carry a real button, and both say the thing nobody knows: it
+will not ask again, and reinstalling does not help. Settings re-reads the status
+on window focus, so coming back from System Settings does not leave a stale
+"declined" on screen.
+
 ## Things that have bitten us
 
 - **Electron 31 was flagged malicious by macOS** — Apple *revoked* 31.7.7's
