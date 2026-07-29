@@ -504,9 +504,19 @@ export default function Feed({ sessions, selectedId, onBack, onSelect, aiAvailab
 
       {screenPermission === 'denied' && (
         <div className="fd-permnote">
-          Build screenshots are off — grant <b>Screen Recording</b> to this app in
-          System Settings → Privacy &amp; Security, then relaunch. Shots of the app being
-          built will appear here automatically after each build.
+          <div>
+            Build screenshots are off — this app needs <b>Screen Recording</b> in System
+            Settings → Privacy &amp; Security. <b>macOS will not ask again</b>, and
+            reinstalling does not reset it, so it has to be switched on by hand. Tick
+            Ropeteam in the list, then quit and reopen the app.
+          </div>
+          <button
+            type="button"
+            className="fd-permbtn"
+            onClick={() => window.tokenAPI.openScreenRecordingSettings?.()}
+          >
+            Open Screen Recording settings
+          </button>
         </div>
       )}
 

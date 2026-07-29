@@ -215,8 +215,53 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
     ? nameForInitials.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
     : '?';
 
+  const [screenPerm, setScreenPerm] = useState('granted');
+  useEffect(() => {
+    let dead = false;
+    const read = () => {
+      window.tokenAPI.screenPermissionStatus?.()
+        .then((v) => { if (!dead) setScreenPerm(v || 'granted'); })
+        .catch(() => {});
+    };
+    read();
+    window.addEventListener('focus', read);
+    return () => { dead = true; window.removeEventListener('focus', read); };
+  }, []);
+
   return (
     <div className="settings">
+      <div className="card">
+        <p className="panel-title">Build screenshots</p>
+        <p className="panel-sub">
+          When a session builds an app, a picture of what was built is saved with that
+          session. It only ever captures a window whose title matches the project — never
+          your screen at large.
+        </p>
+        {screenPerm === 'granted' ? (
+          <p className="set-note" style={{ color: '#7FD1AE' }}>Screen Recording is on.</p>
+        ) : (
+          <>
+            <p className="set-note">
+              {screenPerm === 'denied'
+                ? 'Screen Recording was declined, so build screenshots are off. macOS will not ask a second time, and reinstalling does not reset it — it has to be switched on by hand.'
+                : 'Screen Recording has not been granted yet, so build screenshots are off.'}
+            </p>
+            <button
+              type="button"
+              className="save-btn"
+              style={{ marginTop: 8, cursor: 'pointer' }}
+              onClick={() => window.tokenAPI.openScreenRecordingSettings?.()}
+            >
+              Open Screen Recording settings
+            </button>
+            <p className="set-note" style={{ marginTop: 6 }}>
+              Tick Ropeteam in the list, then quit and reopen the app. Not listed? Use the
+              “+” button and add it from Applications.
+            </p>
+          </>
+        )}
+      </div>
+
       <div className="card">
         <p className="panel-title">Startup</p>
         <p className="panel-sub">Run the tracker agent automatically when this Mac starts.</p>

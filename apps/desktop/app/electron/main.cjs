@@ -332,6 +332,25 @@ ipcMain.handle('window:open', (_e, mode, arg) => { gotoView(mode, arg); });
 ipcMain.handle('usage:get', () => buildPayload());
 // Only http(s) — a renderer-controlled arbitrary shell.openExternal is a
 // classic escape hatch (e.g. `file://`, custom protocol handlers).
+// Screen Recording lives behind a scheme the openExternal guard below refuses,
+// and for good reason — but a denied user genuinely cannot get there on their
+// own: macOS never re-prompts once denied, and because TCC keys on the code
+// SIGNATURE, reinstalling the app does not reset it either. One person had to
+// be told to run `open "x-apple.systempreferences:..."` in a terminal. So this
+// is its own channel with a hard-coded destination: the renderer chooses
+// nothing, which keeps the "no renderer-controlled URL" rule intact.
+ipcMain.handle('perm:openScreenRecording', () => {
+  if (process.platform !== 'darwin') return 'unsupported';
+  shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+  return 'opened';
+});
+
+// Current Screen Recording state, so a surface can show it without waiting for
+// the next 30s payload poll.
+ipcMain.handle('perm:screenStatus', () =>
+  process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted',
+);
+
 ipcMain.handle('shell:openExternal', (_e, url) => {
   if (typeof url === 'string' && /^https?:\/\//i.test(url)) shell.openExternal(url);
 });
