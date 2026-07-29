@@ -541,6 +541,29 @@ will not ask again, and reinstalling does not help. Settings re-reads the status
 on window focus, so coming back from System Settings does not leave a stale
 "declined" on screen.
 
+## Nothing checks React hook order — a python script does
+
+Settings went blank with a minified **React #310** ("rendered more hooks than
+during the previous render"). The cause: a `useState` added just above the JSX,
+which sits BELOW `if (!draft) return <Loading/>` — so on the first render the
+hook never ran, and on the second it did.
+
+What makes this worth a rule: **nothing catches it.** There is no ESLint in
+either client repo, so `react-hooks/rules-of-hooks` never runs, and `vite build`
+plus `node --check` both pass. The only symptom is a blank screen at runtime.
+
+`pnpm --dir app check:hooks` (`scripts/check-hook-order.py`) refuses a hook
+declared after an early return, and has a test: reintroduce the bug and it exits
+1. A full sweep of both repos found Settings was the ONLY instance — the first
+two passes reported 13 and then 5, all false positives from segmenting on
+capitalised names only, which treated custom hooks (`useMyTeams`) and helpers
+(`sortDevs`) as part of the component above them. Segment on any TOP-LEVEL
+declaration.
+
+**In JSX, put every hook above every early return.** The desktop renderer has no
+typechecking either, so this and `live is not defined` are the same class: a
+clean build proves nothing about a screen nobody opened.
+
 ## Things that have bitten us
 
 - **Electron 31 was flagged malicious by macOS** — Apple *revoked* 31.7.7's
