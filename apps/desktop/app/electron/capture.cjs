@@ -13,6 +13,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { repoRootOf } = require('./dataReader.cjs');
 const { desktopCapturer, systemPreferences, dialog, shell } = require('electron');
 
 const BUILD_RE = /\b(vite build|npm run build|npm run dev|yarn (?:build|dev)|pnpm (?:build|dev)|electron-builder|next (?:build|dev)|webpack|tsc -b|cargo build|xcodebuild)\b/i;
@@ -88,17 +89,86 @@ function attachSyncShots(sessions) {
 }
 
 // Score a window title against the project being built.
-function scoreWindow(title, projectName, productName) {
+// Windows we never capture, whatever else matches. Broadening identity is only
+// safe if the obvious private surfaces are excluded outright.
+const DENY_RE =
+  /\b(slack|mail|gmail|outlook|messages?|whatsapp|telegram|signal|1password|keychain|bitwarden|lastpass|notes|calendar|zoom|meet|teams|banking?|paypal|stripe dashboard)\b/i;
+
+// Generic path tokens that identify nothing — "api" would match half the
+// windows on a developer's screen.
+const STOP = new Set([
+  'api', 'app', 'apps', 'web', 'www', 'src', 'lib', 'dev', 'test', 'tests', 'main',
+  'client', 'server', 'site', 'code', 'work', 'repo', 'project', 'frontend', 'backend',
+]);
+
+/**
+ * Every name this project could plausibly put in a window title.
+ *
+ * Matching a window title against the REPO FOLDER name was the reason build
+ * screenshots almost never fired: the repo is `ropeteam-ui`, the browser tab
+ * says "Ropeteam", and `"ropeteam".includes("ropeteam-ui")` is false. Measured
+ * on a real team: 1 shot across 229 sessions.
+ *
+ * So ask the project what it calls itself. `projectPath` is already on every
+ * session, so package.json and index.html are right there — those hold the name
+ * a user actually sees. The repo name contributes its own tokens too, minus the
+ * generic ones.
+ */
+function projectAliases(projectName, projectPath) {
+  const out = new Set();
+  const add = (v) => {
+    const x = String(v || '').trim().toLowerCase();
+    if (x.length >= 3) out.add(x);
+  };
+  add(projectName);
+  for (const tok of String(projectName || '').split(/[-_. ]+/)) {
+    if (tok.length >= 4 && !STOP.has(tok.toLowerCase())) add(tok);
+  }
+
+  const root = (projectPath && repoRootOf(projectPath)) || projectPath;
+  if (root) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+      add(pkg.name);
+      add(pkg.productName);
+      add(pkg.displayName);
+      add(pkg.build && pkg.build.productName);
+      // A dev server on a known port is a strong identity signal — far stronger
+      // than a folder name, because the member only has one thing on that port.
+      const scripts = Object.values(pkg.scripts || {}).join(' ');
+      const m = scripts.match(/--port[= ](\d{4,5})/);
+      if (m) out.add(`localhost:${m[1]}`);
+    } catch { /* no package.json — fine, other aliases still apply */ }
+    for (const rel of ['index.html', 'public/index.html', 'app/index.html']) {
+      try {
+        const html = fs.readFileSync(path.join(root, rel), 'utf8');
+        const m = html.match(/<title>([^<]{2,60})<\/title>/i);
+        if (m) { add(m[1]); break; }
+      } catch { /* try the next candidate */ }
+    }
+  }
+  return out;
+}
+
+/**
+ * Score a window for "is this the thing that was just built".
+ *
+ * An identity match is still REQUIRED — the on-screen promise is that we only
+ * ever capture the app being worked on, and a bare localhost hit does not
+ * establish that. What changed is the breadth of what counts as identity.
+ */
+function scoreWindow(title, aliases) {
   const t = (title || '').toLowerCase();
-  if (!t) return 0;
-  const proj = (projectName || '').toLowerCase();
-  let score = 0;
-  if (proj && t.includes(proj)) score += 10;
-  // common dev-server signals in browser window titles
-  if (/localhost|127\.0\.0\.1|:\d{4}\b/.test(t)) score += 6;
-  if (/vite|webpack|next\.js/.test(t)) score += 3;
-  // the product under development (e.g. an Electron app window)
-  if (productName && t.includes(productName.toLowerCase())) score += 4;
+  if (!t || DENY_RE.test(t)) return 0;
+  let hit = '';
+  for (const a of aliases || []) {
+    if (a && t.includes(a)) { if (a.length > hit.length) hit = a; }
+  }
+  if (!hit) return 0;
+  // Longer aliases are less likely to be coincidence.
+  let score = hit.length >= 6 ? 10 : 6;
+  if (/localhost|127\.0\.0\.1|:\d{4}\b/.test(t)) score += 4;
+  if (/vite|webpack|next\.js/.test(t)) score += 2;
   return score;
 }
 
@@ -146,17 +216,16 @@ async function maybeCapture(sessions, opts = {}) {
     // Require an identity signal (project OR product name in the title) — not a
     // bare localhost match — so the on-screen promise "only the app you built"
     // is actually TRUE, never a stray window.
-    const proj = (target.s.projectName || '').toLowerCase();
-    const prod = (opts.productName || '').toLowerCase();
+    // NOT opts.productName — that was `app.getName()`, i.e. OUR app, so the
+    // only title that reliably passed the old gate was our own product's.
+    const aliases = projectAliases(target.s.projectName, target.s.projectPath);
     const scored = sources
-      .map((src) => ({ src, score: scoreWindow(src.name, target.s.projectName, opts.productName) }))
-      .filter((x) => {
-        const t = (x.src.name || '').toLowerCase();
-        const nameMatch = (proj && t.includes(proj)) || (prod && t.includes(prod));
-        return x.score >= 4 && nameMatch;
-      })
+      .map((src) => ({ src, score: scoreWindow(src.name, aliases) }))
+      .filter((x) => x.score > 0)
       .sort((a, b) => b.score - a.score);
-    if (!scored.length) return { skipped: 'no-window-match' };
+    if (!scored.length) {
+      return { skipped: 'no-window-match', aliases: [...aliases].slice(0, 6), windows: sources.length };
+    }
 
     const best = scored[0];
     const png = best.src.thumbnail.toPNG();
@@ -221,4 +290,4 @@ async function ensurePermission() {
   return 'dismissed';
 }
 
-module.exports = { init, applyVisuals, attachSyncShots, maybeCapture, scoreWindow, ensurePermission };
+module.exports = { init, applyVisuals, attachSyncShots, maybeCapture, scoreWindow, projectAliases, ensurePermission };
