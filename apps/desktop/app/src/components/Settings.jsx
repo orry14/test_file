@@ -61,6 +61,24 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
   const [configEndpoint, setConfigEndpoint] = useState('');
   const [version, setVersion] = useState('');
   const [logMsg, setLogMsg] = useState('');
+
+  // Screen Recording state. Declared HERE, with the other hooks, because this
+  // component returns early while settings load — a hook below that line runs
+  // on some renders and not others, which is React error #310 and a blank
+  // Settings screen. Re-read on focus so returning from System Settings does
+  // not leave a stale status on screen.
+  const [screenPerm, setScreenPerm] = useState('granted');
+  useEffect(() => {
+    let dead = false;
+    const read = () => {
+      window.tokenAPI.screenPermissionStatus?.()
+        .then((v) => { if (!dead) setScreenPerm(v || 'granted'); })
+        .catch(() => {});
+    };
+    read();
+    window.addEventListener('focus', read);
+    return () => { dead = true; window.removeEventListener('focus', read); };
+  }, []);
   const [cap, setCap] = useState(null);
   useEffect(() => {
     let dead = false;
@@ -214,19 +232,6 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
   const avatarInitials = nameForInitials
     ? nameForInitials.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
     : '?';
-
-  const [screenPerm, setScreenPerm] = useState('granted');
-  useEffect(() => {
-    let dead = false;
-    const read = () => {
-      window.tokenAPI.screenPermissionStatus?.()
-        .then((v) => { if (!dead) setScreenPerm(v || 'granted'); })
-        .catch(() => {});
-    };
-    read();
-    window.addEventListener('focus', read);
-    return () => { dead = true; window.removeEventListener('focus', read); };
-  }, []);
 
   return (
     <div className="settings">
