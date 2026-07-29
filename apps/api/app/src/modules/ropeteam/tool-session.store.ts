@@ -18,11 +18,6 @@ export interface ToolSession {
   expiresAt: number;
 }
 
-/**
- * How long a minted session stays usable. A daily check-in runs a handful of
- * minutes; 30 is generous headroom for a member who wanders off mid-call, and
- * short enough that a leaked ref is worthless by the time anyone finds it.
- */
 // A call must never outlive its ability to save. `save_checkin` fires at the
 // END of the check-in, so a session that expires mid-call fails at exactly the
 // moment the member is being told their check-in is saved — and the agent, told
@@ -68,6 +63,11 @@ const MAX_SESSIONS = 5000;
 export class ToolSessionStore {
   private readonly logger = new Logger(ToolSessionStore.name);
   private readonly byRef = new Map<string, ToolSession>();
+
+  /** How many sessions are currently held — 0 right after a restart. */
+  size(): number {
+    return this.byRef.size;
+  }
 
   /** Mint a session for a call that is about to start. */
   create(input: { memberId: string; orgId: string; email: string; agentId: string }): ToolSession {

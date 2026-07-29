@@ -1780,11 +1780,23 @@ export class RopeteamService {
   ): { session: ToolSession } | { error: string } {
     const ref = String(args.sessionRef ?? '').trim();
     const claimed = String(args.memberId ?? '').trim();
+    // Say what ARRIVED, every time, at error level. When a real check-in failed
+    // to save we could not tell which branch fired: the warn had already rolled
+    // out of a ~6-minute log window, and the member had been told their
+    // check-in was lost. Keys and presence only — never the values, which are
+    // identifiers. `open` is the tell for a restart: sessions are in-memory, so
+    // a deploy mid-call empties the store and every ref stops resolving.
+    const shape =
+      `keys=[${Object.keys(args).join(',')}] ref=${ref ? 'yes' : 'NO'} ` +
+      `memberId=${claimed ? 'yes' : 'NO'} openSessions=${this.toolSessions.size()}`;
     if (ref) {
       const session = this.toolSessions.findByRef(ref);
-      if (!session) return { error: UNIDENTIFIED_CALL };
+      if (!session) {
+        this.logger.error(`Tool call: sessionRef did not resolve — ${shape}`);
+        return { error: UNIDENTIFIED_CALL };
+      }
       if (claimed && claimed !== session.memberId) {
-        this.logger.warn(
+        this.logger.error(
           `Tool call named memberId ${claimed} but the session belongs to ${session.memberId} — refused`,
         );
         return { error: UNIDENTIFIED_CALL };
@@ -1792,12 +1804,12 @@ export class RopeteamService {
       return { session };
     }
     if (!claimed) {
-      this.logger.warn('Tool call arrived with neither sessionRef nor memberId — refused');
+      this.logger.error(`Tool call carried no identifier at all — ${shape}`);
       return { error: UNIDENTIFIED_CALL };
     }
     const session = this.toolSessions.findOpenForMember(claimed);
     if (!session) {
-      this.logger.warn(`Tool call for ${claimed} with no open call session — refused`);
+      this.logger.error(`Tool call for ${claimed}: no open session — ${shape}`);
       return { error: UNIDENTIFIED_CALL };
     }
     return { session };
