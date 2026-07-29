@@ -23,7 +23,14 @@ export interface ToolSession {
  * minutes; 30 is generous headroom for a member who wanders off mid-call, and
  * short enough that a leaked ref is worthless by the time anyone finds it.
  */
-export const TOOL_SESSION_TTL_MS = 30 * 60_000;
+// A call must never outlive its ability to save. `save_checkin` fires at the
+// END of the check-in, so a session that expires mid-call fails at exactly the
+// moment the member is being told their check-in is saved — and the agent, told
+// only that an identifier is missing, asks the human for one. Sized well beyond
+// any real check-in rather than tuned to the average, because the cost of being
+// too short is a lost check-in and a confusing question, and the cost of being
+// too long is a resolvable ref sitting in memory.
+export const TOOL_SESSION_TTL_MS = 4 * 60 * 60_000;
 
 /**
  * Bound on the map. Sessions are swept by expiry on every access, so this only

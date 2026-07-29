@@ -486,6 +486,23 @@ function normalizeCheckinCall(raw: Record<string, unknown>): CheckinCall | null 
 }
 
 /**
+ * The ONE thing a tool may say back to the voice agent when it cannot identify
+ * the call.
+ *
+ * This text is read by a model that is mid-conversation with a person, so it is
+ * an instruction, not a diagnostic. The old messages named the missing
+ * parameter — "memberId is required" — and the agent did the only thing it
+ * could with a required argument it did not have: it asked the member for their
+ * member id, out loud, while wrapping up the call. Never hand a voice agent a
+ * string it can turn into a question. The real reason is logged server-side,
+ * where it belongs.
+ */
+const UNIDENTIFIED_CALL =
+  'Do not ask the member for any id or reference — they do not have one. Apologise briefly, ' +
+  'tell them their check-in could not be saved this time and that they can add it from the ' +
+  'app, then end the call normally.';
+
+/**
  * Rope Team — ingests the Ropeteam desktop app's signed Tier-1 sync payloads
  * and serves the materialized TeamSnapshot the manager Overview page reads.
  * See ropeteam.types.ts for the full contract and rationale.
@@ -1765,20 +1782,23 @@ export class RopeteamService {
     const claimed = String(args.memberId ?? '').trim();
     if (ref) {
       const session = this.toolSessions.findByRef(ref);
-      if (!session) return { error: 'This call session is no longer valid — end the call.' };
+      if (!session) return { error: UNIDENTIFIED_CALL };
       if (claimed && claimed !== session.memberId) {
         this.logger.warn(
           `Tool call named memberId ${claimed} but the session belongs to ${session.memberId} — refused`,
         );
-        return { error: 'memberId does not match this call session.' };
+        return { error: UNIDENTIFIED_CALL };
       }
       return { session };
     }
-    if (!claimed) return { error: 'memberId is required' };
+    if (!claimed) {
+      this.logger.warn('Tool call arrived with neither sessionRef nor memberId — refused');
+      return { error: UNIDENTIFIED_CALL };
+    }
     const session = this.toolSessions.findOpenForMember(claimed);
     if (!session) {
       this.logger.warn(`Tool call for ${claimed} with no open call session — refused`);
-      return { error: 'No call in progress for this member.' };
+      return { error: UNIDENTIFIED_CALL };
     }
     return { session };
   }
