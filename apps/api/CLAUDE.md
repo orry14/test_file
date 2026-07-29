@@ -397,6 +397,32 @@ Two consequences worth remembering:
   exclusion recorded as `api` must keep matching once sessions start arriving as
   `ropeteam-api`, or work somebody deliberately purged reappears.
 
+## Build screenshots match the APP, not the folder
+
+Measured on a real team: **1 shot across 229 sessions**. The gate required the
+window title to contain the project name — and the project name is now the REPO
+(`ropeteam-ui`), while the browser tab says `Ropeteam`. `"ropeteam".includes(
+"ropeteam-ui")` is false, so almost nothing could ever match. The `localhost`
+signal was worth points but was then discarded, because identity was required
+separately and a port did not count as identity.
+
+Worse, the only other accepted identity was `opts.productName`, passed as
+`app.getName()` — **our own app**. So the one title that reliably passed was
+Ropeteam's own window, which is the opposite of the intent.
+
+`projectAliases(projectName, projectPath)` now asks the project what it calls
+itself: `package.json` (`name`, `productName`, `displayName`,
+`build.productName`), the `<title>` in `index.html`, a `--port` out of the
+scripts (a dev server is a strong identity — the member has only one thing on
+that port), plus the repo name's own tokens minus generic ones (`api`, `app`,
+`web`, `src`…, or "API Reference — Postman" would match). `projectPath` was
+already on every session, so this costs no new plumbing.
+
+An identity match is still REQUIRED — a bare `localhost` hit only boosts a real
+match, never creates one — and `DENY_RE` refuses Slack/Mail/1Password/Notes and
+friends outright, so widening what counts as identity cannot start capturing a
+private surface. `no-window-match` now reports the aliases it tried.
+
 ## Copy a manager reads about someone else
 
 Never name a machine, a CLI, a device, a sync, a snapshot, or an HTTP status.
