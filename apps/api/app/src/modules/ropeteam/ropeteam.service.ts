@@ -1791,17 +1791,24 @@ export class RopeteamService {
       `memberId=${claimed ? 'yes' : 'NO'} openSessions=${this.toolSessions.size()}`;
     if (ref) {
       const session = this.toolSessions.findByRef(ref);
+      // A ref that does not resolve is NOT the end of the road. The agent keeps
+      // cross-session memory (externalClientId), so it can echo a sessionRef
+      // from an EARLIER call — and a restart drops every ref anyway. Measured
+      // in production: `ref=yes memberId=yes openSessions=1` — a live session
+      // existed, the member was named correctly, and the check-in was still
+      // refused because the ref was stale. Fall through to the memberId path,
+      // which is no weaker: it was already the accepted route when no ref is
+      // sent, and the store — not the caller — decides what is open for whom.
       if (!session) {
-        this.logger.error(`Tool call: sessionRef did not resolve — ${shape}`);
-        return { error: UNIDENTIFIED_CALL };
-      }
-      if (claimed && claimed !== session.memberId) {
+        this.logger.warn(`Tool call: sessionRef did not resolve, trying memberId — ${shape}`);
+      } else if (claimed && claimed !== session.memberId) {
         this.logger.error(
           `Tool call named memberId ${claimed} but the session belongs to ${session.memberId} — refused`,
         );
         return { error: UNIDENTIFIED_CALL };
+      } else {
+        return { session };
       }
-      return { session };
     }
     if (!claimed) {
       this.logger.error(`Tool call carried no identifier at all — ${shape}`);

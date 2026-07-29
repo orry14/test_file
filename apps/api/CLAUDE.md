@@ -523,6 +523,17 @@ Failures now log what ARRIVED — `keys=[…] ref=? memberId=? openSessions=N` �
 error level, because the previous warn told you nothing and had rolled out of the
 window by the time anyone looked. `openSessions=0` is the tell for a restart.
 
+**The real failure, once the logs could be read:** `ref=yes memberId=yes
+openSessions=1` — the agent sent everything correctly, a live session existed,
+and the check-in was refused anyway. `resolveToolSession` returned the moment
+the REF missed and never looked at the memberId beside it. Agents keep
+cross-session memory (`externalClientId`), so echoing a sessionRef from an
+earlier call is normal rather than exceptional, and any deploy invalidates every
+ref regardless. A stale ref now falls through to the memberId path — no weaker,
+since that was already the accepted route when no ref is sent, and the STORE
+decides what is open for whom. A valid ref naming a different member is still
+refused.
+
 **Two traps when reading these logs.** `railway logs` scopes to the CURRENT
 deployment, so a redeploy makes the history look empty — and it returns **zero
 lines for REMOVED deployments**, so a failure from before the last deploy is only
