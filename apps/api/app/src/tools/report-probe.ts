@@ -153,7 +153,18 @@ async function main(): Promise<void> {
           ` · with detail: ${sBlocks.filter((b) => (b.detail ?? '').length > 0).length}/${sBlocks.length}`,
       );
       for (const d of sDays) {
-        console.log(`  ${d.date}: ${d.blocks.length} blocks${d.summary ? ' · has summary' : ''}`);
+        console.log(
+          `  ${d.date}: ${d.blocks.length} blocks · day effort ${d.effort?.tokens ?? 0}` +
+            (d.summary ? ' · has summary' : ''),
+        );
+        for (const b of d.blocks) {
+          const bb = b as { spanning?: boolean; since?: string; effort?: { tokens?: number } };
+          if (bb.spanning) {
+            console.log(
+              `     CONTINUED since ${bb.since ?? '?'} · tokens ${bb.effort?.tokens ?? 0}`,
+            );
+          }
+        }
       }
     });
   } finally {
