@@ -2361,18 +2361,31 @@ export default function App() {
         )}
         {nav.mode === 'dashboard' && (
           nav.arg
-            ? <MemberAnalytics memberId={nav.arg} goto={goto} isAdmin={isAdmin} myId={payload?.memberId} />
+            ? <MemberAnalytics
+                memberId={nav.arg}
+                goto={goto}
+                isAdmin={isAdmin}
+                isManager={isManager}
+                myId={payload?.memberId}
+                fallbackSnapshot={payload?.mySnapshot}
+              />
             : <AnalyticsWindow payload={payload} reload={reload} />
         )}
         {nav.mode === 'feed' && <FeedWindow payload={payload} reload={reload} initialSession={nav.arg} isManager={isManager} goto={goto} />}
         {nav.mode === 'settings' && <SettingsWindow onLoggedOut={markLoggedOut} aiAvailable={!!payload?.aiAvailable} />}
         {nav.mode === 'home' && <HomeWindow payload={payload} />}
         {nav.mode === 'mywork' && (
-          payload?.memberId
-            ? <MemberAnalytics memberId={payload.memberId} goto={goto} isAdmin={isAdmin} myId={payload.memberId} />
-            : <div className="single-col"><main className="content"><div className="empty">
-                Your work page appears once this device is enrolled and has synced.
-              </div></main></div>
+          <MemberAnalytics
+            memberId={payload?.memberId || payload?.mySnapshot?.id || ''}
+            goto={goto}
+            isAdmin={isAdmin}
+            isManager={isManager}
+            myId={payload?.memberId}
+            // Their own card is computed locally and needs no enrolment, which
+            // is what makes this page work for a member who is not in the
+            // synced team snapshot.
+            fallbackSnapshot={payload?.mySnapshot}
+          />
         )}
         {nav.mode === 'team' && isManager && <TeamWindow isManager={isManager} mySnapshot={payload?.mySnapshot} myId={payload?.memberId} goto={goto} />}
         {nav.mode === 'overview' && isManager && <OverviewWindow goto={goto} scopeId={nav.arg} isAdmin={isAdmin} myName={payload?.developerName} />}

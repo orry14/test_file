@@ -139,12 +139,21 @@ function BaselineLines({ base, ReferenceLine, stroke }) {
   ];
 }
 
-export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
+export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbackSnapshot, isManager }) {
   // See AnalyticsWindow — the subscription is what recolours the charts.
   useTheme();
   const CT = chartTheme();
   const { team, loading, error, refreshedAt, reload } = useTeamSnapshot();
-  const raw = team[memberId];
+  // A plain member is not in the synced team snapshot in any useful way — their
+  // own card has always come from `mySnapshot`, computed locally with no
+  // backend call (see MyTeamCardView). "My work" reads this same component, so
+  // without the local fallback it rendered an empty "Manager view" page to
+  // every non-manager. Ids can differ too: the local snapshot carries its own
+  // `id` when the device is not enrolled, which is why this does not compare
+  // strictly against memberId alone.
+  const isSelf =
+    !memberId || memberId === myId || (fallbackSnapshot && memberId === fallbackSnapshot.id);
+  const raw = team[memberId] || (isSelf ? fallbackSnapshot : null);
   const dev = useMemo(() => (raw ? toDevCardShape(raw) : null), [raw]);
   const name = dev ? displayIdentity(dev).name : '';
 
@@ -323,20 +332,27 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId }) {
     return (
       <div className="single-col">
         <WinHeader
-          title="Analytics"
-          subtitle="Manager view"
+          title={isSelf ? 'My work' : 'Analytics'}
+          subtitle={isSelf ? 'Your report, story and activity' : 'Manager view'}
           live={false}
           updatedStr={loading ? 'Loading…' : 'Not synced yet'}
           onRefresh={reload}
         />
-        <nav className="tabs">
-          <button className="tab" onClick={() => goto('overview')}>← Overview</button>
-        </nav>
+        {/* Overview is manager-only, so offering it to a plain member is a
+            dead end — the page refuses to render and they land nowhere. */}
+        {isManager && (
+          <nav className="tabs">
+            <button className="tab" onClick={() => goto('overview')}>← Overview</button>
+          </nav>
+        )}
         <main className="content">
           <div className="ma-empty-page">
             <p>{loading ? 'Loading…' : 'Nothing to show yet.'}</p>
             <p className="ma-empty-sub">
-              {error || 'Their analytics appear here once they start working. Nothing is estimated in the meantime.'}
+              {error ||
+                (isSelf
+                  ? 'Your work appears here as you use Claude Code on this machine. Nothing is estimated in the meantime.'
+                  : 'Their analytics appear here once they start working. Nothing is estimated in the meantime.')}
             </p>
           </div>
         </main>
