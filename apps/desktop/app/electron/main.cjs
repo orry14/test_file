@@ -759,9 +759,16 @@ app.whenReady().then(() => {
   const s = store.getSettings();
   if (s.autostart && !autostart.isEnabled()) autostart.setEnabled(true);
 
-  // Ask for Screen Recording (build screenshots) with a popup — at most once
-  // per day, and never again once granted.
+  // Ask for Screen Recording (build screenshots) with a popup — but only while
+  // the OS has never been asked. Once someone has explicitly DECLINED, a daily
+  // modal is nagging them about a decision they already made, and it cannot
+  // achieve anything: macOS will not re-prompt, so the dialog is only ever a
+  // signpost. Settings and the feed now carry that signpost permanently, with a
+  // button that opens the right pane — so a decline is respected in silence.
   setTimeout(() => {
+    const status =
+      process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted';
+    if (status !== 'not-determined') return;
     const last = s.screenPromptAt ? new Date(s.screenPromptAt).getTime() : 0;
     if (Date.now() - last < 24 * 3600e3) return;
     capture.ensurePermission().then((r) => {
