@@ -80,16 +80,18 @@ async function main(): Promise<void> {
             'have it. Never ask the member for it and never invent one.',
         },
       },
-      // NOTHING identity-shaped is required. A required argument is an argument
-      // the agent will ask a human for when it cannot find one — which is
-      // exactly what happened: a member was asked out loud for their "member
-      // ID" while wrapping up a call. Both identifiers are injected into the
-      // agent's per-call instructions by the server, and the server resolves
-      // the call from sessionRef alone; memberId only survives as the fallback
-      // for agents provisioned before sessionRef existed. If neither arrives,
-      // the webhook returns an instruction that cannot be turned into a
-      // question. See RopeteamService.resolveToolSession.
-      required: [],
+      // Identity IS required, and that is not what made the agent ask for it.
+      // Making these optional was tried and reverted the same morning: the
+      // model simply stopped sending them, tool calls arrived as
+      // `keys=[done,today]`, and check-ins could not be attributed at all —
+      // trading a confusing question for silent data loss.
+      //
+      // What made it ask was the ERROR TEXT ('memberId is required'), which a
+      // voice agent turned into a question to the member. That is fixed
+      // separately in RopeteamService.UNIDENTIFIED_CALL. Required schema +
+      // un-askable error is the combination that works: the model reliably
+      // passes what the server injected, and can never ask a human for it.
+      required: ['sessionRef', 'memberId'],
     },
     url: `${baseUrl}/api/ropeteam/tools/context`,
     headers,
@@ -126,9 +128,8 @@ async function main(): Promise<void> {
         blockers: { type: 'string', description: "What's blocking them, or 'none'." },
         wins: { type: 'string', description: "Wins worth noting, or 'none'." },
       },
-      // Only the CONTENT is required. Identity is the server's job — see the
-      // note on get_member_context above.
-      required: ['done', 'today'],
+      // See the note on get_member_context — identity stays required.
+      required: ['sessionRef', 'memberId', 'done', 'today'],
     },
     url: `${baseUrl}/api/ropeteam/tools/save-checkin`,
     headers,

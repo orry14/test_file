@@ -509,8 +509,27 @@ argument.**
   failed exactly when it told the member their check-in was saved. Now 4h.
 
 Identity is resolved server-side from `sessionRef` (`resolveToolSession`), which
-is injected into the agent's per-call instructions along with `memberId` — the
-model never needed to carry either. Nothing identity-shaped is `required` now.
+is injected into the agent's per-call instructions along with `memberId`.
+
+**Making those parameters optional was tried and reverted within the hour.** The
+reasoning was "a required argument is one the agent will ask a human for" — but
+that was the wrong culprit. With them optional the model simply stopped sending
+them: tool calls arrived as `keys=[done,today]`, nothing resolved, and check-ins
+were lost silently. A confusing question traded for data loss is a bad trade.
+The asking came from the ERROR TEXT, not the schema. **Required schema +
+un-askable error** is the pairing that works.
+
+Failures now log what ARRIVED — `keys=[…] ref=? memberId=? openSessions=N` — at
+error level, because the previous warn told you nothing and had rolled out of the
+window by the time anyone looked. `openSessions=0` is the tell for a restart.
+
+**Two traps when reading these logs.** `railway logs` scopes to the CURRENT
+deployment, so a redeploy makes the history look empty — and it returns **zero
+lines for REMOVED deployments**, so a failure from before the last deploy is only
+reachable from the Railway UI (which keeps a week). Second, tool sessions are
+**in-memory by design**, so ANY deploy drops every in-flight call: a member mid
+check-in is told it could not be saved. Deploying during working hours costs
+check-ins.
 
 **Changing a live tool** (measured, and the script's old docs had it backwards):
 a function's `id` IS its `name`, so `ROPETEAM_NAPSTER_FUNCTION_IDS` holds names
