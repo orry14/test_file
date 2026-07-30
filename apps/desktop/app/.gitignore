@@ -58,3 +58,4 @@ electron/companion.config.cjs
 .Trashes
 ehthumbs.db
 Thumbs.db
+.idea

@@ -10,7 +10,7 @@ import {
 } from '../lib/devshape.js';
 import { useTeamSnapshot } from '../lib/use-team-snapshot.js';
 import useTheme from '../lib/use-theme.js';
-import { chartTheme } from '../lib/chart-theme.js';
+import { chartTheme, CappedBarCursor } from '../lib/chart-theme.js';
 import { WinHeader, KPICard, CostTooltip, MODEL_COLORS, TOKEN_COLORS } from './WinChrome.jsx';
 import WorkReport from './WorkReport.jsx';
 import ProgressStory from './ProgressStory.jsx';
@@ -566,7 +566,9 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
                     tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={{ stroke: CT.axisLine }} minTickGap={42}
                   />
                   <YAxis tickFormatter={(v) => fmtInt(v)} tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
-                  <Tooltip content={({ active, payload }) => {
+                  <Tooltip
+                    cursor={<CappedBarCursor fill={CT.cursorFill} max={22} />}
+                    content={({ active, payload }) => {
                     if (!active || !payload?.length) return null;
                     const p = payload[0].payload;
                     return (

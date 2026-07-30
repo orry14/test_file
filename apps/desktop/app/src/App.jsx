@@ -23,7 +23,7 @@ import MemberAnalytics from './components/MemberAnalytics.jsx';
 import { WinHeader, KPICard, CostTooltip, MODEL_COLORS, TOKEN_COLORS } from './components/WinChrome.jsx';
 import { setTheme } from './lib/theme.js';
 import useTheme from './lib/use-theme.js';
-import { chartTheme } from './lib/chart-theme.js';
+import { chartTheme, CappedBarCursor } from './lib/chart-theme.js';
 import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
   Settings as SettingsIcon, Info, LayoutDashboard, ChevronRight, UserMinus,
@@ -152,7 +152,9 @@ function AnalyticsWindow({ payload, reload }) {
                     tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={{ stroke: CT.axisLine }} minTickGap={42}
                   />
                   <YAxis tickFormatter={(v) => fmtInt(v)} tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={false} width={44} />
-                  <Tooltip content={({ active, payload }) => {
+                  <Tooltip
+                    cursor={<CappedBarCursor fill={CT.cursorFill} max={22} />}
+                    content={({ active, payload }) => {
                     if (!active || !payload?.length) return null;
                     const p = payload[0].payload;
                     return (
