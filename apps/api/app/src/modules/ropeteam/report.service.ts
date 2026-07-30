@@ -1474,10 +1474,17 @@ export class ReportService {
         '\nDAY SPINE — write up every block, in this order. Ids are ours; echo them back.',
       );
       for (const day of spine) {
-        const eff = day.effort.words
-          ? `${day.effort.tokens} tok · ${day.effort.words} words typed`
-          : `${day.effort.tokens} tok`;
-        lines.push(`\n${day.date}  (${eff})`);
+        // Say nothing rather than "0 tok". Day effort comes only from the
+        // member's own daily buckets now — no summing of blocks, because block
+        // totals are whole-session lifetimes — so a day the trail does not cover
+        // is a day we genuinely cannot measure. Printing 0 would tell the model
+        // a working day was idle, which it would faithfully write up.
+        const eff = day.effort.tokens
+          ? day.effort.words
+            ? `${day.effort.tokens} tok · ${day.effort.words} words typed`
+            : `${day.effort.tokens} tok`
+          : '';
+        lines.push(`\n${day.date}${eff ? `  (${eff})` : ''}`);
         for (const b of day.blocks) {
           lines.push(
             `  BLOCK ${b.id} · ${b.band} · ${b.project}` +
