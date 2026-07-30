@@ -56,8 +56,13 @@ export const DaySpine: React.FC<{ days: ApiWorkDay[] }> = ({ days }) => {
           <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h3 className="n-p2-medium text-text-primary">{dayLabel(day.date)}</h3>
             <span className="n-label-regular tabular-nums text-text-dim">
-              {fmtTok(day.effort.tokens)} tok
-              {day.effort.words ? ` · ${day.effort.words.toLocaleString()} words typed` : ''}
+              {/* Omit rather than print "0 tok": day effort comes only from the
+                  member's own daily buckets, so an uncovered day is unmeasured,
+                  not idle. */}
+              {day.effort.tokens ? `${fmtTok(day.effort.tokens)} tok` : ''}
+              {day.effort.tokens && day.effort.words
+                ? ` · ${day.effort.words.toLocaleString()} words typed`
+                : ''}
             </span>
           </header>
           {day.summary && <p className="n-p3 text-text-secondary">{day.summary}</p>}
