@@ -642,10 +642,37 @@ happened instead of the raw worker message.
 `pnpm --dir app test:usage` asserts all three from source, because the failure
 only appears on a machine with enough history — never the one running the tests.
 
-**Worth knowing:** 31s per scan on a heavy tree, and an active developer's tree
-changes constantly, so the signature cache misses and it re-parses often. Making
-the scan incremental (per-file, keyed on mtime) is the real fix and has not been
-done.
+**The scan is incremental now**, which is what makes the app cheap to run rather
+than merely survivable. Each file's parse is cached against `(mtimeMs, size)` in
+`_fileCache`; transcripts are append-only, so a changed file is one the member is
+working in right now. Measured on the same 2.4GB tree: **9.5s cold, 169ms when
+nothing changed**. Heap is back at parity with the old full scan (671MB vs 649MB)
+because the assembled result shares the cached objects.
+
+`scanSignature()` and the result-level `_scanCache` are gone. That pair walked
+every file to fingerprint the tree and then re-parsed ALL of it whenever any byte
+moved — the common case for someone actively working — while also retaining a
+second copy of the result. `readAllCached()` now just delegates.
+
+Three things this design has to get right, all pinned by `test:scan`:
+
+- **Dedup genuinely spans files.** Measured: 1,096 requestIds and 1,263 tool_use
+  ids appear in more than one file. A cached parse therefore cannot be trusted
+  blindly — `claimsSeenIds` re-parses the rare file whose ids an earlier file
+  already claimed, and `absorbIds` registers a reused parse so later files still
+  dedup against it. Skipping this double-counts ~1% of spend.
+- **The fold phase mutates sessions** (a parent absorbs its children's cost), so
+  cached session objects are never handed to it — `readAll` passes a shallow
+  clone, or every scan would compound the last one's totals.
+- **Inputs are collected BEFORE the "no billable usage" guard.** Returning early
+  from the per-file parse dropped the typed words of any session with no
+  assistant response. Nothing else changed, so no test would have caught it; it
+  was found by diffing the whole result against the previous implementation on a
+  frozen tree (`HOME=<snapshot>`, since `CLAUDE_CONFIG_DIR` only ADDS a root).
+
+That diff is the verification worth repeating for any change here: cold output
+must be byte-identical to the old implementation, and the incremental result must
+equal a from-scratch scan after append / add / remove / rewrite.
 
 ## Things that have bitten us
 
