@@ -775,6 +775,12 @@ function readAllCached() {
   try {
     const sig = scanSignature();
     if (_scanCache && _scanCache.sig === sig) return _scanCache.result;
+    // Drop the previous result BEFORE building the next one. Holding both meant
+    // peak heap was two full scans: measured at 649MB each on a 2.4GB
+    // transcript tree, so ~1.3GB at the moment of handover — which is what
+    // killed the worker with ERR_WORKER_OUT_OF_MEMORY on a heavy user's
+    // machine. The old copy is dead the instant the new one lands anyway.
+    _scanCache = null;
     const result = readAll();
     _scanCache = { sig, result };
     return result;

@@ -67,9 +67,23 @@ let usageSeq = 0;
 const usagePending = new Map(); // id -> { resolve, reject }
 let usageInFlight = null;       // shared promise while a scan is running
 
+// A transcript scan is genuinely memory-hungry — 649MB of heap on a 2.4GB tree
+// — and a worker created without resourceLimits gets whatever default Node
+// hands it, which is what produced ERR_WORKER_OUT_OF_MEMORY in the field. Sized
+// with real headroom over the measurement rather than tuned to it; the worker is
+// short-lived per scan and this is a ceiling, not a reservation.
+const USAGE_WORKER_HEAP_MB = 4096;
+// After an out-of-memory kill, respawning on the next 30s tick just re-runs the
+// same doomed scan. Wait before trying again so a struggling machine gets some
+// air instead of a crash loop.
+const USAGE_OOM_BACKOFF_MS = 10 * 60 * 1000;
+let usageOomUntil = 0;
+
 function getUsageWorker() {
   if (usageWorker) return usageWorker;
-  usageWorker = new Worker(path.join(__dirname, 'usage.worker.cjs'));
+  usageWorker = new Worker(path.join(__dirname, 'usage.worker.cjs'), {
+    resourceLimits: { maxOldGenerationSizeMb: USAGE_WORKER_HEAP_MB },
+  });
   usageWorker.on('message', (m) => {
     const p = usagePending.get(m.id);
     if (!p) return;
@@ -83,13 +97,27 @@ function getUsageWorker() {
     usageInFlight = null;
     usageWorker = null;
   };
-  usageWorker.on('error', (err) => { try { usageWorker?.terminate(); } catch {} failAll(err); });
+  usageWorker.on('error', (err) => {
+    // An OOM kill arrives here. Name it plainly — the raw message is
+    // "Worker terminated due to reaching memory limit", which reads as a bug
+    // rather than "this machine has more history than the scan can hold".
+    if (String(err && err.code) === 'ERR_WORKER_OUT_OF_MEMORY') {
+      usageOomUntil = Date.now() + USAGE_OOM_BACKOFF_MS;
+      console.error(
+        `[usage] scan ran out of memory (heap cap ${USAGE_WORKER_HEAP_MB}MB) — ` +
+          `pausing scans for ${Math.round(USAGE_OOM_BACKOFF_MS / 60000)} min`,
+      );
+    }
+    try { usageWorker?.terminate(); } catch {}
+    failAll(err);
+  });
   usageWorker.on('exit', (code) => { if (code !== 0) failAll(new Error(`usage worker exited (${code})`)); else usageWorker = null; });
   return usageWorker;
 }
 
 function readAllAsync() {
   if (usageInFlight) return usageInFlight;
+  if (Date.now() < usageOomUntil) return Promise.reject(new Error('usage scan paused after out-of-memory'));
   const id = ++usageSeq;
   const worker = getUsageWorker();
   usageInFlight = new Promise((resolve, reject) => {

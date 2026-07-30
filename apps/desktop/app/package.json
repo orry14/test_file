@@ -19,7 +19,8 @@
     "test:private": "node --test electron/private-sessions.test.cjs",
     "test:project": "node --test electron/project-name.test.cjs",
     "check:hooks": "python3 scripts/check-hook-order.py",
-    "test:capture": "node --test electron/capture-match.test.cjs"
+    "test:capture": "node --test electron/capture-match.test.cjs",
+    "test:usage": "node --test electron/usage-memory.test.cjs"
   },
   "build": {
     "appId": "com.ropeteam.app",
