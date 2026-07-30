@@ -506,29 +506,69 @@ function finalizeSubtasks(subtasks, sessionCost) {
   return kept;
 }
 
-// Read everything once: flat usage records (dashboard) + clustered sessions (feed).
-function readAll() {
-  // Claude Code roots + discovered Cowork project roots, each file tagged with
-  // its source. Cowork roots ARE Claude Code layouts, so they parse identically.
-  const files = refreshRoots().flatMap((root) =>
-    listJsonlFiles(root).map((file) => ({ file, source: COWORK_ROOTS.has(root) ? 'cowork' : 'code' })),
-  );
-  const seen = new Set();       // requestIds whose USAGE has been counted
-  const seenBlocks = new Set(); // tool_use block ids whose ACTION has been counted
-  const records = [];
-  const sessions = [];
-  const inputs = []; // human keyboard input: one entry per typed prompt (main sessions)
+/**
+ * Per-file parse cache, keyed on (mtime, size).
+ *
+ * This is what makes a tick cheap. A full scan of a real tree is ~31s and 649MB
+ * of heap, and it used to run whenever ANY file changed — which, for someone
+ * actively working, is most 30s ticks. Now only the files they touched are
+ * re-read.
+ */
+const _fileCache = new Map(); // file -> { mtimeMs, size, parsed }
 
-  for (const { file, source } of files) {
+/** Would reusing this cached parse double-count something already counted? */
+function claimsSeenIds(parsed, seen, seenBlocks) {
+  for (const r of parsed.requestIds) if (seen.has(r)) return true;
+  for (const b of parsed.blockIds) if (seenBlocks.has(b)) return true;
+  return false;
+}
+
+/** Register a reused parse's ids so LATER files dedup against it correctly. */
+function absorbIds(parsed, seen, seenBlocks) {
+  for (const r of parsed.requestIds) seen.add(r);
+  for (const b of parsed.blockIds) seenBlocks.add(b);
+}
+
+/**
+ * Parse ONE transcript file into everything it contributes.
+ *
+ * Split out of readAll so the result can be cached per file: this is where all
+ * the cost lives (438k JSON.parse calls across a real tree, ~31s), while the
+ * cross-file work below it — folding agent runs into parents, sorting — is
+ * cheap in-memory arithmetic that always re-runs.
+ *
+ * `seen` / `seenBlocks` are the caller's GLOBAL dedup sets and are still
+ * honoured, because they genuinely span files: measured on a real tree, 1,096
+ * requestIds and 1,263 tool_use ids appear in more than one file. Passing empty
+ * sets yields a file parsed in isolation, which is what gets cached; readAll
+ * re-parses the rare file whose ids a previous file already claimed.
+ *
+ * Returns null for a file that contributes nothing (scratch, unreadable, or no
+ * billable usage), exactly as the old loop's `continue` did.
+ */
+function parseSessionFile(file, source, seen, seenBlocks) {
+  const fileRecords = [];
+  const fileInputs = [];
+  // Every id this file CLAIMS — including within-file repeats, which never reach
+  // fileRecords but do enter the dedup set. Reusing a cached parse has to be
+  // able to ask "did an earlier file already take any of these?".
+  const requestIds = [];
+  const blockIds = [];
+  // collectActions writes straight into the shared set; wrap it so the ids this
+  // file consumed are recorded too, without changing its contract.
+  const blockSink = {
+    has: (id) => seenBlocks.has(id),
+    add: (id) => { seenBlocks.add(id); blockIds.push(id); },
+  };
     // Never count the app's own story-generation runs (see STORY_SCRATCH_MARKER):
     // they'd otherwise show up as phantom sessions/tokens/activity for the member.
-    if (file.includes(STORY_SCRATCH_MARKER)) continue;
+    if (file.includes(STORY_SCRATCH_MARKER)) return null;
     const { label: pathLabel, kind: agentKind } = projectLabelFromPath(file);
     let content;
     try {
       content = fs.readFileSync(file, 'utf8');
     } catch {
-      continue;
+      return null;
     }
 
     // The real project name is the working directory's basename, and the
@@ -595,7 +635,7 @@ function readAll() {
         const words = text.split(/\s+/).filter(Boolean).length;
         current.inputChars = chars;
         current.inputWords = words;
-        if (agentKind === 'main' && obj.timestamp) inputs.push({ timestamp: obj.timestamp, chars, words, project, sessionId });
+        if (agentKind === 'main' && obj.timestamp) fileInputs.push({ timestamp: obj.timestamp, chars, words, project, sessionId });
         continue;
       }
 
@@ -612,13 +652,13 @@ function readAll() {
         // count usage once, collect actions from every line, and let the block's
         // own id keep a genuinely replayed line from double-counting.
         const dupRequest = Boolean(rec.requestId) && seen.has(rec.requestId);
-        if (rec.requestId) seen.add(rec.requestId);
+        if (rec.requestId) { seen.add(rec.requestId); requestIds.push(rec.requestId); }
 
         if (!current) startSubtask('(session start / tooling)', rec.timestamp);
-        collectActions(current._actions, obj.message && obj.message.content, seenBlocks, closure);
+        collectActions(current._actions, obj.message && obj.message.content, blockSink, closure);
 
         if (dupRequest) continue; // usage already counted for this request
-        records.push(rec);
+        fileRecords.push(rec);
 
         current.cost += rec.cost;
         current.tokens += rec.totalTokens;
@@ -643,7 +683,13 @@ function readAll() {
       }
     }
 
-    if (requests === 0) continue; // skip sessions with no billable usage
+    if (requests === 0) {
+      // No billable usage means no SESSION — but the prompts the member typed in
+      // it still count. The original pushed inputs inside the line loop, before
+      // this guard, so returning null here silently dropped their typed words.
+      // Caught by diffing against the previous implementation on a frozen tree.
+      return { session: null, records: fileRecords, inputs: fileInputs, requestIds, blockIds };
+    }
 
     let title = customTitle || aiTitle;
     const needsTitle = !title;
@@ -662,7 +708,7 @@ function readAll() {
     const inputWords = humanSubs.reduce((a, st) => a + (st.inputWords || 0), 0);
     const inputChars = humanSubs.reduce((a, st) => a + (st.inputChars || 0), 0);
     const prompts = humanSubs.length;
-    sessions.push({
+    const session = {
       id: sessionId,
       source, // 'code' | 'cowork' — for future UI differentiation; merged for now
       inputWords,
@@ -687,8 +733,65 @@ function readAll() {
       closure,
       sittings: computeSittings(subtasks), // computed before finalize (reads _actions)
       subtasks: finalizeSubtasks(subtasks, cost),
-    });
+    };
+  return { session, records: fileRecords, inputs: fileInputs, requestIds, blockIds };
+}
+
+// Read everything once: flat usage records (dashboard) + clustered sessions (feed).
+//
+// Incremental: each file's parse is cached against its (mtime, size), so a tick
+// re-parses only what actually changed. Transcripts are append-only, so a
+// changed file is one the member is working in right now — a handful, not 5,612.
+function readAll() {
+  // Claude Code roots + discovered Cowork project roots, each file tagged with
+  // its source. Cowork roots ARE Claude Code layouts, so they parse identically.
+  const files = refreshRoots().flatMap((root) =>
+    listJsonlFiles(root).map((file) => ({ file, source: COWORK_ROOTS.has(root) ? 'cowork' : 'code' })),
+  );
+  const seen = new Set();       // requestIds whose USAGE has been counted
+  const seenBlocks = new Set(); // tool_use block ids whose ACTION has been counted
+  const records = [];
+  const sessions = [];
+  const inputs = []; // human keyboard input: one entry per typed prompt (main sessions)
+
+  const live = new Set();
+  for (const { file, source } of files) {
+    live.add(file);
+    let st = null;
+    try { st = fs.statSync(file); } catch { /* vanished mid-scan */ }
+
+    const hit = st && _fileCache.get(file);
+    let parsed;
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
+      parsed = hit.parsed;
+      // The cached parse deduped only against itself. If an EARLIER file has
+      // already claimed any of these ids, that cache entry would double-count —
+      // 1.1% of ids really do appear in two files — so re-parse this one with
+      // the live sets. Rare by construction, and correctness beats the cache.
+      if (parsed && claimsSeenIds(parsed, seen, seenBlocks)) {
+        parsed = parseSessionFile(file, source, seen, seenBlocks);
+      } else if (parsed) {
+        absorbIds(parsed, seen, seenBlocks);
+      }
+    } else {
+      parsed = parseSessionFile(file, source, seen, seenBlocks);
+      if (st) _fileCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, parsed });
+    }
+    if (!parsed) continue;
+
+    for (const r of parsed.records) records.push(r);
+    for (const i of parsed.inputs) inputs.push(i);
+    if (!parsed.session) continue; // typed words counted above; no session to fold
+    // The fold phase below MUTATES sessions (a parent absorbs its children's
+    // cost). Cached objects must never be mutated or every scan would compound
+    // the last one's totals, so hand the fold a fresh shallow copy.
+    sessions.push({ ...parsed.session, agentRuns: undefined, agentCost: undefined, agentTokens: undefined });
   }
+  // Forget files that are gone, or the cache grows for the life of the process.
+  if (_fileCache.size > live.size) {
+    for (const key of [..._fileCache.keys()]) if (!live.has(key)) _fileCache.delete(key);
+  }
+
 
   records.sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''));
 
@@ -745,50 +848,25 @@ function readAll() {
   return { records, sessions: topLevel, inputs };
 }
 
-// Cheap metadata-only fingerprint of the transcript tree: file count, total
-// bytes, and newest mtime. Transcripts are append-only, so any real change
-// moves at least one of these. statSync reads inode metadata only (no file
-// content), so this is orders of magnitude cheaper than readAll's full parse.
-function scanSignature() {
-  let fileCount = 0;
-  let totalSize = 0;
-  let maxMtimeMs = 0;
-  for (const root of refreshRoots()) {
-    for (const file of listJsonlFiles(root)) {
-      let st;
-      try { st = fs.statSync(file); } catch { continue; }
-      fileCount += 1;
-      totalSize += st.size;
-      if (st.mtimeMs > maxMtimeMs) maxMtimeMs = st.mtimeMs;
-    }
-  }
-  return `${fileCount}:${totalSize}:${maxMtimeMs}`;
-}
 
 // Cached readAll — the hot path (usage refresh + tray tick, every few seconds).
 // Without this the whole tree was re-read and re-parsed on every tick, burning
 // CPU/RAM even when nothing changed. Now an unchanged tree returns the previous
 // result after only a metadata scan; a full parse runs solely when a file
 // actually changed, was added, or was removed.
-let _scanCache = null; // { sig, result }
+/**
+ * Kept as the name every caller already uses. There is no second cache behind it
+ * any more: readAll is incremental now, so a tick that changes nothing costs a
+ * stat per file and no parsing at all — measured at 166ms against a 9.5s cold
+ * scan on a 2.4GB tree.
+ *
+ * The old result-level cache paired a `scanSignature()` walk with a full
+ * re-parse whenever ANY byte moved, which for someone actively working meant
+ * re-parsing 5,612 files on most 30s ticks. It also retained a second copy of
+ * the assembled result for no benefit now that the per-file cache exists.
+ */
 function readAllCached() {
-  try {
-    const sig = scanSignature();
-    if (_scanCache && _scanCache.sig === sig) return _scanCache.result;
-    // Drop the previous result BEFORE building the next one. Holding both meant
-    // peak heap was two full scans: measured at 649MB each on a 2.4GB
-    // transcript tree, so ~1.3GB at the moment of handover — which is what
-    // killed the worker with ERR_WORKER_OUT_OF_MEMORY on a heavy user's
-    // machine. The old copy is dead the instant the new one lands anyway.
-    _scanCache = null;
-    const result = readAll();
-    _scanCache = { sig, result };
-    return result;
-  } catch {
-    // If the metadata scan itself fails for any reason, fall back to a direct
-    // read rather than returning nothing.
-    return readAll();
-  }
+  return readAll();
 }
 
 // Backwards-compatible flat reader (used by the dashboard test script).
