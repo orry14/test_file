@@ -379,7 +379,11 @@ export default function SidePanel({ sessions, checkins, records, inputs, pulses,
 
       <div className="sp-stream-wrap" ref={wrapRef}>
         <div className="sp-stream" ref={streamRef} onScroll={onScroll}>
-          {err && <div className="empty">Error reading usage: {err}</div>}
+          {/* Never interpolate the raw reason — it is written for a log file, and
+              a member reading "ERR_WORKER_OUT_OF_MEMORY" learns nothing they can
+              act on. main.cjs logs the real cause; Settings → Open log file
+              surfaces it for support. */}
+          {err && <div className="empty">Couldn’t read your activity just now — retrying automatically.</div>}
           {!err && loading && timeline.items.length === 0 && <div className="empty">Reading session transcripts…</div>}
           {!err && !loading && timeline.items.length === 0 && <div className="empty">No activity yet.</div>}
           {timeline.items.map((item, i) => {

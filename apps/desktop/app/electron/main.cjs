@@ -92,6 +92,9 @@ function getUsageWorker() {
     else p.reject(new Error(m.error || 'usage worker failed'));
   });
   const failAll = (err) => {
+    // Log every failure, not just OOM: the UI no longer prints the raw reason,
+    // so this file is the only place it survives.
+    console.error(`[usage] scan failed: ${(err && err.message) || err}`);
     for (const [, p] of usagePending) p.reject(err instanceof Error ? err : new Error(String(err)));
     usagePending.clear();
     usageInFlight = null;
@@ -117,7 +120,11 @@ function getUsageWorker() {
 
 function readAllAsync() {
   if (usageInFlight) return usageInFlight;
-  if (Date.now() < usageOomUntil) return Promise.reject(new Error('usage scan paused after out-of-memory'));
+  if (Date.now() < usageOomUntil) {
+    // This string can reach the screen, so it is written for the member. The
+    // technical reason is already in the log file.
+    return Promise.reject(new Error('There is more history on this machine than one pass can read. Retrying shortly.'));
+  }
   const id = ++usageSeq;
   const worker = getUsageWorker();
   usageInFlight = new Promise((resolve, reject) => {

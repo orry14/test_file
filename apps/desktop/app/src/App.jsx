@@ -286,7 +286,7 @@ function FeedWindow({ payload, reload, initialSession, isManager, goto }) {
   // link always carries a session id from THIS machine, so it pins the tab to
   // mine; otherwise a tray "Open Feed" would land a manager on the team tab
   // and silently drop the session they clicked.
-  const [tab, setTab] = useState(initialSession ? 'mine' : 'mine');
+  const [tab, setTab] = useState('mine');
   useEffect(() => { if (initialSession) setTab('mine'); }, [initialSession]);
   const [selected, setSelected] = useState(initialSession || null);
   // Re-sync whenever navigation hands Feed a (possibly new) session id —

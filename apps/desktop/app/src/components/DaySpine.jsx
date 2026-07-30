@@ -35,8 +35,12 @@ export default function DaySpine({ days }) {
           <header className="ds-day-head">
             <h3 className="ds-day-title">{dayLabel(day.date)}</h3>
             <span className="ds-day-effort">
-              {fmtTok(day.effort?.tokens || 0)} tok
-              {day.effort?.words ? ` · ${day.effort.words.toLocaleString()} words typed` : ''}
+              {/* Omit rather than print "0 tok" — an uncovered day is
+                  unmeasured, not idle. */}
+              {day.effort?.tokens ? `${fmtTok(day.effort.tokens)} tok` : ''}
+              {day.effort?.tokens && day.effort?.words
+                ? ` · ${day.effort.words.toLocaleString()} words typed`
+                : ''}
             </span>
           </header>
           {day.summary && <p className="ds-day-summary">{day.summary}</p>}
