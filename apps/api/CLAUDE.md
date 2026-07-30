@@ -620,6 +620,33 @@ declaration.
 typechecking either, so this and `live is not defined` are the same class: a
 clean build proves nothing about a screen nobody opened.
 
+## The transcript scan is the app's biggest memory cost
+
+A member's app crash-looped on `ERR_WORKER_OUT_OF_MEMORY: Worker terminated due
+to reaching memory limit`, every 30s tick, taking the UI with it. Measured on a
+2.4GB tree (5,612 `.jsonl`): **31s, 649MB heap, 1.7GB RSS, 37MB serialized**.
+
+Two causes, both now fixed, and the second is the decisive one:
+
+- `readAllCached` held the PREVIOUS result while building the next, so peak heap
+  at the handover was two full scans (~1.3GB). It drops the old one first now.
+- The worker was created with **no `resourceLimits`**, so it ran on whatever
+  default Node handed it. Reproduced exactly: `maxOldGenerationSizeMb: 256` →
+  `ERR_WORKER_OUT_OF_MEMORY`; `4096` → completes in 7s. It is set explicitly now
+  (`USAGE_WORKER_HEAP_MB`).
+
+An OOM kill also used to respawn straight into the same doomed scan on the next
+tick — a crash loop. There is a 10-minute backoff and a log line that says what
+happened instead of the raw worker message.
+
+`pnpm --dir app test:usage` asserts all three from source, because the failure
+only appears on a machine with enough history — never the one running the tests.
+
+**Worth knowing:** 31s per scan on a heavy tree, and an active developer's tree
+changes constantly, so the signature cache misses and it re-parses often. Making
+the scan incremental (per-file, keyed on mtime) is the real fix and has not been
+done.
+
 ## Things that have bitten us
 
 - **Electron 31 was flagged malicious by macOS** — Apple *revoked* 31.7.7's
