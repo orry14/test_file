@@ -98,3 +98,35 @@ test('typed words in a session with no billable usage still count', () => {
   assert.ok(!r.sessions.some((s) => s.id === 'd'), 'and it must not become a session');
   agrees('inputs-without-usage');
 });
+
+/**
+ * Transcripts are read in 1MB chunks now, and a 1MB read lands mid-character
+ * sooner or later. `buf.toString('utf8', …)` turned that into replacement
+ * characters — verified corrupting an emoji at every seam offset — which would
+ * have quietly mangled titles and prompts for anyone whose text is not pure
+ * ASCII. StringDecoder holds the incomplete bytes until the next chunk.
+ */
+test('multi-byte characters survive a chunk boundary', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seam-'));
+  const CHUNK = 1 << 20;
+  const src = fs.readFileSync(path.join(__dirname, 'dataReader.cjs'), 'utf8');
+  const body = src.slice(src.indexOf('function forEachLine'), src.indexOf('function salvageLine'));
+  const make = new Function(
+    'fs', 'StringDecoder',
+    'const READ_CHUNK = 1 << 20; const MAX_LINE_BYTES = 512*1024; const LINE_EDGE = 96*1024;' +
+      body + '; return forEachLine;',
+  )(fs, require('node:string_decoder').StringDecoder);
+
+  for (const cut of [1, 2, 3]) {
+    const f = path.join(dir, `s${cut}.txt`);
+    fs.writeFileSync(f, Buffer.concat([
+      Buffer.alloc(CHUNK - cut, 0x78), Buffer.from('🚀', 'utf8'), Buffer.from('TAIL\n', 'utf8'),
+    ]));
+    const got = [];
+    make(f, (l) => got.push(l));
+    assert.equal(got.length, 1);
+    assert.ok(got[0].includes('🚀'), `emoji corrupted when split after ${cut} byte(s)`);
+    assert.ok(!got[0].includes('�'), `replacement characters when split after ${cut} byte(s)`);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});

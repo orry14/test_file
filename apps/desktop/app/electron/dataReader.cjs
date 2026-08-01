@@ -587,6 +587,12 @@ function forEachLine(file, onLine) {
     return false;
   }
   const buf = Buffer.allocUnsafe(READ_CHUNK);
+  // A 1MB read lands mid-character sooner or later, and `buf.toString('utf8')`
+  // turns that into replacement characters — silently mangling titles and
+  // prompts for anyone whose text is not pure ASCII. Verified: an emoji split
+  // across the seam came back corrupted at every offset. StringDecoder holds
+  // the incomplete bytes back until the next chunk completes them.
+  const decoder = new StringDecoder('utf8');
   let head = '';        // start of the line in progress
   let tail = '';        // rolling end of it, once it is oversized
   let len = 0;          // bytes seen for the line in progress
@@ -598,7 +604,7 @@ function forEachLine(file, onLine) {
   try {
     let n;
     while ((n = fs.readSync(fd, buf, 0, READ_CHUNK, null)) > 0) {
-      const text = buf.toString('utf8', 0, n);
+      const text = decoder.write(buf.subarray(0, n));
       let start = 0;
       for (;;) {
         const nl = text.indexOf('\n', start);
@@ -612,6 +618,12 @@ function forEachLine(file, onLine) {
         flush();
         start = nl + 1;
       }
+    }
+    const rest = decoder.end();
+    if (rest) {
+      len += rest.length;
+      if (head.length < LINE_EDGE) head += rest.slice(0, LINE_EDGE - head.length);
+      if (len > MAX_LINE_BYTES) tail = (tail + rest).slice(-LINE_EDGE);
     }
     flush();
   } finally {
@@ -682,6 +694,7 @@ let _cacheFullNote = '';
  * we have never measured.
  */
 const v8 = require('v8');
+const { StringDecoder } = require('string_decoder');
 function heapPressure() {
   try {
     const { used_heap_size: used, heap_size_limit: limit } = v8.getHeapStatistics();
