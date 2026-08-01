@@ -144,13 +144,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
   useTheme();
   const CT = chartTheme();
   const { team, loading, error, refreshedAt, reload } = useTeamSnapshot();
-  // A plain member is not in the synced team snapshot in any useful way — their
-  // own card has always come from `mySnapshot`, computed locally with no
-  // backend call (see MyTeamCardView). "My work" reads this same component, so
-  // without the local fallback it rendered an empty "Manager view" page to
-  // every non-manager. Ids can differ too: the local snapshot carries its own
-  // `id` when the device is not enrolled, which is why this does not compare
-  // strictly against memberId alone.
+  // A plain member's card comes from mySnapshot, not the synced team.
   const isSelf =
     !memberId || memberId === myId || (fallbackSnapshot && memberId === fallbackSnapshot.id);
   const raw = team[memberId] || (isSelf ? fallbackSnapshot : null);
@@ -338,8 +332,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
           updatedStr={loading ? 'Loading…' : 'Not synced yet'}
           onRefresh={reload}
         />
-        {/* Overview is manager-only, so offering it to a plain member is a
-            dead end — the page refuses to render and they land nowhere. */}
+        {/* Overview is manager-only. */}
         {isManager && (
           <nav className="tabs">
             <button className="tab" onClick={() => goto('overview')}>← Overview</button>

@@ -89,31 +89,17 @@ function attachSyncShots(sessions) {
 }
 
 // Score a window title against the project being built.
-// Windows we never capture, whatever else matches. Broadening identity is only
-// safe if the obvious private surfaces are excluded outright.
+// Never capture these, whatever else matches.
 const DENY_RE =
   /\b(slack|mail|gmail|outlook|messages?|whatsapp|telegram|signal|1password|keychain|bitwarden|lastpass|notes|calendar|zoom|meet|teams|banking?|paypal|stripe dashboard)\b/i;
 
-// Generic path tokens that identify nothing — "api" would match half the
-// windows on a developer's screen.
+// Generic tokens that identify nothing.
 const STOP = new Set([
   'api', 'app', 'apps', 'web', 'www', 'src', 'lib', 'dev', 'test', 'tests', 'main',
   'client', 'server', 'site', 'code', 'work', 'repo', 'project', 'frontend', 'backend',
 ]);
 
-/**
- * Every name this project could plausibly put in a window title.
- *
- * Matching a window title against the REPO FOLDER name was the reason build
- * screenshots almost never fired: the repo is `ropeteam-ui`, the browser tab
- * says "Ropeteam", and `"ropeteam".includes("ropeteam-ui")` is false. Measured
- * on a real team: 1 shot across 229 sessions.
- *
- * So ask the project what it calls itself. `projectPath` is already on every
- * session, so package.json and index.html are right there — those hold the name
- * a user actually sees. The repo name contributes its own tokens too, minus the
- * generic ones.
- */
+// What this project calls itself, for matching a window title.
 function projectAliases(projectName, projectPath) {
   const out = new Set();
   const add = (v) => {
@@ -150,13 +136,7 @@ function projectAliases(projectName, projectPath) {
   return out;
 }
 
-/**
- * Score a window for "is this the thing that was just built".
- *
- * An identity match is still REQUIRED — the on-screen promise is that we only
- * ever capture the app being worked on, and a bare localhost hit does not
- * establish that. What changed is the breadth of what counts as identity.
- */
+// Identity match is required; localhost only boosts it.
 function scoreWindow(title, aliases) {
   const t = (title || '').toLowerCase();
   if (!t || DENY_RE.test(t)) return 0;
@@ -216,8 +196,7 @@ async function maybeCapture(sessions, opts = {}) {
     // Require an identity signal (project OR product name in the title) — not a
     // bare localhost match — so the on-screen promise "only the app you built"
     // is actually TRUE, never a stray window.
-    // NOT opts.productName — that was `app.getName()`, i.e. OUR app, so the
-    // only title that reliably passed the old gate was our own product's.
+    // Not opts.productName — that is our own app.
     const aliases = projectAliases(target.s.projectName, target.s.projectPath);
     const scored = sources
       .map((src) => ({ src, score: scoreWindow(src.name, aliases) }))

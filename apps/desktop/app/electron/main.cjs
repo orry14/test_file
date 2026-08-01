@@ -18,9 +18,7 @@ const napster = require('./napster.cjs');
 app.setName('Ropeteam');
 // Start file logging as early as possible so startup issues are captured too.
 try { logger.init(app.getPath('userData')); } catch { /* best-effort */ }
-// Log the VERSION. Two crash reports arrived with no way to tell whether the
-// machine was running the build that fixed the crash, which made every log
-// ambiguous — the first question about any report is "which build is this?".
+// Log the version; crash reports are ambiguous without it.
 try { console.log(`[main] version ${app.getVersion()} · electron ${process.versions.electron} · node ${process.versions.node}`); } catch { /* best-effort */ }
 
 // A background failure must not take the app down without saying why.
@@ -71,15 +69,9 @@ let usageSeq = 0;
 const usagePending = new Map(); // id -> { resolve, reject }
 let usageInFlight = null;       // shared promise while a scan is running
 
-// A transcript scan is genuinely memory-hungry — 649MB of heap on a 2.4GB tree
-// — and a worker created without resourceLimits gets whatever default Node
-// hands it, which is what produced ERR_WORKER_OUT_OF_MEMORY in the field. Sized
-// with real headroom over the measurement rather than tuned to it; the worker is
-// short-lived per scan and this is a ceiling, not a reservation.
+// Explicit ceiling; workers otherwise take whatever default Node gives.
 const USAGE_WORKER_HEAP_MB = 4096;
-// After an out-of-memory kill, respawning on the next 30s tick just re-runs the
-// same doomed scan. Wait before trying again so a struggling machine gets some
-// air instead of a crash loop.
+// Back off after an OOM instead of respawning into the same scan.
 const USAGE_OOM_BACKOFF_MS = 10 * 60 * 1000;
 let usageOomUntil = 0;
 
@@ -97,8 +89,7 @@ function getUsageWorker() {
     else p.reject(new Error(m.error || 'usage worker failed'));
   });
   const failAll = (err) => {
-    // Log every failure, not just OOM: the UI no longer prints the raw reason,
-    // so this file is the only place it survives.
+    // Log every failure; the UI no longer shows the reason.
     console.error(`[usage] scan failed: ${(err && err.message) || err}`);
     for (const [, p] of usagePending) p.reject(err instanceof Error ? err : new Error(String(err)));
     usagePending.clear();
@@ -106,9 +97,7 @@ function getUsageWorker() {
     usageWorker = null;
   };
   usageWorker.on('error', (err) => {
-    // An OOM kill arrives here. Name it plainly — the raw message is
-    // "Worker terminated due to reaching memory limit", which reads as a bug
-    // rather than "this machine has more history than the scan can hold".
+    // Name the OOM plainly; the raw message reads as a bug.
     if (String(err && err.code) === 'ERR_WORKER_OUT_OF_MEMORY') {
       usageOomUntil = Date.now() + USAGE_OOM_BACKOFF_MS;
       console.error(
@@ -126,8 +115,7 @@ function getUsageWorker() {
 function readAllAsync() {
   if (usageInFlight) return usageInFlight;
   if (Date.now() < usageOomUntil) {
-    // This string can reach the screen, so it is written for the member. The
-    // technical reason is already in the log file.
+    // Shown to the member, so no jargon.
     return Promise.reject(new Error('There is more history on this machine than one pass can read. Retrying shortly.'));
   }
   const id = ++usageSeq;
@@ -372,21 +360,14 @@ ipcMain.handle('window:open', (_e, mode, arg) => { gotoView(mode, arg); });
 ipcMain.handle('usage:get', () => buildPayload());
 // Only http(s) — a renderer-controlled arbitrary shell.openExternal is a
 // classic escape hatch (e.g. `file://`, custom protocol handlers).
-// Screen Recording lives behind a scheme the openExternal guard below refuses,
-// and for good reason — but a denied user genuinely cannot get there on their
-// own: macOS never re-prompts once denied, and because TCC keys on the code
-// SIGNATURE, reinstalling the app does not reset it either. One person had to
-// be told to run `open "x-apple.systempreferences:..."` in a terminal. So this
-// is its own channel with a hard-coded destination: the renderer chooses
-// nothing, which keeps the "no renderer-controlled URL" rule intact.
+// Fixed destination: the renderer chooses nothing, so the URL guard still holds.
 ipcMain.handle('perm:openScreenRecording', () => {
   if (process.platform !== 'darwin') return 'unsupported';
   shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
   return 'opened';
 });
 
-// Current Screen Recording state, so a surface can show it without waiting for
-// the next 30s payload poll.
+// Live permission state without waiting for the next poll.
 ipcMain.handle('perm:screenStatus', () =>
   process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted',
 );
@@ -799,12 +780,7 @@ app.whenReady().then(() => {
   const s = store.getSettings();
   if (s.autostart && !autostart.isEnabled()) autostart.setEnabled(true);
 
-  // Ask for Screen Recording (build screenshots) with a popup — but only while
-  // the OS has never been asked. Once someone has explicitly DECLINED, a daily
-  // modal is nagging them about a decision they already made, and it cannot
-  // achieve anything: macOS will not re-prompt, so the dialog is only ever a
-  // signpost. Settings and the feed now carry that signpost permanently, with a
-  // button that opens the right pane — so a decline is respected in silence.
+  // Only prompt while the OS has never been asked; a decline is final.
   setTimeout(() => {
     const status =
       process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted';

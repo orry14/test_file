@@ -284,10 +284,7 @@ function TeamFeedTab({ goto }) {
 // ---------- Feed window ----------
 function FeedWindow({ payload, reload, initialSession, isManager, goto }) {
   const sessions = payload?.sessions || [];
-  // One destination, two tabs — the same shape the web uses for Work. A deep
-  // link always carries a session id from THIS machine, so it pins the tab to
-  // mine; otherwise a tray "Open Feed" would land a manager on the team tab
-  // and silently drop the session they clicked.
+  // One destination, two tabs. A deep link carries a local session id, so pin to mine.
   const [tab, setTab] = useState('mine');
   useEffect(() => { if (initialSession) setTab('mine'); }, [initialSession]);
   const [selected, setSelected] = useState(initialSession || null);
@@ -348,10 +345,7 @@ function FeedWindow({ payload, reload, initialSession, isManager, goto }) {
         )}
         {isManager && tab === 'team' && <TeamFeedTab goto={goto} />}
         {tab === 'team' ? null : (<>
-        {/* The one thing a member cannot otherwise tell by looking. This view is
-            built from local transcripts and shows raw prompts; none of it syncs.
-            Saying so is the difference between a correct privacy model and a
-            trusted one. */}
+        {/* Local-only: raw prompts, never synced. */}
         <p className="local-only-note">
           <Lock size={12} aria-hidden />
           <span>
@@ -2303,14 +2297,11 @@ export default function App() {
     return [...current, ...keys]
       .map((key) => NAV_ITEMS.find((n) => n.key === key))
       .filter(Boolean)
-      // Feed holds both tabs for a manager, so "My feed" understates it there.
+      // Feed holds both tabs for a manager.
       .map((n) => (isManager && n.managerLabel ? { ...n, label: n.managerLabel } : n));
   }, [isManager, nav.mode]);
 
-  // A staff-only destination reached by someone who is not staff — the tray can
-  // still send 'team', and it used to be a page members legitimately used. Land
-  // them on their own work page instead of a blank screen. Only fires once the
-  // role is actually known; `null` means still loading.
+  // Non-staff sent to a staff page land on their own work, not a blank screen.
   useEffect(() => {
     if (isManager === false && MANAGER_PAGES.has(nav.mode)) setNav({ mode: 'mywork', arg: null });
   }, [isManager, nav.mode]);

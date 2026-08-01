@@ -62,11 +62,7 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
   const [version, setVersion] = useState('');
   const [logMsg, setLogMsg] = useState('');
 
-  // Screen Recording state. Declared HERE, with the other hooks, because this
-  // component returns early while settings load — a hook below that line runs
-  // on some renders and not others, which is React error #310 and a blank
-  // Settings screen. Re-read on focus so returning from System Settings does
-  // not leave a stale status on screen.
+  // Hooks must sit above the early return below.
   const [screenPerm, setScreenPerm] = useState('granted');
   useEffect(() => {
     let dead = false;

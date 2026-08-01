@@ -50,8 +50,7 @@ const fmtSpan = (from, to) => {
   return mins % 60 === 0 ? `${h}h` : `${h}h ${mins % 60}m`;
 };
 
-// A title that is a hash or a random string tells a manager nothing — same
-// rule the web feed uses, so the two never disagree about what to show.
+// A hash-like title tells a manager nothing.
 const looksLikeGibberish = (title) => {
   const t = (title || '').trim();
   if (!t || /\s/.test(t)) return false;
@@ -85,7 +84,7 @@ export default function TeamFeed({ team, onOpenMember }) {
           memberName: name,
           initials,
           title: named ? raw : description.slice(0, 80) || (s.project ? `something in ${s.project}` : 'a session'),
-          // Repeating the title as the body makes opening the row look broken.
+          // Don't repeat the title as the body.
           summary: named ? description || undefined : undefined,
           project: s.project,
           session: s,
@@ -106,8 +105,7 @@ export default function TeamFeed({ team, onOpenMember }) {
       }
     }
     const sorted = out.sort((a, b) => b.at.localeCompare(a.at));
-    // Same person, same title, back to back is one effort split across
-    // sittings — repeating it pushes real news down the page.
+    // Same person and title back to back is one effort, not two.
     return sorted.filter(
       (e, i) => i === 0 || e.memberId !== sorted[i - 1].memberId || e.title !== sorted[i - 1].title,
     );
@@ -181,8 +179,7 @@ export default function TeamFeed({ team, onOpenMember }) {
                   <div className="tf-chips">
                     {fmtSpan(s.startedAt, s.endedAt) && <span className="chip">{fmtSpan(s.startedAt, s.endedAt)}</span>}
                     <span className="chip">{fmtTokens(s.tokens || 0)} tokens</span>
-                    {/* Cost sits with the work it bought, never on the
-                        collapsed line beside the person's name. */}
+                    {/* Cost sits with the work, never on the collapsed line. */}
                     {s.costUsd > 0 && <span className="chip">{fmtUSD(s.costUsd)}</span>}
                     {s.project && <span className="chip">{s.project}</span>}
                   </div>

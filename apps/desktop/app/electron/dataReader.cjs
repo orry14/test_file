@@ -506,26 +506,7 @@ function finalizeSubtasks(subtasks, sessionCost) {
   return kept;
 }
 
-/**
- * Old usage collapsed into time buckets.
- *
- * One record per API response is the right shape for "what happened in the last
- * hour" and completely the wrong shape for two years of history: a heavy user's
- * tree produces hundreds of thousands of them, and holding every one is what
- * pushes the scan past the worker's heap ceiling. On a 2.4GB tree that is 94,467
- * records and a 37MB payload — and the trees that crash are much larger.
- *
- * This is LOSSLESS for every view the app offers, because no window ever renders
- * old data more finely than the bucket it lands in:
- *
- *   today 5min · week 30min · month 3h · quarter 12h · year/all 24h
- *
- * So anything past the month window is only ever seen at 12h or coarser. Buckets
- * are keyed on (bucket start, project, model) and aligned to LOCAL midnight, so
- * they nest exactly inside the local-day boundaries the windows use — a record
- * cannot drift across a day. `requests` carries the count that each collapsed
- * record used to contribute one of.
- */
+// Collapse records older than 45 days into (bucket, project, model).
 const RAW_RECORD_DAYS = 45;        // generous cover for today/week/month
 const QUARTER_DAYS = 95;
 function bucketStartLocal(ms, sizeMs) {
@@ -559,22 +540,7 @@ function compressOldRecords(records, nowMs) {
   return kept;
 }
 
-/**
- * Read a transcript line by line without ever holding the whole file.
- *
- * `fs.readFileSync(file, 'utf8')` was the real ceiling. A member wrote a book
- * with Claude — thousands of pages and images — and images are stored as base64
- * INSIDE the transcript, so his tree is ~200GB. Even on an ordinary machine
- * there is a 652MB transcript here, which is past Node's ~512MB string limit:
- * the read threw and that session was silently dropped. No worker heap setting
- * survives loading files like that whole.
- *
- * Two bounds. Chunks cap what we hold while scanning, and MAX_LINE_BYTES caps a
- * single line — a base64 image can be one line of many megabytes. An oversized
- * line is not dropped: its head and tail are kept, which is where `usage`,
- * `requestId` and `timestamp` live, so the money still counts. Only the image
- * payload in the middle is discarded, and nothing downstream ever wanted it.
- */
+// Stream lines; a transcript can exceed Node's max string size.
 const READ_CHUNK = 1 << 20;      // 1MB
 const MAX_LINE_BYTES = 512 * 1024;
 const LINE_EDGE = 96 * 1024;     // keep this much of each end of a huge line
@@ -587,11 +553,7 @@ function forEachLine(file, onLine) {
     return false;
   }
   const buf = Buffer.allocUnsafe(READ_CHUNK);
-  // A 1MB read lands mid-character sooner or later, and `buf.toString('utf8')`
-  // turns that into replacement characters — silently mangling titles and
-  // prompts for anyone whose text is not pure ASCII. Verified: an emoji split
-  // across the seam came back corrupted at every offset. StringDecoder holds
-  // the incomplete bytes back until the next chunk completes them.
+  // StringDecoder: a chunk boundary must not split a character.
   const decoder = new StringDecoder('utf8');
   let head = '';        // start of the line in progress
   let tail = '';        // rolling end of it, once it is oversized
@@ -632,10 +594,7 @@ function forEachLine(file, onLine) {
   return true;
 }
 
-/**
- * Recover the fields that matter from a line too large to parse. `usage` and the
- * ids are small and sit at the edges; the megabytes in between are image data.
- */
+// Pull usage out of a line too big to parse (base64 images).
 function salvageLine(text) {
   const pick = (re) => { const m = text.match(re); return m ? m[1] : null; };
   const type = pick(/"type"\s*:\s*"([^"]+)"/);
@@ -655,14 +614,7 @@ function salvageLine(text) {
   return out;
 }
 
-/**
- * Per-file parse cache, keyed on (mtime, size).
- *
- * This is what makes a tick cheap. A full scan of a real tree is ~31s and 649MB
- * of heap, and it used to run whenever ANY file changed — which, for someone
- * actively working, is most 30s ticks. Now only the files they touched are
- * re-read.
- */
+// Per-file parse cache, keyed on (mtime, size).
 const _fileCache = new Map(); // file -> { mtimeMs, size, parsed }
 
 /**
@@ -680,19 +632,7 @@ let _cachedBytes = 0;
 let _warnedCacheFull = false;
 let _cacheFullNote = '';
 
-/**
- * The byte budget above is a guess about someone else's machine. This is not.
- *
- * A member on 1.6.22 — which already had the explicit 4096MB worker ceiling AND
- * the incremental scan — still crashed with ERR_WORKER_OUT_OF_MEMORY. The
- * incremental cache is why: it keeps a parse for EVERY file for the life of the
- * process, so on a large enough tree the cache alone exhausts the heap. Making
- * the scan fast made it heavier, and the heaviest users felt it first.
- *
- * So watch the actual heap instead of predicting it. `heap_size_limit` is the
- * real ceiling the worker was given, whatever it is, so this adapts to a machine
- * we have never measured.
- */
+// Yield the cache before the heap runs out, whatever the limit is.
 const v8 = require('v8');
 const { StringDecoder } = require('string_decoder');
 function heapPressure() {
@@ -709,7 +649,7 @@ const CACHE_STOP_AT = 0.5;
 // Past this the cache is the problem, not a help — drop it and finish the scan.
 const CACHE_PANIC_AT = 0.7;
 
-/** Would reusing this cached parse double-count something already counted? */
+// requestIds/tool_use ids do span files, so a cached parse can collide.
 function claimsSeenIds(parsed, seen, seenBlocks) {
   for (const r of parsed.requestIds) if (seen.has(r)) return true;
   for (const b of parsed.blockIds) if (seenBlocks.has(b)) return true;
@@ -722,23 +662,7 @@ function absorbIds(parsed, seen, seenBlocks) {
   for (const b of parsed.blockIds) seenBlocks.add(b);
 }
 
-/**
- * Parse ONE transcript file into everything it contributes.
- *
- * Split out of readAll so the result can be cached per file: this is where all
- * the cost lives (438k JSON.parse calls across a real tree, ~31s), while the
- * cross-file work below it — folding agent runs into parents, sorting — is
- * cheap in-memory arithmetic that always re-runs.
- *
- * `seen` / `seenBlocks` are the caller's GLOBAL dedup sets and are still
- * honoured, because they genuinely span files: measured on a real tree, 1,096
- * requestIds and 1,263 tool_use ids appear in more than one file. Passing empty
- * sets yields a file parsed in isolation, which is what gets cached; readAll
- * re-parses the rare file whose ids a previous file already claimed.
- *
- * Returns null for a file that contributes nothing (scratch, unreadable, or no
- * billable usage), exactly as the old loop's `continue` did.
- */
+// One file's contribution. seen/seenBlocks are the caller's global dedup.
 function parseSessionFile(file, source, seen, seenBlocks) {
   const fileRecords = [];
   const fileInputs = [];
@@ -757,8 +681,7 @@ function parseSessionFile(file, source, seen, seenBlocks) {
     // they'd otherwise show up as phantom sessions/tokens/activity for the member.
     if (file.includes(STORY_SCRATCH_MARKER)) return null;
     const { label: pathLabel, kind: agentKind } = projectLabelFromPath(file);
-    // The project name is read from the first `cwd` in the file, so a small head
-    // is enough — this used to require the whole file as one string.
+    // Project name comes from the first cwd, so a head sample is enough.
     let headSample = '';
 
     // The real project name is the working directory's basename, and the
@@ -880,16 +803,13 @@ function parseSessionFile(file, source, seen, seenBlocks) {
     });
 
     if (!ok) return null; // unreadable — same as the old readFileSync catch
-    // Resolve the project from the sampled head, not the whole file.
+    // Resolve the project from the sampled head.
     project = projectNameFromContent(headSample, pathLabel);
     for (const r of fileRecords) r.project = project;
     for (const i of fileInputs) i.project = project;
 
     if (requests === 0) {
-      // No billable usage means no SESSION — but the prompts the member typed in
-      // it still count. The original pushed inputs inside the line loop, before
-      // this guard, so returning null here silently dropped their typed words.
-      // Caught by diffing against the previous implementation on a frozen tree.
+      // No usage means no session, but the typed words still count.
       return { session: null, records: fileRecords, inputs: fileInputs, requestIds, blockIds };
     }
 
@@ -936,10 +856,7 @@ function parseSessionFile(file, source, seen, seenBlocks) {
       sittings: computeSittings(subtasks), // computed before finalize (reads _actions)
       subtasks: finalizeSubtasks(subtasks, cost),
     };
-  // Compress here, not after assembly: the per-file cache is what persists for
-  // the life of the process, so bounding it is what bounds steady-state memory.
-  // Compress here, not after assembly: the per-file cache persists for the life
-  // of the process, so bounding it is what bounds steady-state memory.
+  // Compress before caching: the cache is what persists.
   return {
     session,
     records: compressOldRecords(fileRecords, Date.now()),
@@ -976,10 +893,7 @@ function readAll() {
     let parsed;
     if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
       parsed = hit.parsed;
-      // The cached parse deduped only against itself. If an EARLIER file has
-      // already claimed any of these ids, that cache entry would double-count —
-      // 1.1% of ids really do appear in two files — so re-parse this one with
-      // the live sets. Rare by construction, and correctness beats the cache.
+      // Cached parse deduped only against itself; recheck against live sets.
       if (parsed && claimsSeenIds(parsed, seen, seenBlocks)) {
         parsed = parseSessionFile(file, source, seen, seenBlocks);
       } else if (parsed) {
@@ -1008,12 +922,10 @@ function readAll() {
     for (const r of parsed.records) records.push(r);
     for (const i of parsed.inputs) inputs.push(i);
     if (!parsed.session) continue; // typed words counted above; no session to fold
-    // The fold phase below MUTATES sessions (a parent absorbs its children's
-    // cost). Cached objects must never be mutated or every scan would compound
-    // the last one's totals, so hand the fold a fresh shallow copy.
+    // The fold mutates sessions, so never hand it a cached object.
     sessions.push({ ...parsed.session, agentRuns: undefined, agentCost: undefined, agentTokens: undefined });
   }
-  // Forget files that are gone, or the cache grows for the life of the process.
+  // Forget files that are gone.
   if (_fileCache.size > live.size) {
     for (const [key, val] of [..._fileCache.entries()]) {
       if (!live.has(key)) { _cachedBytes -= val.size; _fileCache.delete(key); }

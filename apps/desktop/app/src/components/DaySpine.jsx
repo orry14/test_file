@@ -35,8 +35,7 @@ export default function DaySpine({ days }) {
           <header className="ds-day-head">
             <h3 className="ds-day-title">{dayLabel(day.date)}</h3>
             <span className="ds-day-effort">
-              {/* Omit rather than print "0 tok" — an uncovered day is
-                  unmeasured, not idle. */}
+              {/* Unmeasured, not idle. */}
               {day.effort?.tokens ? `${fmtTok(day.effort.tokens)} tok` : ''}
               {day.effort?.tokens && day.effort?.words
                 ? ` · ${day.effort.words.toLocaleString()} words typed`
@@ -73,9 +72,7 @@ export default function DaySpine({ days }) {
                     </ul>
                   )}
                   {b.outcomeReason && <p className="ds-reason">{b.outcomeReason}</p>}
-                  {/* Gated on `spanning`, not on the value: reports stored
-                      before the server stopped writing lifetime totals still
-                      carry them, and this fixes those without regenerating. */}
+                  {/* Gated on spanning: old reports still store lifetime totals. */}
                   {!b.spanning && b.effort?.tokens ? (
                     <p className="ds-tok">{fmtTok(b.effort.tokens)} tok</p>
                   ) : null}
