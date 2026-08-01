@@ -675,7 +675,7 @@ const _fileCache = new Map(); // file -> { mtimeMs, size, parsed }
  * still count — they just are not remembered, so the scan gets slower instead of
  * dying. Survival beats speed: a slow app is usable, a crash-looping one is not.
  */
-const MAX_CACHED_SOURCE_BYTES = 1_200_000_000;
+const MAX_CACHED_SOURCE_BYTES = 12_000_000_000;
 let _cachedBytes = 0;
 let _warnedCacheFull = false;
 let _cacheFullNote = '';
@@ -1000,9 +1000,7 @@ function readAll() {
         _cachedBytes += st.size;
       } else if (st && !_warnedCacheFull) {
         _warnedCacheFull = true;
-        _cacheFullNote =
-          `history exceeds the ${Math.round(MAX_CACHED_SOURCE_BYTES / 1e9)}GB scan cache — ` +
-          'older files re-read each pass, which is slower but bounded';
+        _cacheFullNote = 'scan cache full — older files re-read each pass';
       }
     }
     if (!parsed) continue;
