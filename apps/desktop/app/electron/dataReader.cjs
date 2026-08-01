@@ -560,6 +560,90 @@ function compressOldRecords(records, nowMs) {
 }
 
 /**
+ * Read a transcript line by line without ever holding the whole file.
+ *
+ * `fs.readFileSync(file, 'utf8')` was the real ceiling. A member wrote a book
+ * with Claude — thousands of pages and images — and images are stored as base64
+ * INSIDE the transcript, so his tree is ~200GB. Even on an ordinary machine
+ * there is a 652MB transcript here, which is past Node's ~512MB string limit:
+ * the read threw and that session was silently dropped. No worker heap setting
+ * survives loading files like that whole.
+ *
+ * Two bounds. Chunks cap what we hold while scanning, and MAX_LINE_BYTES caps a
+ * single line — a base64 image can be one line of many megabytes. An oversized
+ * line is not dropped: its head and tail are kept, which is where `usage`,
+ * `requestId` and `timestamp` live, so the money still counts. Only the image
+ * payload in the middle is discarded, and nothing downstream ever wanted it.
+ */
+const READ_CHUNK = 1 << 20;      // 1MB
+const MAX_LINE_BYTES = 512 * 1024;
+const LINE_EDGE = 96 * 1024;     // keep this much of each end of a huge line
+
+function forEachLine(file, onLine) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+  } catch {
+    return false;
+  }
+  const buf = Buffer.allocUnsafe(READ_CHUNK);
+  let head = '';        // start of the line in progress
+  let tail = '';        // rolling end of it, once it is oversized
+  let len = 0;          // bytes seen for the line in progress
+  const flush = () => {
+    const line = len > MAX_LINE_BYTES ? head + tail : head;
+    head = ''; tail = ''; len = 0;
+    if (line.trim()) onLine(line, len > MAX_LINE_BYTES);
+  };
+  try {
+    let n;
+    while ((n = fs.readSync(fd, buf, 0, READ_CHUNK, null)) > 0) {
+      const text = buf.toString('utf8', 0, n);
+      let start = 0;
+      for (;;) {
+        const nl = text.indexOf('\n', start);
+        const piece = nl === -1 ? text.slice(start) : text.slice(start, nl);
+        len += piece.length;
+        if (head.length < LINE_EDGE) head += piece.slice(0, LINE_EDGE - head.length);
+        if (len > MAX_LINE_BYTES) {
+          tail = (tail + piece).slice(-LINE_EDGE);
+        }
+        if (nl === -1) break;
+        flush();
+        start = nl + 1;
+      }
+    }
+    flush();
+  } finally {
+    try { fs.closeSync(fd); } catch { /* already gone */ }
+  }
+  return true;
+}
+
+/**
+ * Recover the fields that matter from a line too large to parse. `usage` and the
+ * ids are small and sit at the edges; the megabytes in between are image data.
+ */
+function salvageLine(text) {
+  const pick = (re) => { const m = text.match(re); return m ? m[1] : null; };
+  const type = pick(/"type"\s*:\s*"([^"]+)"/);
+  if (!type) return null;
+  const usage = text.match(/"usage"\s*:\s*(\{[^{}]*\})/);
+  const out = {
+    type,
+    timestamp: pick(/"timestamp"\s*:\s*"([^"]+)"/),
+    requestId: pick(/"requestId"\s*:\s*"([^"]+)"/),
+    cwd: pick(/"cwd"\s*:\s*"([^"]+)"/),
+  };
+  if (usage) {
+    try {
+      out.message = { usage: JSON.parse(usage[1]), model: pick(/"model"\s*:\s*"([^"]+)"/), content: [] };
+    } catch { /* leave it out rather than guess */ }
+  }
+  return out;
+}
+
+/**
  * Per-file parse cache, keyed on (mtime, size).
  *
  * This is what makes a tick cheap. A full scan of a real tree is ~31s and 649MB
@@ -583,6 +667,34 @@ const MAX_CACHED_SOURCE_BYTES = 1_200_000_000;
 let _cachedBytes = 0;
 let _warnedCacheFull = false;
 let _cacheFullNote = '';
+
+/**
+ * The byte budget above is a guess about someone else's machine. This is not.
+ *
+ * A member on 1.6.22 — which already had the explicit 4096MB worker ceiling AND
+ * the incremental scan — still crashed with ERR_WORKER_OUT_OF_MEMORY. The
+ * incremental cache is why: it keeps a parse for EVERY file for the life of the
+ * process, so on a large enough tree the cache alone exhausts the heap. Making
+ * the scan fast made it heavier, and the heaviest users felt it first.
+ *
+ * So watch the actual heap instead of predicting it. `heap_size_limit` is the
+ * real ceiling the worker was given, whatever it is, so this adapts to a machine
+ * we have never measured.
+ */
+const v8 = require('v8');
+function heapPressure() {
+  try {
+    const { used_heap_size: used, heap_size_limit: limit } = v8.getHeapStatistics();
+    return limit > 0 ? used / limit : 0;
+  } catch {
+    return 0;
+  }
+}
+// Stop growing the cache well before the ceiling; a scan still needs room to
+// build its result and serialize it home.
+const CACHE_STOP_AT = 0.5;
+// Past this the cache is the problem, not a help — drop it and finish the scan.
+const CACHE_PANIC_AT = 0.7;
 
 /** Would reusing this cached parse double-count something already counted? */
 function claimsSeenIds(parsed, seen, seenBlocks) {
@@ -632,12 +744,9 @@ function parseSessionFile(file, source, seen, seenBlocks) {
     // they'd otherwise show up as phantom sessions/tokens/activity for the member.
     if (file.includes(STORY_SCRATCH_MARKER)) return null;
     const { label: pathLabel, kind: agentKind } = projectLabelFromPath(file);
-    let content;
-    try {
-      content = fs.readFileSync(file, 'utf8');
-    } catch {
-      return null;
-    }
+    // The project name is read from the first `cwd` in the file, so a small head
+    // is enough — this used to require the whole file as one string.
+    let headSample = '';
 
     // The real project name is the working directory's basename, and the
     // transcript carries it — but `project` used to be bound from the encoded
@@ -647,7 +756,7 @@ function parseSessionFile(file, source, seen, seenBlocks) {
     // bucket. Pre-scan for the first cwd so everything downstream — usage
     // records, the projects rollup, the orphan-fold key, the session row — gets
     // the real name instead of a guess.
-    const project = projectNameFromContent(content, pathLabel);
+    let project = pathLabel;
 
     const sessionId = path.basename(file).replace(/\.jsonl$/, '');
     let aiTitle = null;
@@ -673,13 +782,19 @@ function parseSessionFile(file, source, seen, seenBlocks) {
       subtasks.push(current);
     };
 
-    for (const line of content.split('\n')) {
-      if (!line.trim()) continue;
+    const ok = forEachLine(file, (line, oversized) => {
+      if (headSample.length < 65536) headSample += line.slice(0, 4096) + '\n';
       let obj;
-      try {
-        obj = JSON.parse(line);
-      } catch {
-        continue;
+      if (oversized) {
+        // A base64 image line. Salvage the usage rather than lose the spend.
+        obj = salvageLine(line);
+        if (!obj) return;
+      } else {
+        try {
+          obj = JSON.parse(line);
+        } catch {
+          return;
+        }
       }
       const t = obj.type;
 
@@ -704,12 +819,12 @@ function parseSessionFile(file, source, seen, seenBlocks) {
         current.inputChars = chars;
         current.inputWords = words;
         if (agentKind === 'main' && obj.timestamp) fileInputs.push({ timestamp: obj.timestamp, chars, words, project, sessionId });
-        continue;
+        return;
       }
 
       if (t === 'assistant') {
         const rec = normalizeUsage(obj, project, sessionId);
-        if (!rec) continue;
+        if (!rec) return;
 
         // USAGE is deduped by requestId — Claude Code repeats the same `usage`
         // object on every line of one response, and counting it twice would
@@ -725,7 +840,7 @@ function parseSessionFile(file, source, seen, seenBlocks) {
         if (!current) startSubtask('(session start / tooling)', rec.timestamp);
         collectActions(current._actions, obj.message && obj.message.content, blockSink, closure);
 
-        if (dupRequest) continue; // usage already counted for this request
+        if (dupRequest) return; // usage already counted for this request
         fileRecords.push(rec);
 
         current.cost += rec.cost;
@@ -749,7 +864,13 @@ function parseSessionFile(file, source, seen, seenBlocks) {
           if (!lastTs || rec.timestamp > lastTs) lastTs = rec.timestamp;
         }
       }
-    }
+    });
+
+    if (!ok) return null; // unreadable — same as the old readFileSync catch
+    // Resolve the project from the sampled head, not the whole file.
+    project = projectNameFromContent(headSample, pathLabel);
+    for (const r of fileRecords) r.project = project;
+    for (const i of fileInputs) i.project = project;
 
     if (requests === 0) {
       // No billable usage means no SESSION — but the prompts the member typed in
@@ -804,6 +925,8 @@ function parseSessionFile(file, source, seen, seenBlocks) {
     };
   // Compress here, not after assembly: the per-file cache is what persists for
   // the life of the process, so bounding it is what bounds steady-state memory.
+  // Compress here, not after assembly: the per-file cache persists for the life
+  // of the process, so bounding it is what bounds steady-state memory.
   return {
     session,
     records: compressOldRecords(fileRecords, Date.now()),
@@ -851,7 +974,15 @@ function readAll() {
       }
     } else {
       parsed = parseSessionFile(file, source, seen, seenBlocks);
-      if (st && _cachedBytes + st.size <= MAX_CACHED_SOURCE_BYTES) {
+      const pressure = _fileCache.size % 64 === 0 ? heapPressure() : 0;
+      if (pressure > CACHE_PANIC_AT) {
+        // Better a slow scan than a dead worker. Everything already parsed in
+        // THIS pass still counts; only the memory of it goes.
+        _fileCache.clear();
+        _cachedBytes = 0;
+        _warnedCacheFull = true;
+        _cacheFullNote = `dropped the scan cache at ${Math.round(pressure * 100)}% heap — scans will be slower here`;
+      } else if (st && pressure <= CACHE_STOP_AT && _cachedBytes + st.size <= MAX_CACHED_SOURCE_BYTES) {
         _fileCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, parsed });
         _cachedBytes += st.size;
       } else if (st && !_warnedCacheFull) {
