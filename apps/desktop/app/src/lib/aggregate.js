@@ -87,7 +87,8 @@ function addRec(t, r) {
   t.cacheWrite += r.cacheWrite5m + r.cacheWrite1h;
   t.cacheRead += r.cacheRead;
   t.totalTokens += r.totalTokens;
-  t.requests += 1;
+  // A collapsed record stands for many responses (see compressOldRecords).
+  t.requests += r.requests ?? 1;
 }
 
 // Main aggregation for a window. `inputs` (human typed prompts) is optional and
@@ -124,7 +125,7 @@ export function aggregate(records, windowKey, now = new Date(), inputs = []) {
     const s = pt(Math.floor(dt.getTime() / step) * step);
     s.cost += r.cost;
     s.tokens += r.totalTokens;
-    s.requests += 1;
+    s.requests += r.requests ?? 1;
   }
 
   for (const inp of inputs || []) {

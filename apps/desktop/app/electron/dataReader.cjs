@@ -507,6 +507,59 @@ function finalizeSubtasks(subtasks, sessionCost) {
 }
 
 /**
+ * Old usage collapsed into time buckets.
+ *
+ * One record per API response is the right shape for "what happened in the last
+ * hour" and completely the wrong shape for two years of history: a heavy user's
+ * tree produces hundreds of thousands of them, and holding every one is what
+ * pushes the scan past the worker's heap ceiling. On a 2.4GB tree that is 94,467
+ * records and a 37MB payload — and the trees that crash are much larger.
+ *
+ * This is LOSSLESS for every view the app offers, because no window ever renders
+ * old data more finely than the bucket it lands in:
+ *
+ *   today 5min · week 30min · month 3h · quarter 12h · year/all 24h
+ *
+ * So anything past the month window is only ever seen at 12h or coarser. Buckets
+ * are keyed on (bucket start, project, model) and aligned to LOCAL midnight, so
+ * they nest exactly inside the local-day boundaries the windows use — a record
+ * cannot drift across a day. `requests` carries the count that each collapsed
+ * record used to contribute one of.
+ */
+const RAW_RECORD_DAYS = 45;        // generous cover for today/week/month
+const QUARTER_DAYS = 95;
+function bucketStartLocal(ms, sizeMs) {
+  const d = new Date(ms);
+  const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  return midnight + Math.floor((ms - midnight) / sizeMs) * sizeMs;
+}
+function compressOldRecords(records, nowMs) {
+  const rawFrom = nowMs - RAW_RECORD_DAYS * 86400e3;
+  const quarterFrom = nowMs - QUARTER_DAYS * 86400e3;
+  const kept = [];
+  const buckets = new Map();
+  for (const r of records) {
+    const ts = Date.parse(r.timestamp || '');
+    if (!Number.isFinite(ts) || ts >= rawFrom) { kept.push(r); continue; }
+    const size = ts >= quarterFrom ? 12 * 3600e3 : 24 * 3600e3;
+    const start = bucketStartLocal(ts, size);
+    const key = `${start}|${r.project}|${r.modelName}`;
+    let b = buckets.get(key);
+    if (!b) {
+      b = { timestamp: new Date(start).toISOString(), project: r.project, modelName: r.modelName,
+        sessionId: r.sessionId, cost: 0, input: 0, output: 0, cacheWrite5m: 0, cacheWrite1h: 0,
+        cacheRead: 0, totalTokens: 0, requests: 0 };
+      buckets.set(key, b);
+    }
+    b.cost += r.cost; b.input += r.input; b.output += r.output;
+    b.cacheWrite5m += r.cacheWrite5m; b.cacheWrite1h += r.cacheWrite1h;
+    b.cacheRead += r.cacheRead; b.totalTokens += r.totalTokens; b.requests += 1;
+  }
+  for (const b of buckets.values()) kept.push(b);
+  return kept;
+}
+
+/**
  * Per-file parse cache, keyed on (mtime, size).
  *
  * This is what makes a tick cheap. A full scan of a real tree is ~31s and 649MB
@@ -515,6 +568,21 @@ function finalizeSubtasks(subtasks, sessionCost) {
  * re-read.
  */
 const _fileCache = new Map(); // file -> { mtimeMs, size, parsed }
+
+/**
+ * Ceiling on cached SOURCE bytes, not entries — 10,000 small transcripts and
+ * 500 huge ones are very different amounts of memory.
+ *
+ * The cache is what makes a tick cheap, but it also retains the parse of every
+ * file for the life of the process, and on a big enough tree that is the thing
+ * that runs the worker out of heap. Past this budget, files still parse and
+ * still count — they just are not remembered, so the scan gets slower instead of
+ * dying. Survival beats speed: a slow app is usable, a crash-looping one is not.
+ */
+const MAX_CACHED_SOURCE_BYTES = 1_200_000_000;
+let _cachedBytes = 0;
+let _warnedCacheFull = false;
+let _cacheFullNote = '';
 
 /** Would reusing this cached parse double-count something already counted? */
 function claimsSeenIds(parsed, seen, seenBlocks) {
@@ -734,7 +802,15 @@ function parseSessionFile(file, source, seen, seenBlocks) {
       sittings: computeSittings(subtasks), // computed before finalize (reads _actions)
       subtasks: finalizeSubtasks(subtasks, cost),
     };
-  return { session, records: fileRecords, inputs: fileInputs, requestIds, blockIds };
+  // Compress here, not after assembly: the per-file cache is what persists for
+  // the life of the process, so bounding it is what bounds steady-state memory.
+  return {
+    session,
+    records: compressOldRecords(fileRecords, Date.now()),
+    inputs: fileInputs,
+    requestIds,
+    blockIds,
+  };
 }
 
 // Read everything once: flat usage records (dashboard) + clustered sessions (feed).
@@ -775,7 +851,15 @@ function readAll() {
       }
     } else {
       parsed = parseSessionFile(file, source, seen, seenBlocks);
-      if (st) _fileCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, parsed });
+      if (st && _cachedBytes + st.size <= MAX_CACHED_SOURCE_BYTES) {
+        _fileCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, parsed });
+        _cachedBytes += st.size;
+      } else if (st && !_warnedCacheFull) {
+        _warnedCacheFull = true;
+        _cacheFullNote =
+          `history exceeds the ${Math.round(MAX_CACHED_SOURCE_BYTES / 1e9)}GB scan cache — ` +
+          'older files re-read each pass, which is slower but bounded';
+      }
     }
     if (!parsed) continue;
 
@@ -789,7 +873,9 @@ function readAll() {
   }
   // Forget files that are gone, or the cache grows for the life of the process.
   if (_fileCache.size > live.size) {
-    for (const key of [..._fileCache.keys()]) if (!live.has(key)) _fileCache.delete(key);
+    for (const [key, val] of [..._fileCache.entries()]) {
+      if (!live.has(key)) { _cachedBytes -= val.size; _fileCache.delete(key); }
+    }
   }
 
 
@@ -884,4 +970,4 @@ function hasClaudeCodeData() {
   return refreshRoots().some((root) => listJsonlFiles(root).length > 0);
 }
 
-module.exports = { projectNameFromContent, projectLabelFromPath, collapseWorktree, repoRootOf, readAll, readAllCached, readAllUsage, hasClaudeCodeData, PROJECTS_DIR, STORY_SCRATCH_MARKER, resolveProjectDirs, resolveCoworkDirs };
+module.exports = { cacheNote: () => _cacheFullNote, projectNameFromContent, projectLabelFromPath, collapseWorktree, repoRootOf, readAll, readAllCached, readAllUsage, hasClaudeCodeData, PROJECTS_DIR, STORY_SCRATCH_MARKER, resolveProjectDirs, resolveCoworkDirs };

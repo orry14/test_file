@@ -18,6 +18,10 @@ const napster = require('./napster.cjs');
 app.setName('Ropeteam');
 // Start file logging as early as possible so startup issues are captured too.
 try { logger.init(app.getPath('userData')); } catch { /* best-effort */ }
+// Log the VERSION. Two crash reports arrived with no way to tell whether the
+// machine was running the build that fixed the crash, which made every log
+// ambiguous — the first question about any report is "which build is this?".
+try { console.log(`[main] version ${app.getVersion()} · electron ${process.versions.electron} · node ${process.versions.node}`); } catch { /* best-effort */ }
 
 // A background failure must not take the app down without saying why.
 //
@@ -85,6 +89,7 @@ function getUsageWorker() {
     resourceLimits: { maxOldGenerationSizeMb: USAGE_WORKER_HEAP_MB },
   });
   usageWorker.on('message', (m) => {
+    if (m && m.stats) console.log(`[usage] ${m.stats}`);
     const p = usagePending.get(m.id);
     if (!p) return;
     usagePending.delete(m.id);
