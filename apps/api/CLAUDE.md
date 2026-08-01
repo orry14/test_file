@@ -670,6 +670,29 @@ Three things this design has to get right, all pinned by `test:scan`:
   was found by diffing the whole result against the previous implementation on a
   frozen tree (`HOME=<snapshot>`, since `CLAUDE_CONFIG_DIR` only ADDS a root).
 
+**Memory is bounded three ways now**, because a heavy user hits the heap ceiling
+before anything else:
+
+- Records older than 45 days collapse into (bucket, project, model) buckets —
+  12h up to a quarter, then daily. **Lossless for every view**, because no window
+  renders old data more finely than that (today 5min · week 30min · month 3h ·
+  quarter 12h · year/all 24h), and buckets align to LOCAL midnight so nothing
+  drifts across a day. Measured: 96,943 → 47,676 records, payload 36MB → 21MB,
+  and all six dashboard windows report identical cost/tokens/requests.
+  `aggregate.js` must read `r.requests ?? 1` — a collapsed record stands for many.
+- `_fileCache` is capped at `MAX_CACHED_SOURCE_BYTES` of source. Past it, files
+  still parse and still count, they are just not remembered: the scan gets slower
+  instead of dying. This matters because the cache retains a parse for EVERY file
+  (5,612 on the measured tree) while only 56 sessions survive folding — the cache,
+  not the result, is what holds the memory.
+- The worker heap cap is explicit (`USAGE_WORKER_HEAP_MB`).
+
+**A crash report now says which build it came from.** Two arrived without it and
+every conclusion was a guess. Startup logs version/electron/node, and the worker
+reports `scan Xms · N sessions · N records · heap · rss` through the message home
+— a worker has its OWN console, so anything it logs directly never reaches the
+file the main process writes.
+
 That diff is the verification worth repeating for any change here: cold output
 must be byte-identical to the old implementation, and the incremental result must
 equal a from-scratch scan after append / add / remove / rewrite.
