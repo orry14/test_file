@@ -670,6 +670,24 @@ Three things this design has to get right, all pinned by `test:scan`:
   was found by diffing the whole result against the previous implementation on a
   frozen tree (`HOME=<snapshot>`, since `CLAUDE_CONFIG_DIR` only ADDS a root).
 
+**Never read a transcript whole.** `fs.readFileSync(file, 'utf8')` was the real
+ceiling, and no worker heap setting fixes it. A member wrote a book with Claude
+— thousands of pages and images — and Claude Code stores images as base64 INSIDE
+the transcript, so his tree is ~200GB. He crash-looped on 1.6.22, which already
+had the 4096MB worker cap AND the incremental scan.
+
+It was already costing us on ordinary machines: a 652MB transcript here is past
+Node's ~512MB string limit, so the read threw, the `catch` dropped the session,
+and **$9,551 of spend — 40% of the total — was invisible.** Recovering it also
+moved 3 agent runs from top-level into their real parent, which is why the
+session count went DOWN while records went up.
+
+`forEachLine` reads 1MB chunks and caps a single line at `MAX_LINE_BYTES`; an
+oversized line keeps its head and tail, which is where `usage`, `requestId` and
+`timestamp` live, so spend still counts and only the image payload is dropped
+(`salvageLine`). The project name comes from a sampled head now — it used to
+regex the entire file as one string.
+
 **Memory is bounded three ways now**, because a heavy user hits the heap ceiling
 before anything else:
 
