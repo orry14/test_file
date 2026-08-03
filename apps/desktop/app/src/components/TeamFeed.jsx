@@ -70,6 +70,7 @@ export default function TeamFeed({ team, onOpenMember }) {
       const name = dev.name || id;
       const initials = dev.initials || name.slice(0, 2).toUpperCase();
 
+      const avatar = dev.avatarDataUrl || null;
       for (const s of dev.sessions || []) {
         const at = s.endedAt || s.startedAt;
         if (!at) continue;
@@ -83,6 +84,7 @@ export default function TeamFeed({ team, onOpenMember }) {
           memberId: id,
           memberName: name,
           initials,
+          avatar,
           title: named ? raw : description.slice(0, 80) || (s.project ? `something in ${s.project}` : 'a session'),
           // Don't repeat the title as the body.
           summary: named ? description || undefined : undefined,
@@ -100,6 +102,7 @@ export default function TeamFeed({ team, onOpenMember }) {
           memberId: id,
           memberName: name,
           initials,
+          avatar,
           title: (c.text || '').trim() || 'checked in',
         });
       }
@@ -156,6 +159,9 @@ export default function TeamFeed({ team, onOpenMember }) {
                 aria-expanded={open}
               >
                 <k.Icon size={13} className={`tf-icon ${k.cls}`} aria-hidden />
+                {e.avatar
+                  ? <img className="tf-avatar" src={e.avatar} alt="" />
+                  : <span className="tf-avatar tf-avatar-txt">{e.initials}</span>}
                 <span
                   className="tf-who"
                   onClick={(ev) => {

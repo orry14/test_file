@@ -2058,7 +2058,7 @@ const NAV_ITEMS = [
 // Managers keep Activity and Feed too: they write code on this machine like
 // anyone else, and leaving them off meant that opening Overview stranded them —
 // the bar dropped the tab they arrived on and offered no way back.
-const MANAGER_NAV = ['overview', 'feed', 'brain', 'team', 'teams2', 'roles', 'activity', 'dashboard', 'settings', 'home'];
+const MANAGER_NAV = ['overview', 'team', 'feed', 'brain', 'teams2', 'roles', 'activity', 'dashboard', 'settings', 'home'];
 const MEMBER_NAV = ['activity', 'dashboard', 'feed', 'mywork', 'settings', 'home'];
 // Pages only a manager/admin may see at all — the render gates below refuse to
 // draw them otherwise, and no bar ever shows them to a plain member.
