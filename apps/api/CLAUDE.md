@@ -331,12 +331,14 @@ where people actually work. Napster was set to `UTC` while its team is on IST:
 looked at `2026-07-27T00:00Z` and found one. Set to `Asia/Kolkata`, they line up.
 If a team's digest suddenly covers almost nobody, check this before anything else.
 
-Known limitation that follows: a member whose machine is in a distant timezone
-writes their weekly report into the adjacent bucket and drops out of the digest.
-The "N of M people aren't in this digest" line will show it, but will read as
-"their app hasn't run" rather than the truth. Fixing it properly means matching
-a member's week report by range rather than exact key, and the trap there is
-that a "Today" window on a Monday falls inside the same range.
+That limitation is fixed: `listReportsForWindow` matches week reports by RANGE
+(±26h around the org bucket), pinned to `windowLabel === 'This Week'` so a
+Monday "Today" window cannot sneak in, one report per member with the exact
+bucket preferred. Measured on live data: coverage went 14 → 17 the moment it
+landed — two US machines' reports sat in `2026-08-03T04:00Z` while the digest
+read `2026-08-02T18:30Z`. The related trap: `report.service.spec.ts` pins weeks
+to fixed dates, so its clock is frozen mid-week — on a real Monday, 7 of its
+tests failed for everyone.
 
 **Presence is not "app is running".** `lastActivity` is stamped on every
 heartbeat (45s) and every batch (3 min), so a status derived from it alone made
