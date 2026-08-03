@@ -5,18 +5,22 @@ import { useAppDispatch, useAppSelector } from '@store/store';
 import {
   setCurrentUser,
   setActiveOrg,
+  resetUser,
   selectIsAuthenticated,
   selectCurrentUser,
   selectActiveOrg,
 } from '@store/slices/userSlice';
 import {
   authApi,
+  orgsApi,
   toAuthUser,
   ApiError,
   type ApiOrgMembershipSummary,
+  type ApiOrgSummary,
   type ApiOrgRole,
 } from '@services/api';
-import { saveIdentityToken, saveOrgToken } from '@services/authStorage';
+import { saveIdentityToken, saveOrgToken, clearStoredAuth } from '@services/authStorage';
+import PageLoader from '@components/Feedback/PageLoader';
 import type { AuthUser } from '@appTypes/models';
 
 /** Where to land once inside an org: owners/admins → overview, members → their view. */
@@ -127,6 +131,13 @@ const pageWash: React.CSSProperties = {
  * Step 3 routes on membership count: none → create an org, one → switch straight
  * in, several → the picker below. The rest of the app reads role from Redux.
  */
+const toMembershipSummary = (o: ApiOrgSummary): ApiOrgMembershipSummary => ({
+  orgId: o.orgId,
+  slug: o.slug,
+  name: o.name,
+  role: o.role,
+});
+
 export const Login: React.FC = () => {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
@@ -146,10 +157,40 @@ export const Login: React.FC = () => {
   const [pendingUser, setPendingUser] = useState<AuthUser | null>(null);
   const [memberships, setMemberships] = useState<ApiOrgMembershipSummary[]>([]);
 
-  // Already signed in? Skip the form and land on the active org's home —
-  // or on org creation if the session never entered one.
+  // Already signed in with an org? Land on its home. Signed in WITHOUT an org,
+  // the server decides — a stale local session must never route someone into
+  // creating a second organization when they already belong to one.
+  const [resolvingOrgs, setResolvingOrgs] = useState(false);
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser || activeOrg || resolvingOrgs) return;
+    setResolvingOrgs(true);
+    orgsApi
+      .myOrgs()
+      .then(async (mine) => {
+        if (mine.length === 0) {
+          navigate('/signup/org', { replace: true });
+        } else if (mine.length === 1) {
+          await enterOrg(toMembershipSummary(mine[0]), currentUser);
+        } else {
+          setPendingUser(currentUser);
+          setMemberships(mine.map(toMembershipSummary));
+          setStep('org');
+        }
+      })
+      .catch(() => {
+        // Dead identity session — start over at the email form.
+        clearStoredAuth();
+        dispatch(resetUser());
+      })
+      .finally(() => setResolvingOrgs(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, currentUser, activeOrg]);
+
+  if (isAuthenticated && currentUser && activeOrg) {
+    return <Navigate to={homeForRole(activeOrg.role)} replace />;
+  }
   if (isAuthenticated && currentUser) {
-    return <Navigate to={activeOrg ? homeForRole(activeOrg.role) : '/signup/org'} replace />;
+    return <PageLoader />;
   }
 
   /** Trade the identity session for an org session and enter the app. */

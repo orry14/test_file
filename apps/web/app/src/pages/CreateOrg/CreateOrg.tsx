@@ -43,6 +43,16 @@ export const CreateOrg: React.FC = () => {
   const [check, setCheck] = useState<SlugCheck>({ state: 'idle' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Belt and braces: this page must confirm with the server that the caller
+  // really has no org. A stale local session routed one admin here — a click
+  // away from creating a duplicate organization.
+  const [hasOrgs, setHasOrgs] = useState<boolean | null>(null);
+  useEffect(() => {
+    orgsApi
+      .myOrgs()
+      .then((mine) => setHasOrgs(mine.length > 0))
+      .catch(() => setHasOrgs(false));
+  }, []);
 
   const slug = slugify(name);
   const slugRef = useRef(slug);
@@ -108,6 +118,10 @@ export const CreateOrg: React.FC = () => {
       setBusy(false);
     }
   };
+
+  if (hasOrgs) {
+    return <Navigate to="/login" replace />;
+  }
 
   return (
     <div className="grid min-h-screen place-items-center px-4 py-10" style={pageWash}>
