@@ -1,4 +1,14 @@
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
+
+// Frozen mid-week. Several fixtures pin the week to Monday 2026-07-27, and the
+// canonical digest window is derived from "now" — on a real Monday the two
+// coincide in ways that flipped 7 of these tests. Found the hard way: the
+// suite was green all week and failed on 2026-08-03, a Monday.
+beforeAll(() => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval'] });
+  jest.setSystemTime(new Date('2026-07-29T12:00:00.000Z'));
+});
+afterAll(() => jest.useRealTimers());
 import { runInOrg } from '../../common/context/org-context.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
 import type { AppConfigService } from '../config/config.service.js';
