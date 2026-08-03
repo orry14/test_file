@@ -324,6 +324,18 @@ export default function WorkReport({
             </div>
           </div>
 
+          {/* The spine first — the report is read as a sequence. The grouped list
+              stays below as the summary, and is all a report stored before the
+              spine existed can render. */}
+          {report.days && report.days.length > 0 && (
+            <>
+              <DaySpine days={report.days} />
+              <div className="wr-spine-div">
+                <h3>What it added up to</h3>
+              </div>
+            </>
+          )}
+
           {groups.map(([project, items]) => (
             <div className="wr-group" key={project}>
               <div className="wr-group-head">

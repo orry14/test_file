@@ -184,7 +184,7 @@ export default function TeamFeed({ team, onOpenMember }) {
                   {e.summary && <p className="tf-summary">{e.summary}</p>}
                   <div className="tf-chips">
                     {fmtSpan(s.startedAt, s.endedAt) && <span className="chip">{fmtSpan(s.startedAt, s.endedAt)}</span>}
-                    <span className="chip">{fmtTokens(s.tokens || 0)} tokens</span>
+                    {s.tokens?.total > 0 && <span className="chip">{fmtTokens(s.tokens.total)} tokens</span>}
                     {/* Cost sits with the work, never on the collapsed line. */}
                     {s.costUsd > 0 && <span className="chip">{fmtUSD(s.costUsd)}</span>}
                     {s.project && <span className="chip">{s.project}</span>}
