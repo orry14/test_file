@@ -16,6 +16,7 @@ import Onboarding from './components/Onboarding.jsx';
 import ProgressStory from './components/ProgressStory.jsx';
 import BrainView from './components/BrainView.jsx';
 import TeamFeed from './components/TeamFeed.jsx';
+import People from './components/People.jsx';
 import TeamStory from './components/TeamStory.jsx';
 import WorkReport from './components/WorkReport.jsx';
 import OneOnOne from './components/OneOnOne.jsx';
@@ -2034,6 +2035,7 @@ const NAV_ITEMS = [
   { key: 'dashboard', label: 'My usage', Icon: BarChart3 },
   { key: 'feed', label: 'My feed', managerLabel: 'Feed', Icon: Rss },
   { key: 'team', label: 'Team analytics', Icon: Users },
+  { key: 'people', label: 'People', Icon: UserCog },
   // A plain member's own work page. Team analytics used to be their only way
   // in — it scoped server-side to a "team" of one, which was a confusing
   // door to your own report. Managers keep Team analytics and reach their own
@@ -2055,11 +2057,11 @@ const NAV_ITEMS = [
 // Managers keep Activity and Feed too: they write code on this machine like
 // anyone else, and leaving them off meant that opening Overview stranded them —
 // the bar dropped the tab they arrived on and offered no way back.
-const MANAGER_NAV = ['overview', 'brain', 'activity', 'feed', 'team', 'dashboard', 'settings', 'home'];
+const MANAGER_NAV = ['overview', 'brain', 'activity', 'feed', 'team', 'people', 'dashboard', 'settings', 'home'];
 const MEMBER_NAV = ['activity', 'dashboard', 'feed', 'mywork', 'settings', 'home'];
 // Pages only a manager/admin may see at all — the render gates below refuse to
 // draw them otherwise, and no bar ever shows them to a plain member.
-const MANAGER_PAGES = new Set(['overview', 'brain', 'team']);
+const MANAGER_PAGES = new Set(['overview', 'brain', 'team', 'people']);
 
 // Real device signature, not a login — the app has no auth of its own, so
 // this asks the backend "is this device's account an admin" the same way
@@ -2380,6 +2382,7 @@ export default function App() {
             fallbackSnapshot={payload?.mySnapshot}
           />
         )}
+        {nav.mode === 'people' && isManager && <People goto={goto} />}
         {nav.mode === 'team' && isManager && <TeamWindow isManager={isManager} mySnapshot={payload?.mySnapshot} myId={payload?.memberId} goto={goto} />}
         {nav.mode === 'overview' && isManager && <OverviewWindow goto={goto} scopeId={nav.arg} isAdmin={isAdmin} myName={payload?.developerName} />}
         {nav.mode === 'brain' && isManager && <BrainWindow goto={goto} />}

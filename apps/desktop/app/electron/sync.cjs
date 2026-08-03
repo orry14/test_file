@@ -667,6 +667,16 @@ async function fetchMyTeams({ settings }) {
   return { teams: Array.isArray(data && data.teams) ? data.teams : [] };
 }
 
+// Roster with roles for the People view. Read-only; staff devices only.
+async function fetchMembersList({ settings }) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return { skipped: true, members: [] };
+  const { envelope, header } = makeEnvelope('query', {});
+  const res = await postSigned(cfg.endpoint, '/members-list', envelope, header);
+  const data = res && res.data ? res.data : res;
+  return { members: Array.isArray(data && data.members) ? data.members : [] };
+}
+
 // POST /set-manager — the Overview tab's device-signed door to the same write
 // the web makes via PATCH /users/:id/manager. Admin-only server-side; throws
 // on rejection (self-assignment, cycle, not-admin) so the caller can surface
@@ -1411,7 +1421,8 @@ module.exports = {
   init, ensureKeypair, getIdentity, setIdentity, getStatus, enroll, requestOtp, enrollWithOtp, logout,
   buildSessionSummaries, buildCheckins, buildCheckinCalls, buildHeartbeat, buildSignals, makeEnvelope,
   syncOnce, trySync, syncCheckinCallsNow, syncProfileNow, fetchCompanionConfig, createCallSession,
-  fetchMyCheckins, fetchMyRole, fetchTeamSnapshot, fetchMyTeams, fetchMemberStory, setManagerForDevice,
+  fetchMyCheckins, fetchMyRole, fetchTeamSnapshot, fetchMyTeams,
+  fetchMembersList, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
   fetchTeamDigest, fetchWorkReport, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
   readAudit, contentHash, canonical,

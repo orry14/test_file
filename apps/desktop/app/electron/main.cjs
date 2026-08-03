@@ -242,7 +242,7 @@ const tok = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6)
 // way regardless of whether the request came from the tray menu or from a
 // button inside the app itself.
 
-const VALID_MODES = ['activity', 'dashboard', 'feed', 'settings', 'home', 'team', 'mywork', 'checkin'];
+const VALID_MODES = ['activity', 'dashboard', 'feed', 'settings', 'home', 'team', 'people', 'mywork', 'checkin'];
 const MAIN_WINDOW_SPEC = { w: 1360, h: 900, minW: 960, title: 'Ropeteam' };
 
 // Fan an event out to the window (used to stream live summaries). Kept as a
@@ -609,6 +609,14 @@ ipcMain.handle('sync:teamSnapshot', async () => {
     return { error: String(e.message || e) };
   }
 });
+ipcMain.handle('sync:membersList', async () => {
+  try {
+    return await syncClient.fetchMembersList({ settings: store.getSettings() });
+  } catch (e) {
+    return { members: [], error: String(e.message || e) };
+  }
+});
+
 ipcMain.handle('sync:myTeams', async () => {
   try {
     return await syncClient.fetchMyTeams({ settings: store.getSettings() });
