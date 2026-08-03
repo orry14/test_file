@@ -394,20 +394,31 @@ describe('ReportService — structured work reports and the team digest', () => 
       expect(prep.prompt).toContain('wordambush');
     });
 
-    it("a team manager's trigger still builds the FULL org digest", async () => {
-      // The digest is cached per (org, week) and served to everyone, so it
-      // must never be built from the triggering caller's visibility — that
-      // let one manager's read quietly shrink the org digest to their teams.
-      const t = await teams.createTeam('edo', { name: 'Platform', memberIds: ['abhi'] });
-      await teams.setMemberRole('edo', t.id, 'abhi', 'manager');
+    it('builds the FULL org digest, never the triggering caller\'s slice', async () => {
+      // Cached per (org, week) and served to everyone, so it must never be built
+      // from the caller's visibility — that let one manager's read quietly
+      // shrink the org digest to their own teams.
       await saveFor('abhi');
       await saveFor('rajeesh');
-      const prep = await inOrg('abhi', 'member', () =>
-        service.prepareDigest('abhi', WINDOW, 'member'),
+      const prep = await inOrg('edo', 'admin', () =>
+        service.prepareDigest('edo', WINDOW, 'admin'),
       );
       expect(prep.status).toBe('ok');
       if (prep.status !== 'ok') return;
       expect(prep.coveredMemberIds.sort()).toEqual(['abhi', 'rajeesh']);
+    });
+
+    it('refuses to build it for a non-admin, however many people they manage', async () => {
+      // Reading is scoped on the way out; the PROMPT cannot be — it carries
+      // every member's report text to whichever machine generates. So building
+      // it needs org-wide visibility, not just some.
+      const t = await teams.createTeam('edo', { name: 'Platform', memberIds: ['abhi'] });
+      await teams.setMemberRole('edo', t.id, 'abhi', 'manager');
+      await saveFor('abhi');
+      await saveFor('rajeesh');
+      await expect(
+        inOrg('abhi', 'member', () => service.prepareDigest('abhi', WINDOW, 'member')),
+      ).rejects.toThrow('admin');
     });
 
     it('computes spend by impact from the items rather than trusting the model', async () => {

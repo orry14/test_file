@@ -1038,7 +1038,15 @@ export class ReportService {
     // person happened to work. Operator paths only; no request route sets it.
     force = false,
   ): Promise<DigestPreparation> {
-    await this.assertCanReadDigest(actorId, actorRole);
+    // GENERATING is a stronger permission than reading. The prompt is built
+    // org-wide on purpose (a caller-scoped build once rewrote the shared cache
+    // down to one manager's teams), so whoever generates receives every
+    // member's report text and runs it through the model on their own machine.
+    // Reads are scoped on the way out; the prompt cannot be. So only someone
+    // with org-wide visibility may ask for it.
+    if (!callerIsOrgStaff(actorRole)) {
+      throw new ForbiddenException('Only an admin can build the team digest');
+    }
     const from = await this.digestWindow();
     const to = window.to || new Date().toISOString();
 
