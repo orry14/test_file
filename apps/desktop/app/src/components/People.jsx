@@ -652,6 +652,7 @@ function TeamsPane({ isAdmin, goto, roster, teamsState, onChanged }) {
           />
         </div>
 
+        <ClimbPanel goto={goto} />
         {teams === null ? (
           <div className="empty">Loading teams…</div>
         ) : list.length === 0 ? (
@@ -666,7 +667,6 @@ function TeamsPane({ isAdmin, goto, roster, teamsState, onChanged }) {
             )}
           </div>
         ) : (
-      <ClimbPanel goto={goto} />
 
           <div className="tms-md">
             <div className="tms-list">
