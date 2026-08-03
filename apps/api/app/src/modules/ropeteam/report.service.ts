@@ -1127,10 +1127,14 @@ export class ReportService {
     label: string | undefined,
     actorRole?: OrgRole,
   ): Promise<{ prompt: string; coveredMemberIds: string[] } | null> {
-    const visible = await this.visibleMemberIds(actorId, actorRole);
-    const reports = (await this.repo.listReportsForWindow(from)).filter(
-      (r) => !visible || visible.includes(r.memberId),
-    );
+    // NEVER scope generation to the caller. The digest is cached per
+    // (org, week) and served to every manager, but it used to be BUILT from
+    // whoever happened to trigger the rebuild — so a team manager reading the
+    // Overview quietly rewrote the org's digest down to their own teams.
+    // Watched live: covered 17 at noon, 10 by evening, 8 on another read, and
+    // the coverage warning blamed 31 missing apps. Read access is the gate
+    // (assertCanReadDigest); the artifact itself is always org-wide.
+    const reports = await this.repo.listReportsForWindow(from);
     if (reports.length === 0) return null;
 
     const snapshots = await this.repo.listAllSnapshots();

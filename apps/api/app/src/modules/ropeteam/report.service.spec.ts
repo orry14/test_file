@@ -357,7 +357,10 @@ describe('ReportService — structured work reports and the team digest', () => 
       expect(prep.prompt).toContain('wordambush');
     });
 
-    it('scopes a team manager to the members of teams they manage', async () => {
+    it("a team manager's trigger still builds the FULL org digest", async () => {
+      // The digest is cached per (org, week) and served to everyone, so it
+      // must never be built from the triggering caller's visibility — that
+      // let one manager's read quietly shrink the org digest to their teams.
       const t = await teams.createTeam('edo', { name: 'Platform', memberIds: ['abhi'] });
       await teams.setMemberRole('edo', t.id, 'abhi', 'manager');
       await saveFor('abhi');
@@ -367,8 +370,7 @@ describe('ReportService — structured work reports and the team digest', () => 
       );
       expect(prep.status).toBe('ok');
       if (prep.status !== 'ok') return;
-      // rajeesh is on no team abhi manages, so his report must not be in scope.
-      expect(prep.coveredMemberIds).toEqual(['abhi']);
+      expect(prep.coveredMemberIds.sort()).toEqual(['abhi', 'rajeesh']);
     });
 
     it('computes spend by impact from the items rather than trusting the model', async () => {
