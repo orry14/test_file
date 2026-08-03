@@ -815,6 +815,10 @@ function parseSessionFile(file, source, seen, seenBlocks) {
 
     let title = customTitle || aiTitle;
     const needsTitle = !title;
+    // A title the member typed is theirs and is never rewritten. One Claude
+    // Code produced is a guess from the opening prompt, so a long sitting may
+    // outgrow it — the titler is allowed to replace that.
+    const titleIsOurs = !customTitle;
     if (!title) {
       const kindLabel = agentKind === 'workflow' ? 'Workflow agent' : agentKind === 'subagent' ? 'Subagent' : 'Session';
       // First substantive line: skip markdown headers, delimiters, and stubs.
@@ -842,6 +846,7 @@ function parseSessionFile(file, source, seen, seenBlocks) {
       agentKind,
       parentId: agentKind === 'main' ? null : parentSessionIdFromPath(file),
       needsTitle,
+      titleIsOurs,
       seedText: seedText ? seedText.slice(0, 400) : null,
       title,
       description: truncate(description || '', 320),

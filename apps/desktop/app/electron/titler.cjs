@@ -156,7 +156,7 @@ function applyTitles(sessions) {
   const cache = normalizeCache(readCache());
   const e = cache.entries;
   for (const s of sessions) {
-    if (s.needsTitle && e[s.id]) {
+    if ((s.needsTitle || e[s.id]?.prompts !== undefined) && e[s.id]) {
       if (e[s.id].title) { s.title = e[s.id].title; s.titleSource = 'haiku'; }
       if (e[s.id].summary) {
         s.aiSummary = e[s.id].summary;
@@ -181,15 +181,35 @@ function apiKey(settings) {
   return (settings && settings.titling && settings.titling.apiKey) || process.env.ANTHROPIC_API_KEY || '';
 }
 
+// A long session drifts away from whatever it opened with. The title was
+// written once, from the first prompt, and then never revisited — so a sitting
+// that started on parity and spent six hours elsewhere still announced parity.
+// Re-title once a session has roughly doubled in prompts since it was named.
+const RETITLE_MIN_PROMPTS = 12;
+function outgrewItsTitle(session, entry) {
+  const now = session.prompts || 0;
+  if (!entry || !entry.title) {
+    // Never titled by us. A Claude Code title is a guess from the first prompt;
+    // once a sitting is this long it is describing something else.
+    return session.titleIsOurs === true && !session.needsTitle && now >= RETITLE_MIN_PROMPTS * 2;
+  }
+  const then = entry.prompts || 0;
+  return now - then >= RETITLE_MIN_PROMPTS && now >= then * 2;
+}
+
 // Collect untitled sessions + agent runs into one candidate list.
 function candidates(sessions, entries) {
   const out = [];
   for (const s of sessions) {
-    if (s.needsTitle && !entries[s.id] && (s.seedText || s.description || (s.subtasks || []).length)) {
+    const stale = outgrewItsTitle(s, entries[s.id]);
+    if ((s.needsTitle || stale) && (stale || !entries[s.id]) && (s.seedText || s.description || (s.subtasks || []).length)) {
       out.push({
-        id: s.id, kind: s.agentKind || 'main', project: s.project,
+        id: s.id, kind: s.agentKind || 'main', project: s.project, prompts: s.prompts || 0,
         opening: (s.description || s.seedText || '').slice(0, 350),
-        subtasks: (s.subtasks || []).slice(0, 3).map((st) => st.label.slice(0, 90)),
+        // Recent sub-tasks first on a re-title: the latest work is what the
+        // name has stopped describing.
+        subtasks: (stale ? (s.subtasks || []).slice(-4) : (s.subtasks || []).slice(0, 3))
+          .map((st) => st.label.slice(0, 90)),
       });
     }
     for (const run of s.agentRuns || []) {
@@ -232,6 +252,7 @@ async function refreshTitles(sessions, settings) {
           title: v.title.trim().slice(0, 80),
           summary: typeof v.summary === 'string' ? v.summary.trim().slice(0, 300) : '',
           at: new Date().toISOString(),
+          prompts: c.prompts || 0,
         };
         saved += 1;
       }
