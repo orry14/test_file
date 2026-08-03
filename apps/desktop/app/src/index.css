@@ -2061,3 +2061,5 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .ppl-add:hover { color: var(--text); }
 .ppl-rename { background: var(--bg-elev2); border: 1px solid var(--glass-border-hover); border-radius: 7px;
   padding: 3px 8px; color: var(--text); font-size: 13px; font-weight: 600; outline: none; }
+.ppl-chip-mgr { border-color: var(--glass-border-hover); color: var(--text-strong); }
+.ppl-crown-dim { opacity: 0.35; }

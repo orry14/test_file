@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Trash2, X } from 'lucide-react';
+import { Crown, Plus, Search, Trash2, X } from 'lucide-react';
 import { WinHeader } from './WinChrome.jsx';
 
 // The web's Roles + Teams pages on the desktop, over the device door. Writes
@@ -170,15 +170,26 @@ function TeamsTab({ isAdmin, roster, teamsState, onChanged }) {
             )}
           </div>
           <div className="ppl-chips">
-            {t.memberIds.map((id) => (
-              <span key={id} className="ppl-chip">
-                {nameOf(id)}
-                {(isAdmin || t.myRole === 'manager') && (
-                  <button type="button" title="Remove from team" disabled={busy}
-                    onClick={() => act({ op: 'team-unassign', teamId: t.id, userId: id })}><X size={11} /></button>
-                )}
-              </span>
-            ))}
+            {(t.members || t.memberIds.map((id) => ({ userId: id, role: 'member' }))).map(({ userId: id, role }) => {
+              const canEdit = isAdmin || t.myRole === 'manager';
+              const mgr = role === 'manager';
+              return (
+                <span key={id} className={'ppl-chip' + (mgr ? ' ppl-chip-mgr' : '')}>
+                  {mgr && !canEdit && <Crown size={11} aria-hidden />}
+                  {nameOf(id)}
+                  {canEdit && (
+                    <button type="button" disabled={busy}
+                      title={mgr ? 'Make member' : 'Make team manager'}
+                      onClick={() => act({ op: 'team-role', teamId: t.id, userId: id, role: mgr ? 'member' : 'manager' })}
+                    ><Crown size={11} className={mgr ? '' : 'ppl-crown-dim'} /></button>
+                  )}
+                  {canEdit && (
+                    <button type="button" title="Remove from team" disabled={busy}
+                      onClick={() => act({ op: 'team-unassign', teamId: t.id, userId: id })}><X size={11} /></button>
+                  )}
+                </span>
+              );
+            })}
             {(isAdmin || t.myRole === 'manager') && (
               adding === t.id ? (
                 <select
