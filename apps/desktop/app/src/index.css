@@ -61,6 +61,7 @@
   --glass-highlight: rgba(var(--tint-rgb),0.1);
   --glass-blur: 20px;
   --glass-overlay-bg: color-mix(in oklab, var(--bg) 74%, transparent);
+  --overlay: #1a1a1a;
   --glass-overlay-shadow: 0 1px 0 var(--glass-highlight) inset, 0 40px 72px -12px var(--bg);
   --font: 'Geist', -apple-system, system-ui, sans-serif;
   --mono: 'Geist Mono', 'SF Mono', ui-monospace, Menlo, monospace;
@@ -99,6 +100,7 @@ html[data-theme='light'] {
   color-scheme: light;
 
   --tint-rgb: 0, 0, 0;
+  --overlay: #ffffff;
 
   --bg: #ffffff;
   --text: #171717;
@@ -191,7 +193,7 @@ body {
 .sp-jump {
   position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
   width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--border);
-  background: rgba(var(--tint-rgb),0.07); color: var(--text); font-size: 16px; cursor: pointer;
+  background: var(--overlay); color: var(--text); font-size: 16px; cursor: pointer;
   box-shadow: 0 6px 18px rgba(var(--shade-rgb),0.45);
   transition: background 0.15s;
 }
@@ -630,8 +632,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .empty { color: var(--text-faint); font-size: 13px; padding: 30px; text-align: center; }
 
 .tooltip {
-  background: var(--bg-elev2); border: 1px solid var(--glass-border); border-radius: 10px;
-  padding: 10px 12px; font-size: 12px; box-shadow: 0 10px 30px rgba(var(--shade-rgb),0.5);
+  background: var(--overlay); border: 1px solid var(--glass-border); border-radius: 10px;
+  padding: 10px 12px; font-size: 12px; box-shadow: 0 10px 30px rgba(var(--shade-rgb),0.35);
 }
 .tooltip .tt-b { font-weight: 600; margin-bottom: 4px; }
 .tooltip .tt-row { color: var(--text-dim); }
