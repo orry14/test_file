@@ -191,7 +191,30 @@ export class RopeteamRepository {
    * other query because the org predicate is applied inside the base repository.
    */
   async listReportsForWindow(windowFrom: string): Promise<WorkReport[]> {
-    return [...this.reports.values()].filter((r) => r.windowFrom === windowFrom);
+    // Same range rule as the postgres twin: a member's laptop keys the week to
+    // ITS local Monday, so accept 'This Week' reports within a day either side.
+    const from = new Date(windowFrom).getTime();
+    const inRange = (r: WorkReport) =>
+      r.windowFrom === windowFrom ||
+      (r.windowLabel === 'This Week' &&
+        Math.abs(new Date(r.windowFrom).getTime() - from) <= 26 * 3600e3);
+    const byMember = new Map<string, WorkReport>();
+    for (const r of [...this.reports.values()].filter(inRange)) {
+      const cur = byMember.get(r.memberId);
+      if (!cur) {
+        byMember.set(r.memberId, r);
+        continue;
+      }
+      const curExact = cur.windowFrom === windowFrom;
+      const rExact = r.windowFrom === windowFrom;
+      if (
+        (rExact && !curExact) ||
+        (rExact === curExact && (r.createdAt ?? '') > (cur.createdAt ?? ''))
+      ) {
+        byMember.set(r.memberId, r);
+      }
+    }
+    return [...byMember.values()];
   }
 
   /** One member's reports across every window — how retroactive privacy finds

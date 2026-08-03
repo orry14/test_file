@@ -289,11 +289,38 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
   }
 
   override async listReportsForWindow(windowFrom: string): Promise<WorkReport[]> {
-    const docs = await this.base.queryDocs<WorkReport>(`type = $1 AND doc->>'windowFrom' = $2`, [
-      DOC_TYPE.ROPE_REPORT,
-      windowFrom,
-    ]);
-    return docs.map((d) => ({ ...d, id: `${d.memberId}:${d.windowFrom}` }));
+    // Match by RANGE, not exact key. Each desktop keys its week report to that
+    // laptop's local Monday, so a member in another timezone lands up to a day
+    // either side of the org's bucket — measured live: the digest read
+    // 2026-08-02T18:30Z (IST) while two US machines wrote 2026-08-03T04:00Z,
+    // so those members silently vanished from every digest. The label pins it
+    // to week reports; a bare range would also catch Monday's "Today" window.
+    const from = new Date(windowFrom).getTime();
+    const lo = new Date(from - 26 * 3600e3).toISOString();
+    const hi = new Date(from + 26 * 3600e3).toISOString();
+    const docs = await this.base.queryDocs<WorkReport>(
+      `type = $1 AND ((doc->>'windowFrom' = $2) OR
+        (doc->>'windowLabel' = 'This Week' AND doc->>'windowFrom' >= $3 AND doc->>'windowFrom' <= $4))`,
+      [DOC_TYPE.ROPE_REPORT, windowFrom, lo, hi],
+    );
+    // One report per member: prefer the org-bucket row, then the freshest.
+    const byMember = new Map<string, WorkReport>();
+    for (const d of docs) {
+      const cur = byMember.get(d.memberId);
+      if (!cur) {
+        byMember.set(d.memberId, d);
+        continue;
+      }
+      const curExact = cur.windowFrom === windowFrom;
+      const dExact = d.windowFrom === windowFrom;
+      if (
+        (dExact && !curExact) ||
+        (dExact === curExact && (d.createdAt ?? '') > (cur.createdAt ?? ''))
+      ) {
+        byMember.set(d.memberId, d);
+      }
+    }
+    return [...byMember.values()].map((d) => ({ ...d, id: `${d.memberId}:${d.windowFrom}` }));
   }
 
   override async listReportsForMember(memberId: string): Promise<WorkReport[]> {
