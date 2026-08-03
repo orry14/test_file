@@ -1078,10 +1078,7 @@ export class ReportService {
   /** The member ids this actor's digest may cover. */
   private async visibleMemberIds(actorId: string, actorRole?: OrgRole): Promise<string[] | null> {
     if (callerIsOrgStaff(actorRole)) return null; // null = everyone in the org
-    const managed = await this.teams.listManagedBy(actorId);
-    const ids = new Set<string>();
-    for (const t of managed) for (const m of t.members) ids.add(m.userId);
-    return [...ids];
+    return [...(await this.teams.listManagedIds(actorId))];
   }
 
   /**

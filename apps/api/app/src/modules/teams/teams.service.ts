@@ -112,7 +112,44 @@ export class TeamsService {
    */
   async isManagerAnywhere(userId: string): Promise<boolean> {
     const teams = await this.repo.listForUser(userId);
-    return teams.some((t) => this.isManagerOf(t, userId));
+    if (teams.some((t) => this.isManagerOf(t, userId))) return true;
+    // Someone with direct reports on the org chart manages people even if they
+    // run no team. Without this they were handed reports and no way to see
+    // them: no 1:1 prep, no Overview, no drill-down.
+    return (await this.users.listDirectReports(userId)).length > 0;
+  }
+
+  /**
+   * Every member this user may READ: the teams they manage, plus their whole
+   * reporting subtree, plus themselves.
+   *
+   * Teams and reporting lines answer different questions — a team is "what are
+   * you working on", a reporting line is "who rolls up to you" — and BOTH
+   * confer responsibility. Visibility used to come from the team role alone, so
+   * the org chart bought its managers nothing at all.
+   *
+   * Walks down only. Nobody ever gains sight of someone above them, which is
+   * what keeps this from widening what a report can see.
+   */
+  async listManagedIds(userId: string): Promise<Set<string>> {
+    const ids = new Set<string>([userId]);
+    for (const t of await this.listManagedBy(userId)) {
+      for (const m of t.members) ids.add(m.userId);
+    }
+    // Breadth-first down the reporting lines; `seen` also guards a cycle the
+    // data should not contain but must not hang on.
+    const queue = [userId];
+    const seen = new Set<string>([userId]);
+    while (queue.length) {
+      const next = queue.shift() as string;
+      for (const r of await this.users.listDirectReports(next)) {
+        if (seen.has(r.id)) continue;
+        seen.add(r.id);
+        ids.add(r.id);
+        queue.push(r.id);
+      }
+    }
+    return ids;
   }
 
   /**
@@ -139,14 +176,15 @@ export class TeamsService {
     const teams = await this.repo.listForUser(userId);
     const ids = new Set<string>([userId]);
     for (const t of teams) for (const m of t.members) ids.add(m.userId);
+    // Plus anyone you manage — by team role or by reporting line. Without this
+    // a manager loses sight of a report the moment they sit on another team.
+    const managed = await this.listManagedIds(userId);
+    for (const id of managed) ids.add(id);
 
     // Someone who opted out of peer visibility drops off a teammate's view, but
     // never off their own manager's — a lead still has to be able to do the job.
     const hidden = await this.users.listHiddenFromPeers();
     if (hidden.size) {
-      const managed = new Set(
-        (await this.listManagedBy(userId)).flatMap((t) => t.members.map((m) => m.userId)),
-      );
       for (const id of hidden) {
         if (id !== userId && !managed.has(id)) ids.delete(id);
       }

@@ -259,6 +259,23 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       expect(seen.id).toBe('mia');
     });
 
+    // A reporting line is a real management relationship, not decoration.
+    it('lets an org-chart manager see their reports without running a team', async () => {
+      await usersRepo.create(user('mia', { role: 'member' }));
+      await usersRepo.create(user('sam', { role: 'member' }));
+      await service.getMemberSnapshot('mia', 'mia');
+      await service.getMemberSnapshot('sam', 'sam');
+      // abhi runs no team; mia reports to him, sam reports to mia.
+      await users.setManager('mia', 'abhi');
+      await users.setManager('sam', 'mia');
+
+      expect((await service.getMemberSnapshot('abhi', 'mia')).id).toBe('mia');
+      // the whole subtree, not just the direct report
+      expect((await service.getMemberSnapshot('abhi', 'sam')).id).toBe('sam');
+      // and it only walks DOWN — a report never gains sight of their manager
+      await expect(service.getMemberSnapshot('sam', 'abhi')).rejects.toThrow();
+    });
+
     // Reading sideways must never become writing sideways.
     it('still refuses a plain member every admin write', async () => {
       await usersRepo.create(user('mia', { role: 'member' }));
