@@ -622,6 +622,12 @@ declaration.
 typechecking either, so this and `live is not defined` are the same class: a
 clean build proves nothing about a screen nobody opened.
 
+That class shipped a third time (`UserCog is not defined` — a nav icon added
+without its import, because a python edit's replace no-oped on a line that had
+since changed). `pnpm --dir app check:undef` (eslint, ONE rule: `no-undef`,
+`--no-inline-config` so stale disable comments referencing uninstalled plugins
+don't error) now catches all three. Run it with `check:hooks` before packaging.
+
 ## The transcript scan is the app's biggest memory cost
 
 A member's app crash-looped on `ERR_WORKER_OUT_OF_MEMORY: Worker terminated due
