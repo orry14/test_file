@@ -42,7 +42,7 @@ const cssVar = (name: string, fallback: string): string =>
     : '') || fallback;
 
 const STATUS_DOT: Record<RopeDevStatus, string> = {
-  active: cssVar('--success', '#7FD1AE'),
+  active: cssVar('--success', '#57a773'),
   idle: cssVar('--color-accent-amber', '#f59e0b'),
   away: cssVar('--color-text-muted', '#666666'),
 };
@@ -80,13 +80,12 @@ const ClimbCurve: React.FC<{ current?: RopeClimbStage }> = ({ current }) => (
             className="w-full rounded-t-[3px] transition-all"
             style={{
               height: CLIMB_HEIGHTS[stage],
-              background: on ? cssVar('--color-primary', '#4E6BFF') : 'rgba(255,255,255,0.12)',
-              boxShadow: on ? '0 0 12px rgba(78,107,255,0.45)' : 'none',
+              background: on ? cssVar('--color-primary', '#ececec') : 'rgba(255,255,255,0.12)',
             }}
           />
           <span
             className={`text-xs ${on ? 'font-semibold text-text-primary' : 'text-text-muted'}`}
-            style={on ? { color: cssVar('--color-primary', '#4E6BFF') } : undefined}
+            style={on ? { color: cssVar('--color-primary', '#ececec') } : undefined}
           >
             {stage}
           </span>

@@ -13,7 +13,7 @@ import { usersApi, ApiError, type RosterImportResult } from '@services/api';
 
 /* Shared button recipes — the same token classes the Settings/Tasks pages use. */
 const BTN_PRIMARY =
-  'inline-flex h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70';
+  'inline-flex h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-[var(--on-accent)] transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70';
 const BTN_SECONDARY =
   'inline-flex h-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-70';
 

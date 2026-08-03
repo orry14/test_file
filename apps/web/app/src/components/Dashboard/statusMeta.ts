@@ -16,9 +16,9 @@ export interface StatusMeta {
 export const STATUS_META: Record<MemberStatus, StatusMeta> = {
   'on-track': {
     label: 'On track',
-    color: 'var(--success, #7FD1AE)',
-    bg: 'color-mix(in oklab, var(--success, #7FD1AE) 12%, transparent)',
-    border: 'color-mix(in oklab, var(--success, #7FD1AE) 30%, transparent)',
+    color: 'var(--success, #57a773)',
+    bg: 'color-mix(in oklab, var(--success, #57a773) 12%, transparent)',
+    border: 'color-mix(in oklab, var(--success, #57a773) 30%, transparent)',
   },
   'checked-in': {
     label: 'Checked in',
@@ -28,15 +28,15 @@ export const STATUS_META: Record<MemberStatus, StatusMeta> = {
   },
   blocked: {
     label: 'Blocked',
-    color: 'var(--belay, #FF6B6B)',
-    bg: 'color-mix(in oklab, var(--belay, #FF6B6B) 11%, transparent)',
-    border: 'color-mix(in oklab, var(--belay, #FF6B6B) 35%, transparent)',
+    color: 'var(--belay, #e5484d)',
+    bg: 'color-mix(in oklab, var(--belay, #e5484d) 11%, transparent)',
+    border: 'color-mix(in oklab, var(--belay, #e5484d) 35%, transparent)',
   },
   'needs-input': {
     label: 'Needs input',
-    color: 'var(--accent, #4E6BFF)',
-    bg: 'color-mix(in oklab, var(--accent, #4E6BFF) 12%, transparent)',
-    border: 'color-mix(in oklab, var(--accent, #4E6BFF) 30%, transparent)',
+    color: 'var(--accent, #ececec)',
+    bg: 'color-mix(in oklab, var(--accent, #ececec) 12%, transparent)',
+    border: 'color-mix(in oklab, var(--accent, #ececec) 30%, transparent)',
   },
   idle: {
     label: 'No signal',

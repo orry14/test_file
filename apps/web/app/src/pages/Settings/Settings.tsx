@@ -90,7 +90,7 @@ const INITIAL_INTEGRATIONS: Integration[] = [
     name: 'Gmail',
     description: 'Surface follow-ups and action items from your inbox — no manual triage.',
     icon: Mail,
-    accent: '#E0A83E', // same color Email/Gmail activity uses everywhere else
+    accent: '#adadad',
     status: 'disconnected',
     extractSource: 'Gmail',
   },
@@ -99,7 +99,7 @@ const INITIAL_INTEGRATIONS: Integration[] = [
     name: 'Jira',
     description: 'Pull your issues and sprint work into your day, without status updates.',
     icon: SquareKanban,
-    accent: cssVar('--accent', '#4E6BFF'), // same color Jira activity uses everywhere else
+    accent: cssVar('--accent', '#ececec'),
     status: 'disconnected',
     extractSource: 'Jira',
   },
@@ -108,7 +108,7 @@ const INITIAL_INTEGRATIONS: Integration[] = [
     name: 'Bitbucket',
     description: 'Track your pull requests and commits as part of your current work.',
     icon: GitBranch,
-    accent: '#A87BE8', // same color Bitbucket activity uses everywhere else
+    accent: '#8a8a8a',
     status: 'disconnected',
     extractSource: 'Bitbucket',
   },
@@ -321,7 +321,7 @@ const IntegrationCard: React.FC<IntegrationCardProps> = ({
             type="button"
             onClick={onExtract}
             disabled={isExtracting}
-            className="inline-flex h-11 flex-1 items-center justify-center whitespace-nowrap rounded-xl bg-primary px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70"
+            className="inline-flex h-11 flex-1 items-center justify-center whitespace-nowrap rounded-xl bg-primary px-4 text-sm font-semibold text-[var(--on-accent)] transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70"
           >
             {isExtracting ? (
               <>
@@ -350,7 +350,7 @@ const IntegrationCard: React.FC<IntegrationCardProps> = ({
           type="button"
           onClick={onConnect}
           disabled={isConnecting}
-          className="mt-auto inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70"
+          className="mt-auto inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-[var(--on-accent)] transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70"
         >
           {isConnecting ? (
             <>

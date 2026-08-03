@@ -8,8 +8,8 @@ import { loadActiveOrg, saveActiveOrg, saveOrgToken } from '@services/authStorag
  *  content behind the menu can't bleed through. */
 const menuSurface: React.CSSProperties = {
   background:
-    'linear-gradient(var(--surface, rgba(255,255,255,0.04)), var(--surface, rgba(255,255,255,0.04))), var(--bg, #06070F)',
-  borderColor: 'var(--border, rgba(255,255,255,0.08))',
+    'linear-gradient(var(--surface, rgba(255,255,255,0.04)), var(--surface, rgba(255,255,255,0.04))), var(--bg, #0f0f0f)',
+  borderColor: 'var(--border, rgba(255,255,255,0.1))',
   boxShadow: '0 16px 40px rgba(0,0,0,0.5)',
 };
 
@@ -79,7 +79,7 @@ export const OrgSwitcher: React.FC = () => {
       >
         <span
           aria-hidden="true"
-          className="h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--accent,#4E6BFF)]"
+          className="h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--accent,#ececec)]"
         />
         <span className="max-w-[140px] truncate">{active.name}</span>
         {!single && (
@@ -109,7 +109,7 @@ export const OrgSwitcher: React.FC = () => {
                 className={clsx(
                   'flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left transition-colors disabled:opacity-60',
                   isActive
-                    ? 'bg-[color-mix(in_oklab,var(--accent,#4E6BFF)_14%,transparent)] text-[var(--accent,#4E6BFF)]'
+                    ? 'bg-[color-mix(in_oklab,var(--accent,#ececec)_14%,transparent)] text-[var(--accent,#ececec)]'
                     : 'hover:bg-white/5',
                 )}
               >
@@ -117,7 +117,7 @@ export const OrgSwitcher: React.FC = () => {
                   <span
                     className={clsx(
                       'truncate text-sm font-medium',
-                      isActive ? 'text-[var(--accent,#4E6BFF)]' : 'text-text-primary',
+                      isActive ? 'text-[var(--accent,#ececec)]' : 'text-text-primary',
                     )}
                   >
                     {org.name}

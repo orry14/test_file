@@ -40,27 +40,26 @@ const cssVar = (name: string, fallback: string): string =>
     ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
     : '') || fallback;
 
-/** The demo fixture's teams keep their hand-picked colours — the data-vis
- *  palette from the design mock, distinct from the semantic tokens so team
+/** Team tints ride the grey ramp — distinct from the semantic tokens so team
  *  tints never collide with status colours. */
 const TEAMS: { key: TeamKey; color: string }[] = [
-  { key: 'Growth', color: '#3FB27F' },
-  { key: 'Infra', color: '#E0A83E' },
-  { key: 'Data', color: '#A87BE8' },
-  { key: 'Design', color: '#7B8BE8' },
-  { key: 'Platform', color: '#4A88C7' },
-  { key: 'Mobile', color: '#E86A8A' },
+  { key: 'Growth', color: '#adadad' },
+  { key: 'Infra', color: '#8a8a8a' },
+  { key: 'Data', color: '#676767' },
+  { key: 'Design', color: '#4f4f4f' },
+  { key: 'Platform', color: '#c9c9c9' },
+  { key: 'Mobile', color: '#adadad' },
 ];
 
-/** Same hues, for teams the palette above doesn't name. */
-const FALLBACK_COLORS = ['#3FB27F', '#E0A83E', '#A87BE8', '#7B8BE8', '#4A88C7', '#E86A8A'];
+/** Same greys, for teams the palette above doesn't name. */
+const FALLBACK_COLORS = ['#adadad', '#8a8a8a', '#676767', '#4f4f4f', '#c9c9c9'];
 
 /** Palette the rest of this module draws from — resolved from the theme
  *  tokens at load. `SLATE` is exported because the check-in table's "All"
  *  chip needs the same neutral. */
-const ACCENT = cssVar('--accent', '#4E6BFF');
-const TEAL = cssVar('--success', '#7FD1AE');
-export const SLATE = cssVar('--text-muted', '#5E657E');
+const ACCENT = cssVar('--accent', '#ececec');
+const TEAL = cssVar('--success', '#57a773');
+export const SLATE = cssVar('--text-muted', '#6b6b6b');
 
 /**
  * Colour for a team. Named teams keep their fixed colour; anything else — a
@@ -77,14 +76,14 @@ export const teamColor = (t: string): string => {
   return FALLBACK_COLORS[hash % FALLBACK_COLORS.length];
 };
 
-export const CORAL = cssVar('--belay', '#FF6B6B');
+export const CORAL = cssVar('--belay', '#e5484d');
 
 // Daily check-in status — drives the per-member table below the graph.
 export type CheckinStatus = 'blocked' | 'needs-input' | 'in-progress' | 'checked-in' | 'idle';
 export const STATUS_META: Record<CheckinStatus, { color: string; label: string; detail: string }> = {
   blocked: { color: CORAL, label: 'Blocked', detail: 'Blocked — needs help' },
   'needs-input': { color: ACCENT, label: 'Needs input', detail: 'Flagged by the twin for a decision' },
-  'in-progress': { color: '#E0A83E', label: 'Checking in', detail: 'Check-in in progress' },
+  'in-progress': { color: cssVar('--color-accent-amber', '#f59e0b'), label: 'Checking in', detail: 'Check-in in progress' },
   'checked-in': { color: TEAL, label: 'Checked in', detail: 'Checked in today' },
   idle: { color: SLATE, label: 'No check-in', detail: 'Hasn’t checked in yet today' },
 };

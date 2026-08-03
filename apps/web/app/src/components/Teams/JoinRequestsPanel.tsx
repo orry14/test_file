@@ -65,7 +65,7 @@ export const JoinRequestsPanel: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => dispatch(approveRequest(r.id))}
-                  className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-xl bg-primary px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110"
+                  className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-xl bg-primary px-4 text-sm font-semibold text-[var(--on-accent)] transition-[filter] hover:brightness-110"
                 >
                   <Check size={15} className="mr-1.5" />
                   Approve

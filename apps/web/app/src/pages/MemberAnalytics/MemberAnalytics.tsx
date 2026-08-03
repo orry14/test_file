@@ -60,15 +60,14 @@ const cssVar = (name: string, fallback: string): string =>
     ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
     : '') || fallback;
 
-// Chart palette — accent + the shared dataviz hues the dashboard charts use,
-// with belay/success reading straight from the tokens.
-const ACCENT = cssVar('--accent', '#4E6BFF');
-const BLUE = '#4A88C7';
-const PURPLE = '#A87BE8';
-const GREEN = cssVar('--success', '#7FD1AE');
+// Chart palette — semantic colours from the tokens, grey ramp for series.
+const ACCENT = cssVar('--accent', '#ececec');
+const GREEN = cssVar('--success', '#57a773');
 const AMBER = '#E0A83E';
-const CORAL = cssVar('--belay', '#FF6B6B');
+const CORAL = cssVar('--belay', '#e5484d');
+const GRID = cssVar('--color-border-hover', 'rgba(255,255,255,0.1)');
 const AXIS = cssVar('--color-text-secondary', '#9BA2BC');
+const SERIES = ['#adadad', '#8a8a8a', '#676767', '#4f4f4f', '#c9c9c9'];
 
 const fmtUsd = (n: number) => `$${n.toFixed(2)}`;
 const fmtInt = (n: number) => Math.round(n).toLocaleString();
@@ -384,7 +383,7 @@ const ChartTip: React.FC<{
         <p className="n-label-regular text-text-muted">{String(label)}</p>
       )}
       {payload.map((p, i) => (
-        <p key={i} className="n-label-medium" style={{ color: p.color ?? 'var(--text, #EEF0F8)' }}>
+        <p key={i} className="n-label-medium" style={{ color: p.color ?? 'var(--text, #ececec)' }}>
           {p.name ? `${p.name}: ` : ''}
           {unit === 'usd'
             ? fmtUsd(Number(p.value ?? 0))
@@ -839,10 +838,10 @@ export const MemberAnalytics: React.FC = () => {
   // (older clients only ever sent the total), matching the desktop app's own
   // "Tokens by type" chart for the same selected window.
   const tokenTypeData = [
-    { name: 'Input', value: w?.inputTokens, color: ACCENT },
-    { name: 'Output', value: w?.outputTokens, color: BLUE },
-    { name: 'Cache write', value: w?.cacheWriteTokens, color: AMBER },
-    { name: 'Cache read', value: w?.cacheReadTokens, color: GREEN },
+    { name: 'Input', value: w?.inputTokens, color: SERIES[0] },
+    { name: 'Output', value: w?.outputTokens, color: SERIES[1] },
+    { name: 'Cache write', value: w?.cacheWriteTokens, color: SERIES[2] },
+    { name: 'Cache read', value: w?.cacheReadTokens, color: SERIES[3] },
   ].filter((d): d is { name: string; value: number; color: string } => (d.value ?? 0) > 0);
 
   return (
@@ -895,7 +894,7 @@ export const MemberAnalytics: React.FC = () => {
                     : {
                         borderColor: 'rgba(255,255,255,.15)',
                         background: 'rgba(255,255,255,.05)',
-                        color: 'var(--text-secondary, #9BA2BC)',
+                        color: 'var(--text-secondary, #9b9b9b)',
                       }
               }
             >
@@ -1048,7 +1047,7 @@ export const MemberAnalytics: React.FC = () => {
                   size="lg"
                   label="Words typed"
                   value={fmtInt(w.words)}
-                  color={AMBER}
+                  color={SERIES[0]}
                   sub={`${fmtInt(w.prompts)} prompts`}
                 />
                 <StatTile
@@ -1203,7 +1202,7 @@ export const MemberAnalytics: React.FC = () => {
                           <stop offset="100%" stopColor={GREEN} stopOpacity={0} />
                         </linearGradient>
                       </defs>
-                      <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
+                      <CartesianGrid stroke={GRID} vertical={false} />
                       <XAxis
                         dataKey="t"
                         tick={{ fill: AXIS, fontSize: 11 }}
@@ -1253,7 +1252,7 @@ export const MemberAnalytics: React.FC = () => {
             <Panel
               title={
                 <>
-                  Your input over time · <span style={{ color: AMBER }}>words you typed</span>
+                  Your input over time · <span style={{ color: SERIES[0] }}>words you typed</span>
                 </>
               }
               sub={`${winLabel} · ${chartBucketLabel} · ${fmtInt(
@@ -1266,7 +1265,7 @@ export const MemberAnalytics: React.FC = () => {
                 <div className="h-56 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={trail} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                      <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
+                      <CartesianGrid stroke={GRID} vertical={false} />
                       <XAxis
                         dataKey="t"
                         tick={{ fill: AXIS, fontSize: 11 }}
@@ -1289,7 +1288,7 @@ export const MemberAnalytics: React.FC = () => {
                           <ReferenceLine y={wordsBaseline.p10} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.35} label={{ value: 'low', position: 'right', fill: AXIS, fontSize: 10 }} />
                         </>
                       )}
-                      <Bar dataKey="words" name="Words" fill={AMBER} radius={[3, 3, 0, 0]} />
+                      <Bar dataKey="words" name="Words" fill={SERIES[0]} radius={[3, 3, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -1429,7 +1428,7 @@ export const MemberAnalytics: React.FC = () => {
                         stroke="none"
                       >
                         {(richModels ?? []).map((m, i) => (
-                          <Cell key={m.name} fill={[ACCENT, PURPLE, GREEN, AMBER, BLUE][i % 5]} />
+                          <Cell key={m.name} fill={SERIES[i % SERIES.length]} />
                         ))}
                       </Pie>
                       <Tooltip content={<ChartTip unit="usd" />} />
@@ -1442,7 +1441,7 @@ export const MemberAnalytics: React.FC = () => {
                       <span className="inline-flex min-w-0 items-center gap-2 truncate n-p3 text-text-secondary">
                         <span
                           className="h-2.5 w-2.5 shrink-0 rounded-sm"
-                          style={{ background: [ACCENT, PURPLE, GREEN, AMBER, BLUE][i % 5] }}
+                          style={{ background: SERIES[i % SERIES.length] }}
                         />
                         {m.name}
                       </span>
@@ -1484,7 +1483,7 @@ export const MemberAnalytics: React.FC = () => {
                           <span className="inline-flex min-w-0 items-center gap-2 truncate">
                             <span
                               className="h-2.5 w-2.5 shrink-0 rounded-sm"
-                              style={{ background: [ACCENT, PURPLE, GREEN, AMBER, BLUE][i % 5] }}
+                              style={{ background: SERIES[i % SERIES.length] }}
                             />
                             {m.name}
                           </span>
@@ -1517,7 +1516,7 @@ export const MemberAnalytics: React.FC = () => {
               <div className="h-56 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={tokenTypeData} layout="vertical" margin={{ left: 8, right: 20 }}>
-                    <CartesianGrid stroke="rgba(255,255,255,0.07)" horizontal={false} />
+                    <CartesianGrid stroke={GRID} horizontal={false} />
                     <XAxis
                       type="number"
                       tickFormatter={(v: number) => fmtTokens(v)}
@@ -1551,7 +1550,7 @@ export const MemberAnalytics: React.FC = () => {
               <StatTile
                 label="Climb stage"
                 value={snap?.signals?.climbStage ?? '—'}
-                color={AMBER}
+                color={ACCENT}
               />
               <StatTile
                 label="Closure rate"
@@ -1568,7 +1567,7 @@ export const MemberAnalytics: React.FC = () => {
                     ? fmtLeverage(snap.signals.leverageRatio)
                     : '—'
                 }
-                color={PURPLE}
+                color={AXIS}
               />
               <StatTile
                 label="Anchors adopted"
@@ -1760,7 +1759,7 @@ const ActivitiesDialog: React.FC<{
                     {s.project && (
                       <span
                         className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium leading-none"
-                        style={{ background: `${BLUE}22`, color: BLUE }}
+                        style={{ background: 'var(--surface, rgba(255,255,255,0.04))', color: 'var(--text-muted, #6b6b6b)' }}
                       >
                         {s.project}
                       </span>

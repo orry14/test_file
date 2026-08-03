@@ -33,7 +33,7 @@ const cssVar = (name: string, fallback: string): string =>
     : '') || fallback;
 
 const PRESENCE_DOT: Record<'active' | 'idle' | 'away', string> = {
-  active: cssVar('--success', '#7FD1AE'),
+  active: cssVar('--success', '#57a773'),
   idle: cssVar('--color-accent-amber', '#f59e0b'),
   away: cssVar('--color-text-muted', '#5e657e'),
 };
@@ -155,7 +155,7 @@ const Trail: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
   }
   const first = clock(data[0].t);
   const last = clock(data[data.length - 1].t);
-  const accent = cssVar('--accent', '#4E6BFF');
+  const accent = cssVar('--accent', '#ececec');
   return (
     <div className="rounded-lg border border-white/[0.05] bg-white/[0.02] p-2">
       {picker}

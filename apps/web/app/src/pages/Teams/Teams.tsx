@@ -80,7 +80,7 @@ const emailIsValid = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 
 /* Shared button recipes — the same token classes the Settings/Tasks pages use. */
 const BTN_PRIMARY =
-  'inline-flex h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70';
+  'inline-flex h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-[var(--on-accent)] transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70';
 const BTN_SECONDARY =
   'inline-flex h-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-semibold text-text-primary transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-70';
 /* Quiet toolbar-sized variants for the Rename/Delete/Add-members row. */
@@ -99,7 +99,7 @@ const cssVar = (name: string, fallback: string): string =>
     ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
     : '') || fallback;
 
-const TEAM_COLORS = ['#3FB27F', '#E0A83E', '#A87BE8', '#7B8BE8', '#4A88C7', '#E86A8A'];
+const TEAM_COLORS = ['#adadad', '#8a8a8a', '#676767', '#4f4f4f', '#c9c9c9'];
 const hashStr = (s: string) => {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
@@ -279,7 +279,7 @@ export const Teams: React.FC = () => {
           label="Teams"
           value={teams.length}
           caption="across your org"
-          accent={cssVar('--color-primary', '#4E6BFF')}
+          accent={cssVar('--color-primary', '#ececec')}
           accentBg="var(--color-primary-bg)"
           accentBorder="var(--color-primary-border)"
           sparkline={spark(sizeSpark)}
@@ -289,9 +289,9 @@ export const Teams: React.FC = () => {
           label="People assigned"
           value={peopleAssigned}
           caption="unique members staffed"
-          accent="#7B8BE8"
-          accentBg="rgba(123, 139, 232, 0.1)"
-          accentBorder="rgba(123, 139, 232, 0.2)"
+          accent={cssVar('--color-primary', '#ececec')}
+          accentBg="var(--color-primary-bg)"
+          accentBorder="var(--color-primary-border)"
           sparkline={spark(sizeSpark)}
         />
         <StatVitalCard

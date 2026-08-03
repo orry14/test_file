@@ -257,7 +257,7 @@ export const Onboarding: React.FC = () => {
                 type="button"
                 onClick={finish}
                 disabled={completing || teamsLoading}
-                className="flex w-full items-center justify-center rounded-xl bg-primary py-[13px] text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+                className="flex w-full items-center justify-center rounded-xl bg-primary py-[13px] text-sm font-semibold text-[var(--on-accent)] transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {completing ? (
                   <Loader2 size={16} className="mr-2 animate-spin" />

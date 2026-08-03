@@ -29,16 +29,19 @@
  * the Tailwind theme below. --accent is the single brand knob.
  */
 :root {
-  --bg: #06070f;
+  --bg: #0f0f0f;
   --surface: rgba(255, 255, 255, 0.04);
-  --border: rgba(255, 255, 255, 0.08);
-  --text: #eef0f8;
-  --text-secondary: #9ba2bc;
-  --text-muted: #5e657e;
-  --accent: #4e6bff;
-  --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
-  --belay: #ff6b6b;
-  --success: #7fd1ae;
+  --border: rgba(255, 255, 255, 0.1);
+  --text: #ececec;
+  --text-secondary: #9b9b9b;
+  --text-muted: #6b6b6b;
+  /* Monochrome: the accent IS the ink. Interactive washes come out as quiet
+     greys, which is the whole look. Status colours stay semantic but muted. */
+  --accent: #ececec;
+  --on-accent: #0f0f0f;
+  --accent-soft: color-mix(in oklab, var(--accent) 10%, transparent);
+  --belay: #e5484d;
+  --success: #57a773;
 
   /* ── glass ────────────────────────────────────────────────────────────
    * Two distinct treatments, which is the part that is easy to get wrong.
@@ -60,8 +63,8 @@
    * is what the ambient orbs in .app-bg are for. */
   --glass-bg: rgba(255, 255, 255, 0.05);
   --glass-bg-strong: rgba(255, 255, 255, 0.075);
-  --glass-border: rgba(186, 197, 255, 0.12);
-  --glass-border-hover: rgba(186, 197, 255, 0.24);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-border-hover: rgba(255, 255, 255, 0.2);
   --glass-highlight: rgba(255, 255, 255, 0.1);
   --glass-blur: 20px;
   /* Overlay-only: the page colour, so depth never turns into grime. */
@@ -72,22 +75,26 @@
 html[data-theme='light'] {
   /* Light glass tints from the ink side — a white veil over a white page is
      invisible, so the fill has to darken rather than lighten. */
-  --glass-bg: rgba(10, 14, 30, 0.035);
-  --glass-bg-strong: rgba(10, 14, 30, 0.055);
-  --glass-border: rgba(10, 14, 30, 0.1);
-  --glass-border-hover: rgba(10, 14, 30, 0.2);
+  --glass-bg: rgba(0, 0, 0, 0.035);
+  --glass-bg-strong: rgba(0, 0, 0, 0.055);
+  --glass-border: rgba(0, 0, 0, 0.1);
+  --glass-border-hover: rgba(0, 0, 0, 0.2);
   --glass-highlight: rgba(255, 255, 255, 0.7);
   --glass-overlay-bg: color-mix(in oklab, var(--bg) 82%, transparent);
-  --glass-overlay-shadow: 0 1px 0 var(--glass-highlight) inset, 0 30px 60px -16px rgba(10, 14, 30, 0.28);
+  --glass-overlay-shadow: 0 1px 0 var(--glass-highlight) inset, 0 30px 60px -16px rgba(0, 0, 0, 0.22);
 }
 
 html[data-theme='light'] {
-  --bg: #f5f6fa;
-  --surface: rgba(10, 14, 30, 0.04);
-  --border: rgba(10, 14, 30, 0.1);
-  --text: #14161f;
-  --text-secondary: #565c70;
-  --text-muted: #868da1;
+  --bg: #ffffff;
+  --surface: rgba(0, 0, 0, 0.03);
+  --border: rgba(0, 0, 0, 0.1);
+  --text: #171717;
+  --text-secondary: #575757;
+  --text-muted: #8f8f8f;
+  --accent: #171717;
+  --on-accent: #ffffff;
+  --belay: #d33d41;
+  --success: #3d8f62;
 }
 
 /* ============================================================
@@ -98,41 +105,38 @@ html[data-theme='light'] {
   --breakpoint-min-950: 950px;
   --breakpoint-min-1100: 1100px;
 
-  /*
-   * PRIMARY PALETTE — accent blue
-   * Brand rule: the accent falls on the load-bearing noun. ONE per composition.
-   */
-  --color-primary-400: #7a90ff; /* bright accent — gradient peak, ring accents */
+  /* PRIMARY PALETTE — monochrome. The accent is the ink; weight carries emphasis. */
+  --color-primary-400: #c9c9c9;
   --color-primary: var(--accent); /* main brand */
-  --color-primary-925: #0e1433; /* navy-near-black — accent button fill, dark glass */
+  --color-primary-925: #1a1a1a;
 
   /* Primary semantic tokens */
-  --color-primary-hover: #3d57e6;
-  --color-primary-light: #8fa2ff;
+  --color-primary-hover: #d4d4d4;
+  --color-primary-light: #d4d4d4;
   --color-primary-bg: var(--accent-soft);
   --color-primary-border: color-mix(in oklab, var(--accent) 30%, transparent);
-  --color-primary-text: #8fa2ff;
+  --color-primary-text: #d4d4d4;
 
   /* Violet accent (kept name; now the light end of the accent family) */
-  --color-violet-100: #7a90ff;
+  --color-violet-100: #c9c9c9;
 
   /* Secondary semantic tokens */
-  --color-secondary-light: #9ba2bc;
+  --color-secondary-light: #9b9b9b;
   --color-secondary-bg: rgba(102, 102, 102, 0.1);
   --color-secondary-border: rgba(102, 102, 102, 0.2);
 
   /* Status & accent */
   --color-success: var(--success);
-  --color-success-bg: rgba(127, 209, 174, 0.1);
-  --color-success-border: rgba(127, 209, 174, 0.25);
+  --color-success-bg: rgba(87, 167, 115, 0.12);
+  --color-success-border: rgba(87, 167, 115, 0.3);
 
   --color-error: var(--belay);
-  --color-error-bg: rgba(255, 107, 107, 0.1);
-  --color-error-border: rgba(255, 107, 107, 0.25);
+  --color-error-bg: rgba(229, 72, 77, 0.12);
+  --color-error-border: rgba(229, 72, 77, 0.3);
 
-  --color-info: #3b82f6;
-  --color-info-bg: rgba(59, 130, 246, 0.1);
-  --color-info-border: rgba(59, 130, 246, 0.2);
+  --color-info: #9b9b9b;
+  --color-info-bg: rgba(155, 155, 155, 0.1);
+  --color-info-border: rgba(155, 155, 155, 0.2);
 
   --color-accent-amber: #f59e0b;
   --color-accent-amber-bg: rgba(245, 158, 11, 0.1);
@@ -142,43 +146,40 @@ html[data-theme='light'] {
   --color-accent-rose-bg: rgba(244, 63, 94, 0.1);
   --color-accent-rose-border: rgba(244, 63, 94, 0.2);
 
-  --color-accent-indigo: #6366f1;
-  --color-accent-indigo-bg: rgba(99, 102, 241, 0.1);
-  --color-accent-indigo-border: rgba(99, 102, 241, 0.2);
+  --color-accent-indigo: #9b9b9b;
+  --color-accent-indigo-bg: rgba(155, 155, 155, 0.1);
+  --color-accent-indigo-border: rgba(155, 155, 155, 0.2);
 
   /* Tag colors — text + border + bg variants */
-  --color-tag-purple: #c27aff;
-  --color-tag-purple-border: #ad46ff;
-  --color-tag-purple-bg: rgba(173, 70, 255, 0.2);
+  --color-tag-purple: #c9c9c9;
+  --color-tag-purple-border: #8a8a8a;
+  --color-tag-purple-bg: rgba(155, 155, 155, 0.14);
 
   --color-tag-red: #ff6467;
   --color-tag-red-border: #fb2c36;
   --color-tag-red-bg: rgba(251, 44, 54, 0.2);
 
-  --color-tag-blue: #5da2ff;
-  --color-tag-blue-border: #2d7fff;
-  --color-tag-blue-bg: rgba(45, 127, 255, 0.2);
+  --color-tag-blue: #adadad;
+  --color-tag-blue-border: #6e6e6e;
+  --color-tag-blue-bg: rgba(155, 155, 155, 0.14);
 
   --color-tag-orange: #ffb904;
   --color-tag-orange-border: #e6a200;
   --color-tag-orange-bg: rgba(255, 185, 4, 0.2);
 
-  /*
-   * SURFACE COLORS — cool navy-tinted darks (NOT pure gray).
-   * Same hue family as --color-primary-925 so surfaces feel atmospheric.
-   */
-  --color-background: #06070f;
-  --color-surface: #0b0d17;
-  --color-card-elevated: #10121d; /* dark navy surface */
-  --color-card-hover: #0c0e18; /* deeper navy (hover/static accent) */
-  --color-card-muted: #1a1d2e; /* lighter navy muted */
-  --color-progress-track: #232741;
+  /* SURFACE COLORS — neutral steps off the page. */
+  --color-background: #0f0f0f;
+  --color-surface: #141414;
+  --color-card-elevated: #181818;
+  --color-card-hover: #151515;
+  --color-card-muted: #222222;
+  --color-progress-track: #2c2c2c;
 
   /* Text */
-  --color-text-primary: #eef0f8;
-  --color-text-secondary: #9ba2bc;
-  --color-text-muted: #5e657e;
-  --color-text-dim: rgba(238, 240, 248, 0.3);
+  --color-text-primary: #ececec;
+  --color-text-secondary: #9b9b9b;
+  --color-text-muted: #7d7d7d;
+  --color-text-dim: rgba(236, 236, 236, 0.55);
 
   /* Borders */
   --color-border: rgba(255, 255, 255, 0.06);
@@ -194,45 +195,18 @@ html[data-theme='light'] {
   --font-dm-serif-text: 'DM Serif Text', serif;
 
   /* Card glow gradients (for .card-glow / .card-glow-soft utilities) */
-  --card-glow-border: linear-gradient(
-    129.22deg,
-    rgba(40, 40, 40, 0.55) 27.53%,
-    rgba(27, 27, 27, 0.55) 39.57%,
-    rgba(27, 27, 27, 0.55) 59.27%,
-    rgba(27, 27, 27, 0.55) 77.66%,
-    rgba(57, 57, 57, 0.55) 98.9%
-  );
-  --card-glow-border-soft: linear-gradient(
-    129.22deg,
-    rgba(40, 40, 40, 0.3) 27.53%,
-    rgba(27, 27, 27, 0.28) 39.57%,
-    rgba(27, 27, 27, 0.24) 59.27%,
-    rgba(27, 27, 27, 0.2) 77.66%,
-    rgba(57, 57, 57, 0.28) 98.9%
-  );
+  --card-glow-border: var(--border);
+  --card-glow-border-soft: var(--border);
 
   /*
    * Atmospheric main page gradient (opt-in via .app-bg).
    * A single accent bloom from the top-left, fading to the deep base.
    */
-  --background-image-main-gradient: radial-gradient(
-    85% 90% at -5% 0%,
-    color-mix(in oklab, var(--accent) 8%, transparent) 0%,
-    transparent 55%
-  );
+  --background-image-main-gradient: none;
 
   /* Hero text gradient — for the load-bearing noun via .gradient-word */
-  --background-image-gradient-hero: linear-gradient(
-    90deg,
-    #ffffff 0%,
-    #4e6bff 71.63%,
-    #8fa2ff 87.98%
-  );
-  --background-image-gradient-label: linear-gradient(
-    91deg,
-    #4e6bff 0%,
-    #0e1433 100%
-  );
+  --background-image-gradient-hero: none;
+  --background-image-gradient-label: none;
 
   /* Animation tokens */
   --animate-spinner: spinner-rotate 1s linear infinite;
@@ -264,22 +238,8 @@ code {
  * 5. ATMOSPHERIC BACKGROUND (opt-in)
  * ============================================================ */
 .app-bg {
+  /* Flat, deliberately. The old accent orbs were the "Napster look". */
   background-color: var(--color-background);
-  /* Three soft orbs plus the original corner wash. The orbs exist so the frosted
-     panels above them have colour to pick up — glass over flat black just looks
-     like a slightly lighter rectangle. Fixed attachment keeps them still while
-     content scrolls, which is what makes the panels feel like they are floating
-     over the page rather than painted onto it. */
-  background-image:
-    radial-gradient(58% 42% at 50% -8%, color-mix(in oklab, var(--accent) 58%, transparent) 0%, transparent 60%),
-    radial-gradient(40% 32% at 88% 18%, rgba(138, 92, 246, 0.38) 0%, transparent 64%),
-    radial-gradient(46% 38% at 4% 46%, color-mix(in oklab, var(--accent) 30%, transparent) 0%, transparent 66%),
-    radial-gradient(52% 40% at 78% 78%, rgba(138, 92, 246, 0.26) 0%, transparent 68%),
-    radial-gradient(44% 36% at 22% 96%, color-mix(in oklab, var(--accent) 24%, transparent) 0%, transparent 66%),
-    var(--background-image-main-gradient);
-  background-repeat: no-repeat;
-  background-attachment: fixed;
-  background-size: cover;
 }
 
 /* ============================================================
@@ -389,13 +349,9 @@ code {
   color: var(--color-text-primary);
 }
 
-/* Gradient-clipped word — apply ONLY to the load-bearing noun. */
+/* The load-bearing noun — plain ink now, no gradient clip. */
 .gradient-word {
-  background: var(--background-image-gradient-hero);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
+  color: var(--text);
 }
 
 /* ============================================================
@@ -697,19 +653,14 @@ code {
  * 14. GLASS DROPDOWN — the signature elevated surface
  * ============================================================
  * For floating panels (notifications, profile menu, mentor select, modals,
- * popovers, tooltips). Accent-tinted top-left fades into neutral dark, with
- * backdrop blur + glow border + inset highlight.
+ * popovers, tooltips). Flat page-colour fill with backdrop blur + hairline
+ * border + inset highlight.
  *
  * Pair with rounded-2xl (or component-appropriate radius). Don't add a
  * separate border/shadow — the class includes them.
  */
 .glass-dropdown {
-  background: linear-gradient(
-    to bottom right,
-    color-mix(in oklab, var(--accent) 12%, rgba(13, 15, 24, 0.9)) 0%,
-    rgba(13, 15, 24, 0.92) 50%,
-    rgba(13, 15, 24, 0.95) 100%
-  );
+  background: color-mix(in oklab, var(--bg) 92%, transparent);
   backdrop-filter: blur(28px);
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow:
@@ -718,21 +669,17 @@ code {
 }
 
 /* ============================================================
- * 15. CARD-BG — accent gradient overlay (rare; pair with bg-card-elevated)
+ * 15. CARD-BG — flat veil overlay (rare; pair with bg-card-elevated)
  * ============================================================
- * Adds a top-left accent tint OVER an existing solid bg. Uses
+ * Adds a flat neutral veil OVER an existing solid bg. Uses
  * `background-image` (not `background:` shorthand) so the underlying
  * solid bg-color stays visible and hover states keep working.
  *
  * Most cards now use plain `bg-white/5` instead — keep `card-bg` only
- * for cards that need a solid base under the accent wash.
+ * for cards that need a solid base under the veil.
  */
 .card-bg {
-  background-image: linear-gradient(
-    to bottom right,
-    color-mix(in oklab, var(--accent) 10%, transparent) 0%,
-    transparent 55%
-  );
+  background-image: linear-gradient(var(--surface), var(--surface));
 }
 
 /* ============================================================
@@ -902,8 +849,8 @@ code {
   background: conic-gradient(
     from 0deg,
     transparent 0%,
-    var(--color-primary) 30%,
-    var(--color-primary-400) 50%,
+    var(--accent) 30%,
+    var(--accent) 50%,
     transparent 70%
   );
   -webkit-mask:
@@ -919,8 +866,8 @@ code {
 }
 
 @keyframes glowPulse {
-  0%, 100% { box-shadow: 0 0 12px 2px rgba(78, 107, 255, 0.15); }
-  50%      { box-shadow: 0 0 28px 8px rgba(78, 107, 255, 0.35); }
+  0%, 100% { box-shadow: 0 0 12px 2px color-mix(in oklab, var(--accent) 15%, transparent); }
+  50%      { box-shadow: 0 0 28px 8px color-mix(in oklab, var(--accent) 35%, transparent); }
 }
 .mentor-connecting-glow { animation: glowPulse 2.5s ease-in-out infinite; }
 
@@ -1107,10 +1054,9 @@ html[data-theme='light'] .topbar-surface::before {
  * The design system is dark-native — surfaces use white-translucent
  * tints (bg-white/5 …). Rather than rewrite every component, we flip
  * the core tokens AND remap those translucent utilities to black tints
- * under the light scope. The accent blue stays; primary-light is
- * darkened so it stays legible on light surfaces. First-pass: chrome +
- * content surfaces are covered; some deep chart internals still need
- * polish.
+ * under the light scope. Primary tokens follow --accent, which is the
+ * ink on light. First-pass: chrome + content surfaces are covered; some
+ * deep chart internals still need polish.
  * ============================================================ */
 html[data-theme='light'] {
   /* Light glass tints from the ink side — a white veil over a white page is
@@ -1127,24 +1073,24 @@ html[data-theme='light'] {
 html[data-theme='light'] {
   color-scheme: light;
 
-  /* Surfaces — cool off-white, never flat gray */
-  --color-background: #f5f6fa;
-  --color-surface: #ffffff;
+  /* Surfaces — white page, neutral steps */
+  --color-background: #ffffff;
+  --color-surface: #fafafa;
   --color-card-elevated: #ffffff;
-  --color-card-hover: #eceef5;
-  --color-card-muted: #e9ebf3;
+  --color-card-hover: #f2f2f2;
+  --color-card-muted: #ededed;
 
   /* Text */
-  --color-text-primary: #14161f;
-  --color-text-secondary: #565c70;
-  --color-text-muted: #868da1;
-  --color-text-dim: rgba(20, 22, 31, 0.35);
+  --color-text-primary: #171717;
+  --color-text-secondary: #575757;
+  --color-text-muted: #757575;
+  --color-text-dim: rgba(23, 23, 23, 0.55);
 
-  /* Accent kept; the pale tints darkened for contrast on light */
-  --color-primary-light: #3b52d9;
-  --color-primary-text: #3b52d9;
-  --color-primary-bg: rgba(78, 107, 255, 0.1);
-  --color-primary-border: rgba(59, 82, 217, 0.28);
+  /* Monochrome: primary is the ink on light too */
+  --color-primary-light: var(--accent);
+  --color-primary-text: var(--accent);
+  --color-primary-bg: var(--accent-soft);
+  --color-primary-border: color-mix(in oklab, var(--accent) 30%, transparent);
 }
 
 /* Translucent surfaces: white tint → black tint */
@@ -1176,25 +1122,14 @@ html[data-theme='light'] .hover\:bg-white\/\[0\.08\]:hover { background-color: r
 html[data-theme='light'] .focus\:bg-white\/\[0\.08\]:focus { background-color: rgb(0 0 0 / 0.05); }
 html[data-theme='light'] .hover\:border-white\/20:hover { border-color: rgb(0 0 0 / 0.18); }
 
-/* Atmospheric background — soft accent bloom on off-white */
+/* Atmospheric background — flat, same as dark */
 html[data-theme='light'] .app-bg {
   background-color: #f5f6fa;
-  background-image:
-    radial-gradient(
-      85% 90% at -5% 0%,
-      color-mix(in oklab, var(--accent) 10%, transparent) 0%,
-      transparent 55%
-    );
 }
 
-/* Signature glass — light frosted accent */
+/* Signature glass — light frosted, flat fill */
 html[data-theme='light'] .glass-dropdown {
-  background: linear-gradient(
-    to bottom right,
-    rgba(78, 107, 255, 0.07) 0%,
-    rgba(255, 255, 255, 0.93) 45%,
-    rgba(255, 255, 255, 0.97) 100%
-  );
+  background: color-mix(in oklab, var(--bg) 95%, transparent);
   border: 1px solid rgba(0, 0, 0, 0.1);
   box-shadow:
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.6),

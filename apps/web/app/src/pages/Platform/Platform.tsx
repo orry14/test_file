@@ -5,7 +5,7 @@ import { ApiError, platformApi, type ApiPlatformOrg } from '@services/api';
 const FIELD =
   'w-24 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-sm text-text-primary outline-none transition-colors focus:border-primary-border';
 const BTN =
-  'inline-flex h-9 items-center justify-center rounded-lg bg-primary px-3 text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60';
+  'inline-flex h-9 items-center justify-center rounded-lg bg-primary px-3 text-sm font-semibold text-[var(--on-accent)] transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60';
 
 /**
  * Platform — seat limits, across every org.

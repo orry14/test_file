@@ -64,24 +64,22 @@ import {
  * THREE INDEPENDENT COLOUR CHANNELS so nothing clashes:
  *   • role  → node BORDER, as a neutral brightness ramp (brighter = higher rank).
  *             This is hue-free on purpose — role is also carried by the row and
- *             the left rail label — so it never competes with the team hues.
- *             The single manager keeps brand pink (the one load-bearing accent).
- *   • team  → node HUE (background tint + membership dots + spotlight ring).
+ *             the left rail label — so it never competes with the team tints.
+ *             The single manager keeps the accent ink (the one load-bearing accent).
+ *   • team  → node tint (background tint + membership dots + spotlight ring).
  *   • status→ the corner dot + coral ring.
- * Previously role used violet/blue, which collided with the Data/Platform team
- * colours; the ramp fixes that.
  */
 const ROLE_COLOR: Record<Role, string> = {
-  manager: cssVar('--color-primary', '#4E6BFF'), // brand accent, top of the org
+  manager: cssVar('--color-primary', '#ececec'), // brand accent, top of the org
   director: 'rgba(255,255,255,0.9)', // brightest neutral
   lead: 'rgba(255,255,255,0.55)', // mid neutral
   engineer: 'rgba(255,255,255,0.24)', // faint neutral
 };
 /* Readable colour for the vertical rail labels (the border ramp is too faint to
- * read as text), still pink for the manager row. */
+ * read as text), still the accent for the manager row. */
 // Canonical theme tokens only (no chart-*/coral/role-* one-offs).
 const ROLE_LABEL_COLOR: Record<Role, string> = {
-  manager: cssVar('--color-primary', '#4E6BFF'),
+  manager: cssVar('--color-primary', '#ececec'),
   director: cssVar('--color-text-primary', '#EEF0F8'),
   lead: cssVar('--color-text-secondary', '#9BA2BC'),
   engineer: cssVar('--color-text-muted', '#5E657E'),
@@ -101,7 +99,8 @@ const ROLE_LABEL: Record<Role, string> = {
  *   • active  — NOT flagged. It just means "no problem detected", so it gets NO
  *               dot and no colour — we don't pretend to positively detect thriving.
  */
-const CORAL = cssVar('--belay', '#FF6B6B'); // "needs help" — the exact coral the Overview page uses
+const CORAL = cssVar('--belay', '#e5484d'); // "needs help" — the exact coral the Overview page uses
+const DOTTED = cssVar('--text-muted', '#6b6b6b'); // dotted-line (dual-report) marker + edge
 const STATUS_COLOR: Record<Status, string> = {
   active: cssVar('--color-secondary-light', '#9BA2BC'), // never drawn as a dot; kept only for type completeness
   blocked: CORAL, // coral — matches the Overview's blocked/belay bars; stands clear of the amber-ish Infra tint
@@ -115,20 +114,20 @@ const STATUS_LABEL: Record<Status, string> = {
 
 /* Cluster tint — the team a node belongs to, used only for soft colour grouping
  * (a faint node wash + a chip in the detail panel). Kept low-alpha so it never
- * competes with the role border. The six team colours are the exact palette used
+ * competes with the role border. The six team greys are the exact ramp used
  * by the Overview page's Team-overview graph, so the two views read as one org.
  * `Org` / `Product` / `Core` are the division tints for the manager + directors,
  * who span multiple teams. */
 const CLUSTER_COLOR: Record<string, string> = {
   Org: cssVar('--color-secondary-light', '#9BA2BC'),
-  Product: '#A87BE8',
-  Core: '#4A88C7',
-  Growth: '#3FB27F',
-  Infra: '#E0A83E',
-  Data: '#A87BE8',
-  Design: '#7B8BE8',
-  Platform: '#4A88C7',
-  Mobile: '#E86A8A',
+  Product: '#676767',
+  Core: '#c9c9c9',
+  Growth: '#adadad',
+  Infra: '#8a8a8a',
+  Data: '#676767',
+  Design: '#4f4f4f',
+  Platform: '#c9c9c9',
+  Mobile: '#adadad',
 };
 const clusterColor = (c: string) => CLUSTER_COLOR[c] ?? cssVar('--color-secondary-light', '#9BA2BC');
 
@@ -367,10 +366,10 @@ const DetailPanel: React.FC<{
             </div>
             {dottedManagers.length > 0 && (
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 n-label-regular" style={{ color: '#A87BE8' }}>
+                <span className="flex items-center gap-1.5 n-label-regular" style={{ color: DOTTED }}>
                   <CornerUpRight size={13} /> Dotted line
                 </span>
-                <span className="n-p3-medium" style={{ color: '#A87BE8' }}>
+                <span className="n-p3-medium" style={{ color: DOTTED }}>
                   {dottedManagers.map((m) => m.name).join(', ')}
                 </span>
               </div>
@@ -1174,7 +1173,7 @@ export const OrgTree: React.FC = () => {
                     key={`dotted-${from}-${to}`}
                     d={`M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`}
                     fill="none"
-                    stroke="#A87BE8"
+                    stroke={DOTTED}
                     strokeWidth={1.75}
                     strokeDasharray="1 5"
                     strokeLinecap="round"
@@ -1252,7 +1251,7 @@ export const OrgTree: React.FC = () => {
                     width: NODE_W,
                     height: NODE_H,
                     borderColor: role,
-                    background: `linear-gradient(160deg, ${tint} 0%, rgba(6,7,15,0.85) 70%)`,
+                    background: tint,
                     boxShadow,
                     opacity: dimmed ? 0.28 : 1,
                   }}
@@ -1261,7 +1260,7 @@ export const OrgTree: React.FC = () => {
                   {n.status !== 'active' && (
                     <span
                       className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2"
-                      style={{ background: STATUS_COLOR[n.status], borderColor: cssVar('--bg', '#06070F') }}
+                      style={{ background: STATUS_COLOR[n.status], borderColor: cssVar('--bg', '#0f0f0f') }}
                     />
                   )}
                   {/* Extra-team membership dots + dotted-line marker — bottom-left */}
@@ -1278,7 +1277,7 @@ export const OrgTree: React.FC = () => {
                       {hasDotted && (
                         <span
                           className="h-2 w-2 rounded-full border border-dashed"
-                          style={{ borderColor: '#A87BE8', background: 'transparent' }}
+                          style={{ borderColor: DOTTED, background: 'transparent' }}
                           title="dotted-line (dual) report — hover to see"
                         />
                       )}
@@ -1316,7 +1315,7 @@ export const OrgTree: React.FC = () => {
                         }
                       }}
                       className="absolute -bottom-2.5 left-1/2 z-10 flex -translate-x-1/2 cursor-pointer items-center gap-0.5 rounded-full border px-1.5 py-[3px] text-[10px] font-semibold leading-none text-text-primary transition-colors hover:brightness-125"
-                      style={{ borderColor: role, background: cssVar('--bg', '#06070F') }}
+                      style={{ borderColor: role, background: cssVar('--bg', '#0f0f0f') }}
                     >
                       {isCollapsed ? (
                         <>

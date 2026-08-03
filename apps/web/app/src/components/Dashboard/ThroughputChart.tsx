@@ -3,9 +3,9 @@ import { Check, ChevronDown } from 'lucide-react';
 
 /**
  * Throughput over time — an interactive spline area chart above the bar graph.
- * Three streams (Bitbucket commits / Jira tickets / email tasks) with gradient
- * fills + micro-glow, Day/Week toggle, per-member filter, pulsing crimson rings
- * on blocked days, and a hover tooltip. Sample data until live feeds are wired.
+ * Three streams (Bitbucket commits / Jira tickets / email tasks), Day/Week
+ * toggle, per-member filter, pulsing crimson rings on blocked days, and a
+ * hover tooltip. Sample data until live feeds are wired.
  */
 
 /** Reads a theme CSS var at runtime — SVG `fill`/`stroke` props are plain JS
@@ -16,15 +16,15 @@ const cssVar = (name: string, fallback: string): string =>
     ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
     : '') || fallback;
 
-// One hue per source, shared with the activity heatmap: Jira rides the
-// accent, Bitbucket purple, email amber. Blocked markers use the belay red.
+// One grey per source, shared with the activity heatmap: Jira rides the
+// accent ink, the rest sit on the grey ramp. Blocked markers use the belay red.
 type SeriesKey = 'bitbucket' | 'jira' | 'email';
 const SERIES: { k: SeriesKey; label: string; color: string }[] = [
-  { k: 'bitbucket', label: 'Bitbucket commits', color: '#A87BE8' },
-  { k: 'jira', label: 'Jira Tickets', color: cssVar('--accent', '#4E6BFF') },
-  { k: 'email', label: 'Email Tasks', color: '#E0A83E' },
+  { k: 'bitbucket', label: 'Bitbucket commits', color: '#adadad' },
+  { k: 'jira', label: 'Jira Tickets', color: cssVar('--accent', '#ececec') },
+  { k: 'email', label: 'Email Tasks', color: '#676767' },
 ];
-const CRIMSON = cssVar('--belay', '#FF6B6B');
+const CRIMSON = cssVar('--belay', '#e5484d');
 
 const MEMBERS = [
   { name: 'All Team Members (36)', f: 1, seed: 1 },
@@ -209,7 +209,7 @@ export const ThroughputChart: React.FC = () => {
             >
               <span
                 className="h-2.5 w-2.5 rounded-[3px]"
-                style={{ background: s.color, boxShadow: `0 0 10px ${s.color}` }}
+                style={{ background: s.color }}
               />
               <span className="text-text-primary">{s.label}</span>
               <span className="text-text-muted">{total}</span>
@@ -235,13 +235,6 @@ export const ThroughputChart: React.FC = () => {
                 <stop offset="1" stopColor={s.color} stopOpacity="0" />
               </linearGradient>
             ))}
-            <filter id="tc_glow" x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="3.2" result="b" />
-              <feMerge>
-                <feMergeNode in="b" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
           </defs>
 
           {/* gridlines */}
@@ -275,7 +268,6 @@ export const ThroughputChart: React.FC = () => {
                   strokeWidth={2.6}
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  filter="url(#tc_glow)"
                 />
               </g>
             );
@@ -314,7 +306,7 @@ export const ThroughputChart: React.FC = () => {
                   cx={xAt(hover.idx, len)}
                   cy={yAt(data[s.k][hover.idx], max)}
                   r={5.5}
-                  fill={cssVar('--bg', '#06070F')}
+                  fill={cssVar('--bg', '#0f0f0f')}
                   stroke={s.color}
                   strokeWidth={2.6}
                 />
@@ -339,7 +331,7 @@ export const ThroughputChart: React.FC = () => {
                   <span className="inline-flex items-center gap-2 n-label-regular text-text-secondary">
                     <span
                       className="h-2 w-2 rounded-[2px]"
-                      style={{ background: s.color, boxShadow: `0 0 8px ${s.color}` }}
+                      style={{ background: s.color }}
                     />
                     {s.label}
                   </span>

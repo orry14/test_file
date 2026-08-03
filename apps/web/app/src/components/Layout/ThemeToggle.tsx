@@ -10,6 +10,9 @@ export const ThemeToggle: React.FC = () => {
   const toggle = () => {
     const next: Theme = theme === 'dark' ? 'light' : 'dark';
     setTheme(next);
+    // Chart palettes are read from CSS vars at module scope, so a live switch
+    // leaves the previous theme's ink on every chart until a reload.
+    window.location.reload();
   };
 
   const isDark = theme === 'dark';

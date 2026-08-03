@@ -12,10 +12,10 @@ const cssVar = (name: string, fallback: string): string =>
  *  One mapping, so a member's check-ins read the same colour wherever they
  *  show up: the Ropeteam feed, their Analytics page, and the Teams drawer. */
 export const CHECKIN_TYPE_COLOR: Record<string, string> = {
-  blocker: cssVar('--belay', '#FF6B6B'),
-  win: cssVar('--success', '#7FD1AE'),
-  doing: cssVar('--accent', '#4E6BFF'),
-  note: cssVar('--text-secondary', '#9BA2BC'),
+  blocker: cssVar('--belay', '#e5484d'),
+  win: cssVar('--success', '#57a773'),
+  doing: cssVar('--accent', '#ececec'),
+  note: cssVar('--text-secondary', '#9b9b9b'),
 };
 
 /** The colour-coded check-in type pill — one implementation, reused wherever

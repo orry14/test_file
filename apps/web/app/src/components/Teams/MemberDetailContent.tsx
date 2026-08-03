@@ -33,8 +33,8 @@ const cssVar = (name: string, fallback: string): string =>
     : '') || fallback;
 
 const PRESENCE_DOT: Record<'active' | 'idle' | 'away', string> = {
-  active: cssVar('--success', '#7FD1AE'),
-  idle: '#E0A83E',
+  active: cssVar('--success', '#57a773'),
+  idle: cssVar('--color-accent-amber', '#f59e0b'),
   away: cssVar('--color-text-muted', '#5E657E'),
 };
 
@@ -152,9 +152,9 @@ export const MemberDetailContent: React.FC<{
             <span
               className="rounded-full border px-2.5 py-1 n-label-regular"
               style={{
-                borderColor: 'color-mix(in oklab, var(--accent, #4E6BFF) 35%, transparent)',
-                background: 'color-mix(in oklab, var(--accent, #4E6BFF) 12%, transparent)',
-                color: cssVar('--color-primary', '#4E6BFF'),
+                borderColor: 'color-mix(in oklab, var(--accent, #ececec) 35%, transparent)',
+                background: 'color-mix(in oklab, var(--accent, #ececec) 12%, transparent)',
+                color: cssVar('--color-primary', '#ececec'),
               }}
             >
               needs input
@@ -229,7 +229,7 @@ export const MemberDetailContent: React.FC<{
             <ScoreSparkline
               values={member.activity.map((p) => p.value)}
               dates={member.activity.map((p) => p.t)}
-              color={cssVar('--accent', '#4E6BFF')}
+              color={cssVar('--accent', '#ececec')}
               height={56}
             />
           </div>

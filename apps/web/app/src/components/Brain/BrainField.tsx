@@ -25,14 +25,20 @@ import type { ApiDevSnapshot, ApiTeamInsight } from '@services/api';
 export type EdgeKind = 'work' | 'team' | 'report' | 'belay';
 
 export const EDGE_STYLE: Record<EdgeKind, { color: string; label: string }> = {
-  work: { color: '#6FB5D8', label: 'Worked together' },
+  work: { color: 'var(--text-muted)', label: 'Worked together' },
   team: { color: 'var(--accent)', label: 'Same team' },
   report: { color: 'rgba(255,255,255,0.5)', label: 'Reporting line' },
   belay: { color: 'var(--belay)', label: 'Shared blocker' },
 };
 
-const AMBER = '#E0A83E';
-const GREEN = '#7FD1AE';
+// Resolved hexes — these feed SVG fill/stroke attributes, which can't take var().
+const cssVar = (name: string, fallback: string): string =>
+  (typeof document !== 'undefined'
+    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+    : '') || fallback;
+
+const AMBER = cssVar('--color-accent-amber', '#f59e0b');
+const GREEN = cssVar('--success', '#57a773');
 
 /** Which way a finding leans — drives the badge colour and the pulse. */
 export const insightTone = (kind: ApiTeamInsight['kind']): 'danger' | 'warn' | 'good' | 'calm' => {

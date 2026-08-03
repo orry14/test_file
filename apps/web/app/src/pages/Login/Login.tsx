@@ -115,10 +115,8 @@ const TurnstileWidget: React.FC<{
   return <div ref={holderRef} />;
 };
 
-/** Page wash — top-left accent radial over the near-black base. */
 const pageWash: React.CSSProperties = {
-  background:
-    'radial-gradient(85% 90% at -5% 0%, color-mix(in oklab, var(--accent, #4E6BFF) 8%, transparent) 0%, transparent 55%), var(--bg, #06070F)',
+  background: 'var(--bg, #0f0f0f)',
 };
 
 /**
@@ -251,7 +249,7 @@ export const Login: React.FC = () => {
 
         {/* Card */}
         <div className="rounded-[15px] border border-white/10 bg-white/[0.03] p-8 shadow-[0_24px_60px_rgba(0,0,0,0.45)]">
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent,#4E6BFF)]">
+          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent,#ececec)]">
             Welcome
           </p>
           <h1 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-text-primary">
@@ -297,7 +295,7 @@ export const Login: React.FC = () => {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@company.com"
-                    className="w-full rounded-xl border border-white/10 bg-white/5 py-[13px] pl-10 pr-3.5 text-sm text-text-primary placeholder-text-dim transition-[border-color] focus:border-[color-mix(in_oklab,var(--accent,#4E6BFF)_55%,transparent)] focus:outline-none"
+                    className="w-full rounded-xl border border-white/10 bg-white/5 py-[13px] pl-10 pr-3.5 text-sm text-text-primary placeholder-text-dim transition-[border-color] focus:border-[color-mix(in_oklab,var(--accent,#ececec)_55%,transparent)] focus:outline-none"
                   />
                 </div>
               </div>
@@ -306,12 +304,12 @@ export const Login: React.FC = () => {
                 <TurnstileWidget siteKey={TURNSTILE_SITE_KEY} onToken={setCaptchaToken} />
               )}
 
-              {error && <p className="text-xs font-medium text-[var(--belay,#FF6B6B)]">{error}</p>}
+              {error && <p className="text-xs font-medium text-[var(--belay,#e5484d)]">{error}</p>}
 
               <button
                 type="submit"
                 disabled={busy || !email.trim()}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent,#4E6BFF)] py-[13px] text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:opacity-60"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent,#ececec)] py-[13px] text-sm font-semibold text-[var(--on-accent)] transition-[filter] hover:brightness-110 disabled:opacity-60"
               >
                 {busy ? 'Sending…' : 'Send code'}
                 <ArrowRight size={15} />
@@ -375,7 +373,7 @@ const OrgPicker: React.FC<OrgPickerProps> = ({ memberships, busy, error, onPick 
       ))}
     </div>
 
-    {error && <p className="text-xs font-medium text-[var(--belay,#FF6B6B)]">{error}</p>}
+    {error && <p className="text-xs font-medium text-[var(--belay,#e5484d)]">{error}</p>}
   </div>
 );
 
@@ -511,7 +509,7 @@ const OtpStep: React.FC<OtpStepProps> = ({
               autoFocus={i === 0}
               disabled={busy}
               aria-label={`Digit ${i + 1}`}
-              className="aspect-square w-full max-w-[52px] rounded-xl border border-white/10 bg-white/5 text-center font-mono text-xl text-text-primary outline-none transition-[border-color] focus:border-[color-mix(in_oklab,var(--accent,#4E6BFF)_55%,transparent)] disabled:opacity-60"
+              className="aspect-square w-full max-w-[52px] rounded-xl border border-white/10 bg-white/5 text-center font-mono text-xl text-text-primary outline-none transition-[border-color] focus:border-[color-mix(in_oklab,var(--accent,#ececec)_55%,transparent)] disabled:opacity-60"
             />
           ))}
         </div>
@@ -534,18 +532,18 @@ const OtpStep: React.FC<OtpStepProps> = ({
           type="button"
           onClick={resend}
           disabled={busy}
-          className="text-[var(--accent,#4E6BFF)] hover:underline disabled:opacity-60"
+          className="text-[var(--accent,#ececec)] hover:underline disabled:opacity-60"
         >
           Resend code
         </button>
       </div>
 
-      {error && <p className="text-xs font-medium text-[var(--belay,#FF6B6B)]">{error}</p>}
+      {error && <p className="text-xs font-medium text-[var(--belay,#e5484d)]">{error}</p>}
 
       <button
         type="submit"
         disabled={busy || otp.length < OTP_LENGTH}
-        className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent,#4E6BFF)] py-[13px] text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:opacity-60"
+        className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent,#ececec)] py-[13px] text-sm font-semibold text-[var(--on-accent)] transition-[filter] hover:brightness-110 disabled:opacity-60"
       >
         {busy ? 'Verifying…' : 'Sign in'}
         <ArrowRight size={15} />

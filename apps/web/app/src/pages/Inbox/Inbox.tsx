@@ -95,8 +95,8 @@ export const Inbox: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =>
       <ActionItemList items={tasks} onToggle={toggleTask} title="Tasks" icon={ListChecks} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <FeedSection title="Bitbucket commits" icon={GitCommit} accent="#A87BE8" rows={commits} emptyLabel="No commit activity yet" />
-        <FeedSection title="Jira tickets" icon={Ticket} accent={cssVar('--accent', '#4E6BFF')} rows={tickets} emptyLabel="No ticket activity yet" />
+        <FeedSection title="Bitbucket commits" icon={GitCommit} accent="#8a8a8a" rows={commits} emptyLabel="No commit activity yet" />
+        <FeedSection title="Jira tickets" icon={Ticket} accent={cssVar('--accent', '#ececec')} rows={tickets} emptyLabel="No ticket activity yet" />
       </div>
     </div>
   );

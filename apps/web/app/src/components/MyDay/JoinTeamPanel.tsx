@@ -105,7 +105,7 @@ export const JoinTeamPanel: React.FC = () => {
         type="button"
         onClick={submit}
         disabled={!teamId}
-        className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+        className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-[var(--on-accent)] transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
       >
         <Send size={15} className="mr-2" />
         Request to join

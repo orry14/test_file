@@ -70,7 +70,7 @@ const cssVar = (name: string, fallback: string): string =>
 // Distinct from the source colors (Gmail amber, Jira indigo) — this is a role
 // distinction, not an integration one, so it shouldn't borrow their meaning.
 const ROLE_META: Record<TeamRole, { label: string; icon: typeof Crown; color: string }> = {
-  manager: { label: 'Manager', icon: Crown, color: cssVar('--color-tag-purple', '#c27aff') },
+  manager: { label: 'Manager', icon: Crown, color: cssVar('--color-tag-purple', '#c9c9c9') },
   member: { label: 'Member', icon: UserIcon, color: cssVar('--color-text-secondary', '#a0a0a0') },
 };
 
@@ -218,7 +218,7 @@ export const Roles: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowAdd(true)}
-            className="flex shrink-0 items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-sm font-semibold text-white transition-[filter] hover:brightness-110"
+            className="flex shrink-0 items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-sm font-semibold text-[var(--on-accent)] transition-[filter] hover:brightness-110"
           >
             <UserPlus size={15} />
             Add members

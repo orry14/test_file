@@ -8,10 +8,8 @@ import PageLoader from '@components/Feedback/PageLoader';
 
 const OTP_LENGTH = 6;
 
-/** Page wash — top-left accent radial over the near-black base. */
 const pageWash: React.CSSProperties = {
-  background:
-    'radial-gradient(85% 90% at -5% 0%, color-mix(in oklab, var(--accent, #4E6BFF) 8%, transparent) 0%, transparent 55%), var(--bg, #06070F)',
+  background: 'var(--bg, #0f0f0f)',
 };
 
 type Stage =
@@ -137,7 +135,7 @@ export const InviteAccept: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate('/login')}
-                className="mx-auto mt-6 flex items-center justify-center gap-2 rounded-xl bg-[var(--accent,#4E6BFF)] px-5 py-[13px] text-sm font-semibold text-white transition-[filter] hover:brightness-110"
+                className="mx-auto mt-6 flex items-center justify-center gap-2 rounded-xl bg-[var(--accent,#ececec)] px-5 py-[13px] text-sm font-semibold text-[var(--on-accent)] transition-[filter] hover:brightness-110"
               >
                 Go to sign in
                 <ArrowRight size={15} />
@@ -147,7 +145,7 @@ export const InviteAccept: React.FC = () => {
 
           {stage.step === 'preview' && (
             <>
-              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent,#4E6BFF)]">
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent,#ececec)]">
                 You&rsquo;re invited
               </p>
               <h1 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-text-primary">
@@ -160,14 +158,14 @@ export const InviteAccept: React.FC = () => {
               </p>
 
               {error && (
-                <p className="mt-4 text-xs font-medium text-[var(--belay,#FF6B6B)]">{error}</p>
+                <p className="mt-4 text-xs font-medium text-[var(--belay,#e5484d)]">{error}</p>
               )}
 
               <button
                 type="button"
                 onClick={accept}
                 disabled={busy}
-                className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent,#4E6BFF)] py-[13px] text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:opacity-60"
+                className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent,#ececec)] py-[13px] text-sm font-semibold text-[var(--on-accent)] transition-[filter] hover:brightness-110 disabled:opacity-60"
               >
                 {busy ? 'One moment…' : 'Accept invitation'}
                 <ArrowRight size={15} />
@@ -177,7 +175,7 @@ export const InviteAccept: React.FC = () => {
 
           {stage.step === 'otp' && (
             <>
-              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent,#4E6BFF)]">
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent,#ececec)]">
                 Check your inbox
               </p>
               <h1 className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-text-primary">
@@ -308,7 +306,7 @@ const OtpStep: React.FC<OtpStepProps> = ({ busy, expiresInSeconds, error, onVeri
             autoFocus={i === 0}
             disabled={busy}
             aria-label={`Digit ${i + 1}`}
-            className="aspect-square w-full max-w-[52px] rounded-xl border border-white/10 bg-white/5 text-center font-mono text-xl text-text-primary outline-none transition-[border-color] focus:border-[color-mix(in_oklab,var(--accent,#4E6BFF)_55%,transparent)] disabled:opacity-60"
+            className="aspect-square w-full max-w-[52px] rounded-xl border border-white/10 bg-white/5 text-center font-mono text-xl text-text-primary outline-none transition-[border-color] focus:border-[color-mix(in_oklab,var(--accent,#ececec)_55%,transparent)] disabled:opacity-60"
           />
         ))}
       </div>
@@ -330,13 +328,13 @@ const OtpStep: React.FC<OtpStepProps> = ({ busy, expiresInSeconds, error, onVeri
           type="button"
           onClick={resend}
           disabled={busy}
-          className="text-[var(--accent,#4E6BFF)] hover:underline disabled:opacity-60"
+          className="text-[var(--accent,#ececec)] hover:underline disabled:opacity-60"
         >
           Resend code
         </button>
       </div>
 
-      {error && <p className="text-xs font-medium text-[var(--belay,#FF6B6B)]">{error}</p>}
+      {error && <p className="text-xs font-medium text-[var(--belay,#e5484d)]">{error}</p>}
     </div>
   );
 };

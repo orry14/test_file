@@ -61,7 +61,7 @@ const Row: React.FC<{
                   className="rounded-full border px-2 py-0.5 text-[10px] normal-case leading-none"
                   style={{
                     borderColor: '#A87BE855',
-                    color: '#A87BE8',
+                    color: 'var(--color-text-secondary)',
                   }}
                 >
                   dotted · {dottedVia}

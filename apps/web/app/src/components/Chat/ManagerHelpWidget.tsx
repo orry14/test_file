@@ -77,7 +77,7 @@ export const ManagerHelpWidget: React.FC = () => {
         title="Talk to your manager"
         className={clsx(
           'fixed bottom-6 right-6 z-50 grid h-14 w-14 place-items-center rounded-full',
-          'border border-primary-border bg-primary text-white shadow-lg transition-transform',
+          'border border-primary-border bg-primary text-[var(--on-accent)] shadow-lg transition-transform',
           'hover:scale-105 active:scale-95',
         )}
       >
@@ -148,7 +148,7 @@ const ContactsView: React.FC<{ meId: string }> = ({ meId }) => {
         <span className="truncate n-label-regular text-text-muted">{person.email}</span>
       </span>
       {unreadFor(person.id) > 0 && (
-        <span className="grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 n-label-semibold text-white">
+        <span className="grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 n-label-semibold text-[var(--on-accent)]">
           {unreadFor(person.id)}
         </span>
       )}
@@ -375,7 +375,7 @@ const ThreadView: React.FC<{ meId: string; peerId: string }> = ({ meId, peerId }
           type="submit"
           disabled={!draft.trim()}
           aria-label="Send"
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary text-white transition-opacity disabled:opacity-40"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary text-[var(--on-accent)] transition-opacity disabled:opacity-40"
         >
           <Send size={16} />
         </button>

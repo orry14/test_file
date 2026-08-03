@@ -196,7 +196,7 @@ const AvatarChip: React.FC<{ m: ClimbMember; onSelect: (m: ClimbMember) => void 
       : m.status === 'needs-input'
         ? `${m.name} — needs input`
         : `${m.name} · ${m.team}`;
-  const fill = m.isYou ? cssVar('--color-primary', '#4E6BFF') : m.blocked ? CORAL : m.status === 'needs-input' ? cssVar('--color-primary', '#4E6BFF') : null;
+  const fill = m.isYou ? cssVar('--color-primary', '#ececec') : m.blocked ? CORAL : m.status === 'needs-input' ? cssVar('--color-primary', '#ececec') : null;
   return (
     <button
       type="button"
@@ -209,7 +209,7 @@ const AvatarChip: React.FC<{ m: ClimbMember; onSelect: (m: ClimbMember) => void 
           'grid h-8 w-8 shrink-0 place-items-center rounded-full border n-label-medium transition-transform hover:scale-105',
           !fill && 'border-white/15 bg-white/5 text-text-secondary',
         )}
-        style={fill ? { backgroundColor: fill, borderColor: fill, color: '#fff' } : undefined}
+        style={fill ? { backgroundColor: fill, borderColor: fill, color: m.blocked ? '#fff' : 'var(--on-accent)' } : undefined}
       >
         {initials(m.name)}
       </span>
@@ -290,7 +290,7 @@ export const ClimbFloors: React.FC = () => {
         <h2 className="n-h4 text-text-primary">Climb progress</h2>
         <p className="mt-0.5 n-label-regular text-text-muted">
           where the org sits on the ladder · <span style={{ color: CORAL }}>coral = needs help</span>{' '}
-          · <span style={{ color: cssVar('--color-primary', '#4E6BFF') }}>accent = needs input</span>
+          · <span style={{ color: cssVar('--color-primary', '#ececec') }}>accent = needs input</span>
         </p>
       </div>
 
@@ -378,7 +378,7 @@ export const ClimbFloors: React.FC = () => {
 
             {/* Needs input */}
             <div className="flex flex-col gap-2">
-              <h4 className="n-label-semibold uppercase tracking-wide" style={{ color: cssVar('--color-primary', '#4E6BFF') }}>
+              <h4 className="n-label-semibold uppercase tracking-wide" style={{ color: cssVar('--color-primary', '#ececec') }}>
                 Needs input · {needsInput.length}
               </h4>
               {needsInput.length === 0 ? (
@@ -393,7 +393,7 @@ export const ClimbFloors: React.FC = () => {
                       type="button"
                       onClick={() => handleSelect(m)}
                       className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.03] p-3 text-left transition-colors hover:bg-white/[0.06]"
-                      style={{ borderLeft: `3px solid ${cssVar('--color-primary', '#4E6BFF')}` }}
+                      style={{ borderLeft: `3px solid ${cssVar('--color-primary', '#ececec')}` }}
                     >
                       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                         <div className="flex items-center justify-between gap-2">

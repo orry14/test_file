@@ -51,17 +51,17 @@ const cssVar = (name: string, fallback: string): string =>
 
 const STATUS_META: Record<TaskStatus, { label: string; color: string }> = {
   not_started: { label: 'Not started', color: cssVar('--color-text-secondary', '#a0a0a0') },
-  in_progress: { label: 'In progress', color: cssVar('--accent', '#4E6BFF') },
-  blocked: { label: 'Blocked', color: cssVar('--belay', '#FF6B6B') },
+  in_progress: { label: 'In progress', color: cssVar('--accent', '#ececec') },
+  blocked: { label: 'Blocked', color: cssVar('--belay', '#e5484d') },
   submitted: { label: 'Submitted', color: cssVar('--color-accent-amber', '#f59e0b') },
-  done: { label: 'Done', color: cssVar('--success', '#7FD1AE') },
+  done: { label: 'Done', color: cssVar('--success', '#57a773') },
 };
 
 const PRIORITY_COLOR: Record<TaskPriority, string> = {
-  P1: cssVar('--belay', '#FF6B6B'),
+  P1: cssVar('--belay', '#e5484d'),
   P2: cssVar('--color-accent-amber', '#f59e0b'),
-  P3: cssVar('--color-info', '#3b82f6'),
-  P4: cssVar('--color-text-secondary', '#a0a0a0'),
+  P3: cssVar('--color-text-secondary', '#9ba2bc'),
+  P4: cssVar('--color-text-muted', '#5e657e'),
 };
 
 const SOURCE_LABEL: Record<TaskSource, string> = {
@@ -163,7 +163,7 @@ export const Tasks: React.FC<{ embedded?: boolean }> = ({ embedded = false }) =>
         <button
           type="button"
           onClick={() => setShowCreate(true)}
-          className="inline-flex h-11 shrink-0 items-center justify-center rounded-xl bg-primary px-5 text-sm font-semibold text-white transition-[filter] hover:brightness-110"
+          className="inline-flex h-11 shrink-0 items-center justify-center rounded-xl bg-primary px-5 text-sm font-semibold text-[var(--on-accent)] transition-[filter] hover:brightness-110"
         >
           <Plus size={16} className="mr-2" />
           New task
@@ -589,7 +589,7 @@ const CreateTaskModal: React.FC<{
             <button
               type="submit"
               disabled={!title.trim() || busy}
-              className="inline-flex h-10 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex h-10 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-[var(--on-accent)] transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
             >
               Create task
             </button>
