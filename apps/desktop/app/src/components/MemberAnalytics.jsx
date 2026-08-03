@@ -100,12 +100,10 @@ function StatTile({ label, value, color }) {
   );
 }
 
-// Reference lines from the SUBJECT'S OWN active days — mirrors effortBaseline
-// in the API's day-spine.ts and the web's data/effortBaseline.ts; change them
-// together. Never a team population: a band pooled from colleagues would let a
-// manager rank someone precisely without any per-person aggregate being stored.
-// Zero days are excluded so the median does not collapse for anyone who does
-// not work seven days a week.
+// The percentile shape behind every reference line — mirrors effortBaseline in
+// the web's data/effortBaseline.ts; change them together. Zero days are
+// excluded so the median does not collapse for anyone who does not work seven
+// days a week.
 function effortBaseline(values) {
   const active = values.filter((v) => typeof v === 'number' && v > 0).sort((a, b) => a - b);
   if (active.length < 5) return null; // percentiles on 4 points are noise
@@ -119,8 +117,24 @@ function effortBaseline(values) {
   };
 }
 
+// The same lines over the pooled daily values of every member the viewer can
+// currently see. One contributing member is that person's own line wearing a
+// team label, so it draws nothing instead.
+function teamEffortBaseline(trails, pick) {
+  const perMember = trails
+    .map((t) => t.map(pick).filter((v) => typeof v === 'number' && v > 0))
+    .filter((vals) => vals.length > 0);
+  if (perMember.length < 2) return null;
+  return effortBaseline(perMember.flat());
+}
+
+// Labels track the source — a team statistic under a personal-sounding label
+// would read as the member's own past.
+const TEAM_LABELS = { p90: 'team top', mean: 'team avg', p50: 'team median', p10: 'team low' };
+const OWN_LABELS = { p90: 'top', mean: 'avg', p50: 'median', p10: 'low' };
+
 // Four dashed lines, drawn the same way on every effort chart.
-function BaselineLines({ base, ReferenceLine, stroke }) {
+function BaselineLines({ base, labels, ReferenceLine, stroke }) {
   if (!base) return null;
   const line = (y, dash, op, label) => (
     <ReferenceLine
@@ -133,10 +147,10 @@ function BaselineLines({ base, ReferenceLine, stroke }) {
     />
   );
   return [
-    line(base.p90, '4 4', 0.5, 'top'),
-    line(base.mean, '2 3', 0.45, 'avg'),
-    line(base.p50, '6 3', 0.45, 'median'),
-    line(base.p10, '4 4', 0.35, 'low'),
+    line(base.p90, '4 4', 0.5, labels.p90),
+    line(base.mean, '2 3', 0.45, labels.mean),
+    line(base.p50, '6 3', 0.45, labels.p50),
+    line(base.p10, '4 4', 0.35, labels.p10),
   ];
 }
 
@@ -181,21 +195,49 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
 
   const winLabel = WINDOWS.find((w) => w.key === win)?.label || win;
 
-  // From this member's OWN trailing history, not the window on screen, so
-  // switching timeframe does not move the baseline under the reader's feet.
+  // Every member the viewer can currently see, subject included. The team
+  // snapshot this page already polls carries each one's dailyTrail, so pooling
+  // costs no extra request. Trailing 90 days each, not the window on screen, so
+  // switching timeframe does not move the lines under the reader's feet.
+  const visibleTrails = useMemo(() => {
+    const byId = new Map();
+    for (const [id, m] of Object.entries(team)) {
+      if (m) byId.set(m.id || id, (m.dailyTrail || []).slice(-90));
+    }
+    const selfId = fallbackSnapshot?.id || myId;
+    if (fallbackSnapshot && selfId && !byId.has(selfId)) {
+      byId.set(selfId, (fallbackSnapshot.dailyTrail || []).slice(-90));
+    }
+    return [...byId.values()];
+  }, [team, fallbackSnapshot, myId]);
+
+  // A plain member's own page has nobody else in scope, so there is no team to
+  // pool from and the charts stay on that member's own history.
+  const teamInScope = useMemo(
+    () => visibleTrails.filter((t) => t.some((p) => (p.tok || 0) > 0 || (p.cost || 0) > 0 || (p.words || 0) > 0)).length >= 2,
+    [visibleTrails],
+  );
+
   const recentDaily = useMemo(() => (dev?.dailyTrail || []).slice(-90), [dev?.dailyTrail]);
   const costBaseline = useMemo(
-    () => effortBaseline(recentDaily.map((p) => p.cost || 0)),
-    [recentDaily],
+    () => (teamInScope
+      ? teamEffortBaseline(visibleTrails, (p) => p.cost || 0)
+      : effortBaseline(recentDaily.map((p) => p.cost || 0))),
+    [teamInScope, visibleTrails, recentDaily],
   );
   const wordsBaseline = useMemo(
-    () => effortBaseline(recentDaily.map((p) => p.words || 0)),
-    [recentDaily],
+    () => (teamInScope
+      ? teamEffortBaseline(visibleTrails, (p) => p.words || 0)
+      : effortBaseline(recentDaily.map((p) => p.words || 0))),
+    [teamInScope, visibleTrails, recentDaily],
   );
   const tokensBaseline = useMemo(
-    () => effortBaseline(recentDaily.map((p) => p.tok || 0)),
-    [recentDaily],
+    () => (teamInScope
+      ? teamEffortBaseline(visibleTrails, (p) => p.tok || 0)
+      : effortBaseline(recentDaily.map((p) => p.tok || 0))),
+    [teamInScope, visibleTrails, recentDaily],
   );
+  const baselineLabels = teamInScope ? TEAM_LABELS : OWN_LABELS;
   const from = useMemo(() => rangeFrom(win, dev?.windows), [win, dev?.windows]);
 
   // Floored to local midnight: the server caches stories per (member, from),
@@ -586,8 +628,8 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
                     tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={false} width={52}
                   />
                   <Tooltip content={showCost ? <CostTooltip /> : <TokenTooltip />} />
-                  {/* Own trailing 90 active days, never a team population. */}
-                  {BaselineLines({ base: showCost ? costBaseline : tokensBaseline, ReferenceLine, stroke: 'var(--text-faint)' })}
+                  {/* Pooled across the visible team — the metric on screen. */}
+                  {BaselineLines({ base: showCost ? costBaseline : tokensBaseline, labels: baselineLabels, ReferenceLine, stroke: 'var(--text-faint)' })}
                   <Area type="monotone" dataKey={showCost ? 'cost' : 'tokens'} stroke="#adadad" strokeWidth={1.6} dot={false} fill="url(#gCostM)" />
                 </AreaChart>
               </ResponsiveContainer>
@@ -624,7 +666,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
                       </div>
                     );
                   }} />
-                  {BaselineLines({ base: wordsBaseline, ReferenceLine, stroke: 'var(--text-faint)' })}
+                  {BaselineLines({ base: wordsBaseline, labels: baselineLabels, ReferenceLine, stroke: 'var(--text-faint)' })}
                   <Bar dataKey="words" fill="#8a8a8a" radius={[2, 2, 0, 0]} maxBarSize={22} />
                 </BarChart>
               </ResponsiveContainer>

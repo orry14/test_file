@@ -58,11 +58,12 @@ const showCheckinBot = (email) => {
 // number. Both reach the same rows, so read either.
 const sessionTokens = (s) => (typeof s.tokens === 'number' ? s.tokens : s.tokens?.total || 0);
 
-// Reference lines come from the SUBJECT'S OWN trailing history and nobody
-// else's. A band pooled from colleagues would let a reader rank one person
-// against another without any per-person aggregate ever being stored, which is
-// exactly what this product refuses to allow. Same percentile shape as
-// MemberAnalytics.jsx and the API's day-spine baseline — change them together.
+// Reference lines on THIS page stay the member's own trailing history. My usage
+// is local-only — it reads `getUsage()` off this machine and never mounts a team
+// snapshot, so there is no team here to pool without adding a request, and a
+// "team" line drawn from one person is that person's own line mislabelled. The
+// pooled-team band belongs on the team-scoped surfaces (MemberAnalytics.jsx, the
+// web's effortBaseline.ts). Hence the "your …" labels below.
 const BASELINE_DAYS = 90;
 // Records older than this are stored as 12h/daily aggregates (dataReader's
 // compressOldRecords), so a fine bucket must not reach past them: one collapsed
@@ -107,11 +108,13 @@ function baselineLines(base, stroke) {
       label={{ value: label, position: 'right', fill: stroke, fontSize: 9 }}
     />
   );
+  // Named "your …" because the same four lines are the TEAM's on the member
+  // page — an unqualified "median" beside them would read as the wrong one.
   return [
-    line(base.p90, '4 4', 0.5, 'top'),
-    line(base.mean, '2 3', 0.45, 'avg'),
-    line(base.p50, '6 3', 0.45, 'median'),
-    line(base.p10, '4 4', 0.35, 'low'),
+    line(base.p90, '4 4', 0.5, 'your top'),
+    line(base.mean, '2 3', 0.45, 'your avg'),
+    line(base.p50, '6 3', 0.45, 'your median'),
+    line(base.p10, '4 4', 0.35, 'your low'),
   ];
 }
 
