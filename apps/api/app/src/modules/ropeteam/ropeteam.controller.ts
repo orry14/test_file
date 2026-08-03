@@ -234,6 +234,18 @@ export class RopeteamController {
     return this.ropeteam.getTeamsForDevice(ctx);
   }
 
+  @Post('admin-op')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Manager/admin writes from the desktop (roles, remove, team CRUD) — the web's own " +
+      'service methods, authorized by the enrolled role.',
+  })
+  adminOp(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.adminOpForDevice(ctx, dto.body);
+  }
+
   @Post('set-manager')
   @Public()
   @UseGuards(DeviceSignatureGuard)

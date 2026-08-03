@@ -1654,6 +1654,58 @@ export class RopeteamService {
    * reporting-cycle rejections are the exact same check, not a second
    * implementation that could drift from the first.
    */
+  /** The web's manager/admin writes, over the device door. Same service
+   * methods and therefore the same authorization as the JWT controllers; the
+   * device's enrolled role plays the part @Roles played. set-manager set the
+   * precedent for admin writes on this door. */
+  async adminOpForDevice(ctx: RopeSyncContext, body: Record<string, unknown>): Promise<unknown> {
+    const op = typeof body.op === 'string' ? body.op : '';
+    const staff = ctx.role === 'owner' || ctx.role === 'admin';
+    const str = (k: string) => {
+      const v = body[k];
+      if (typeof v !== 'string' || !v) throw new BadRequestException(`${k} is required`);
+      return v;
+    };
+    const actor = ctx.device.memberId;
+    switch (op) {
+      case 'role-set': {
+        if (!staff) throw new ForbiddenException('Only an admin can change roles');
+        const role = str('role');
+        if (role !== 'admin' && role !== 'member')
+          throw new BadRequestException('role must be admin or member');
+        return this.users.setRole(actor, str('userId'), role);
+      }
+      case 'user-remove':
+        if (!staff) throw new ForbiddenException('Only an admin can remove people');
+        return this.users.removeUser(actor, str('userId'));
+      case 'team-create':
+        if (!staff) throw new ForbiddenException('Only an admin can create teams');
+        return this.teams.createTeam(actor, { name: str('name') });
+      case 'team-rename':
+        return this.teams.updateTeam(actor, str('teamId'), { name: str('name') }, ctx.role);
+      case 'team-delete':
+        if (!staff) throw new ForbiddenException('Only an admin can delete teams');
+        return this.teams.deleteTeam(actor, str('teamId')).then(() => ({ ok: true }));
+      case 'team-assign': {
+        const userIds = Array.isArray(body.userIds)
+          ? body.userIds.filter((x) => typeof x === 'string')
+          : [];
+        if (!userIds.length) throw new BadRequestException('userIds is required');
+        return this.teams.addMembers(actor, str('teamId'), userIds as string[], 'member', ctx.role);
+      }
+      case 'team-unassign':
+        return this.teams.removeMember(actor, str('teamId'), str('userId'), ctx.role);
+      case 'team-role': {
+        const role = str('role');
+        if (role !== 'manager' && role !== 'member')
+          throw new BadRequestException('role must be manager or member');
+        return this.teams.setMemberRole(actor, str('teamId'), str('userId'), role, ctx.role);
+      }
+      default:
+        throw new BadRequestException('Unknown operation');
+    }
+  }
+
   async setManagerForDevice(
     ctx: RopeSyncContext,
     body: Record<string, unknown>,
