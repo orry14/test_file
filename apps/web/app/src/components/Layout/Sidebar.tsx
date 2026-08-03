@@ -18,6 +18,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAppSelector } from '@store/store';
+import { useTheme } from '@hooks/useTheme';
 import { selectIsAdmin, selectCurrentUser } from '@store/slices/userSlice';
 import { makeSelectIsManagerAnywhere, selectTeamsForUser } from '@store/slices/teamsSlice';
 import { platformApi } from '@services/api';
@@ -47,6 +48,8 @@ const VISIBLE_ROUTES = [
 /** Left icon rail — only the pages we actually have. */
 export const Sidebar: React.FC = () => {
   const isAdmin = useAppSelector(selectIsAdmin);
+  // The mark carries its own background, so it has to follow the theme.
+  const theme = useTheme();
   const me = useAppSelector(selectCurrentUser);
   // Per-team manager (any team) — unlocks the staff pages for non-admins.
   const isManager = useAppSelector(makeSelectIsManagerAnywhere(me?.id));
@@ -123,7 +126,7 @@ export const Sidebar: React.FC = () => {
         {/* Brand mark — the Ropeteam app icon. Outside the scroll area, so it
             stays put while the nav scrolls under it. */}
         <img
-          src="/appicon.png"
+          src={theme === 'light' ? '/appicon-light.png' : '/appicon.png'}
           alt="Ropeteam"
           className="mb-[18px] h-[38px] w-[38px] shrink-0 rounded-[10px]"
         />
