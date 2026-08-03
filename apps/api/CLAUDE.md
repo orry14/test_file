@@ -205,6 +205,16 @@ with no membership behind it** (deduped by address — roster + emailed invite f
 one person is one seat). One function, `orgs/seats.ts`, and all four doors
 enforce with it: emailed invites, `/users/invite`, roster CSV import, auto-join.
 
+The desktop now reaches the first three through `adminOpForDevice`
+(`org-invite`, `user-invite`, `roster-import`, plus `roster-template`), and it
+enforces because those ops delegate to the SAME service methods rather than
+reimplementing the write — `inviteUser` and `importRoster` own the seat check,
+not the controllers. Anything added to that switch must delegate the same way.
+Two shape differences from the web: the CSV arrives as a `{ csv }` string, not
+multipart, so it is capped at 1 MB to leave room inside the signed envelope
+against the 2 MB body limit; and the template is returned as text for the main
+process to save, because the renderer cannot pick a path.
+
 It used to mean active memberships only, which is how Napster reached 38 real
 seats against a limit of 25 — a CSV import writes `invited` memberships and
 nobody counted them until people started signing in.
