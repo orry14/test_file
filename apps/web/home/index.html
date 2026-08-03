@@ -197,6 +197,10 @@
   .faq-a { margin:0; padding:0 40px 22px 4px; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty; animation:riseIn 0.35s cubic-bezier(0.2,0.8,0.2,1) both; }
   .faq-item:not(.open) .faq-a { display:none; }
   [hidden] { display:none !important; }
+.btn-quiet{display:inline-flex; align-items:center; gap:8px; padding:12px 22px; border-radius:11px;
+  border:1px solid rgba(255,255,255,0.14); color:#C6CAD8; font-size:14px; font-weight:500;
+  text-decoration:none; transition:border-color 180ms, color 180ms;}
+.btn-quiet:hover{border-color:rgba(255,255,255,0.3); color:#F5F6FA;}
 </style>
 </head>
 <body>
@@ -294,7 +298,7 @@
         <div style="display:flex; align-items:center; gap:10px; background:rgba(16,18,28,0.72); border:1px solid rgba(186,197,255,0.14); border-radius:13px; padding:12px 16px; backdrop-filter:blur(20px) saturate(140%); -webkit-backdrop-filter:blur(20px) saturate(140%); box-shadow:0 16px 40px rgba(0,0,0,0.45); width:188px; box-sizing:border-box;">
           <span style="width:8px; height:8px; border-radius:99px; background:#FF7A7A; box-shadow:0 0 10px rgba(255,122,122,0.7);"></span>
           <div style="text-align:left;">
-            <p style="margin:0; font-size:12px; font-weight:500;">2 need a belay</p>
+            <p style="margin:0; font-size:12px; font-weight:500;">2 need help</p>
             <p style="margin:1px 0 0; font-size:11px; color:#62677A;">reach out privately</p>
           </div>
         </div>
@@ -312,42 +316,44 @@
       <!-- The login box (rotating conic sheen behind it) -->
       <div data-card-pos="1" style="position:absolute; left:50%; top:24px; transform:translateX(-50%); width:100%; max-width:392px;">
       <div style="position:absolute; inset:-1.5px; border-radius:19px; overflow:hidden; pointer-events:none;">
-        <div style="position:absolute; left:50%; top:50%; width:200%; aspect-ratio:1; margin:-100% 0 0 -100%; background:conic-gradient(from 0deg, transparent 0%, color-mix(in oklab, var(--accent,#4E6BFF) 60%, transparent) 8%, transparent 18%, transparent 50%, rgba(138,92,246,0.45) 58%, transparent 68%); animation:borderSpin 7s linear infinite;"></div>
+        <div style="position:absolute; left:50%; top:50%; width:200%; aspect-ratio:1; margin:-100% 0 0 -100%; background:conic-gradient(from 0deg, transparent 0%, color-mix(in oklab, var(--accent,#4E6BFF) 55%, transparent) 8%, transparent 18%); animation:sheen 7s linear infinite;"></div>
       </div>
-      <div id="authCard" style="position:relative; background:linear-gradient(180deg, rgba(20,22,34,0.985), rgba(13,15,25,0.99)); border:1px solid rgba(255,255,255,0.11); border-radius:18px; padding:34px 32px 28px; text-align:left; box-shadow:0 1px 0 rgba(255,255,255,0.09) inset, 0 40px 100px rgba(0,0,0,0.6), 0 0 90px color-mix(in oklab, var(--accent,#4E6BFF) 14%, transparent);">
-        <img src="assets/appicon-256.png" alt="" width="46" height="46" style="border-radius:12px; display:block; margin-bottom:16px;">
-        <h2 id="panelTitle" style="margin:0; font-size:19px; font-weight:600; letter-spacing:-0.02em;">Welcome to Ropeteam</h2>
-        <p id="panelSub" style="margin:5px 0 20px; font-size:13.5px; line-height:1.5; color:#9CA1B2;">Sign in or create your workspace.</p>
-        <div id="stepEmail">
-          <div style="display:flex; flex-direction:column; gap:11px;">
-            <label style="font-size:12px; font-weight:500; color:#9CA1B2;">Email</label>
-            <div style="position:relative;">
-              <input id="emailInput" type="email" placeholder="you@company.com" autocomplete="off" style="width:100%; box-sizing:border-box; background:rgba(255,255,255,0.045); border:1px solid rgba(255,255,255,0.11); border-radius:10px; padding:12px 14px; font-size:14px; color:#F5F6FA; font-family:'Geist',sans-serif; transition:border-color 180ms, box-shadow 180ms;">
-              <span id="demoCaret" hidden aria-hidden="true" style="position:absolute; left:15px; top:50%; transform:translateY(-52%); display:inline-flex; align-items:center; font-size:14px; font-family:'Geist',sans-serif; pointer-events:none; white-space:pre;"><span id="demoCaretGhost" style="visibility:hidden;"></span><span style="width:1.5px; height:16px; background:#8FA2FF; animation:caretBlink 1s step-end infinite;"></span></span>
+      <!-- The product, not a sign-in form: one manager's Overview with sample data. -->
+      <div id="heroApp" style="position:relative; background:linear-gradient(180deg, rgba(20,22,34,0.985), rgba(13,15,25,0.99)); border:1px solid rgba(255,255,255,0.11); border-radius:18px; overflow:hidden; box-shadow:0 1px 0 rgba(255,255,255,0.09) inset, 0 40px 100px rgba(0,0,0,0.6), 0 0 90px color-mix(in oklab, var(--accent,#4E6BFF) 14%, transparent);">
+        <div style="display:flex; align-items:center; gap:9px; padding:12px 16px; border-bottom:1px solid rgba(255,255,255,0.07);">
+          <img src="assets/appicon-256.png" alt="" width="18" height="18" style="border-radius:5px; display:block;">
+          <span style="font-size:12.5px; font-weight:600;">Overview</span>
+          <span style="margin-left:auto; font-family:'Geist Mono',monospace; font-size:10.5px; color:#62677A;">this week</span>
+        </div>
+        <div style="padding:15px 16px 17px; display:flex; flex-direction:column; gap:14px; text-align:left;">
+          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px;">
+            <div style="background:rgba(255,255,255,0.05); border:1px solid rgba(186,197,255,0.12); border-radius:10px; padding:10px 11px;"><p style="margin:0; font-size:9.5px; letter-spacing:0.04em; color:#62677A;">Checked in</p><p style="margin:3px 0 0; font-size:17px; font-weight:600;">44</p></div>
+            <div style="background:rgba(255,122,122,0.07); border:1px solid rgba(255,122,122,0.24); border-radius:10px; padding:10px 11px;"><p style="margin:0; font-size:9.5px; letter-spacing:0.04em; color:#FF8585;">Need help</p><p style="margin:3px 0 0; font-size:17px; font-weight:600; color:#FF8585;">2</p></div>
+            <div style="background:rgba(255,255,255,0.05); border:1px solid rgba(186,197,255,0.12); border-radius:10px; padding:10px 11px;"><p style="margin:0; font-size:9.5px; letter-spacing:0.04em; color:#62677A;">On the rope</p><p style="margin:3px 0 0; font-size:17px; font-weight:600;">52</p></div>
+          </div>
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:8px;">
+              <span style="font-family:'Geist Mono',monospace; font-size:9.5px; letter-spacing:0.12em; text-transform:uppercase; color:#62677A;">Team activity</span>
+              <span style="font-family:'Geist Mono',monospace; font-size:10px; color:#4E5366;">14 days</span>
             </div>
-            <button id="sendCodeBtn" class="btn-accent" style="margin-top:4px;">Continue</button>
-            <p style="margin:10px 0 0; font-size:12px; color:#62677A; text-align:center;">No password — we email you a 6-digit code.<br>New here? Same door.</p>
+            <div style="display:flex; align-items:flex-end; gap:4px; height:74px;"><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:38%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:62%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:45%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:78%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:55%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:#FF7A7A; height:90%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:41%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:70%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:84%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:52%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:#FF7A7A; height:96%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:60%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:47%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:74%;"></span></div>
           </div>
-        </div>
-        <div id="stepOtp" hidden>
-          <div style="display:flex; flex-direction:column; gap:13px;">
-            <label style="font-size:12px; font-weight:500; color:#9CA1B2;">One-time code</label>
-            <div id="otpRow" style="display:flex; gap:7px; justify-content:space-between;"></div>
-            <button id="verifyBtn" class="btn-accent" style="margin-top:4px; gap:0;">Sign in</button>
-            <button id="backBtn" class="link-quiet">← Use a different email</button>
-          </div>
-        </div>
-        <div id="stepDone" hidden>
-          <div style="display:flex; align-items:center; gap:10px; background:rgba(78,107,255,0.1); border:1px solid rgba(78,107,255,0.3); border-radius:10px; padding:13px 15px;">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#8FA2FF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
-            <span style="font-size:13.5px;">You're in — opening your workspace…</span>
+          <div style="border-top:1px solid rgba(255,255,255,0.06); padding-top:12px; display:flex; flex-direction:column; gap:9px;">
+            <span style="font-family:'Geist Mono',monospace; font-size:9.5px; letter-spacing:0.12em; text-transform:uppercase; color:#62677A;">Needs you now</span>
+            <div style="display:flex; align-items:center; gap:9px;"><span style="width:7px; height:7px; border-radius:99px; background:#FF7A7A; flex:none;"></span><span style="font-size:12px; font-weight:500; flex:none;">Maya</span><span style="font-size:11.5px; color:#62677A; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">circling on deploy — 3 retries</span></div>
+            <div style="display:flex; align-items:center; gap:9px;"><span style="width:7px; height:7px; border-radius:99px; background:#7FD1AE; flex:none;"></span><span style="font-size:12px; font-weight:500; flex:none;">Leo</span><span style="font-size:11.5px; color:#62677A; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">unblocked after a 10-min call</span></div>
           </div>
         </div>
       </div>
       </div>
     </div>
 
-    <div style="display:flex; align-items:center; gap:8px; margin-top:44px; font-size:13px; color:#62677A; animation:riseIn 0.9s cubic-bezier(0.2,0.8,0.2,1) 0.4s both;">
+    <div style="display:flex; align-items:center; justify-content:center; gap:12px; margin-top:44px; flex-wrap:wrap; animation:riseIn 0.9s cubic-bezier(0.2,0.8,0.2,1) 0.36s both;">
+      <a href="https://app.ropeteam.ai" class="cta-accent">Put your team on one rope</a>
+      <a href="#premise" class="btn-quiet">Why this exists</a>
+    </div>
+
+    <div style="display:flex; align-items:center; gap:8px; margin-top:22px; font-size:13px; color:#62677A; animation:riseIn 0.9s cubic-bezier(0.2,0.8,0.2,1) 0.4s both;">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
       <a href="#download" class="link-underline">Get the desktop app</a>
       <span>·</span>
@@ -555,6 +561,12 @@
   <section id="inside" style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
     <div style="max-width:1160px; margin:0 auto; padding:0 36px 90px; display:flex; flex-direction:column; gap:18px;">
 
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:12px; max-width:62ch; padding-top:84px;">
+        <span style="font-family:'Geist Mono',monospace; font-size:11px; letter-spacing:0.16em; text-transform:uppercase; color:#8FA2FF;">What the app does</span>
+        <h2 style="margin:0; font-size:clamp(28px,3.4vw,44px); font-weight:600; letter-spacing:-0.035em; text-wrap:balance;">The work reports itself.</h2>
+        <p style="margin:0; font-size:15.5px; line-height:1.7; color:#9CA1B2; text-wrap:pretty;">A small desktop companion reads what Claude Code already writes to your machine — locally, every 30 seconds. No instrumentation, no forms, no one summarising their own week from memory.</p>
+      </div>
+
       <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
         <div style="position:relative;" data-feature-media="1">
           <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(111,181,216,0.28), transparent 70%); filter:blur(6px);"></span>
@@ -651,7 +663,7 @@
               <p style="margin:4px 0 0; font-size:18px; font-weight:600;">52</p>
             </div>
             <div style="background:rgba(255,122,122,0.07); border:1px solid rgba(255,122,122,0.24); border-radius:11px; padding:12px 14px;">
-              <p style="margin:0; font-size:10.5px; color:#FF8585;">Need a belay</p>
+              <p style="margin:0; font-size:10.5px; color:#FF8585;">Need help</p>
               <p style="margin:4px 0 0; font-size:18px; font-weight:600; color:#FF8585;">2</p>
             </div>
             <div style="background:rgba(255,255,255,0.05); border:1px solid rgba(186,197,255,0.12); border-radius:11px; padding:12px 14px;">
@@ -662,7 +674,7 @@
           <div id="heroBars" style="display:flex; align-items:flex-end; gap:4px; height:140px;"></div>
           <div style="display:flex; gap:20px; font-size:11.5px; color:#62677A;">
             <span style="display:inline-flex; align-items:center; gap:7px;"><span style="width:8px; height:8px; border-radius:2.5px; background:var(--accent,#4E6BFF);"></span>on the rope</span>
-            <span style="display:inline-flex; align-items:center; gap:7px;"><span style="width:8px; height:8px; border-radius:2.5px; background:#FF7A7A;"></span>needs a belay — reach out privately</span>
+            <span style="display:inline-flex; align-items:center; gap:7px;"><span style="width:8px; height:8px; border-radius:2.5px; background:#FF7A7A;"></span>needs help — reach out privately</span>
           </div>
         </div>
       </div>
@@ -681,7 +693,7 @@
     <div data-reveal="1" class="glass" style="display:flex; flex-direction:column; justify-content:space-between; gap:18px; border:1px solid rgba(255,255,255,0.08); border-radius:16px; padding:28px;">
       <div style="display:flex; flex-direction:column; gap:9px;">
         <h3 style="margin:0; font-size:17px; font-weight:600; letter-spacing:-0.015em;">Blockers surface early</h3>
-        <p style="margin:0; font-size:13.5px; line-height:1.6; color:#9CA1B2; text-wrap:pretty;">High effort with no closure turns a bar coral: someone needs a belay. Leads find out in hours, not at the retro.</p>
+        <p style="margin:0; font-size:13.5px; line-height:1.6; color:#9CA1B2; text-wrap:pretty;">High effort with no closure turns a bar coral: someone is stuck. Leads find out in hours, not at the retro.</p>
       </div>
       <div style="display:flex; flex-direction:column; gap:7px;">
         <div style="display:flex; align-items:center; gap:9px; border:1px solid rgba(255,122,122,0.22); background:rgba(255,122,122,0.06); border-radius:9px; padding:8px 12px;">
@@ -690,7 +702,7 @@
         </div>
         <div style="display:flex; align-items:center; gap:9px; border:1px solid rgba(255,255,255,0.07); background:rgba(255,255,255,0.03); border-radius:9px; padding:8px 12px;">
           <span style="width:7px; height:7px; border-radius:99px; background:#7FD1AE;"></span>
-          <span style="font-size:12px; color:#9CA1B2;">Leo · unblocked after a 10-min belay</span>
+          <span style="font-size:12px; color:#9CA1B2;">Leo · unblocked after a 10-min call</span>
         </div>
       </div>
     </div>
@@ -751,8 +763,20 @@
   </section>
 
   <!-- Stat band -->
+
+    <div data-grid="1" style="position:relative; z-index:1; max-width:1160px; margin:0 auto; padding:72px 36px 0; display:grid; grid-template-columns:repeat(2,1fr); gap:44px; text-align:left;">
+      <div data-reveal="1" style="border-left:1px solid rgba(255,255,255,0.1); padding-left:26px;">
+        <p style="margin:0; font-family:'Geist Mono',monospace; font-size:11px; letter-spacing:0.16em; text-transform:uppercase; color:#8FA2FF;">Instead of</p>
+        <p style="margin:11px 0 0; font-size:19px; line-height:1.45; color:#F5F6FA; text-wrap:pretty;">A thirty-minute standup on twelve calendars, where nine people listen to three.</p>
+      </div>
+      <div data-reveal="1" style="border-left:1px solid rgba(255,255,255,0.1); padding-left:26px;">
+        <p style="margin:0; font-family:'Geist Mono',monospace; font-size:11px; letter-spacing:0.16em; text-transform:uppercase; color:#7FD1AE;">You get</p>
+        <p style="margin:11px 0 0; font-size:19px; line-height:1.45; color:#F5F6FA; text-wrap:pretty;">A picture that stays current on its own, and a lead who hears about the slip in hours rather than at the retro.</p>
+      </div>
+    </div>
+
   <section style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
-    <div style="max-width:1160px; margin:0 auto; padding:72px 36px; display:grid; grid-template-columns:repeat(3,1fr); gap:16px;" data-grid="1">
+    <div style="max-width:1160px; margin:0 auto; padding:52px 36px 72px; display:grid; grid-template-columns:repeat(5,1fr); gap:16px;" data-grid="1">
       <div data-reveal="1" style="display:flex; flex-direction:column; gap:6px; border-left:1px solid rgba(255,255,255,0.1); padding-left:24px;">
         <span style="font-size:clamp(34px,4vw,52px); font-weight:600; letter-spacing:-0.04em; line-height:1;">3 min</span>
         <span style="font-size:13.5px; color:#9CA1B2;">Average check-in — instead of a thirty-minute standup</span>
@@ -764,6 +788,14 @@
       <div data-reveal="1" style="display:flex; flex-direction:column; gap:6px; border-left:1px solid rgba(255,255,255,0.1); padding-left:24px;">
         <span style="font-size:clamp(34px,4vw,52px); font-weight:600; letter-spacing:-0.04em; line-height:1;">100%</span>
         <span style="font-size:13.5px; color:#9CA1B2;">Sharing opt-in, scoped by reporting lines</span>
+      </div>
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:6px; border-left:1px solid rgba(255,255,255,0.1); padding-left:24px;">
+        <span style="font-size:clamp(34px,4vw,52px); font-weight:600; letter-spacing:-0.04em; line-height:1;">30s</span>
+        <span style="font-size:13.5px; color:#9CA1B2;">Refresh interval — the picture keeps itself current</span>
+      </div>
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:6px; border-left:1px solid rgba(255,255,255,0.1); padding-left:24px;">
+        <span style="font-size:clamp(34px,4vw,52px); font-weight:600; letter-spacing:-0.04em; line-height:1;">Local</span>
+        <span style="font-size:13.5px; color:#9CA1B2;">Where the raw work stays, always</span>
       </div>
     </div>
   </section>
@@ -777,7 +809,19 @@
     <div style="position:relative; max-width:1160px; margin:0 auto; padding:150px 36px 160px; display:flex; flex-direction:column; align-items:center; text-align:center; gap:18px;">
       <span data-reveal="1" style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#A78BFF;">The premise</span>
       <h2 data-reveal="1" style="margin:0; font-size:clamp(30px,4vw,52px); font-weight:600; letter-spacing:-0.04em; line-height:1.06; text-wrap:balance; max-width:24ch;">Leverage got cheap. Coherence didn't.</h2>
+      <p data-reveal="1" style="margin:0; font-size:16px; line-height:1.7; color:#C6CAD8; max-width:64ch; text-wrap:pretty;">One engineer with agents now ships what a squad used to. That part is solved, and it keeps getting more solved every quarter.</p>
       <p data-reveal="1" style="margin:0; font-size:16px; line-height:1.7; color:#C6CAD8; max-width:64ch; text-wrap:pretty;">What no agent hands you is the picture: who has been circling the same problem since Tuesday, which project quietly absorbed half the spend, which route already worked so nobody has to find it twice. The scarce thing is no longer output. It's a team that knows what it is doing.</p>
+
+    <div data-grid="1" style="position:relative; z-index:1; max-width:1160px; margin:0 auto; padding:34px 0 0; display:grid; grid-template-columns:repeat(2,1fr); gap:44px; text-align:left;">
+      <div data-reveal="1" style="border-left:1px solid rgba(255,255,255,0.1); padding-left:26px;">
+        <p style="margin:0; font-family:'Geist Mono',monospace; font-size:11px; letter-spacing:0.16em; text-transform:uppercase; color:#8FA2FF;">Got abundant</p>
+        <p style="margin:11px 0 0; font-size:19px; line-height:1.45; color:#F5F6FA; text-wrap:pretty;">Code, drafts, analysis, throughput — anything one person can direct a model to produce.</p>
+      </div>
+      <div data-reveal="1" style="border-left:1px solid rgba(255,255,255,0.1); padding-left:26px;">
+        <p style="margin:0; font-family:'Geist Mono',monospace; font-size:11px; letter-spacing:0.16em; text-transform:uppercase; color:#E8944A;">Stayed scarce</p>
+        <p style="margin:11px 0 0; font-size:19px; line-height:1.45; color:#F5F6FA; text-wrap:pretty;">Knowing where the work actually stands. Catching the slip early. Judgment about what to climb next.</p>
+      </div>
+    </div>
     </div>
   </section>
 
@@ -829,6 +873,7 @@
         <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">Trust</span>
         <h2 style="margin:0; font-size:clamp(30px,4vw,52px); font-weight:600; letter-spacing:-0.04em; line-height:1.05; text-wrap:balance;">Scaffolding, never surveillance.</h2>
         <p style="margin:0; font-size:15.5px; line-height:1.65; color:#9CA1B2; max-width:58ch; text-wrap:pretty;">Ropeteam watches the work so people don't have to report it. That only holds if the rules are structural rather than a promise in a policy page — so they're enforced server-side, scoped by reporting lines, and there is no view anywhere in the product that ranks one person against another.</p>
+        <p style="margin:0; font-size:15.5px; line-height:1.65; color:#9CA1B2; max-width:58ch; text-wrap:pretty;">You see everything about your own work. Your lead sees rolled-up summaries for their team: what people are on, who's blocked, what it costs. Nobody sees another team's detail, and nothing here is built to feed a performance review.</p>
       </div>
       <div data-grid="1" style="display:grid; grid-template-columns:repeat(2,1fr); gap:14px;">
         <div data-reveal="1" class="glass" style="display:flex; gap:13px; align-items:flex-start; border:1px solid rgba(255,255,255,0.07); border-radius:14px; padding:22px 24px;">
@@ -933,13 +978,13 @@
   });
   function rand(i) { var x = Math.sin((i + 1) * 12.9898) * 43758.5453; return x - Math.floor(x); }
 
-  // Manager-view activity bars (bars 3 and 11 are the coral "needs a belay" pair)
+  // Manager-view activity bars (bars 3 and 11 are the coral "needs help" pair)
   var heroBars = document.getElementById('heroBars');
   for (var i = 0; i < 34; i++) {
-    var belay = i === 3 || i === 11;
+    var stuck = i === 3 || i === 11;
     var h = Math.min(100, Math.max(10, Math.round(100 * Math.pow(0.93, i) * (0.7 + 0.6 * rand(i)))));
     var d = document.createElement('div');
-    d.style.cssText = 'flex:1; border-radius:3px 3px 0 0; height:' + h + '%; background:' + (belay ? '#FF7A7A' : 'var(--accent,#4E6BFF)') + '; opacity:' + (belay ? 1 : 0.7) + '; transform-origin:bottom; animation:growBar 0.9s cubic-bezier(0.2,0.8,0.2,1) ' + (0.3 + i * 0.025) + 's both;';
+    d.style.cssText = 'flex:1; border-radius:3px 3px 0 0; height:' + h + '%; background:' + (stuck ? '#FF7A7A' : 'var(--accent,#4E6BFF)') + '; opacity:' + (stuck ? 1 : 0.7) + '; transform-origin:bottom; animation:growBar 0.9s cubic-bezier(0.2,0.8,0.2,1) ' + (0.3 + i * 0.025) + 's both;';
     heroBars.appendChild(d);
   }
   var waveBars = document.getElementById('waveBars');
@@ -1030,109 +1075,6 @@
     }, { passive: true });
   }
 
-  // Auth card: self-playing demo until the visitor interacts; a real completion
-  // hands off to the actual app sign-in.
-  var state = { step: 'email', email: '', otp: '', demo: true };
-  var emailInput = document.getElementById('emailInput');
-  var caret = document.getElementById('demoCaret');
-  var caretGhost = document.getElementById('demoCaretGhost');
-  var otpRow = document.getElementById('otpRow');
-  var boxes = [];
-  for (var b = 0; b < 6; b++) {
-    var inp = document.createElement('input');
-    inp.type = 'text'; inp.inputMode = 'numeric'; inp.maxLength = 6; inp.dataset.idx = b;
-    inp.setAttribute('aria-label', 'Code digit');
-    inp.style.cssText = "width:100%; max-width:48px; aspect-ratio:1; text-align:center; background:rgba(255,255,255,0.045); border:1px solid rgba(255,255,255,0.11); border-radius:10px; font-size:19px; font-family:'Geist Mono',monospace; color:#F5F6FA; transition:border-color 180ms, box-shadow 180ms;";
-    otpRow.appendChild(inp); boxes.push(inp);
-  }
-
-  function render() {
-    document.getElementById('stepEmail').hidden = state.step !== 'email';
-    document.getElementById('stepOtp').hidden = state.step !== 'otp';
-    document.getElementById('stepDone').hidden = state.step !== 'done';
-    document.getElementById('panelTitle').textContent =
-      state.step === 'email' ? 'Welcome to Ropeteam' : state.step === 'otp' ? 'Check your inbox' : 'Welcome back';
-    document.getElementById('panelSub').textContent =
-      state.step === 'email' ? 'Sign in or create your workspace.' :
-      state.step === 'otp' ? 'We sent a code to ' + (state.email || 'your email') + '.' : 'Signed in.';
-    emailInput.value = state.email;
-    boxes.forEach(function (bx, k) { bx.value = state.otp[k] || ''; });
-    var showCaret = state.demo && state.step === 'email' && state.email.length > 0;
-    caret.hidden = !showCaret;
-    caretGhost.textContent = state.email;
-  }
-
-  var demoTimer = null;
-  function startDemo() {
-    var EMAIL = 'maya@acme.com', OTP = '481926';
-    var script = [], at = 1600;
-    for (var k = 1; k <= EMAIL.length; k++) { script.push({ at: at, set: { step: 'email', email: EMAIL.slice(0, k), otp: '' } }); at += 85; }
-    at += 700;
-    script.push({ at: at, set: { step: 'otp', email: EMAIL } }); at += 900;
-    for (var m = 1; m <= 6; m++) { script.push({ at: at, set: { otp: OTP.slice(0, m) } }); at += 150; }
-    at += 500;
-    script.push({ at: at, set: { step: 'done' } }); at += 2800;
-    script.push({ at: at, set: { step: 'email', email: '', otp: '' } });
-    var LOOP = at + 1200, start = Date.now(), lastApplied = -1;
-    demoTimer = setInterval(function () {
-      if (!state.demo) { clearInterval(demoTimer); return; }
-      var elapsed = (Date.now() - start) % LOOP;
-      var cycle = Math.floor((Date.now() - start) / LOOP);
-      var idx = -1;
-      for (var n = 0; n < script.length; n++) if (script[n].at <= elapsed) idx = n;
-      var key = cycle * script.length + idx;
-      if (idx >= 0 && key !== lastApplied) {
-        lastApplied = key;
-        Object.assign(state, script[idx].set);
-        render();
-      }
-    }, 90);
-  }
-  function stopDemo() {
-    if (!state.demo) return;
-    clearInterval(demoTimer);
-    state.demo = false; state.step = 'email'; state.email = ''; state.otp = '';
-    render();
-  }
-
-  emailInput.addEventListener('focus', stopDemo);
-  emailInput.addEventListener('input', function (e) { stopDemo(); state.email = e.target.value; caretGhost.textContent = state.email; });
-  emailInput.addEventListener('keydown', function (e) { if (e.key === 'Enter' && state.email.trim()) { state.step = 'otp'; render(); } });
-  document.getElementById('sendCodeBtn').addEventListener('click', function () {
-    if (state.demo) { stopDemo(); return; }
-    if (state.email.trim()) { state.step = 'otp'; render(); }
-  });
-  boxes.forEach(function (bx) {
-    bx.addEventListener('input', function (e) {
-      stopDemo();
-      var i2 = Number(e.target.dataset.idx);
-      var digits = e.target.value.replace(/\D/g, '');
-      var cur = state.otp;
-      state.otp = (digits ? cur.slice(0, i2) + digits : cur.slice(0, i2) + cur.slice(i2 + 1)).slice(0, 6);
-      render();
-      var next = Math.min(5, state.otp.length);
-      if (boxes[next]) boxes[next].focus();
-      if (state.otp.length === 6) finish();
-    });
-    bx.addEventListener('keydown', function (e) {
-      var i3 = Number(e.target.dataset.idx);
-      if (e.key === 'Backspace' && !state.otp[i3] && i3 > 0) {
-        state.otp = state.otp.slice(0, i3 - 1) + state.otp.slice(i3);
-        render();
-        boxes[i3 - 1].focus();
-        e.preventDefault();
-      }
-    });
-  });
-  function finish() {
-    state.step = 'done'; render();
-    setTimeout(function () { window.location.href = 'https://app.ropeteam.ai'; }, 900);
-  }
-  document.getElementById('verifyBtn').addEventListener('click', function () { if (state.otp.length === 6) finish(); });
-  document.getElementById('backBtn').addEventListener('click', function () { state.step = 'email'; state.otp = ''; render(); });
-
-  render();
-  if (!reduced) startDemo();
 })();
 </script>
 </body>
