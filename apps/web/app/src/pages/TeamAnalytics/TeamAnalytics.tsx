@@ -13,6 +13,9 @@ import {
 import { fmtTokens } from '@data/format';
 import { effortBaseline } from '@data/effortBaseline';
 import { fmtUsd, useShowCost } from '@data/showCost';
+import { useAppSelector } from '@store/store';
+import { selectCurrentUser, selectIsAdmin } from '@store/slices/userSlice';
+import { makeSelectIsManagerAnywhere } from '@store/slices/teamsSlice';
 
 /**
  * "Team analytics" — the manager's card wall: one card per person who has the
@@ -383,8 +386,11 @@ type StatusFilter = (typeof STATUS_FILTERS)[number]['key'];
 // Ordering the wall by money ranked the team by spend, which is the one thing a
 // per-person card is never allowed to do. Busiest reads the same way for the
 // job this control exists for — who is deep in it today — in tokens.
+// `metric` sorts rank one person against another. Teammates browse each other
+// here now, and a peer-facing list ordered by a metric is a leaderboard however
+// it is labelled — so those stay a manager's tool.
 const SORTS = [
-  { key: 'busiest', label: 'Busiest today (high→low)' },
+  { key: 'busiest', label: 'Busiest today (high→low)', metric: true },
   { key: 'name', label: 'Name (A→Z)' },
   { key: 'recent', label: 'Recently active' },
 ] as const;
@@ -396,6 +402,11 @@ export const TeamAnalytics: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sortKey, setSortKey] = useState<SortKey>('busiest');
+  const me = useAppSelector(selectCurrentUser);
+  const isAdmin = useAppSelector(selectIsAdmin);
+  const isManager = useAppSelector(makeSelectIsManagerAnywhere(me?.id));
+  const canRank = isAdmin || isManager;
+  const effectiveSort: SortKey = canRank ? sortKey : sortKey === 'busiest' ? 'name' : sortKey;
   const [query, setQuery] = useState('');
   const showCost = useShowCost();
 
@@ -489,13 +500,13 @@ export const TeamAnalytics: React.FC = () => {
     const activeFirst = (a: ApiDevSnapshot, b: ApiDevSnapshot) =>
       (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1);
     return [...base].sort((a, b) => {
-      if (sortKey === 'name') return (a.name ?? '').localeCompare(b.name ?? '');
-      if (sortKey === 'recent') return (b.lastActivity ?? '').localeCompare(a.lastActivity ?? '');
+      if (effectiveSort === 'name') return (a.name ?? '').localeCompare(b.name ?? '');
+      if (effectiveSort === 'recent') return (b.lastActivity ?? '').localeCompare(a.lastActivity ?? '');
       // 'busiest' — most tokens today first, active people ahead of idle/away
       // on ties. Never cost: that ranks the team by money.
       return activeFirst(a, b) || (b.windows.today.tokens ?? 0) - (a.windows.today.tokens ?? 0);
     });
-  }, [allMembers, statusFilter, sortKey, query]);
+  }, [allMembers, statusFilter, effectiveSort, query]);
 
   return (
     <div className="flex flex-col gap-6 px-6 py-6 lg:px-10">
@@ -593,7 +604,7 @@ export const TeamAnalytics: React.FC = () => {
             aria-label="Sort members by"
             className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-text-secondary"
           >
-            {SORTS.map((s) => (
+            {SORTS.filter((s) => canRank || !('metric' in s && s.metric)).map((s) => (
               <option key={s.key} value={s.key}>
                 {s.label}
               </option>
