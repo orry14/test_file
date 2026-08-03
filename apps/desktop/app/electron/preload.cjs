@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('tokenAPI', {
   syncTeamSnapshot: () => ipcRenderer.invoke('sync:teamSnapshot'),
   syncMyTeams: () => ipcRenderer.invoke('sync:myTeams'),
   syncMembersList: () => ipcRenderer.invoke('sync:membersList'),
+  syncAdminOp: (op) => ipcRenderer.invoke('sync:adminOp', op),
   syncSetManager: (targetUserId, managerId) => ipcRenderer.invoke('sync:setManager', { targetUserId, managerId }),
   syncProfile: () => ipcRenderer.invoke('sync:profile'),
   // Report layer. Each resolves the server payload or null — the views treat

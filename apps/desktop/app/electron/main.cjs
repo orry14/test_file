@@ -691,6 +691,15 @@ ipcMain.handle('sync:profile', async () => {
 // throws with the server's exact validation reason (self-assignment, cycle)
 // on rejection, surfaced to the renderer as `{ ok: false, error }` so the UI
 // can show it rather than fail silently.
+ipcMain.handle('sync:adminOp', async (_e, op) => {
+  try {
+    const endpoint = (store.getSettings().sync || {}).endpoint;
+    return { ok: true, data: await syncClient.adminOpForDevice({ endpoint, ...(op || {}) }) };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+});
+
 ipcMain.handle('sync:setManager', async (_e, { targetUserId, managerId }) => {
   const settings = store.getSettings();
   try {

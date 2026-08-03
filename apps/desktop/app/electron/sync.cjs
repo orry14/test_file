@@ -691,6 +691,17 @@ async function setManagerForDevice({ endpoint, targetUserId, managerId }) {
   return data;
 }
 
+// Manager/admin writes (roles, remove, team CRUD) — one door, op-keyed.
+async function adminOpForDevice({ endpoint, ...op }) {
+  if (!endpoint) throw new Error('sync endpoint not configured');
+  if (!getIdentity()) throw new Error('not enrolled');
+  const { envelope, header } = makeEnvelope('query', op);
+  const res = await postSigned(endpoint, '/admin-op', envelope, header);
+  const data = res && res.data ? res.data : res;
+  audit({ event: 'admin-op', seq: envelope.seq, op: op.op });
+  return data;
+}
+
 // The member's own recent check-ins as the SERVER sees them — how the desktop
 // confirms Edo's save_checkin tool landed after a call, before falling back to
 // parsing the spoken recap locally.
@@ -1422,7 +1433,8 @@ module.exports = {
   buildSessionSummaries, buildCheckins, buildCheckinCalls, buildHeartbeat, buildSignals, makeEnvelope,
   syncOnce, trySync, syncCheckinCallsNow, syncProfileNow, fetchCompanionConfig, createCallSession,
   fetchMyCheckins, fetchMyRole, fetchTeamSnapshot, fetchMyTeams,
-  fetchMembersList, fetchMemberStory, setManagerForDevice,
+  fetchMembersList,
+  adminOpForDevice, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
   fetchTeamDigest, fetchWorkReport, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
   readAudit, contentHash, canonical,
