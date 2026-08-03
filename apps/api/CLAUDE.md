@@ -309,6 +309,15 @@ computes the week start in the ORG's timezone and every digest path normalizes
 through it, ignoring whatever the caller sent. The desktop needed no change: it
 pushes back the `from` the server handed it.
 
+**A digest is an ORG artifact — never build it from the caller's visibility.**
+It is cached per (org, week) and served to every manager, but generation used
+to filter reports through whoever triggered the rebuild. A team manager
+reading the Overview therefore quietly rewrote the org digest down to their
+own teams — watched live: covered 17 at noon, 10 by evening, and the coverage
+warning blamed "31 of 39 apps not running". Reads are gated
+(assertCanReadDigest); the artifact itself is always org-wide now, and the
+spec that used to pin caller-scoping pins the opposite.
+
 **Never ask the model whose work something is.** The digest flattens every
 member's items into one list, and it used to carry `memberId` straight out of
 the reply (`str(src.memberId, 80)`). Across a real team it got some wrong —
