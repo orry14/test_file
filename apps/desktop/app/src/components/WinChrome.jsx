@@ -44,8 +44,8 @@ export function WinHeader({ title, subtitle, updatedStr, onRefresh, actions, liv
         {subtitle && <p>{subtitle}</p>}
       </div>
       <div className="status">
-        {live && <span className="live-dot" />}
-        {live ? `Live · ${updatedStr}` : updatedStr}
+        {live && updatedStr && <span className="live-dot" />}
+        {updatedStr ? (live ? `Live · ${updatedStr}` : updatedStr) : null}
         {actions}
         {onRefresh && <button className="refresh-btn" onClick={onRefresh}>Refresh now</button>}
       </div>

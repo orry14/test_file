@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Crown, Plus, Search, Trash2, X } from 'lucide-react';
+import { Plus, Search, Trash2, X } from 'lucide-react';
 import { WinHeader } from './WinChrome.jsx';
 
 // The web's Roles + Teams pages on the desktop, over the device door. Writes
@@ -125,8 +125,8 @@ function TeamsTab({ isAdmin, roster, teamsState, onChanged }) {
   const [note, setNote] = useState(null);
   const [busy, setBusy] = useState(false);
   const [newName, setNewName] = useState('');
-  const [adding, setAdding] = useState(null); // teamId with the add-picker open
-  const [renaming, setRenaming] = useState(null); // { teamId, name }
+  const [adding, setAdding] = useState(null);
+  const [renaming, setRenaming] = useState(null);
 
   const act = async (body) => {
     setBusy(true); setNote(null);
@@ -136,10 +136,14 @@ function TeamsTab({ isAdmin, roster, teamsState, onChanged }) {
   };
 
   if (teams === null) return <div className="empty">Loading teams…</div>;
-  const nameOf = (id) => members.find((m) => m.id === id)?.name || id;
+  const byId = new Map(members.map((m) => [m.id, m]));
+  const assigned = new Set(teams.flatMap((t) => t.memberIds));
   return (
     <>
       {note && <p className="ppl-note">{note}</p>}
+      <p className="ppl-strip">
+        {teams.length} team{teams.length === 1 ? '' : 's'} · {assigned.size} of {members.length} people assigned
+      </p>
       {isAdmin && (
         <form
           className="ppl-newteam"
@@ -150,73 +154,81 @@ function TeamsTab({ isAdmin, roster, teamsState, onChanged }) {
         </form>
       )}
       {teams.length === 0 && <div className="empty">No teams yet.</div>}
-      {teams.map((t) => (
-        <div key={t.id} className="ppl-team">
-          <div className="ppl-team-head">
-            {renaming && renaming.teamId === t.id ? (
-              <form onSubmit={(e) => { e.preventDefault(); if (renaming.name.trim()) act({ op: 'team-rename', teamId: t.id, name: renaming.name.trim() }); setRenaming(null); }}>
-                <input className="ppl-rename" autoFocus value={renaming.name}
-                  onChange={(e) => setRenaming({ teamId: t.id, name: e.target.value })}
-                  onBlur={() => setRenaming(null)} />
-              </form>
-            ) : (
-              <span className="ppl-name" title="Click to rename"
-                onClick={() => (isAdmin || t.myRole === 'manager') && setRenaming({ teamId: t.id, name: t.name })}>{t.name}</span>
-            )}
-            <span className="ppl-dim">{t.memberIds.length} member{t.memberIds.length === 1 ? '' : 's'}</span>
-            {isAdmin && (
-              <button type="button" className="ppl-x" title="Delete team" disabled={busy}
-                onClick={() => act({ op: 'team-delete', teamId: t.id })}><Trash2 size={13} /></button>
-            )}
-          </div>
-          <div className="ppl-chips">
-            {(t.members || t.memberIds.map((id) => ({ userId: id, role: 'member' }))).map(({ userId: id, role }) => {
-              const canEdit = isAdmin || t.myRole === 'manager';
-              const mgr = role === 'manager';
-              return (
-                <span key={id} className={'ppl-chip' + (mgr ? ' ppl-chip-mgr' : '')}>
-                  {mgr && !canEdit && <Crown size={11} aria-hidden />}
-                  {nameOf(id)}
-                  {canEdit && (
-                    <button type="button" disabled={busy}
-                      title={mgr ? 'Make member' : 'Make team manager'}
-                      onClick={() => act({ op: 'team-role', teamId: t.id, userId: id, role: mgr ? 'member' : 'manager' })}
-                    ><Crown size={11} className={mgr ? '' : 'ppl-crown-dim'} /></button>
-                  )}
-                  {canEdit && (
-                    <button type="button" title="Remove from team" disabled={busy}
-                      onClick={() => act({ op: 'team-unassign', teamId: t.id, userId: id })}><X size={11} /></button>
-                  )}
-                </span>
-              );
-            })}
-            {(isAdmin || t.myRole === 'manager') && (
+      {teams.map((t) => {
+        const canEdit = isAdmin || t.myRole === 'manager';
+        const rows = t.members || t.memberIds.map((id) => ({ userId: id, role: 'member' }));
+        return (
+          <div key={t.id} className="ppl-team">
+            <div className="ppl-team-head">
+              {renaming && renaming.teamId === t.id ? (
+                <form onSubmit={(e) => { e.preventDefault(); if (renaming.name.trim()) act({ op: 'team-rename', teamId: t.id, name: renaming.name.trim() }); setRenaming(null); }}>
+                  <input className="ppl-rename" autoFocus value={renaming.name}
+                    onChange={(e) => setRenaming({ teamId: t.id, name: e.target.value })}
+                    onBlur={() => setRenaming(null)} />
+                </form>
+              ) : (
+                <span className="ppl-name" title={canEdit ? 'Click to rename' : undefined}
+                  onClick={() => canEdit && setRenaming({ teamId: t.id, name: t.name })}>{t.name}</span>
+              )}
+              <span className="ppl-dim">{rows.length} member{rows.length === 1 ? '' : 's'}</span>
+              {isAdmin && (
+                <button type="button" className="ppl-x" title="Delete team" disabled={busy}
+                  onClick={() => act({ op: 'team-delete', teamId: t.id })}><Trash2 size={13} /></button>
+              )}
+            </div>
+            <table className="ppl-table">
+              <tbody>
+                {rows.map(({ userId: id, role }) => {
+                  const m = byId.get(id);
+                  const nm = m?.name || id;
+                  return (
+                    <tr key={id}>
+                      <td className="ppl-avatar-cell"><span className="ppl-avatar">{nm.slice(0, 1).toUpperCase()}</span></td>
+                      <td className="ppl-name">{nm}</td>
+                      <td className="ppl-dim">{m?.email || ''}</td>
+                      <td>
+                        {canEdit ? (
+                          <select className="ppl-select" value={role} disabled={busy}
+                            onChange={(e) => act({ op: 'team-role', teamId: t.id, userId: id, role: e.target.value })}>
+                            <option value="manager">manager</option>
+                            <option value="member">member</option>
+                          </select>
+                        ) : (
+                          <span className="ppl-role">{role}</span>
+                        )}
+                      </td>
+                      <td className="ppl-actions">
+                        {canEdit && (
+                          <button type="button" className="ppl-x" title="Remove from team" disabled={busy}
+                            onClick={() => act({ op: 'team-unassign', teamId: t.id, userId: id })}><X size={12} /></button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {canEdit && (
               adding === t.id ? (
-                <select
-                  className="ppl-select"
-                  defaultValue=""
-                  disabled={busy}
+                <select className="ppl-select" defaultValue="" disabled={busy}
                   onChange={(e) => { if (e.target.value) act({ op: 'team-assign', teamId: t.id, userIds: [e.target.value] }); setAdding(null); }}
-                  onBlur={() => setAdding(null)}
-                >
+                  onBlur={() => setAdding(null)}>
                   <option value="" disabled>Add member…</option>
                   {members.filter((m) => !t.memberIds.includes(m.id)).map((m) => (
                     <option key={m.id} value={m.id}>{m.name}</option>
                   ))}
                 </select>
               ) : (
-                <button type="button" className="ppl-add" onClick={() => setAdding(t.id)}><Plus size={11} /> Add</button>
+                <button type="button" className="ppl-add" onClick={() => setAdding(t.id)}><Plus size={11} /> Add member</button>
               )
             )}
           </div>
-        </div>
-      ))}
+        );
+      })}
     </>
   );
 }
 
-// Two rail destinations, same as the web: Roles is the roster with org roles,
-// Teams is team management. One file because they share the data hooks.
 export default function People({ goto, isAdmin, myId, mode = 'roles' }) {
   const roster = useRoster();
   const teamsState = useTeams();
