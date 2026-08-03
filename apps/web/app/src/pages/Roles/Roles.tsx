@@ -418,7 +418,7 @@ export const Roles: React.FC = () => {
                           ? `${person.name}'s work is hidden from teammates — their manager and admins still see it`
                           : `Hide ${person.name}'s work from teammates`}
                         aria-label={person.hideFromPeers ? `Unhide ${person.name}` : `Hide ${person.name} from teammates`}
-                        className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50 ${person.hideFromPeers ? 'text-warning' : 'text-text-muted hover:text-text-primary'}`}
+                        className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50 ${person.hideFromPeers ? 'bg-error-bg text-error' : 'text-text-muted hover:text-text-primary'}`}
                       >
                         {person.hideFromPeers ? <EyeOff size={14} /> : <Eye size={14} />}
                       </button>

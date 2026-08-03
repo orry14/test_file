@@ -41,6 +41,7 @@ export const toTeamMember = (u: ApiUser): TeamMember => ({
   email: u.email,
   avatarUrl: u.avatarDataUrl ?? '',
   role: u.role === 'admin' ? 'Admin' : 'Member',
+  hideFromPeers: u.hideFromPeers === true,
   team: '',
   status: 'idle',
   currentTask: u.status === 'invited' ? 'Hasn’t signed in yet' : 'No activity ingested yet',
