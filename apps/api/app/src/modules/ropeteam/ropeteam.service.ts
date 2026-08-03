@@ -1816,6 +1816,7 @@ export class RopeteamService {
       id: string;
       name: string;
       memberIds: string[];
+      members: { userId: string; role: 'manager' | 'member' }[];
       myRole: 'admin' | 'manager' | 'member';
     }[];
   }> {
@@ -1827,6 +1828,7 @@ export class RopeteamService {
         id: t.id,
         name: t.name,
         memberIds: t.members.map((m) => m.userId),
+        members: t.members.map((m) => ({ userId: m.userId, role: m.role })),
         myRole: staff
           ? ('admin' as const)
           : ((t.members.find((m) => m.userId === memberId)?.role ?? 'member') as
