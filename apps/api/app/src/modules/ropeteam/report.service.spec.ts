@@ -28,6 +28,7 @@ import { ReportService } from './report.service.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
 import { RopeteamService } from './ropeteam.service.js';
 import type { ShotStorageService } from './shot-storage.service.js';
+import { InvitesService } from '../invites/invites.service.js';
 import { ToolSessionStore } from './tool-session.store.js';
 import type { DevSnapshot } from './ropeteam.types.js';
 
@@ -39,6 +40,12 @@ const shotStorageStub = {
   presign: async () => null,
   remove: async () => undefined,
 } as unknown as ShotStorageService;
+
+/** Invites are exercised through their own module's specs, not this one. */
+const invitesStub = {
+  createInvites: async () => ({ invited: [], skipped: [], failed: [] }),
+} as unknown as InvitesService;
+
 
 function user(id: string, over: Partial<User> = {}): User {
   return {
@@ -149,6 +156,7 @@ describe('ReportService — structured work reports and the team digest', () => 
       cfg,
       new ToolSessionStore(),
       shotStorageStub,
+      invitesStub,
     );
     service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
 
@@ -653,6 +661,7 @@ describe('ReportService — the server-side digest fallback actually lands', () 
       cfg,
       new ToolSessionStore(),
       shotStorageStub,
+      invitesStub,
     );
 
     generated = 0;
@@ -728,6 +737,7 @@ describe('ReportService — the digest cannot outgrow its own token budget', () 
       cfg,
       new ToolSessionStore(),
       shotStorageStub,
+      invitesStub,
     );
     const service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
 
@@ -793,6 +803,7 @@ describe('ReportService — a fresh digest is not rebuilt just because people ke
       cfg,
       new ToolSessionStore(),
       shotStorageStub,
+      invitesStub,
     );
     generated = 0;
     const llm = new ReportLlmClient(cfg);
@@ -872,6 +883,7 @@ describe('ReportService — one digest bucket per org per week, whoever asks', (
       cfg,
       new ToolSessionStore(),
       shotStorageStub,
+      invitesStub,
     );
     service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
     await usersRepo.create(user('edo', { role: 'admin' }));
@@ -958,6 +970,7 @@ describe('ReportService — a digest item belongs to whoever did the work', () =
       cfg,
       new ToolSessionStore(),
       shotStorageStub,
+      invitesStub,
     );
     service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
 
@@ -1084,6 +1097,7 @@ describe('ReportService — the money in a report is measured, not claimed', () 
       cfg,
       new ToolSessionStore(),
       shotStorageStub,
+      invitesStub,
     );
     service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
     await usersRepo.create(user('abhi'));

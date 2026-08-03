@@ -14,6 +14,7 @@ import type { NapsterKbSyncService } from './napster-kb-sync.service.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
 import { RopeteamService } from './ropeteam.service.js';
 import type { ShotStorageService } from './shot-storage.service.js';
+import { InvitesService } from '../invites/invites.service.js';
 import { ToolSessionStore } from './tool-session.store.js';
 
 /** R2 unconfigured in tests — shots stay inline, exactly like local dev. */
@@ -24,6 +25,12 @@ const shotStorageStub = {
   presign: async () => null,
   remove: async () => undefined,
 } as unknown as ShotStorageService;
+
+/** Invites are exercised through their own module's specs, not this one. */
+const invitesStub = {
+  createInvites: async () => ({ invited: [], skipped: [], failed: [] }),
+} as unknown as InvitesService;
+
 
 import {
   MAX_FORGET_SESSION_IDS,
@@ -113,6 +120,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       cfg,
       toolSessions,
       shotStorageStub,
+      invitesStub,
     );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
@@ -572,6 +580,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
         { ropeteam: { titlingApiKey: '', historyFrom: '' } } as unknown as AppConfigService,
         toolSessions,
         configured,
+        invitesStub,
       );
 
       await svc.acceptSync(ctxFor('abhi'), {
@@ -614,6 +623,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
         { ropeteam: { titlingApiKey: '', historyFrom: '' } } as unknown as AppConfigService,
         toolSessions,
         configured,
+        invitesStub,
       );
       const send = (seq: number, body: Record<string, unknown>) =>
         svc.acceptSync(ctxFor('abhi'), {

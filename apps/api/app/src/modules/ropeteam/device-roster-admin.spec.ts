@@ -1,0 +1,123 @@
+import { ForbiddenException } from '@nestjs/common';
+import type { AppConfigService } from '../config/config.service.js';
+import { MailService } from '../mail/mail.service.js';
+import { TeamsService } from '../teams/teams.service.js';
+import { TeamsRepository } from '../teams/teams.repository.js';
+import { UsersRepository } from '../users/users.repository.js';
+import { UsersService } from '../users/users.service.js';
+import type { InvitesService } from '../invites/invites.service.js';
+import type { NapsterClient } from './napster-client.js';
+import type { NapsterKbSyncService } from './napster-kb-sync.service.js';
+import type { ShotStorageService } from './shot-storage.service.js';
+import type { RopeSyncContext } from './device-signature.guard.js';
+import { RopeteamRepository } from './ropeteam.repository.js';
+import { RopeteamService } from './ropeteam.service.js';
+import { ToolSessionStore } from './tool-session.store.js';
+
+/**
+ * The desktop's Roles and Teams pages reach these ops over the device door.
+ * They must refuse a non-admin the same way the web's @Roles guard does — a
+ * device carries no role of its own, so the check lives in the op.
+ */
+describe('adminOpForDevice — roster admin', () => {
+  let service: RopeteamService;
+  let inviteCalls: { actor: unknown; input: unknown }[];
+
+  const ctx = (role: 'admin' | 'member'): RopeSyncContext => ({
+    device: {
+      id: 'd1',
+      orgId: 'org-test',
+      memberId: 'abhi',
+      deviceId: 'd1',
+      publicKeyBase64: 'unused',
+      status: 'active',
+      enrolledAt: '2026-01-01T00:00:00.000Z',
+    },
+    orgId: 'org-test',
+    role,
+  });
+
+  beforeEach(() => {
+    inviteCalls = [];
+    const users = new UsersService(new UsersRepository(), {} as AppConfigService);
+    const invites = {
+      createInvites: async (actor: unknown, input: unknown) => {
+        inviteCalls.push({ actor, input });
+        return { invited: [], skipped: [], failed: [] };
+      },
+    } as unknown as InvitesService;
+    service = new RopeteamService(
+      new RopeteamRepository(),
+      users,
+      new TeamsService(new TeamsRepository(), users),
+      new MailService({} as AppConfigService),
+      { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService,
+      {} as unknown as NapsterClient,
+      { ropeteam: { titlingApiKey: '', historyFrom: '' } } as unknown as AppConfigService,
+      new ToolSessionStore(),
+      { configured: false } as unknown as ShotStorageService,
+      invites,
+    );
+  });
+
+  it('serves the CSV template with the columns the importer reads', async () => {
+    const res = (await service.adminOpForDevice(ctx('member'), {
+      op: 'roster-template',
+    })) as { csv: string };
+    expect(res.csv).toContain('email');
+    expect(res.csv.split('\n').length).toBeGreaterThan(1);
+  });
+
+  it('refuses a roster import from a non-admin', async () => {
+    await expect(
+      service.adminOpForDevice(ctx('member'), { op: 'roster-import', csv: 'email\na@b.com\n' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('refuses an invite from a non-admin', async () => {
+    await expect(
+      service.adminOpForDevice(ctx('member'), { op: 'user-invite', email: 'a@b.com' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.adminOpForDevice(ctx('member'), { op: 'org-invite', emails: ['a@b.com'] }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(inviteCalls).toHaveLength(0);
+  });
+
+  it('rejects a CSV with no readable rows rather than importing nothing quietly', async () => {
+    await expect(
+      service.adminOpForDevice(ctx('admin'), { op: 'roster-import', csv: '' }),
+    ).rejects.toThrow();
+  });
+
+  it('caps the CSV so it cannot blow the signed envelope past the body limit', async () => {
+    const csv = 'email,name\n' + 'a@b.com,x\n'.repeat(200_000);
+    await expect(
+      service.adminOpForDevice(ctx('admin'), { op: 'roster-import', csv }),
+    ).rejects.toThrow(/too large/i);
+  });
+
+  it('passes emails, role and team through to the same invite service the web uses', async () => {
+    await service.adminOpForDevice(ctx('admin'), {
+      op: 'org-invite',
+      emails: ['one@b.com', 'two@b.com'],
+      role: 'admin',
+      teamId: 'team-1',
+    });
+    expect(inviteCalls).toHaveLength(1);
+    expect(inviteCalls[0].input).toEqual({
+      emails: ['one@b.com', 'two@b.com'],
+      role: 'admin',
+      teamId: 'team-1',
+    });
+  });
+
+  it('defaults an unrecognised role to member rather than trusting the device', async () => {
+    await service.adminOpForDevice(ctx('admin'), {
+      op: 'org-invite',
+      emails: ['one@b.com'],
+      role: 'superuser',
+    });
+    expect((inviteCalls[0].input as { role: string }).role).toBe('member');
+  });
+});

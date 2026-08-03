@@ -13,6 +13,8 @@ import { TeamsService } from '../teams/teams.service.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { UsersService } from '../users/users.service.js';
+import { buildRosterTemplateCsv, parseRosterCsv } from '../users/roster-import.js';
+import { InvitesService } from '../invites/invites.service.js';
 import { AVATAR_DATA_URL, AVATAR_MAX_LENGTH } from '../users/dto/update-me.dto.js';
 import type { RopeSyncContext } from './device-signature.guard.js';
 import { NapsterClient } from './napster-client.js';
@@ -340,6 +342,9 @@ function normalizeProjectUsage(raw: Record<string, unknown>): ProjectUsage | nul
  * the shot, never the session.
  */
 const MAX_SHOT_DATAURL_CHARS = 220_000;
+// The upload route caps the file at 2 MB, but this one rides inside a signed
+// JSON envelope against a 2 MB body limit, so it has to leave room for both.
+const MAX_IMPORT_CHARS = 1024 * 1024;
 const SHOT_DATAURL_RE = /^data:image\/(?:png|jpe?g);base64,[A-Za-z0-9+/]+=*$/;
 
 function normalizeShot(raw: unknown): SessionShot | undefined {
@@ -521,6 +526,7 @@ export class RopeteamService {
     private readonly cfg: AppConfigService,
     private readonly toolSessions: ToolSessionStore,
     private readonly shots: ShotStorageService,
+    private readonly invites: InvitesService,
   ) {}
 
   /**
@@ -1701,6 +1707,46 @@ export class RopeteamService {
           throw new BadRequestException('role must be manager or member');
         return this.teams.setMemberRole(actor, str('teamId'), str('userId'), role, ctx.role);
       }
+      case 'user-invite': {
+        if (!staff) throw new ForbiddenException('Only an admin can add people');
+        const name = typeof body.name === 'string' && body.name ? body.name : undefined;
+        return this.users.inviteUser(str('email'), name ? { name } : {});
+      }
+      case 'org-invite': {
+        if (!staff) throw new ForbiddenException('Only an admin can invite people');
+        const emails = Array.isArray(body.emails)
+          ? body.emails.filter((x): x is string => typeof x === 'string' && !!x)
+          : [];
+        if (!emails.length) throw new BadRequestException('emails is required');
+        const role = body.role === 'admin' || body.role === 'owner' ? body.role : 'member';
+        const teamId = typeof body.teamId === 'string' && body.teamId ? body.teamId : undefined;
+        let email = '';
+        try {
+          email = (await this.users.findById(actor)).email;
+        } catch {
+          /* the device outlived its user row; createInvites only needs id/org/role */
+        }
+        return this.invites.createInvites(
+          { id: actor, email, orgId: ctx.orgId, role: ctx.role as OrgRole },
+          { emails, role, ...(teamId ? { teamId } : {}) },
+        );
+      }
+      case 'roster-template':
+        return { csv: buildRosterTemplateCsv() };
+      case 'roster-import': {
+        if (!staff) throw new ForbiddenException('Only an admin can import a roster');
+        const csv = str('csv');
+        if (csv.length > MAX_IMPORT_CHARS) throw new BadRequestException('CSV too large (max 1 MB)');
+        const parsed = parseRosterCsv(csv);
+        if (!parsed.rows.length) {
+          throw new BadRequestException(
+            parsed.errors[0]?.reason ?? 'No rows we could read in that file',
+          );
+        }
+        const result = await this.users.importRoster(actor, parsed.rows);
+        result.errors = [...parsed.errors, ...result.errors];
+        return result;
+      }
       default:
         throw new BadRequestException('Unknown operation');
     }
@@ -1759,6 +1805,7 @@ export class RopeteamService {
       role: string;
       status: string;
       teams: string[];
+      managerId: string | null;
     }[];
   }> {
     const staff = ctx.role === 'owner' || ctx.role === 'admin';
@@ -1791,11 +1838,15 @@ export class RopeteamService {
       role: string;
       status: string;
       teams: string[];
+      managerId: string | null;
     }[] = [];
     for (const r of visible) {
       let name = r.email;
+      let managerId: string | null = null;
       try {
-        name = (await this.users.findById(r.userId)).name || r.email;
+        const user = await this.users.findById(r.userId);
+        name = user.name || r.email;
+        managerId = user.managerId ?? null;
       } catch {
         /* user row raced away */
       }
@@ -1806,6 +1857,7 @@ export class RopeteamService {
         role: r.role,
         status: r.status,
         teams: teamsOf.get(r.userId) ?? [],
+        managerId,
       });
     }
     return { members };

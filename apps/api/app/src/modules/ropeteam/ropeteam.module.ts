@@ -3,6 +3,7 @@ import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js'
 import { AppConfigService } from '../config/config.service.js';
 import { MailModule } from '../mail/mail.module.js';
 import { OrgsModule } from '../orgs/orgs.module.js';
+import { InvitesModule } from '../invites/invites.module.js';
 import { TeamsModule } from '../teams/teams.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { DeviceSignatureGuard } from './device-signature.guard.js';
@@ -26,7 +27,9 @@ import { ToolSessionStore } from './tool-session.store.js';
   // OrgsModule: DeviceSignatureGuard resolves the member's per-org role from
   // the membership row after verifying the device signature — the device names
   // its org, the membership says what the member may do there.
-  imports: [UsersModule, TeamsModule, MailModule, OrgsModule],
+  // InvitesModule: the desktop's "Add members" emails links through the same
+  // service the web's does, so seat limits and the owner guard are one check.
+  imports: [UsersModule, TeamsModule, MailModule, OrgsModule, InvitesModule],
   controllers: [RopeteamController],
   providers: [
     RopeteamService,
