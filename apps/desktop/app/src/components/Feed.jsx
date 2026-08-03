@@ -516,7 +516,9 @@ export default function Feed({ sessions, selectedId, onBack, onSelect, aiAvailab
             Build screenshots are off — this app needs <b>Screen Recording</b> in System
             Settings → Privacy &amp; Security. <b>macOS will not ask again</b>, and
             reinstalling does not reset it, so it has to be switched on by hand. Tick
-            Ropeteam in the list, then quit and reopen the app.
+            Ropeteam in the list, then quit and reopen the app. <b>If Ropeteam isn’t
+            listed at all</b>, use the <b>+</b> button under the list and pick Ropeteam
+            from Applications — macOS only lists apps it has already refused once.
           </div>
           <button
             type="button"

@@ -826,6 +826,14 @@ app.whenReady().then(() => {
   setTimeout(() => {
     const status =
       process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted';
+    // A denied app that never attempts a capture is absent from System Settings
+    // entirely — there is no row to switch on, which reads as "the app doesn't
+    // support it". One attempt per launch registers it in the list. macOS will
+    // not re-prompt, so this cannot nag.
+    if (status === 'denied') {
+      capture.registerWithScreenRecording().catch(() => {});
+      return;
+    }
     if (status !== 'not-determined') return;
     const last = s.screenPromptAt ? new Date(s.screenPromptAt).getTime() : 0;
     if (Date.now() - last < 24 * 3600e3) return;

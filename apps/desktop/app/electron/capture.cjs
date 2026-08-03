@@ -238,6 +238,16 @@ async function maybeCapture(sessions, opts = {}) {
 //   macOS prompt ("…would like to record this computer's screen").
 // - status 'denied': macOS never re-prompts, so we show our own dialog with a
 //   deep link into System Settings → Privacy & Security → Screen Recording.
+// Ask the OS for sources purely so it records that this app wants screen
+// access. Nothing is captured and no prompt appears — the point is the row in
+// System Settings, which cannot be switched on if it was never created.
+async function registerWithScreenRecording() {
+  if (process.platform !== 'darwin') return;
+  try {
+    await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1, height: 1 } });
+  } catch { /* denied is the expected outcome; the entry is what we came for */ }
+}
+
 async function ensurePermission() {
   if (process.platform !== 'darwin') return 'granted';
   const status = systemPreferences.getMediaAccessStatus('screen');
@@ -269,4 +279,4 @@ async function ensurePermission() {
   return 'dismissed';
 }
 
-module.exports = { init, applyVisuals, attachSyncShots, maybeCapture, scoreWindow, projectAliases, ensurePermission };
+module.exports = { registerWithScreenRecording, init, applyVisuals, attachSyncShots, maybeCapture, scoreWindow, projectAliases, ensurePermission };
