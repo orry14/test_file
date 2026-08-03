@@ -287,7 +287,7 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
             style={{
               width: 72, height: 72, borderRadius: '50%', overflow: 'hidden', flexShrink: 0,
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              background: 'rgba(255,255,255,0.08)', fontSize: 26, fontWeight: 600, color: '#C1C7DB',
+              background: 'rgba(255,255,255,0.08)', fontSize: 26, fontWeight: 600, color: 'var(--chart-tick-strong)',
             }}
           >
             {draft.avatarDataUrl

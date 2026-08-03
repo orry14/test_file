@@ -444,7 +444,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
               label="AI tokens out" value={fmtTokens(w.tokens)} color="var(--accent)"
               sub={typeof w.outputTokens === 'number' ? `Output ${fmtTokens(w.outputTokens)}` : undefined}
             />
-            <KPICard label="Words typed" value={fmtInt(w.words)} sub={`${fmtInt(w.prompts)} prompts`} color="#7FD1AE" />
+            <KPICard label="Words typed" value={fmtInt(w.words)} sub={`${fmtInt(w.prompts)} prompts`} color="var(--text-dim)" />
             <KPICard label="Leverage" value={leverage ? `${fmtInt(leverage)}×` : '—'} sub="AI tokens per word typed" color="var(--accent2)" />
           </section>
         )}
@@ -523,8 +523,8 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
                 <AreaChart data={trail} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
                   <defs>
                     <linearGradient id="gCostM" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#4E6BFF" stopOpacity={0.55} />
-                      <stop offset="100%" stopColor="#4E6BFF" stopOpacity={0.03} />
+                      <stop offset="0%" stopColor="#adadad" stopOpacity={0.55} />
+                      <stop offset="100%" stopColor="#adadad" stopOpacity={0.03} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid stroke={CT.grid} vertical={false} />
@@ -535,8 +535,8 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
                   />
                   <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={false} width={52} />
                   <Tooltip content={<CostTooltip />} />
-                  <BaselineLines base={costBaseline} ReferenceLine={ReferenceLine} stroke="#8891A8" />
-                  <Area type="monotone" dataKey="cost" stroke="#4E6BFF" strokeWidth={1.6} dot={false} fill="url(#gCostM)" />
+                  <BaselineLines base={costBaseline} ReferenceLine={ReferenceLine} stroke="var(--text-faint)" />
+                  <Area type="monotone" dataKey="cost" stroke="#adadad" strokeWidth={1.6} dot={false} fill="url(#gCostM)" />
                 </AreaChart>
               </ResponsiveContainer>
             )}
@@ -546,7 +546,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
           {/* Words typed is effort, not spend — it stays on the Work side. */}
           {section === 'work' && (
           <Panel
-            title={<>Input over time <span style={{ color: '#7FD1AE', fontWeight: 400 }}>· words typed</span></>}
+            title={<>Input over time <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>· words typed</span></>}
             sub={`${winLabel} · ${chartBucket}`}
           >
             {!trailHasWords ? <div className="empty">No typed input synced yet for this range.</div> : (
@@ -572,8 +572,8 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
                       </div>
                     );
                   }} />
-                  <BaselineLines base={wordsBaseline} ReferenceLine={ReferenceLine} stroke="#8891A8" />
-                  <Bar dataKey="words" fill="#7FD1AE" radius={[2, 2, 0, 0]} maxBarSize={22} />
+                  <BaselineLines base={wordsBaseline} ReferenceLine={ReferenceLine} stroke="var(--text-faint)" />
+                  <Bar dataKey="words" fill="#8a8a8a" radius={[2, 2, 0, 0]} maxBarSize={22} />
                 </BarChart>
               </ResponsiveContainer>
             )}

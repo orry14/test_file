@@ -101,7 +101,7 @@ function AnalyticsWindow({ payload, reload }) {
         <section className="kpis">
           <KPICard label="Total cost" value={fmtUSD(t.cost)} sub={`${fmtInt(t.requests)} requests`} color="var(--green)" />
           <KPICard label="AI tokens out" value={fmtTokens(t.totalTokens)} sub={`Output ${fmtTokens(t.output)}`} color="var(--accent)" />
-          <KPICard label="Words you typed" value={fmtInt(inp.words)} sub={`${fmtInt(inp.prompts)} prompts`} color="#7FD1AE" />
+          <KPICard label="Words you typed" value={fmtInt(inp.words)} sub={`${fmtInt(inp.prompts)} prompts`} color="var(--text-dim)" />
           <KPICard label="Leverage" value={leverage ? `${fmtInt(leverage)}×` : '—'} sub="AI tokens per word typed" color="var(--accent2)" />
         </section>
 
@@ -121,8 +121,8 @@ function AnalyticsWindow({ payload, reload }) {
                 <AreaChart data={chartAgg.series} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
                   <defs>
                     <linearGradient id="gCost" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#4E6BFF" stopOpacity={0.55} />
-                      <stop offset="100%" stopColor="#4E6BFF" stopOpacity={0.03} />
+                      <stop offset="0%" stopColor="#adadad" stopOpacity={0.55} />
+                      <stop offset="100%" stopColor="#adadad" stopOpacity={0.03} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid stroke={CT.grid} vertical={false} />
@@ -133,14 +133,14 @@ function AnalyticsWindow({ payload, reload }) {
                   />
                   <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={false} width={52} />
                   <Tooltip content={<CostTooltip />} />
-                  <Area type="monotone" dataKey="cost" stroke="#4E6BFF" strokeWidth={1.6} dot={false} fill="url(#gCost)" />
+                  <Area type="monotone" dataKey="cost" stroke="#adadad" strokeWidth={1.6} dot={false} fill="url(#gCost)" />
                 </AreaChart>
               </ResponsiveContainer>
             )}
           </div>
 
           <div className="card">
-            <p className="panel-title">Your input over time <span style={{ color: '#7FD1AE', fontWeight: 400 }}>· words you typed</span></p>
+            <p className="panel-title">Your input over time <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>· words you typed</span></p>
             <p className="panel-sub">{WINDOWS.find((w) => w.key === chartWin)?.label} · bucketed by {chartAgg.gran} · {fmtInt(chartAgg.input.words)} words · {fmtInt(chartAgg.input.prompts)} prompts</p>
             {chartAgg.input.words === 0 ? <div className="empty">No typed input in this range.</div> : (
               <ResponsiveContainer width="100%" height={200}>
@@ -166,7 +166,7 @@ function AnalyticsWindow({ payload, reload }) {
                       </div>
                     );
                   }} />
-                  <Bar dataKey="words" fill="#7FD1AE" radius={[2, 2, 0, 0]} maxBarSize={22} />
+                  <Bar dataKey="words" fill="#8a8a8a" radius={[2, 2, 0, 0]} maxBarSize={22} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -529,7 +529,7 @@ function DevCard({ dev, liveText, onSelect }) {
               <XAxis
                 dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
                 tickFormatter={(v) => devClock(v)}
-                tick={{ fill: '#5E657E', fontSize: 9 }} tickLine={false} axisLine={false} minTickGap={70} height={14}
+                tick={{ fill: 'var(--text-faint)', fontSize: 9 }} tickLine={false} axisLine={false} minTickGap={70} height={14}
               />
               <YAxis hide domain={[0, 'dataMax']} />
               <Tooltip content={({ active, payload }) => {
@@ -543,11 +543,11 @@ function DevCard({ dev, liveText, onSelect }) {
                 );
               }} />
               <Area
-                type="monotone" dataKey="tok" stroke="#7FD1AE" strokeWidth={1.5}
+                type="monotone" dataKey="tok" stroke="#adadad" strokeWidth={1.5}
                 // Sparse days: draw visible dots so one or two buckets read as
                 // activity rather than an invisible speck.
-                dot={chart.length <= 4 ? { r: 2.5, fill: '#7FD1AE', strokeWidth: 0 } : false}
-                fill="#7FD1AE22"
+                dot={chart.length <= 4 ? { r: 2.5, fill: '#adadad', strokeWidth: 0 } : false}
+                fill="#adadad22"
               />
             </AreaChart>
           </ResponsiveContainer>
@@ -646,7 +646,7 @@ function OverviewMemberContent({ dev, goto }) {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 14 }}>
           {dev.signals?.climbStage && <span className="chip">climb: {dev.signals.climbStage}</span>}
           {belay.blocked && (
-            <span className="chip" style={{ background: 'rgba(255,107,107,0.12)', borderColor: 'rgba(255,107,107,0.35)', color: 'var(--coral)' }}>
+            <span className="chip" style={{ background: 'color-mix(in srgb, var(--coral) 12%, transparent)', borderColor: 'color-mix(in srgb, var(--coral) 35%, transparent)', color: 'var(--coral)' }}>
               needs help{belay.reason ? ` — ${belay.reason}` : ''}
             </span>
           )}
@@ -688,7 +688,7 @@ function OverviewMemberContent({ dev, goto }) {
           <div style={{ marginTop: 6, border: '1px solid rgba(255,255,255,0.06)', borderRadius: 10, padding: '8px 4px', background: 'rgba(255,255,255,0.02)' }}>
             <ResponsiveContainer width="100%" height={52}>
               <AreaChart data={activity} margin={{ top: 2, right: 2, left: 2, bottom: 0 }}>
-                <Area type="monotone" dataKey="value" stroke="#4E6BFF" strokeWidth={1.5} fill="#4E6BFF22" dot={false} isAnimationActive={false} />
+                <Area type="monotone" dataKey="value" stroke="#adadad" strokeWidth={1.5} fill="#adadad22" dot={false} isAnimationActive={false} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -1262,7 +1262,7 @@ function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
                   <p className="set-note">Members</p>
                   <p style={{ fontSize: 17, fontWeight: 750, marginTop: 2 }}>{scoped.length}</p>
                 </div>
-                <div className="card" style={{ margin: 0, padding: '10px 14px', borderColor: 'rgba(255,107,107,0.35)', background: 'rgba(255,107,107,0.08)' }}>
+                <div className="card" style={{ margin: 0, padding: '10px 14px', borderColor: 'color-mix(in srgb, var(--coral) 35%, transparent)', background: 'color-mix(in srgb, var(--coral) 8%, transparent)' }}>
                   <p className="set-note" style={{ color: 'var(--coral)' }}>Needs help</p>
                   <p style={{ fontSize: 17, fontWeight: 750, marginTop: 2, color: 'var(--coral)' }}>{belayList.length}</p>
                 </div>
@@ -1371,7 +1371,7 @@ function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
                     <DevAvatar dev={hovered} className="" style={{
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
                       width: 22, height: 22, borderRadius: '50%', flexShrink: 0, fontSize: 10, fontWeight: 700,
-                      background: 'linear-gradient(135deg, rgba(78,107,255,0.28), rgba(255,255,255,0.06))', border: '1px solid rgba(78,107,255,0.35)', color: 'var(--accent)',
+                      background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--accent)',
                     }} />
                     {hovered.displayName}
                     {hovered.team && (
@@ -1385,7 +1385,7 @@ function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
                   <div
                     style={{
                       marginTop: 6, borderRadius: 8, padding: '5px 8px', fontSize: 12,
-                      background: hovered.blocked ? 'rgba(255,107,107,0.12)' : 'rgba(127,209,174,0.12)',
+                      background: hovered.blocked ? 'color-mix(in srgb, var(--coral) 12%, transparent)' : 'color-mix(in srgb, var(--green) 12%, transparent)',
                       color: hovered.blocked ? 'var(--coral)' : 'var(--green)',
                     }}
                   >
@@ -1426,7 +1426,7 @@ function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
                           <DevAvatar dev={m} className="" style={{
                             display: 'flex', alignItems: 'center', justifyContent: 'center',
                             width: 24, height: 24, borderRadius: '50%', flexShrink: 0, fontSize: 10, fontWeight: 700,
-                            background: 'linear-gradient(135deg, rgba(78,107,255,0.28), rgba(255,255,255,0.06))', border: '1px solid rgba(78,107,255,0.35)', color: 'var(--accent)',
+                            background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--accent)',
                           }} />
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.displayName}</span>
                         </span>

@@ -3,11 +3,11 @@ import { fmtUSD, fmtTokens, fmtInt, fmtDuration } from '../lib/aggregate.js';
 import appIcon from '../assets/landing/appicon.png';
 
 const TYPES = [
-  { key: 'ask', label: 'Ask', color: '#7C90FF' },
-  { key: 'doing', label: 'Doing', color: '#4E6BFF' },
-  { key: 'blocker', label: 'Blocker', color: '#FF6B6B' },
-  { key: 'win', label: 'Win', color: '#7FD1AE' },
-  { key: 'note', label: 'Note', color: '#D9B96C' },
+  { key: 'ask', label: 'Ask', color: 'var(--text-dim)' },
+  { key: 'doing', label: 'Doing', color: 'var(--accent)' },
+  { key: 'blocker', label: 'Blocker', color: 'var(--coral)' },
+  { key: 'win', label: 'Win', color: 'var(--green)' },
+  { key: 'note', label: 'Note', color: 'var(--amber)' },
 ];
 const typeMeta = (k) => TYPES.find((t) => t.key === k) || TYPES.find((t) => t.key === 'note') || TYPES[0];
 
@@ -428,7 +428,7 @@ export default function SidePanel({ sessions, checkins, records, inputs, pulses,
             }
             return (
               <div className="sp-checkin" key={item.key}>
-                <div className="sp-c-bubble" style={{ borderColor: typeMeta(item.c.type).color + '66' }}>
+                <div className="sp-c-bubble" style={{ borderColor: `color-mix(in srgb, ${typeMeta(item.c.type).color} 40%, transparent)` }}>
                   <span className="sp-c-type" style={{ color: typeMeta(item.c.type).color }}>{typeMeta(item.c.type).label}</span>
                   {item.c.text}
                 </div>

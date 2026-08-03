@@ -2,8 +2,8 @@ import React from 'react';
 import appIcon from '../assets/landing/appicon.png';
 import { fmtUSD, fmtTokens, fmtInt } from '../lib/aggregate.js';
 
-export const MODEL_COLORS = ['#4E6BFF', '#7C90FF', '#6FB5D8', '#7FD1AE', '#D9B96C', '#9D8CFF', '#FF6B6B'];
-export const TOKEN_COLORS = { input: '#4E6BFF', output: '#7C90FF', cacheWrite: '#6FB5D8', cacheRead: '#3E4666' };
+export const MODEL_COLORS = ['#adadad', '#8a8a8a', '#676767', '#4f4f4f', '#c9c9c9', '#dcdcdc', '#5b5b5b'];
+export const TOKEN_COLORS = { input: '#adadad', output: '#8a8a8a', cacheWrite: '#676767', cacheRead: '#4f4f4f' };
 
 export function CostTooltip({ active, payload }) {
   if (!active || !payload || !payload.length) return null;

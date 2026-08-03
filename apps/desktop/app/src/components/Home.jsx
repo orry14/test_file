@@ -13,7 +13,7 @@ import ropeImg from '../assets/landing/ropeteam.png';
 import agentImg from '../assets/landing/agent.png';
 import appIcon from '../assets/landing/appicon.png';
 
-const MODEL_COLORS = ['#4E6BFF', '#7C90FF', '#6FB5D8', '#7FD1AE', '#D9B96C', '#9D8CFF', '#FF6B6B'];
+const MODEL_COLORS = ['#adadad', '#8a8a8a', '#676767', '#4f4f4f', '#c9c9c9', '#dcdcdc', '#5b5b5b'];
 
 /* Scroll-reveal wrapper */
 function Reveal({ children, className = '', delay = 0, as: Tag = 'div' }) {
@@ -69,7 +69,7 @@ function Carousel({ slides }) {
               <h2 className="cx-title" dangerouslySetInnerHTML={{ __html: sl.title }} />
               <p className="cx-text">{sl.text}</p>
             </div>
-            <div className="cx-media"><span className="cx-glow" style={{ background: `radial-gradient(closest-side, ${sl.accent}33, transparent 70%)` }} /><img src={sl.img} alt="" /></div>
+            <div className="cx-media"><span className="cx-glow" /><img src={sl.img} alt="" /></div>
           </div>
         ))}
       </div>
@@ -115,16 +115,16 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
   const topProjects = useMemo(() => agg.projects.slice(0, 6).map((p) => ({ name: p.name, cost: Number(p.cost.toFixed(2)) })), [agg]);
 
   const slides = [
-    { eyebrow: 'PRICED & CHARTED', accent: '#6FB5D8', img: featAnalytics,
+    { eyebrow: 'PRICED & CHARTED', accent: 'var(--text-dim)', img: featAnalytics,
       title: 'Every token, <em>accounted for</em>.',
       text: 'Cost and tokens by model at real Anthropic pricing — cache math included, deduplicated at the source, across any window from today to all-time.' },
-    { eyebrow: 'WORK AS NARRATIVE', accent: '#7C90FF', img: featFeed,
+    { eyebrow: 'WORK AS NARRATIVE', accent: 'var(--text-dim)', img: featFeed,
       title: 'Your work, <em>told as a story</em>.',
       text: 'Sessions cluster into projects and sittings. Open one and it becomes a narrative timeline — an LLM-written account grounded in the files you touched and the commands you ran.' },
-    { eyebrow: 'THE MANAGER AGENT', accent: '#4E6BFF', img: agentImg,
+    { eyebrow: 'THE MANAGER AGENT', accent: 'var(--text-dim)', img: agentImg,
       title: 'The whole team, <em>in one context</em>.',
       text: 'Consented summaries flow to a cloud agent with a million-token window that sees every teammate at once — briefing, connecting people around blockers, surfacing the anchors worth following.' },
-    { eyebrow: 'ALWAYS ON', accent: '#D9B96C', img: featMenubar,
+    { eyebrow: 'ALWAYS ON', accent: 'var(--text-dim)', img: featMenubar,
       title: 'Always on, <em>never in the way</em>.',
       text: "Today's spend rides in the menu bar. It starts at login, keeps tracking when every window is closed, and never phones home — all parsed locally from files Claude Code already writes." },
   ];
@@ -156,11 +156,11 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
       <Reveal className="stat-band">
         {[
           { v: t.cost, f: fmtUSD, k: 'tracked all-time', c: 'var(--green)' },
-          { v: inp.words, f: (n) => fmtInt(Math.round(n)), k: 'words you typed', c: '#7FD1AE' },
+          { v: inp.words, f: (n) => fmtInt(Math.round(n)), k: 'words you typed', c: 'var(--text-dim)' },
           { v: t.totalTokens, f: fmtTokens, k: 'AI tokens out', c: 'var(--accent)' },
           { v: inp.prompts, f: (n) => fmtInt(Math.round(n)), k: 'prompts sent', c: 'var(--accent2)' },
           { v: sessions.length, f: (n) => fmtInt(Math.round(n)), k: 'sessions', c: 'var(--cyan)' },
-          { v: projectCount, f: (n) => fmtInt(Math.round(n)), k: 'projects', c: '#9D8CFF' },
+          { v: projectCount, f: (n) => fmtInt(Math.round(n)), k: 'projects', c: 'var(--text-faint)' },
         ].map((s) => (
           <div className="stat" key={s.k}>
             <div className="stat-v" style={{ color: s.c }}><CountUp value={s.v} active={dataReady} format={s.f} /></div>
@@ -172,7 +172,7 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
       {/* PRODUCT DEMO — the live module + detailed feed, verbatim from a real session */}
       <Reveal as="section" className="section">
         <div className="sec-head">
-          <div className="eyebrow" style={{ color: '#7FD1AE' }}>SEE IT WORK</div>
+          <div className="eyebrow" style={{ color: 'var(--text-dim)' }}>SEE IT WORK</div>
           <h2>Live narration &amp; the detailed feed</h2>
           <p className="sec-sub">Captured verbatim from a real session — the app narrating its own development.</p>
         </div>
@@ -214,7 +214,7 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
                   <div className="fc-title">Claude token audit dashboard</div>
                   <div className="fc-meta">
                     <span className="chip">token traker</span>
-                    <span className="mchip"><span className="dot" style={{ background: '#9D8CFF' }} />Fable 5</span>
+                    <span className="mchip"><span className="dot" style={{ background: '#dcdcdc' }} />Fable 5</span>
                     <span className="fc-time">just now</span>
                   </div>
                 </div>
@@ -259,7 +259,7 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
         <div className="sec-head">
           <div className="eyebrow">Live from your machine</div>
           <h2>Your usage at a glance</h2>
-          <p className="sec-sub">Human input <b style={{ color: '#7FD1AE' }}>in</b>, AI output <b style={{ color: 'var(--accent)' }}>out</b> — parsed locally from <span className="mono">~/.claude/projects</span>, deduplicated, priced, updated every 30 seconds.</p>
+          <p className="sec-sub">Human input <b style={{ color: 'var(--text-dim)' }}>in</b>, AI output <b style={{ color: 'var(--accent)' }}>out</b> — parsed locally from <span className="mono">~/.claude/projects</span>, deduplicated, priced, updated every 30 seconds.</p>
         </div>
         <div className="glance-grid">
           <div className="glass big">
@@ -267,12 +267,12 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
             {agg.series.length ? (
               <ResponsiveContainer width="100%" height={230}>
                 <AreaChart data={agg.series} margin={{ top: 8, right: 10, left: 0, bottom: 0 }}>
-                  <defs><linearGradient id="hg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#4E6BFF" stopOpacity={0.5} /><stop offset="100%" stopColor="#4E6BFF" stopOpacity={0.02} /></linearGradient></defs>
+                  <defs><linearGradient id="hg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#adadad" stopOpacity={0.5} /><stop offset="100%" stopColor="#adadad" stopOpacity={0.02} /></linearGradient></defs>
                   <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
-                  <XAxis dataKey="bucket" tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.10)' }} minTickGap={22} />
-                  <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: '#9BA2BC', fontSize: 11 }} tickLine={false} axisLine={false} width={48} />
+                  <XAxis dataKey="bucket" tick={{ fill: 'var(--text-dim)', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.10)' }} minTickGap={22} />
+                  <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: 'var(--text-dim)', fontSize: 11 }} tickLine={false} axisLine={false} width={48} />
                   <Tooltip content={<ChartTip unit="usd" />} />
-                  <Area type="monotone" dataKey="cost" stroke="#4E6BFF" strokeWidth={2.5} fill="url(#hg)" />
+                  <Area type="monotone" dataKey="cost" stroke="#adadad" strokeWidth={2.5} fill="url(#hg)" />
                 </AreaChart>
               </ResponsiveContainer>
             ) : <div className="empty">Run Claude Code to populate.</div>}
@@ -287,7 +287,7 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
                     <Pie data={agg.models} dataKey="cost" nameKey="name" cx="50%" cy="50%" innerRadius={42} outerRadius={64} paddingAngle={2} stroke="none">
                       {agg.models.map((m, i) => <Cell key={m.name} fill={MODEL_COLORS[i % MODEL_COLORS.length]} />)}
                     </Pie>
-                    <Tooltip formatter={(v, n) => [fmtUSD(v), n]} contentStyle={{ background: '#13151F', border: '1px solid rgba(255,255,255,0.10)', borderRadius: 10 }} />
+                    <Tooltip formatter={(v, n) => [fmtUSD(v), n]} contentStyle={{ background: 'var(--chart-tooltip-bg)', border: '1px solid var(--border)', borderRadius: 10 }} />
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="mini-legend">
@@ -304,10 +304,10 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
             {topProjects.length ? (
               <ResponsiveContainer width="100%" height={180}>
                 <BarChart data={topProjects} layout="vertical" margin={{ left: 6, right: 14 }}>
-                  <XAxis type="number" tickFormatter={(v) => '$' + v} tick={{ fill: '#9BA2BC', fontSize: 10 }} axisLine={false} tickLine={false} />
-                  <YAxis type="category" dataKey="name" tick={{ fill: '#C1C7DB', fontSize: 11 }} axisLine={false} tickLine={false} width={92} />
-                  <Tooltip formatter={(v) => fmtUSD(v)} contentStyle={{ background: '#13151F', border: '1px solid rgba(255,255,255,0.10)', borderRadius: 10 }} cursor={{ fill: '#ffffff08' }} />
-                  <Bar dataKey="cost" radius={[0, 6, 6, 0]} fill="#6FB5D8" />
+                  <XAxis type="number" tickFormatter={(v) => '$' + v} tick={{ fill: 'var(--text-dim)', fontSize: 10 }} axisLine={false} tickLine={false} />
+                  <YAxis type="category" dataKey="name" tick={{ fill: 'var(--text)', fontSize: 11 }} axisLine={false} tickLine={false} width={92} />
+                  <Tooltip formatter={(v) => fmtUSD(v)} contentStyle={{ background: 'var(--chart-tooltip-bg)', border: '1px solid var(--border)', borderRadius: 10 }} cursor={{ fill: '#ffffff08' }} />
+                  <Bar dataKey="cost" radius={[0, 6, 6, 0]} fill="#adadad" />
                 </BarChart>
               </ResponsiveContainer>
             ) : <div className="empty">—</div>}
@@ -338,17 +338,17 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
 
       {/* FEATURE PANELS (alternating, uncropped images) */}
       {[
-        { img: featAnalytics, side: 'left', eyebrow: 'ANALYTICS', title: 'Every token, priced and charted', accent: '#6FB5D8',
+        { img: featAnalytics, side: 'left', eyebrow: 'ANALYTICS', title: 'Every token, priced and charted', accent: 'var(--text-dim)',
           text: 'Cost and tokens by model — Opus, Sonnet, Haiku — across today, week, month, quarter, year, or all-time. The cost-over-time chart carries its own range selector, cache writes and reads are priced correctly, and duplicate request entries are collapsed so totals are honest.' },
-        { img: featFeed, side: 'right', eyebrow: 'THE STORY VIEW', title: 'Work, reconstructed as a narrative', accent: '#7C90FF',
+        { img: featFeed, side: 'right', eyebrow: 'THE STORY VIEW', title: 'Work, reconstructed as a narrative', accent: 'var(--text-dim)',
           text: 'Sessions group into projects and continuous sittings — split automatically by real breaks. Open a session and it becomes a timeline: an LLM-written overview, code-review commentary, and a "where the tokens went" story, every step anchored to the files touched and commands run.' },
-        { img: featCheckin, side: 'left', eyebrow: 'CHECK-INS', title: 'The telemetry shows what — you add why', accent: '#7FD1AE',
+        { img: featCheckin, side: 'left', eyebrow: 'CHECK-INS', title: 'The telemetry shows what — you add why', accent: 'var(--text-dim)',
           text: 'Log what you are doing, what is blocking you, and what worked — right from the chat box in the Activity window. Blockers are the signal a manager acts on fastest; wins become routes others can follow.' },
-        { img: featMenubar, side: 'right', eyebrow: 'ALWAYS ON', title: 'Lives in your menu bar, out of the way', accent: '#D9B96C',
+        { img: featMenubar, side: 'right', eyebrow: 'ALWAYS ON', title: 'Lives in your menu bar, out of the way', accent: 'var(--text-dim)',
           text: "Today's spend rides in the menu bar as the tray title. It starts at login, keeps tracking when every window is closed, and never phones home — everything is parsed locally from files Claude Code already writes." },
       ].map((f) => (
         <Reveal as="section" key={f.title} className={'feature ' + f.side}>
-          <div className="ft-media"><span className="ft-glow" style={{ background: `radial-gradient(closest-side, ${f.accent}2e, transparent 70%)` }} /><img src={f.img} alt="" /></div>
+          <div className="ft-media"><span className="ft-glow" /><img src={f.img} alt="" /></div>
           <div className="ft-copy">
             <div className="eyebrow" style={{ color: f.accent }}>{f.eyebrow}</div>
             <h2>{f.title}</h2>
@@ -359,7 +359,7 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
 
       {/* ROPE TEAM MANIFESTO (text — the image now opens the page) */}
       <Reveal as="section" className="manifesto">
-        <div className="eyebrow" style={{ color: '#7C90FF' }}>WHY THIS EXISTS</div>
+        <div className="eyebrow" style={{ color: 'var(--text-dim)' }}>WHY THIS EXISTS</div>
         <h2>The Rope Team</h2>
         <p>On an alpine rope team, the rope makes the team visible to itself: the strong set anchors the rest can follow, a slip is felt instantly, and nobody falls through the cracks. This app is one climber's harness — and when a team runs it together, the metrics serve the relationships, never the other way round.</p>
         <div className="trust-grid">
