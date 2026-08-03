@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, Check, Download, FileUp, Loader2, Mail, Pencil, Plus, Search, Trash2,
-  Upload, UserCheck, UserPlus, Users, X,
+  AlertTriangle, Check, Download, Eye, EyeOff, FileUp, Loader2, Mail, Pencil, Plus, Search,
+  Trash2, Upload, UserCheck, UserPlus, Users, X,
 } from 'lucide-react';
 import { WinHeader } from './WinChrome.jsx';
 import ClimbPanel from './ClimbPanel.jsx';
@@ -103,6 +103,17 @@ function PeopleTab({ isAdmin, myId, goto, roster, teams, onChanged }) {
                 <td className="ppl-dim">{(m.teams || []).join(', ') || '—'}</td>
                 {isAdmin && (
                   <td className="ppl-actions">
+                    {!self && (
+                      <button
+                        type="button"
+                        className={'ppl-x' + (m.hideFromPeers ? ' on' : '')}
+                        title={m.hideFromPeers
+                          ? 'Hidden from teammates — only their manager and admins see this work'
+                          : 'Hide this person’s work from teammates'}
+                        disabled={busyId === m.id}
+                        onClick={() => act(m.id, { op: 'user-hide-set', userId: m.id, hidden: !m.hideFromPeers })}
+                      >{m.hideFromPeers ? <EyeOff size={13} /> : <Eye size={13} />}</button>
+                    )}
                     {editable && (
                       <button
                         type="button"

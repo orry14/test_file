@@ -2348,3 +2348,5 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .wr-spine-div { margin-top: 6px; padding-top: 14px; border-top: 1px solid var(--border); }
 .wr-spine-div h3 { margin: 0; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em;
   text-transform: uppercase; color: var(--text-faint); }
+
+.ppl-x.on { color: var(--amber); border-color: color-mix(in oklab, var(--amber) 40%, transparent); }
