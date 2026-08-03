@@ -28,7 +28,7 @@ import { chartTheme, CappedBarCursor } from './lib/chart-theme.js';
 import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
   Settings as SettingsIcon, Info, LayoutDashboard, ChevronRight, UserMinus,
-  Brain as BrainIcon, Sun, Moon, LogOut, Lock, FileText,
+  Brain as BrainIcon, Sun, Moon, LogOut, Lock, FileText, UserCog,
 } from 'lucide-react';
 
 // Accounts that own/operate the check-in companion — the floating check-in bot
