@@ -12,7 +12,7 @@ import featCheckin from '../assets/landing/feat-checkin.png';
 import featMenubar from '../assets/landing/feat-menubar.png';
 import ropeImg from '../assets/landing/ropeteam.png';
 import agentImg from '../assets/landing/agent.png';
-import appIcon from '../assets/landing/appicon.png';
+import { useAppIcon } from '../lib/brand.js';
 
 const MODEL_COLORS = ['#adadad', '#8a8a8a', '#676767', '#4f4f4f', '#c9c9c9', '#dcdcdc', '#5b5b5b'];
 
@@ -98,6 +98,7 @@ function ChartTip({ active, payload, label, unit }) {
 }
 
 export default function Home({ records = [], sessions = [], inputs = [] }) {
+  const appIcon = useAppIcon();
   const showCost = useShowCost();
   const dataReady = records.length > 0;
   const agg = useMemo(() => aggregate(records, 'all', undefined, inputs), [records, inputs]);

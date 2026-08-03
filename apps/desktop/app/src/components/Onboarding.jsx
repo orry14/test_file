@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Mail, ShieldCheck, KeyRound } from 'lucide-react';
-import appIcon from '../assets/landing/appicon.png';
+import { useAppIcon } from '../lib/brand.js';
 
 const OTP_LENGTH = 6; // matches the backend's auth.otpLength
 
@@ -77,6 +77,7 @@ function OtpInput({ value, onChange, onComplete, disabled }) {
 // while un-enrolled and flips over the moment enrollment succeeds.
 
 export default function Onboarding({ onEnrolled }) {
+  const appIcon = useAppIcon();
   const [step, setStep] = useState('email');   // email | otp | token
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');

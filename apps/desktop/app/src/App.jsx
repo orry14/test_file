@@ -7,7 +7,7 @@ import { WINDOWS, windowStart, aggregate, aggregateTrail, bucketLabel, granulari
 import { REFRESH_MS, useTeamSnapshot } from './lib/use-team-snapshot.js';
 import { primeShowCost, useShowCost } from './lib/cost.js';
 import { displayIdentity, toDevCardShape, devClock, devWhen, belayStatus, closurePct, headlineFor } from './lib/devshape.js';
-import appIcon from './assets/landing/appicon.png';
+import { useAppIcon } from './lib/brand.js';
 import Feed from './components/Feed.jsx';
 import SidePanel, { useTypedText } from './components/SidePanel.jsx';
 import Settings from './components/Settings.jsx';
@@ -2268,6 +2268,7 @@ function useMyRole() {
 // short screen, rather than clipping the last items with nothing to hint at
 // them.
 function SideNav({ active, onSelect, items }) {
+  const appIcon = useAppIcon();
   return (
     <aside className="side-rail">
       <img className="side-rail-mark" src={appIcon} alt="Ropeteam" />
