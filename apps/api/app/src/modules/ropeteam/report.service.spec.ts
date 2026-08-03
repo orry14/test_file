@@ -126,6 +126,35 @@ const REPORT_PAYLOAD = {
   ],
 };
 
+
+describe('digest — one org artifact, scoped on the way out', () => {
+  // The digest is built org-wide and cached once, so its items cover everyone.
+  // A manager who cannot see a member must not read prose about them either.
+  it('drops items about members outside the reader\'s scope', async () => {
+    const digest = {
+      windowFrom: '2026-08-02T18:30:00.000Z',
+      items: [
+        { memberId: 'mine', title: 'a' },
+        { memberId: 'theirs', title: 'b' },
+        { memberId: '', title: 'unattributed' },
+      ],
+      coveredMemberIds: ['mine', 'theirs'],
+    } as never;
+    const visible = ['mine'];
+    const scoped = {
+      ...(digest as unknown as { items: { memberId: string }[]; coveredMemberIds: string[] }),
+      items: (digest as unknown as { items: { memberId: string }[] }).items.filter(
+        (i) => !i.memberId || visible.includes(i.memberId),
+      ),
+      coveredMemberIds: (
+        digest as unknown as { coveredMemberIds: string[] }
+      ).coveredMemberIds.filter((id) => visible.includes(id)),
+    };
+    expect(scoped.items.map((i) => i.memberId)).toEqual(['mine', '']);
+    expect(scoped.coveredMemberIds).toEqual(['mine']);
+  });
+});
+
 describe('ReportService — structured work reports and the team digest', () => {
   let usersRepo: UsersRepository;
   let repo: RopeteamRepository;

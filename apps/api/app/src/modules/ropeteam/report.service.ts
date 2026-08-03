@@ -765,7 +765,20 @@ export class ReportService {
         .filter((id) => !visible || visible.includes(id)),
       now: Date.now(),
     });
-    return { ...withOverrides, ...insights };
+    // The stored digest is an ORG artifact — one cache for the whole org — so
+    // it carries every member's items. Scope it to THIS reader on the way out:
+    // insights were already filtered above, and a manager who may not see
+    // someone must not read model-written prose about their work either.
+    const scoped = visible
+      ? {
+          ...withOverrides,
+          items: withOverrides.items.filter((i) => !i.memberId || visible.includes(i.memberId)),
+          coveredMemberIds: (withOverrides.coveredMemberIds ?? []).filter((id) =>
+            visible.includes(id),
+          ),
+        }
+      : withOverrides;
+    return { ...scoped, ...insights };
   }
 
   /**
