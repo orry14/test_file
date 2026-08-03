@@ -209,6 +209,18 @@ export class RopeteamController {
     return this.ropeteam.getTeamSnapshotForDevice(ctx);
   }
 
+  @Post('members-list')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Org roster with roles for the desktop's People view — manager/admin devices only, read-only.",
+  })
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
+  membersList(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.getMembersListForDevice(ctx);
+  }
+
   @Post('my-teams')
   @Public()
   @UseGuards(DeviceSignatureGuard)

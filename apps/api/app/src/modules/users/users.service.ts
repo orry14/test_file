@@ -113,6 +113,12 @@ export class UsersService {
     return this.repo.findByEmail(email);
   }
 
+  /** Read-only roster for the desktop People view (device door, staff only). */
+  listOrgMemberships(orgId: string) {
+    if (!this.memberships) return Promise.resolve([]);
+    return this.memberships.listForOrg(orgId);
+  }
+
   async findById(id: string): Promise<User> {
     const user = await this.repo.findById(id);
     if (!user) throw new NotFoundException(`User ${id} not found`);

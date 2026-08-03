@@ -1696,6 +1696,69 @@ export class RopeteamService {
    * Selecting a team they merely belong to shows only their own card — the
    * snapshot scoping (see getTeamSnapshot) makes that automatic.
    */
+  /** POST /members-list — the roster with roles, for the desktop People view.
+   * Read-only by design: the device door authorizes reads off the enrolled
+   * membership's role; role WRITES stay behind the web's org-token door. */
+  async getMembersListForDevice(ctx: RopeSyncContext): Promise<{
+    members: {
+      id: string;
+      name: string;
+      email: string;
+      role: string;
+      status: string;
+      teams: string[];
+    }[];
+  }> {
+    const staff = ctx.role === 'owner' || ctx.role === 'admin';
+    const managed = staff ? null : await this.teams.listManagedBy(ctx.device.memberId);
+    if (!staff && (!managed || managed.length === 0)) {
+      throw new ForbiddenException('Only a manager or admin can view the roster');
+    }
+    const rows = await runInOrg(
+      { orgId: ctx.orgId, userId: ctx.device.memberId, role: 'member' },
+      () => this.users.listOrgMemberships(ctx.orgId),
+    );
+    const teams = await this.teams.listForActor(ctx.device.memberId, ctx.role);
+    const teamsOf = new Map<string, string[]>();
+    for (const t of teams) {
+      for (const m of t.members) {
+        teamsOf.set(m.userId, [...(teamsOf.get(m.userId) ?? []), t.name]);
+      }
+    }
+    const visible = staff
+      ? rows
+      : rows.filter((r: { userId: string }) => {
+          const mine = new Set((managed ?? []).flatMap((t) => t.members.map((m) => m.userId)));
+          mine.add(ctx.device.memberId);
+          return mine.has(r.userId);
+        });
+    const members: {
+      id: string;
+      name: string;
+      email: string;
+      role: string;
+      status: string;
+      teams: string[];
+    }[] = [];
+    for (const r of visible) {
+      let name = r.email;
+      try {
+        name = (await this.users.findById(r.userId)).name || r.email;
+      } catch {
+        /* user row raced away */
+      }
+      members.push({
+        id: r.userId,
+        name,
+        email: r.email,
+        role: r.role,
+        status: r.status,
+        teams: teamsOf.get(r.userId) ?? [],
+      });
+    }
+    return { members };
+  }
+
   async getTeamsForDevice(ctx: RopeSyncContext): Promise<{
     teams: {
       id: string;
