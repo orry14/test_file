@@ -370,7 +370,10 @@ describe('insights — model fit', () => {
       }),
     ]);
     expect(found).toHaveLength(1);
-    expect(found[0].title).toContain('$300');
+    // Effort share, not a dollar figure: insight text is generated server-side
+    // and rendered as a string, so a cost setting on the client cannot strip it.
+    expect(found[0].title).toContain('43%');
+    expect(found[0].title).not.toContain('$');
   });
 
   it('stays quiet when trivial work is a small share of spend', () => {

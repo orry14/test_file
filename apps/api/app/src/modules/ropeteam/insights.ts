@@ -177,7 +177,7 @@ export function detectConcentrationRisk(
         key: `concentration:${p.name}`,
         severity: 'medium' as const,
         title: `${only?.memberName ?? 'One person'} is the only one on ${p.name}`,
-        detail: `$${Math.round(p.costUsd)} of work this window, all from one person. If they step away, it stops.`,
+        detail: `${p.shipped} shipped this window, all from one person. If they step away, it stops.`,
         action: 'Pair someone in, or accept the risk deliberately',
         memberIds: p.memberIds,
       };
@@ -229,10 +229,10 @@ export function detectModelFit(items: TeamDigestItem[]): TeamInsight[] {
       kind: 'model-fit',
       key: 'model-fit',
       severity: 'medium',
-      title: `$${Math.round(spend)} went on complexity-1/2 work (${Math.round((spend / total) * 100)}% of spend)`,
+      title: `${Math.round((spend / total) * 100)}% of the effort went on complexity-1/2 work`,
       detail:
-        'Simple work is absorbing a large share of the bill. A cheaper default model for ' +
-        'routine changes usually costs nothing in speed or quality.',
+        'Simple work is absorbing a large share of the team\'s effort. A cheaper, faster ' +
+        'default model for routine changes usually costs nothing in quality.',
       action: 'Set a model default for routine work',
       memberIds: [...new Set(trivial.map((i) => i.memberId).filter(Boolean))],
     },
@@ -684,7 +684,7 @@ export function buildOnePager(digest: TeamDigest, insights: TeamInsights): strin
   if (digest.projects.length) {
     lines.push('## Projects');
     for (const p of digest.projects.slice(0, 6)) {
-      lines.push(`- **${p.name}** — $${Math.round(p.costUsd)}, ${p.shipped} shipped, ${p.trend}`);
+      lines.push(`- **${p.name}** — ${p.shipped} shipped, ${p.trend}`);
     }
     lines.push('');
   }
