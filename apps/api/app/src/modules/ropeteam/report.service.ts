@@ -1125,7 +1125,7 @@ export class ReportService {
     from: string,
     to: string,
     label: string | undefined,
-    actorRole?: OrgRole,
+    _actorRole?: OrgRole,
   ): Promise<{ prompt: string; coveredMemberIds: string[] } | null> {
     // NEVER scope generation to the caller. The digest is cached per
     // (org, week) and served to every manager, but it used to be BUILT from
@@ -1360,7 +1360,16 @@ export class ReportService {
       items,
       spendByImpact,
       projects,
-      coveredMemberIds: [...new Set(items.map((i) => i.memberId).filter(Boolean))],
+      // Coverage means "whose report went into the prompt", so it comes from
+      // the store, never from what the model chose to keep — a thin Monday
+      // report yields no items and its member silently vanished from coverage,
+      // a different set on every regeneration (watched: 18 in, 16 out).
+      coveredMemberIds: [
+        ...new Set([
+          ...(await this.repo.listReportsForWindow(from)).map((r) => r.memberId),
+          ...items.map((i) => i.memberId).filter(Boolean),
+        ]),
+      ],
       model: str(model, 60) || `${this.llm.model} (${source})`,
       source,
       generatedByUserId: actorId,

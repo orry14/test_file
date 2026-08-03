@@ -197,10 +197,12 @@ export class RopeteamRepository {
     // Mirrors the postgres twin: range match, null labels count as week when
     // the window spans one, exact bucket preferred, one row per member.
     const from = new Date(windowFrom).getTime();
-    const DAY = 86400e3;
-    const weekish = (r: WorkReport) =>
-      r.windowLabel === 'This Week' ||
-      (!r.windowLabel && Date.parse(r.windowTo) - Date.parse(r.windowFrom) >= 3 * DAY);
+    const weekish = (r: WorkReport) => {
+      if (r.windowLabel === 'This Week') return true;
+      if (r.windowLabel) return false;
+      const off = new Date(r.windowFrom).getTime() - from;
+      return off >= -26 * 3600e3 && off <= 14 * 3600e3;
+    };
     const inRange = (r: WorkReport) =>
       r.windowFrom === windowFrom ||
       (weekish(r) && Math.abs(new Date(r.windowFrom).getTime() - from) <= 26 * 3600e3);

@@ -99,10 +99,21 @@ describe('Monday collision and old clients', () => {
     expect(got.map((r) => r.memberId)).toEqual(['us']);
   });
 
-  it('a null-label row spanning under a day stays out', async () => {
+  it('a null-label MONDAY-keyed row counts even when generated the same day', async () => {
+    // windowTo is the generation time, so a week report written on Monday
+    // spans under a day — span can never be the discriminator.
     const repo = new RopeteamRepository();
     await repo.saveReport(
       mk('us', '2026-08-03T04:00:00.000Z', undefined, 0.5, '2026-08-03T09:00:00.000Z'),
+    );
+    const got = await repo.listReportsForWindow(IST);
+    expect(got.map((r) => r.memberId)).toEqual(['us']);
+  });
+
+  it("a null-label TUESDAY row (the org tz's next Today) stays out", async () => {
+    const repo = new RopeteamRepository();
+    await repo.saveReport(
+      mk('m', '2026-08-03T18:30:00.000Z', undefined, 0.4, '2026-08-04T05:00:00.000Z'),
     );
     const got = await repo.listReportsForWindow(IST);
     expect(got).toHaveLength(0);

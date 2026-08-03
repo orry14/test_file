@@ -307,10 +307,17 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
          (doc->>'windowLabel' = 'This Week' OR doc->>'windowLabel' IS NULL)))`,
       [DOC_TYPE.ROPE_REPORT, windowFrom, lo, hi],
     );
-    const DAY = 86400e3;
-    const weekish = (d: WorkReport) =>
-      d.windowLabel === 'This Week' ||
-      (!d.windowLabel && Date.parse(d.windowTo) - Date.parse(d.windowFrom) >= 3 * DAY);
+    // A null-label row (old build) is a WEEK report when its key sits where a
+    // real timezone's Monday can sit: -26h (west of the org tz's date line
+    // edge) to +14h. A Today report from the org tz lands at +24h the next
+    // day, safely outside. Span is useless here — windowTo is the generation
+    // time, so a week report generated on Monday spans under a day.
+    const weekish = (d: WorkReport) => {
+      if (d.windowLabel === 'This Week') return true;
+      if (d.windowLabel) return false;
+      const off = Date.parse(d.windowFrom) - from;
+      return off >= -26 * 3600e3 && off <= 14 * 3600e3;
+    };
     const candidates = docs.filter((d) => d.windowFrom === windowFrom || weekish(d));
     // One row per member: exact bucket beats range, week-shaped beats not,
     // then freshest.
