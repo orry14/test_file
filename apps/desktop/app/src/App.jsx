@@ -28,7 +28,7 @@ import { chartTheme, CappedBarCursor } from './lib/chart-theme.js';
 import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
   Settings as SettingsIcon, Info, LayoutDashboard, ChevronRight, UserMinus,
-  Brain as BrainIcon, Sun, Moon, LogOut, Lock, FileText, UserCog,
+  Brain as BrainIcon, Sun, Moon, LogOut, Lock, FileText, Users2, ShieldCheck,
 } from 'lucide-react';
 
 // Accounts that own/operate the check-in companion — the floating check-in bot
@@ -2035,7 +2035,8 @@ const NAV_ITEMS = [
   { key: 'dashboard', label: 'My usage', Icon: BarChart3 },
   { key: 'feed', label: 'My feed', managerLabel: 'Feed', Icon: Rss },
   { key: 'team', label: 'Team analytics', Icon: Users },
-  { key: 'people', label: 'People', Icon: UserCog },
+  { key: 'teams2', label: 'Teams', Icon: Users2 },
+  { key: 'roles', label: 'Roles', Icon: ShieldCheck },
   // A plain member's own work page. Team analytics used to be their only way
   // in — it scoped server-side to a "team" of one, which was a confusing
   // door to your own report. Managers keep Team analytics and reach their own
@@ -2057,11 +2058,11 @@ const NAV_ITEMS = [
 // Managers keep Activity and Feed too: they write code on this machine like
 // anyone else, and leaving them off meant that opening Overview stranded them —
 // the bar dropped the tab they arrived on and offered no way back.
-const MANAGER_NAV = ['overview', 'team', 'brain', 'activity', 'feed', 'people', 'dashboard', 'settings', 'home'];
+const MANAGER_NAV = ['overview', 'feed', 'brain', 'team', 'teams2', 'roles', 'activity', 'dashboard', 'settings', 'home'];
 const MEMBER_NAV = ['activity', 'dashboard', 'feed', 'mywork', 'settings', 'home'];
 // Pages only a manager/admin may see at all — the render gates below refuse to
 // draw them otherwise, and no bar ever shows them to a plain member.
-const MANAGER_PAGES = new Set(['overview', 'brain', 'team', 'people']);
+const MANAGER_PAGES = new Set(['overview', 'brain', 'team', 'teams2', 'roles']);
 
 // Real device signature, not a login — the app has no auth of its own, so
 // this asks the backend "is this device's account an admin" the same way
@@ -2382,7 +2383,8 @@ export default function App() {
             fallbackSnapshot={payload?.mySnapshot}
           />
         )}
-        {nav.mode === 'people' && isManager && <People goto={goto} isAdmin={isAdmin} myId={payload?.memberId} />}
+        {nav.mode === 'roles' && isManager && <People mode="roles" goto={goto} isAdmin={isAdmin} myId={payload?.memberId} />}
+        {nav.mode === 'teams2' && isManager && <People mode="teams" goto={goto} isAdmin={isAdmin} myId={payload?.memberId} />}
         {nav.mode === 'team' && isManager && <TeamWindow isManager={isManager} mySnapshot={payload?.mySnapshot} myId={payload?.memberId} goto={goto} />}
         {nav.mode === 'overview' && isManager && <OverviewWindow goto={goto} scopeId={nav.arg} isAdmin={isAdmin} myName={payload?.developerName} />}
         {nav.mode === 'brain' && isManager && <BrainWindow goto={goto} />}

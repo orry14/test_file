@@ -215,26 +215,23 @@ function TeamsTab({ isAdmin, roster, teamsState, onChanged }) {
   );
 }
 
-export default function People({ goto, isAdmin, myId }) {
+// Two rail destinations, same as the web: Roles is the roster with org roles,
+// Teams is team management. One file because they share the data hooks.
+export default function People({ goto, isAdmin, myId, mode = 'roles' }) {
   const roster = useRoster();
   const teamsState = useTeams();
-  const [tab, setTab] = useState('people');
   const onChanged = () => { roster.reload(); teamsState.reload(); };
 
   return (
     <div className="single-col">
       <WinHeader
-        title={tab === 'people' ? 'People' : 'Teams'}
-        subtitle={tab === 'people'
-          ? 'Roles across the org — same permissions as the web'
+        title={mode === 'roles' ? 'Roles' : 'Teams'}
+        subtitle={mode === 'roles'
+          ? 'Org roles across the roster — same permissions as the web'
           : 'Create teams and assign members — same permissions as the web'}
       />
-      <nav className="tabs">
-        <button type="button" className={'tab' + (tab === 'people' ? ' active' : '')} onClick={() => setTab('people')}>People</button>
-        <button type="button" className={'tab' + (tab === 'teams' ? ' active' : '')} onClick={() => setTab('teams')}>Teams</button>
-      </nav>
       <main className="content">
-        {tab === 'people'
+        {mode === 'roles'
           ? <PeopleTab isAdmin={isAdmin} myId={myId} goto={goto} roster={roster} teams={teamsState.teams} onChanged={onChanged} />
           : <TeamsTab isAdmin={isAdmin} roster={roster} teamsState={teamsState} onChanged={onChanged} />}
       </main>

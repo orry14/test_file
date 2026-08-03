@@ -242,7 +242,7 @@ const tok = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6)
 // way regardless of whether the request came from the tray menu or from a
 // button inside the app itself.
 
-const VALID_MODES = ['activity', 'dashboard', 'feed', 'settings', 'home', 'team', 'people', 'mywork', 'checkin'];
+const VALID_MODES = ['activity', 'dashboard', 'feed', 'settings', 'home', 'team', 'teams2', 'roles', 'mywork', 'checkin'];
 const MAIN_WINDOW_SPEC = { w: 1360, h: 900, minW: 960, title: 'Ropeteam' };
 
 // Fan an event out to the window (used to stream live summaries). Kept as a
