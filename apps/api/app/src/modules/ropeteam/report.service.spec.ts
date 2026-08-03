@@ -8,7 +8,9 @@ beforeAll(() => {
   jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval'] });
   jest.setSystemTime(new Date('2026-07-29T12:00:00.000Z'));
 });
-afterAll(() => jest.useRealTimers());
+afterAll(() => {
+  jest.useRealTimers();
+});
 import { runInOrg } from '../../common/context/org-context.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
 import type { AppConfigService } from '../config/config.service.js';
