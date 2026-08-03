@@ -17,7 +17,7 @@ const Brain = React.lazy(() => import('@pages/Brain'));
 const MyDay = React.lazy(() => import('@pages/MyDay'));
 const Work = React.lazy(() => import('@pages/Work'));
 const Twin = React.lazy(() => import('@pages/Twin'));
-// const Settings = React.lazy(() => import('@pages/Settings')); // route removed below, not deleted
+const Settings = React.lazy(() => import('@pages/Settings'));
 const Analytics = React.lazy(() => import('@pages/Analytics'));
 const MemberAnalytics = React.lazy(() => import('@pages/MemberAnalytics'));
 const TeamAnalytics = React.lazy(() => import('@pages/TeamAnalytics'));
@@ -213,11 +213,9 @@ export const AppRouter: React.FC = () => (
             </ProtectedRoute>
           }
         />
-        {/* "Settings" — your own account surface (currently: connect your work
-            sources). Reached from the gear in the top bar, not the nav rail.
-            Removed from navigation (not deleted — the page/component are
-            untouched) since Gmail/Jira/Bitbucket integrations aren't in use.
-            Restore by uncommenting this route + the TopBar gear icon.
+        {/* "Settings" — your own account surface: connect your work sources, and
+            the Display section where cost is turned on. Reached from the gear in
+            the top bar, not the nav rail. */}
         <Route
           path="/settings"
           element={
@@ -227,7 +225,6 @@ export const AppRouter: React.FC = () => (
           }
         />
         <Route path="/integrations" element={<Navigate to="/settings" replace />} />
-        */}
         {/* "Platform" — seat limits across every org. Operator-only, and the
             API is what enforces it: these routes 404 for anyone not on
             AUTH_PLATFORM_OPERATOR_EMAILS, so the page needs no role guard of

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Area, AreaChart, ResponsiveContainer } from 'recharts';
+import { Area, AreaChart, ReferenceLine, ResponsiveContainer } from 'recharts';
 import { BarChart3, RefreshCw, Search } from 'lucide-react';
 import {
   ropeteamApi,
@@ -11,6 +11,8 @@ import {
   type ApiRopeUsageWindow,
 } from '@services/api';
 import { fmtTokens } from '@data/format';
+import { effortBaseline } from '@data/effortBaseline';
+import { fmtUsd, useShowCost } from '@data/showCost';
 
 /**
  * "Team analytics" — the manager's card wall: one card per person who has the
@@ -23,14 +25,14 @@ import { fmtTokens } from '@data/format';
  * a non-manager simply gets their own card back.
  */
 
-const fmtUsd = (n: number) => `$${n.toFixed(2)}`;
-
 /** Reads a theme CSS var at runtime — chart strokes and inline styles need a
  *  resolved value, not a `var()` reference. */
 const cssVar = (name: string, fallback: string): string =>
   (typeof document !== 'undefined'
     ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
     : '') || fallback;
+
+const AXIS = cssVar('--color-text-secondary', '#9BA2BC');
 
 const PRESENCE_DOT: Record<'active' | 'idle' | 'away', string> = {
   active: cssVar('--success', '#57a773'),
@@ -68,10 +70,21 @@ const sessionDuration = (dev: ApiDevSnapshot): string | null => {
   return h > 0 ? `${h}h ${mins % 60}m` : `${mins}m`;
 };
 
+/**
+ * One usage window on a member's card. Tokens lead, and cost is absent
+ * entirely — including for a reader who has dollars switched on.
+ *
+ * This is a wall of PEOPLE, so a dollar here sits under a name and lets anyone
+ * rank the team by money at a glance. Money belongs beside the work it bought,
+ * on that member's own page, never beside a person. The team-wide rollup above
+ * is the one honest place for a figure on this screen, and it is gated.
+ */
 const WindowTile: React.FC<{ label: string; win: ApiRopeUsageWindow }> = ({ label, win }) => (
   <div className="flex flex-col gap-0.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2.5 py-2">
-    <span className="text-sm font-medium tabular-nums text-text-primary">{fmtUsd(win.cost)}</span>
-    <span className="text-xs tabular-nums text-text-dim">{fmtTokens(win.tokens)} tok</span>
+    <span className="text-sm font-medium tabular-nums text-text-primary">
+      {fmtTokens(win.tokens)}
+    </span>
+    <span className="text-xs text-text-dim">tokens</span>
     <span className="text-xs tabular-nums text-text-dim">↳ {win.prompts}</span>
     <span className="mt-0.5 text-xs uppercase tracking-wide text-text-muted">{label}</span>
   </div>
@@ -122,6 +135,19 @@ const Trail: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
     return points;
   }, [dev.trail, day]);
 
+  /**
+   * Reference lines from THIS member's OWN trail — the same hourly buckets the
+   * chart plots, across every day the snapshot carries, so a spike reads
+   * against how this person usually works. Fixed across the day picker, so
+   * flipping to yesterday does not move the baseline under the reader's feet.
+   *
+   * Never pooled across the team. A band drawn from colleagues would let a
+   * manager rank one person against another precisely, without any per-person
+   * aggregate ever being stored — the rule defeated by arithmetic rather than
+   * by schema. Suppressed under five active buckets, where percentiles are noise.
+   */
+  const baseline = useMemo(() => effortBaseline((dev.trail ?? []).map((p) => p.tok)), [dev.trail]);
+
   const picker = (
     <div
       className="flex items-center justify-between px-1 pb-1.5"
@@ -161,13 +187,38 @@ const Trail: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
       {picker}
       <div className="h-20">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={data} margin={{ top: 4, right: 2, bottom: 0, left: 2 }}>
+          <AreaChart data={data} margin={{ top: 4, right: 26, bottom: 0, left: 2 }}>
             <defs>
               <linearGradient id="ta-trail" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={accent} stopOpacity={0.35} />
                 <stop offset="100%" stopColor={accent} stopOpacity={0} />
               </linearGradient>
             </defs>
+            {baseline && (
+              <>
+                <ReferenceLine
+                  y={baseline.p90}
+                  stroke={AXIS}
+                  strokeDasharray="4 4"
+                  strokeOpacity={0.45}
+                  label={{ value: 'top', position: 'right', fill: AXIS, fontSize: 9 }}
+                />
+                <ReferenceLine
+                  y={baseline.p50}
+                  stroke={AXIS}
+                  strokeDasharray="6 3"
+                  strokeOpacity={0.4}
+                  label={{ value: 'median', position: 'right', fill: AXIS, fontSize: 9 }}
+                />
+                <ReferenceLine
+                  y={baseline.p10}
+                  stroke={AXIS}
+                  strokeDasharray="4 4"
+                  strokeOpacity={0.3}
+                  label={{ value: 'low', position: 'right', fill: AXIS, fontSize: 9 }}
+                />
+              </>
+            )}
             <Area
               type="monotone"
               dataKey="tok"
@@ -329,8 +380,11 @@ const STATUS_FILTERS = [
 ] as const;
 type StatusFilter = (typeof STATUS_FILTERS)[number]['key'];
 
+// Ordering the wall by money ranked the team by spend, which is the one thing a
+// per-person card is never allowed to do. Busiest reads the same way for the
+// job this control exists for — who is deep in it today — in tokens.
 const SORTS = [
-  { key: 'spend', label: 'Spend today (high→low)' },
+  { key: 'busiest', label: 'Busiest today (high→low)' },
   { key: 'name', label: 'Name (A→Z)' },
   { key: 'recent', label: 'Recently active' },
 ] as const;
@@ -341,8 +395,9 @@ export const TeamAnalytics: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [sortKey, setSortKey] = useState<SortKey>('spend');
+  const [sortKey, setSortKey] = useState<SortKey>('busiest');
   const [query, setQuery] = useState('');
+  const showCost = useShowCost();
 
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
@@ -436,8 +491,9 @@ export const TeamAnalytics: React.FC = () => {
     return [...base].sort((a, b) => {
       if (sortKey === 'name') return (a.name ?? '').localeCompare(b.name ?? '');
       if (sortKey === 'recent') return (b.lastActivity ?? '').localeCompare(a.lastActivity ?? '');
-      // 'spend' — busiest first, active people ahead of idle/away on ties.
-      return activeFirst(a, b) || (b.windows.today.cost ?? 0) - (a.windows.today.cost ?? 0);
+      // 'busiest' — most tokens today first, active people ahead of idle/away
+      // on ties. Never cost: that ranks the team by money.
+      return activeFirst(a, b) || (b.windows.today.tokens ?? 0) - (a.windows.today.tokens ?? 0);
     });
   }, [allMembers, statusFilter, sortKey, query]);
 
@@ -485,7 +541,15 @@ export const TeamAnalytics: React.FC = () => {
         <div className="grid grid-cols-2 gap-4 rounded-2xl border border-white/10 bg-white/[0.03] px-5 py-4 sm:grid-cols-4">
           <Stat label="Connected" value={String(allMembers.length)} />
           <Stat label="Active now" value={String(snapshot.rollup.activeNow)} tone="success" />
-          <Stat label="Spend today" value={fmtUsd(snapshot.rollup.today.cost)} />
+          {/* The team total is the only figure on this screen with no name
+              attached, so it is the only one dollars are offered for — and only
+              when the reader has asked for them. Off, the slot carries effort
+              rather than going blank. */}
+          {showCost ? (
+            <Stat label="Spend today" value={fmtUsd(snapshot.rollup.today.cost)} />
+          ) : (
+            <Stat label="Prompts today" value={snapshot.rollup.today.prompts.toLocaleString()} />
+          )}
           <Stat label="Tokens today" value={fmtTokens(snapshot.rollup.today.tokens)} />
         </div>
       )}

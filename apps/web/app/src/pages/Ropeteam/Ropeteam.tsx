@@ -22,6 +22,7 @@ import { useAppSelector } from '@store/store';
 import { selectIsAdmin } from '@store/slices/userSlice';
 import { belayAlerts, closurePct, isResolvedBlocker, type BelayAlert } from '@data/ropeteamDerive';
 import { fmtTokens, fmtLeverage } from '@data/format';
+import { fmtUsd, useShowCost } from '@data/showCost';
 import Digest from '@pages/Digest';
 import { CheckinTypeBadge } from '@components/Dashboard';
 
@@ -46,8 +47,6 @@ const STATUS_DOT: Record<RopeDevStatus, string> = {
   idle: cssVar('--color-accent-amber', '#f59e0b'),
   away: cssVar('--color-text-muted', '#666666'),
 };
-
-const fmtUsd = (n: number): string => `$${n.toFixed(2)}`;
 
 const timeAgo = (iso: string | null): string => {
   if (!iso) return 'never';
@@ -98,13 +97,21 @@ const ClimbCurve: React.FC<{ current?: RopeClimbStage }> = ({ current }) => (
 const WindowStat: React.FC<{ label: string; win: ApiDevSnapshot['windows']['today'] }> = ({
   label,
   win,
-}) => (
-  <div className="flex flex-col gap-0.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2">
-    <span className="text-xs text-text-muted">{label}</span>
-    <span className="text-sm font-medium text-text-primary">{fmtUsd(win.cost)}</span>
-    <span className="text-xs text-text-dim">{fmtTokens(win.tokens)} tok · {win.prompts} prompts</span>
-  </div>
-);
+}) => {
+  const showCost = useShowCost();
+  return (
+    <div className="flex flex-col gap-0.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2">
+      <span className="text-xs text-text-muted">{label}</span>
+      <span className="text-sm font-medium text-text-primary">
+        {showCost ? fmtUsd(win.cost) : `${fmtTokens(win.tokens)} tok`}
+      </span>
+      <span className="text-xs text-text-dim">
+        {showCost ? `${fmtTokens(win.tokens)} tok · ` : ''}
+        {win.prompts} prompts
+      </span>
+    </div>
+  );
+};
 
 const MemberCard: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
   const navigate = useNavigate();
@@ -243,6 +250,7 @@ export const RopeteamFeed: React.FC<{ embedded?: boolean }> = ({ embedded = fals
   const [snapshot, setSnapshot] = useState<ApiTeamSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const showCost = useShowCost();
 
   const load = () => {
     setLoading(true);
@@ -347,7 +355,7 @@ export const RopeteamFeed: React.FC<{ embedded?: boolean }> = ({ embedded = fals
               <div key={a.sessionId} className="rounded-xl border border-white/10 bg-white/5 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-medium text-text-primary">{a.title}</span>
-                  <span className="text-xs text-text-muted">{fmtUsd(a.costUsd)}</span>
+                  {showCost && <span className="text-xs text-text-muted">{fmtUsd(a.costUsd)}</span>}
                 </div>
                 <p className="mt-1 text-sm text-text-secondary">{a.structure}</p>
                 <p className="mt-1 text-xs text-text-dim">

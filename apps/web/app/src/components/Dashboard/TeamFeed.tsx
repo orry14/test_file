@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { fmtTokens } from '@data/format';
+import { fmtUsd, useShowCost } from '@data/showCost';
 import type { ApiDevSnapshot, ApiRopeSessionSummary, ApiRopeTrailPoint } from '@services/api';
 
 /**
@@ -80,9 +81,6 @@ const fmtWhen = (iso: string): string => {
   const d = new Date(t);
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 };
-
-const fmtUsd = (n: number): string =>
-  n >= 100 ? `$${Math.round(n).toLocaleString()}` : `$${n.toFixed(2).replace(/\.00$/, '')}`;
 
 const fmtSpan = (from?: string, to?: string): string | null => {
   if (!from || !to) return null;
@@ -218,6 +216,7 @@ const SessionDetail: React.FC<{
   session: ApiRopeSessionSummary;
   domId: string;
 }> = ({ entry, session, domId }) => {
+  const showCost = useShowCost();
   const curve = useMemo(
     () => windowedTrail(entry.trail, session.startedAt, session.endedAt),
     [entry.trail, session.startedAt, session.endedAt],
@@ -242,7 +241,7 @@ const SessionDetail: React.FC<{
         {entry.project && <Chip>{entry.project}</Chip>}
         {span && <Chip>{span}</Chip>}
         {tokens > 0 && <Chip>{fmtTokens(tokens)} tok</Chip>}
-        <Chip>{fmtUsd(session.costUsd)}</Chip>
+        {showCost && <Chip>{fmtUsd(session.costUsd)}</Chip>}
         {subTasks.length > 0 && (
           <Chip>
             {subTasks.length} step{subTasks.length === 1 ? '' : 's'}
@@ -292,9 +291,11 @@ const SessionDetail: React.FC<{
                     </span>
                   ))}
                 </span>
-                <span className="shrink-0 n-label-medium text-text-primary">
-                  {fmtUsd(t.costUsd)}
-                </span>
+                {showCost && (
+                  <span className="shrink-0 n-label-medium text-text-primary">
+                    {fmtUsd(t.costUsd)}
+                  </span>
+                )}
               </div>
             );
           })}

@@ -17,6 +17,7 @@ import { extractFromSource, type ExtractSource } from '@store/slices/extractedAc
 import { integrationsApi } from '@services/api';
 import { useToast } from '@components/Feedback/ToastProvider';
 import { timeAgo } from '@components/Dashboard/statusMeta';
+import { useShowCost, setShowCost } from '@data/showCost';
 
 /** Reads a theme CSS var at runtime — the integration list below is a plain JS
  *  array (module scope), and its `accent` strings feed an inline style (appended
@@ -31,8 +32,8 @@ const cssVar = (name: string, fallback: string): string =>
  * in the top bar rather than the nav rail. It's a set-once-and-forget page, so
  * it doesn't earn a rail slot next to the things you open daily.
  *
- * Today it holds exactly one section: Integrations. Add further sections
- * (profile, notifications, theme) as siblings under the page header.
+ * Two sections today: Integrations, and Display — where cost is turned on. Add
+ * further sections (profile, notifications, theme) as siblings under the header.
  *
  * Member Integrations (FR-4.x): the sources that feed a member's day. Connecting
  * one lets the app ingest work automatically — status is generated from real
@@ -119,6 +120,7 @@ export const Settings: React.FC = () => {
   const toast = useToast();
   const user = useAppSelector(selectCurrentUser);
   const isDemo = useAppSelector(selectIsDemo);
+  const showCost = useShowCost();
   const email = user?.email ?? 'you@example.com';
   const [integrations, setIntegrations] = useState<Integration[]>(INITIAL_INTEGRATIONS);
 
@@ -221,7 +223,7 @@ export const Settings: React.FC = () => {
         </p>
       </div>
 
-      {/* Section: Integrations — the one section so far; siblings go below it. */}
+      {/* Section: Integrations — further sections go below as siblings. */}
       <h2 className="n-h4 text-text-primary">Integrations</h2>
 
       {/* Integration cards */}
@@ -236,6 +238,30 @@ export const Settings: React.FC = () => {
             onExtract={() => extract(integration.id)}
           />
         ))}
+      </div>
+
+      {/* Section: Display — how numbers read across the product. */}
+      <h2 className="n-h4 text-text-primary">Display</h2>
+
+      <div className="rounded-2xl border border-white/10 bg-white/5 p-5 md:p-6">
+        <label className="flex cursor-pointer items-start gap-3">
+          <input
+            type="checkbox"
+            checked={showCost}
+            onChange={(e) => setShowCost(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--color-primary)]"
+          />
+          <span className="flex flex-col gap-1">
+            <span className="n-p3-medium text-text-primary">Show cost</span>
+            <span className="text-sm text-text-secondary">
+              Effort is measured in tokens. Dollar figures are optional and off by default —
+              turn this on to see cost alongside the work it bought.
+            </span>
+            <span className="text-xs text-text-muted">
+              Your view, on this browser. Nothing changes for anyone else.
+            </span>
+          </span>
+        </label>
       </div>
 
       {/* Framing note — consistent with the rest of the product */}

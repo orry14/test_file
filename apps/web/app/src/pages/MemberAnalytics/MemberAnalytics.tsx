@@ -4,6 +4,7 @@ import { getAnalyticsMember } from '@data/analyticsMembers';
 import { belayStatus, closurePct, isResolvedBlocker } from '@data/ropeteamDerive';
 import { fmtTokens, fmtLeverage } from '@data/format';
 import { effortBaseline } from '@data/effortBaseline';
+import { fmtUsd, useShowCost } from '@data/showCost';
 import type { MemberStatus } from '@appTypes/models';
 import {
   Area,
@@ -69,7 +70,6 @@ const GRID = cssVar('--color-border-hover', 'rgba(255,255,255,0.1)');
 const AXIS = cssVar('--color-text-secondary', '#9BA2BC');
 const SERIES = ['#adadad', '#8a8a8a', '#676767', '#4f4f4f', '#c9c9c9'];
 
-const fmtUsd = (n: number) => `$${n.toFixed(2)}`;
 const fmtInt = (n: number) => Math.round(n).toLocaleString();
 
 /** "14 Jul, 21:59" — the compact session timestamp the Recent card uses. */
@@ -376,6 +376,7 @@ const ChartTip: React.FC<{
   label?: string | number;
   unit?: 'tok' | 'usd';
 }> = ({ active, payload, label, unit }) => {
+  const showCost = useShowCost();
   if (!active || !payload?.length) return null;
   return (
     <div className="rounded-xl border border-white/10 bg-card-elevated px-3 py-2 shadow-xl">
@@ -385,7 +386,7 @@ const ChartTip: React.FC<{
       {payload.map((p, i) => (
         <p key={i} className="n-label-medium" style={{ color: p.color ?? 'var(--text, #ececec)' }}>
           {p.name ? `${p.name}: ` : ''}
-          {unit === 'usd'
+          {unit === 'usd' && showCost
             ? fmtUsd(Number(p.value ?? 0))
             : unit === 'tok'
               ? `${fmtTokens(Number(p.value ?? 0))} tokens`
@@ -396,20 +397,24 @@ const ChartTip: React.FC<{
   );
 };
 
-/** Matches the desktop app's own CostTooltip — bucket label, cost, tokens.
- *  No per-bucket request count is synced, so that line is omitted rather
+/** Matches the desktop app's own CostTooltip — bucket label, tokens, cost.
+ *  Tokens lead: effort is the measure, spend is the opt-in extra. No
+ *  per-bucket request count is synced, so that line is omitted rather
  *  than shown as a fabricated number. */
 const CostTrailTooltip: React.FC<{
   active?: boolean;
   payload?: { payload: { t: string; tok: number; cost?: number } }[];
 }> = ({ active, payload }) => {
+  const showCost = useShowCost();
   if (!active || !payload?.length) return null;
   const p = payload[0].payload;
   return (
     <div className="rounded-xl border border-white/10 bg-card-elevated px-3 py-2 shadow-xl">
       <p className="n-label-regular text-text-muted">{p.t}</p>
-      <p className="n-label-medium text-text-primary">Cost: {fmtUsd(p.cost ?? 0)}</p>
       <p className="n-label-medium text-text-primary">Tokens: {fmtTokens(p.tok)}</p>
+      {showCost && (
+        <p className="n-label-medium text-text-primary">Cost: {fmtUsd(p.cost ?? 0)}</p>
+      )}
     </div>
   );
 };
@@ -510,6 +515,9 @@ export const MemberAnalytics: React.FC = () => {
   // Teams passes the team it navigated from, so the back link can name where it goes.
   const fromTeam = Boolean(navState?.team);
   const isDemo = useAppSelector(selectIsDemo);
+  // Dollars are opt-in and off by default; tokens carry every surface that used
+  // to lead with spend.
+  const showCost = useShowCost();
   // Correcting a score and prepping a 1:1 are management actions — a member
   // viewing their own page gets the report, not the controls.
   const isAdmin = useAppSelector(selectIsAdmin);
@@ -655,10 +663,18 @@ export const MemberAnalytics: React.FC = () => {
     () => effortBaseline(recentDaily.map((p) => p.cost ?? 0)),
     [recentDaily],
   );
+  // The same lines for the token series the chart falls back to when dollars
+  // are off — same own-history source, so the overlay never changes meaning.
+  const tokenBaseline = useMemo(
+    () => effortBaseline(recentDaily.map((p) => p.tok ?? 0)),
+    [recentDaily],
+  );
   const wordsBaseline = useMemo(
     () => effortBaseline(recentDaily.map((p) => p.words ?? 0)),
     [recentDaily],
   );
+  // Whichever series the trend chart is actually plotting.
+  const trailBaseline = showCost ? costBaseline : tokenBaseline;
   const trail = useMemo(
     () =>
       (usesDailyTrail ? (snap?.dailyTrail ?? []) : (snap?.trail ?? []))
@@ -698,9 +714,11 @@ export const MemberAnalytics: React.FC = () => {
         tokens: v.tokens,
         sessions: v.sessions,
       }))
-      .sort((a, b) => b.cost - a.cost)
+      // Ranked by whatever the table actually prints, so "Top projects" is not
+      // ordered by a column the reader cannot see.
+      .sort((a, b) => (showCost ? b.cost - a.cost : b.tokens - a.tokens))
       .slice(0, 12);
-  }, [sessions]);
+  }, [sessions, showCost]);
 
   // Sub-task costs, flattened across the window's sessions.
   const subTasks = useMemo(
@@ -832,7 +850,12 @@ export const MemberAnalytics: React.FC = () => {
   // unwindowed `snap.models` once the desktop app syncs it — so "Cost by
   // model"/"Model breakdown" respect whichever window is selected, matching
   // the desktop app (older clients fall back to the flat field).
-  const richModels = w?.models && w.models.length > 0 ? w.models : snap?.models;
+  const richModelsRaw = w?.models && w.models.length > 0 ? w.models : snap?.models;
+  // Ranked by whatever the panel prints, so the donut and its legend still read
+  // top-down when the share is measured in tokens rather than dollars.
+  const richModels = richModelsRaw
+    ? [...richModelsRaw].sort((a, b) => (showCost ? b.cost - a.cost : b.tokens - a.tokens))
+    : undefined;
 
   // Tokens by type — only present once the desktop app syncs the breakdown
   // (older clients only ever sent the total), matching the desktop app's own
@@ -939,7 +962,9 @@ export const MemberAnalytics: React.FC = () => {
         </div>
       ) : (
         <>
-          {/* Work vs Cost, across the top. */}
+          {/* Work vs Cost, across the top. With dollars off the second half is
+              still worth reading — it is the same consumption view measured in
+              tokens — so it is named for what it shows. */}
           <nav className="flex flex-wrap items-center gap-2" aria-label="Section">
             {(['work', 'cost'] as const).map((k) => (
               <button
@@ -954,7 +979,7 @@ export const MemberAnalytics: React.FC = () => {
                     : 'border-white/10 bg-white/[0.03] text-text-secondary hover:text-text-primary')
                 }
               >
-                {k === 'work' ? 'Work' : 'Cost'}
+                {k === 'work' ? 'Work' : showCost ? 'Cost' : 'Consumption'}
               </button>
             ))}
           </nav>
@@ -1027,22 +1052,56 @@ export const MemberAnalytics: React.FC = () => {
               </p>
             ) : (
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatTile
-                  size="lg"
-                  label="Total cost"
-                  value={fmtUsd(w.cost)}
-                  color={GREEN}
-                  sub={`${fmtInt(w.requests)} requests`}
-                />
-                <StatTile
-                  size="lg"
-                  label="AI tokens out"
-                  value={fmtTokens(w.tokens)}
-                  color={ACCENT}
-                  sub={
-                    typeof w.outputTokens === 'number' ? `Output ${fmtTokens(w.outputTokens)}` : undefined
-                  }
-                />
+                {/* The headline is effort. With dollars off, tokens take the
+                    lead tile outright and requests take the second — the row
+                    stays four wide rather than opening a hole where spend was. */}
+                {showCost ? (
+                  <>
+                    <StatTile
+                      size="lg"
+                      label="Total cost"
+                      value={fmtUsd(w.cost)}
+                      color={GREEN}
+                      sub={`${fmtInt(w.requests)} requests`}
+                    />
+                    <StatTile
+                      size="lg"
+                      label="AI tokens out"
+                      value={fmtTokens(w.tokens)}
+                      color={ACCENT}
+                      sub={
+                        typeof w.outputTokens === 'number'
+                          ? `Output ${fmtTokens(w.outputTokens)}`
+                          : undefined
+                      }
+                    />
+                  </>
+                ) : (
+                  <>
+                    <StatTile
+                      size="lg"
+                      label="AI tokens out"
+                      value={fmtTokens(w.tokens)}
+                      color={ACCENT}
+                      sub={
+                        typeof w.outputTokens === 'number'
+                          ? `Output ${fmtTokens(w.outputTokens)}`
+                          : undefined
+                      }
+                    />
+                    <StatTile
+                      size="lg"
+                      label="Requests"
+                      value={fmtInt(w.requests)}
+                      color={SERIES[1]}
+                      sub={
+                        typeof w.inputTokens === 'number'
+                          ? `Input ${fmtTokens(w.inputTokens)}`
+                          : undefined
+                      }
+                    />
+                  </>
+                )}
                 <StatTile
                   size="lg"
                   label="Words typed"
@@ -1088,8 +1147,8 @@ export const MemberAnalytics: React.FC = () => {
                 </p>
               ) : todayHasWork && todayWin ? (
                 <p className="n-p3 text-text-secondary">
-                  Today — {fmtUsd(todayWin.cost)} · {fmtInt(todayWin.prompts)} prompts ·{' '}
-                  {fmtTokens(todayWin.tokens)} tokens
+                  Today — {fmtTokens(todayWin.tokens)} tokens · {fmtInt(todayWin.prompts)} prompts
+                  {showCost && ` · ${fmtUsd(todayWin.cost)}`}
                 </p>
               ) : null}
             </div>
@@ -1145,15 +1204,22 @@ export const MemberAnalytics: React.FC = () => {
                       </span>
                       {/* Each trailing column gets its own width, so the
                           project and date stay in line down the list instead of
-                          sliding left whenever a cost is wider ($9.20 vs
+                          sliding left whenever a figure is wider ($9.20 vs
                           $1164.16). */}
                       <span className="flex shrink-0 items-baseline gap-3 n-label-regular tabular-nums text-text-dim">
                         <span className="w-20 truncate text-right">{s.project ?? ''}</span>
                         <span className="w-24 text-right">
                           {(s.startedAt ?? s.endedAt) ? sessionWhen(s.startedAt ?? s.endedAt) : ''}
                         </span>
-                        <span className="w-20 text-right n-label-medium" style={{ color: GREEN }}>
-                          {fmtUsd(s.costUsd)}
+                        <span
+                          className="w-20 text-right n-label-medium"
+                          style={{ color: showCost ? GREEN : ACCENT }}
+                        >
+                          {showCost
+                            ? fmtUsd(s.costUsd)
+                            : s.tokens?.total
+                              ? `${fmtTokens(s.tokens.total)} tok`
+                              : ''}
                         </span>
                       </span>
                     </p>
@@ -1187,19 +1253,29 @@ export const MemberAnalytics: React.FC = () => {
           <div className="grid grid-cols-1 gap-6">
             {section === 'cost' && (
             <Panel
-              title="Cost over time"
-              sub={`${winLabel} · ${chartBucketLabel} · ${fmtUsd(w?.cost ?? 0)} total`}
+              title={showCost ? 'Cost over time' : 'Tokens over time'}
+              sub={
+                showCost
+                  ? `${winLabel} · ${chartBucketLabel} · ${fmtUsd(w?.cost ?? 0)} total`
+                  : `${winLabel} · ${chartBucketLabel} · ${fmtTokens(w?.tokens ?? 0)} total`
+              }
             >
-              {!trailHasCost ? (
-                <p className="n-p3 text-text-muted">No cost data synced yet for this range.</p>
+              {(showCost ? !trailHasCost : trail.length === 0) ? (
+                <p className="n-p3 text-text-muted">
+                  {showCost
+                    ? 'No cost data synced yet for this range.'
+                    : 'No token data synced yet for this range.'}
+                </p>
               ) : (
                 <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={trail} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                       <defs>
+                        {/* Green is the money colour on this page, so the token
+                            series gets the neutral accent instead. */}
                         <linearGradient id="ma_cost" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor={GREEN} stopOpacity={0.4} />
-                          <stop offset="100%" stopColor={GREEN} stopOpacity={0} />
+                          <stop offset="0%" stopColor={showCost ? GREEN : ACCENT} stopOpacity={0.4} />
+                          <stop offset="100%" stopColor={showCost ? GREEN : ACCENT} stopOpacity={0} />
                         </linearGradient>
                       </defs>
                       <CartesianGrid stroke={GRID} vertical={false} />
@@ -1210,7 +1286,7 @@ export const MemberAnalytics: React.FC = () => {
                         tickLine={false}
                       />
                       <YAxis
-                        tickFormatter={(v: number) => fmtUsd(v)}
+                        tickFormatter={(v: number) => (showCost ? fmtUsd(v) : fmtTokens(v))}
                         tick={{ fill: AXIS, fontSize: 11 }}
                         axisLine={false}
                         tickLine={false}
@@ -1221,19 +1297,19 @@ export const MemberAnalytics: React.FC = () => {
                           never a team population, which would let a manager
                           rank someone against peers without any per-person
                           aggregate ever being stored. */}
-                      {costBaseline && (
+                      {trailBaseline && (
                         <>
-                          <ReferenceLine y={costBaseline.p90} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.5} label={{ value: 'top', position: 'right', fill: AXIS, fontSize: 10 }} />
-                          <ReferenceLine y={costBaseline.mean} stroke={AXIS} strokeDasharray="2 3" strokeOpacity={0.45} label={{ value: 'avg', position: 'right', fill: AXIS, fontSize: 10 }} />
-                          <ReferenceLine y={costBaseline.p50} stroke={AXIS} strokeDasharray="6 3" strokeOpacity={0.45} label={{ value: 'median', position: 'right', fill: AXIS, fontSize: 10 }} />
-                          <ReferenceLine y={costBaseline.p10} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.35} label={{ value: 'low', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={trailBaseline.p90} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.5} label={{ value: 'top', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={trailBaseline.mean} stroke={AXIS} strokeDasharray="2 3" strokeOpacity={0.45} label={{ value: 'avg', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={trailBaseline.p50} stroke={AXIS} strokeDasharray="6 3" strokeOpacity={0.45} label={{ value: 'median', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={trailBaseline.p10} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.35} label={{ value: 'low', position: 'right', fill: AXIS, fontSize: 10 }} />
                         </>
                       )}
                       <Area
                         type="monotone"
-                        dataKey="cost"
-                        name="Cost"
-                        stroke={GREEN}
+                        dataKey={showCost ? 'cost' : 'tok'}
+                        name={showCost ? 'Cost' : 'Tokens'}
+                        stroke={showCost ? GREEN : ACCENT}
                         strokeWidth={2.4}
                         fill="url(#ma_cost)"
                       />
@@ -1322,9 +1398,11 @@ export const MemberAnalytics: React.FC = () => {
                       <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
                         Cache read
                       </th>
-                      <th className="py-2 text-right n-label-semibold uppercase tracking-wide text-text-muted">
-                        Cost
-                      </th>
+                      {showCost && (
+                        <th className="py-2 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                          Cost
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
@@ -1348,9 +1426,11 @@ export const MemberAnalytics: React.FC = () => {
                         <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
                           {fmtTokens(p.cacheReadTokens ?? 0)}
                         </td>
-                        <td className="py-2 text-right n-label-medium" style={{ color: GREEN }}>
-                          {fmtUsd(p.cost)}
-                        </td>
+                        {showCost && (
+                          <td className="py-2 text-right n-label-medium" style={{ color: GREEN }}>
+                            {fmtUsd(p.cost)}
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -1372,9 +1452,11 @@ export const MemberAnalytics: React.FC = () => {
                       <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
                         Tokens
                       </th>
-                      <th className="py-2 text-right n-label-semibold uppercase tracking-wide text-text-muted">
-                        Cost
-                      </th>
+                      {showCost && (
+                        <th className="py-2 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                          Cost
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
@@ -1392,9 +1474,11 @@ export const MemberAnalytics: React.FC = () => {
                         <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
                           {fmtTokens(p.tokens)}
                         </td>
-                        <td className="py-2 text-right n-label-medium" style={{ color: GREEN }}>
-                          {fmtUsd(p.cost)}
-                        </td>
+                        {showCost && (
+                          <td className="py-2 text-right n-label-medium" style={{ color: GREEN }}>
+                            {fmtUsd(p.cost)}
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -1413,14 +1497,17 @@ export const MemberAnalytics: React.FC = () => {
           {section === 'cost' && (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {(richModels ?? []).length > 0 && (
-            <Panel title="Cost by model" sub={`Share of spend · ${winLabel}`}>
+            <Panel
+              title={showCost ? 'Cost by model' : 'Tokens by model'}
+              sub={`${showCost ? 'Share of spend' : 'Share of tokens'} · ${winLabel}`}
+            >
               <div className="flex items-center gap-4">
                 <div className="h-48 w-1/2 min-w-[180px]">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
                         data={richModels ?? []}
-                        dataKey="cost"
+                        dataKey={showCost ? 'cost' : 'tokens'}
                         nameKey="name"
                         innerRadius={52}
                         outerRadius={82}
@@ -1431,7 +1518,7 @@ export const MemberAnalytics: React.FC = () => {
                           <Cell key={m.name} fill={SERIES[i % SERIES.length]} />
                         ))}
                       </Pie>
-                      <Tooltip content={<ChartTip unit="usd" />} />
+                      <Tooltip content={<ChartTip unit={showCost ? 'usd' : 'tok'} />} />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
@@ -1445,7 +1532,9 @@ export const MemberAnalytics: React.FC = () => {
                         />
                         {m.name}
                       </span>
-                      <span className="n-label-medium text-text-primary">{fmtUsd(m.cost)}</span>
+                      <span className="n-label-medium text-text-primary">
+                        {showCost ? fmtUsd(m.cost) : fmtTokens(m.tokens)}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -1457,7 +1546,10 @@ export const MemberAnalytics: React.FC = () => {
               desktop app's own separate breakdown table. Same windowed
               rollup, same fallback, as "Cost by model" above. */}
           {(richModels ?? []).length > 0 && (
-            <Panel title="Model breakdown" sub={`Cost, requests, and tokens per model · ${winLabel}`}>
+            <Panel
+              title="Model breakdown"
+              sub={`${showCost ? 'Cost, requests, and tokens' : 'Requests and tokens'} per model · ${winLabel}`}
+            >
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left">
                   <thead>
@@ -1471,9 +1563,11 @@ export const MemberAnalytics: React.FC = () => {
                       <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
                         Tokens
                       </th>
-                      <th className="py-2 text-right n-label-semibold uppercase tracking-wide text-text-muted">
-                        Cost
-                      </th>
+                      {showCost && (
+                        <th className="py-2 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                          Cost
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
@@ -1494,9 +1588,11 @@ export const MemberAnalytics: React.FC = () => {
                         <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
                           {fmtTokens(m.tokens)}
                         </td>
-                        <td className="py-2 text-right n-label-medium" style={{ color: GREEN }}>
-                          {fmtUsd(m.cost)}
-                        </td>
+                        {showCost && (
+                          <td className="py-2 text-right n-label-medium" style={{ color: GREEN }}>
+                            {fmtUsd(m.cost)}
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -1634,8 +1730,10 @@ export const MemberAnalytics: React.FC = () => {
           </Panel>
           </div>
 
-          {/* Sub-task costs */}
-          {section === 'cost' && subTasks.length > 0 && (
+          {/* Sub-task costs. Sub-tasks carry a dollar figure and nothing else —
+              no token total is synced per task — so with dollars off there is
+              no honest metric to lead with and the panel stands down. */}
+          {section === 'cost' && showCost && subTasks.length > 0 && (
             <Panel title="Costliest sub-tasks" sub="Per-task spend — resolved vs still circling">
               <div className="flex flex-col gap-1.5">
                 {subTasks.map((t, i) => (
@@ -1689,6 +1787,7 @@ const ActivitiesDialog: React.FC<{
   truncated: boolean;
   onClose: () => void;
 }> = ({ name, windowLabel, sessions, undated, truncated, onClose }) => {
+  const showCost = useShowCost();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -1767,9 +1866,11 @@ const ActivitiesDialog: React.FC<{
                   </span>
                   <span className="flex shrink-0 items-center gap-3 n-label-regular text-text-muted">
                     {s.tokens?.total ? <span>{fmtTokens(s.tokens.total)} tok</span> : null}
-                    <span className="n-label-medium" style={{ color: GREEN }}>
-                      {fmtUsd(s.costUsd)}
-                    </span>
+                    {showCost && (
+                      <span className="n-label-medium" style={{ color: GREEN }}>
+                        {fmtUsd(s.costUsd)}
+                      </span>
+                    )}
                   </span>
                 </div>
                 {s.description && <p className="n-p3 text-text-secondary">{s.description}</p>}

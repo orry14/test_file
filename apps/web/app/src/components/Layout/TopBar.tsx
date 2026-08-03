@@ -1,9 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-// import { NavLink } from 'react-router-dom'; // only used by the commented-out Settings gear below
-import { LogOut } from 'lucide-react';
-// import { Settings } from 'lucide-react'; // only used by the commented-out Settings gear below
-// import clsx from 'clsx'; // only used by the commented-out Settings gear below
+import { useNavigate, NavLink } from 'react-router-dom';
+import { LogOut, Settings } from 'lucide-react';
+import clsx from 'clsx';
 import { useAppDispatch } from '@store/store';
 import { resetUser } from '@store/slices/userSlice';
 import { ThemeToggle } from './ThemeToggle';
@@ -59,10 +57,6 @@ export const TopBar: React.FC = () => {
           </div>
           <NotificationBell />
           <ThemeToggle />
-          {/* Settings gear removed (not deleted) along with its route — it
-              only ever led to the Gmail/Jira/Bitbucket connect page, which
-              isn't in use. Restore alongside Router.tsx's commented-out
-              /settings route if needed:
           <NavLink
             to="/settings"
             aria-label="Settings"
@@ -78,7 +72,6 @@ export const TopBar: React.FC = () => {
           >
             <Settings size={16} />
           </NavLink>
-          */}
           <button
             type="button"
             onClick={() => setConfirmSignOut(true)}

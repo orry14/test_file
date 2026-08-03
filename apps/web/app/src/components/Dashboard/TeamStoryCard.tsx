@@ -17,11 +17,9 @@ import {
   type ApiTeamInsight,
   type ApiTeamNeed,
 } from '@services/api';
+import { fmtUsd, useShowCost } from '@data/showCost';
 
 type DigestState = 'loading' | 'done' | 'empty';
-
-const fmtUsd = (n: number): string =>
-  n >= 100 ? `$${Math.round(n).toLocaleString()}` : `$${n.toFixed(2).replace(/\.00$/, '')}`;
 
 const fmtAgeHours = (h: number): string => {
   if (h < 1) return 'just now';
@@ -54,6 +52,9 @@ const Delta: React.FC<{ current: number; previous?: number; invert?: boolean; mo
   invert = false,
   money = false,
 }) => {
+  const showCost = useShowCost();
+  // The money callers are filtered out already; this keeps a future one honest.
+  if (money && !showCost) return null;
   if (previous === undefined) return null;
   const diff = current - previous;
   if (Math.abs(diff) < (money ? 1 : 0.5)) {
@@ -99,14 +100,17 @@ export const insightIcon = (kind: ApiTeamInsight['kind'], severity: string): Rea
 };
 
 /**
- * Spend bucketed by what it produced. Cost never appears next to a person here —
+ * Effort bucketed by what it produced. Cost never appears next to a person here —
  * only next to the impact tier of the work it bought, which is the only framing
- * that supports a decision rather than a comparison.
+ * that supports a decision rather than a comparison. With dollars off the bar is
+ * unchanged and the legend reads shares, since the split is the point.
  */
 const SpendBar: React.FC<{ spend: ApiTeamDigest['spendByImpact'] }> = ({ spend }) => {
+  const showCost = useShowCost();
   const total = spend.high + spend.medium + spend.low + spend.churn;
   if (total <= 0) return null;
   const pct = (v: number) => `${Math.max(0, (v / total) * 100)}%`;
+  const share = (v: number) => `${Math.round((v / total) * 100)}%`;
   const segments = [
     { key: 'high', label: 'High impact', value: spend.high, className: 'bg-primary' },
     { key: 'medium', label: 'Medium', value: spend.medium, className: 'bg-primary/60' },
@@ -122,7 +126,7 @@ const SpendBar: React.FC<{ spend: ApiTeamDigest['spendByImpact'] }> = ({ spend }
             key={s.key}
             className={`block h-full rounded-sm ${s.className}`}
             style={{ width: pct(s.value) }}
-            title={`${s.label}: ${fmtUsd(s.value)}`}
+            title={`${s.label}: ${showCost ? fmtUsd(s.value) : share(s.value)}`}
           />
         ))}
       </div>
@@ -130,7 +134,8 @@ const SpendBar: React.FC<{ spend: ApiTeamDigest['spendByImpact'] }> = ({ spend }
         {segments.map((s) => (
           <span key={s.key} className="inline-flex items-center gap-1.5">
             <span className={`inline-block h-2 w-2 rounded-[2px] ${s.className}`} />
-            {s.label} <b className="text-text-primary">{fmtUsd(s.value)}</b>
+            {s.label}{' '}
+            <b className="text-text-primary">{showCost ? fmtUsd(s.value) : share(s.value)}</b>
           </span>
         ))}
       </div>
@@ -149,6 +154,7 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
   windowLabel = 'This Week',
   from,
 }) => {
+  const showCost = useShowCost();
   const [state, setState] = useState<DigestState>('loading');
   const [digest, setDigest] = useState<ApiTeamDigest | null>(null);
   const [copied, setCopied] = useState(false);
@@ -326,7 +332,7 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
                 { k: 'spend', label: 'spent', cur: digest.deltas.spend, prev: digest.deltas.spendPrev, money: true },
                 { k: 'blocked', label: 'blocked', cur: digest.deltas.blocked, prev: digest.deltas.blockedPrev, invert: true },
                 { k: 'churn', label: 'on churn', cur: digest.deltas.churnSpend, prev: digest.deltas.churnSpendPrev, money: true, invert: true },
-              ].map((d) => (
+              ].filter((d) => showCost || !d.money).map((d) => (
                 <div key={d.k} className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
                   <p className="n-h4 text-text-primary">
                     {d.money ? fmtUsd(d.cur) : d.cur}
@@ -372,13 +378,20 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <div className="flex flex-col gap-3">
               <p className="n-label-medium text-text-secondary">
-                What did {fmtUsd(
-                  digest.spendByImpact.high +
-                    digest.spendByImpact.medium +
-                    digest.spendByImpact.low +
-                    digest.spendByImpact.churn,
-                )}{' '}
-                buy?
+                {showCost ? (
+                  <>
+                    What did{' '}
+                    {fmtUsd(
+                      digest.spendByImpact.high +
+                        digest.spendByImpact.medium +
+                        digest.spendByImpact.low +
+                        digest.spendByImpact.churn,
+                    )}{' '}
+                    buy?
+                  </>
+                ) : (
+                  'Where the effort went'
+                )}
               </p>
               <SpendBar spend={digest.spendByImpact} />
               <p className="n-label-regular text-text-dim">
@@ -396,7 +409,8 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
                       {p.name}
                     </span>
                     <span className="flex-1 text-text-dim">
-                      {fmtUsd(p.costUsd)} · {p.shipped} shipped · {p.memberIds.length} on it
+                      {showCost && <>{fmtUsd(p.costUsd)} · </>}
+                      {p.shipped} shipped · {p.memberIds.length} on it
                     </span>
                     <span
                       className={
@@ -416,7 +430,7 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
             )}
           </div>
 
-          {(digest.clearTime.cleared > 0 || digest.scoping.length > 0) && (
+          {(digest.clearTime.cleared > 0 || (showCost && digest.scoping.length > 0)) && (
             <div className="grid gap-4 border-t border-white/[0.06] pt-4 lg:grid-cols-2">
               {digest.clearTime.cleared > 0 && typeof digest.clearTime.medianHours === 'number' && (
                 <div>
@@ -445,7 +459,9 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
                 </div>
               )}
 
-              {digest.scoping.length > 0 && (
+              {/* Nothing but a dollar median — with cost off there is no honest
+                  token twin for it, so the panel goes rather than empties. */}
+              {showCost && digest.scoping.length > 0 && (
                 <div>
                   <p className="n-label-medium text-text-secondary">What work like this costs</p>
                   <p className="n-label-regular mt-0.5 text-text-dim">

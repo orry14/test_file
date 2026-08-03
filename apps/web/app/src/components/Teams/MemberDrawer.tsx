@@ -5,11 +5,11 @@ import { MemberDetailContent } from './MemberDetailContent';
 
 /**
  * Right-side member detail drawer — the "click a name, see their snapshot"
- * view Ropeteam's own app has. Deliberately leads with status and per-task
- * cost (climb stage, blocked reason, task cost) rather than raw activity
- * counts: once a number is visible to a manager it becomes a target
- * (Goodhart's Law), so raw usage sits one click away, not the headline.
- * No screenshots, no raw prompt/conversation text — ever.
+ * view Ropeteam's own app has. Deliberately leads with status and the work
+ * (climb stage, blocked reason, tasks) rather than raw activity counts: once
+ * a number is visible to a manager it becomes a target (Goodhart's Law), so
+ * usage sits one click away, not the headline, and dollars only appear at all
+ * when the reader has turned them on. No screenshots, no raw prompt text — ever.
  */
 
 export interface DrawerTask {

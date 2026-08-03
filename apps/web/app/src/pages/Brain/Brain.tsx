@@ -11,11 +11,12 @@ import { INSIGHT_TONE, insightIcon } from '@components/Dashboard/TeamStoryCard';
 import {
   BrainField,
   EDGE_STYLE,
-  fmtUsd,
   insightTone,
   type BrainSignals,
   type EdgeKind,
 } from '@components/Brain/BrainField';
+import { fmtTokens } from '@data/format';
+import { fmtUsd, useShowCost } from '@data/showCost';
 import { ropeteamApi, type ApiTeamDigest, type ApiTeamInsight } from '@services/api';
 
 /**
@@ -50,6 +51,7 @@ export const Brain: React.FC = () => {
   const org = useOrgSource();
   const activeOrg = useAppSelector(selectActiveOrg);
   const navigate = useNavigate();
+  const showCost = useShowCost();
   const [visible, setVisible] = useState<Record<EdgeKind, boolean>>({
     work: true,
     team: false,
@@ -204,6 +206,10 @@ export const Brain: React.FC = () => {
     () => deviceList.reduce((s, d) => s + (d.windows?.today?.cost ?? 0), 0),
     [deviceList],
   );
+  const tokensToday = useMemo(
+    () => deviceList.reduce((s, d) => s + (d.windows?.today?.tokens ?? 0), 0),
+    [deviceList],
+  );
 
   const orgName = activeOrg?.name ?? 'Ropeteam';
   const liveWord = !org.isReal ? 'demo data' : org.telemetryError ? 'telemetry unavailable' : 'live';
@@ -331,9 +337,15 @@ export const Brain: React.FC = () => {
                 </p>
               </div>
               <div className="rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5 backdrop-blur-md">
-                <p className="whitespace-nowrap n-label-regular text-text-muted">AI spend today</p>
+                <p className="whitespace-nowrap n-label-regular text-text-muted">
+                  {showCost ? 'AI spend today' : 'Tokens today'}
+                </p>
                 <p className="mt-1 font-mono n-h3 text-text-primary">
-                  {deviceList.length > 0 ? fmtUsd(spendToday) : '—'}
+                  {deviceList.length === 0
+                    ? '—'
+                    : showCost
+                      ? fmtUsd(spendToday)
+                      : fmtTokens(tokensToday)}
                 </p>
               </div>
             </div>

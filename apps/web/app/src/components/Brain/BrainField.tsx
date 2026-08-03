@@ -70,9 +70,6 @@ export interface BrainSignals {
   windowLabel: string;
 }
 
-/** Same shape TeamAnalytics prints for its Spend tiles. */
-export const fmtUsd = (n: number): string => `$${(n || 0).toFixed(2)}`;
-
 /* ------------------------------------------------------------- silhouette */
 
 /** Anchor points of a side-profile brain (facing left), 900×640 viewBox.

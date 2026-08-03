@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fmtTokens } from '@data/format';
+import { fmtUsd, useShowCost } from '@data/showCost';
 import {
   X,
   ChevronDown,
@@ -38,7 +39,6 @@ const PRESENCE_DOT: Record<'active' | 'idle' | 'away', string> = {
   away: cssVar('--color-text-muted', '#5E657E'),
 };
 
-const fmtUsd = (n: number) => `$${n.toFixed(2)}`;
 const timeAgo = (iso?: string | null): string => {
   if (!iso) return 'never';
   const ms = Date.now() - new Date(iso).getTime();
@@ -55,15 +55,22 @@ const initials = (name: string) => {
   return (parts.length >= 2 ? parts[0][0] + parts[1][0] : name.slice(0, 2)).toUpperCase();
 };
 
-const UsageTile: React.FC<{ label: string; win: DrawerUsageWindow }> = ({ label, win }) => (
-  <div className="flex flex-col gap-0.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2">
-    <span className="n-label-regular text-text-muted">{label}</span>
-    <span className="n-p3-medium text-text-primary">{fmtUsd(win.cost)}</span>
-    <span className="n-label-regular text-text-dim">
-      {fmtTokens(win.tokens)} tok · {win.prompts} prompts
-    </span>
-  </div>
-);
+/** Tokens are the measure; the dollar leads only when the reader asked for it. */
+const UsageTile: React.FC<{ label: string; win: DrawerUsageWindow }> = ({ label, win }) => {
+  const showCost = useShowCost();
+  return (
+    <div className="flex flex-col gap-0.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2">
+      <span className="n-label-regular text-text-muted">{label}</span>
+      <span className="n-p3-medium text-text-primary">
+        {showCost ? fmtUsd(win.cost) : `${fmtTokens(win.tokens)} tok`}
+      </span>
+      <span className="n-label-regular text-text-dim">
+        {showCost ? `${fmtTokens(win.tokens)} tok · ` : ''}
+        {win.prompts} prompts
+      </span>
+    </div>
+  );
+};
 
 export const MemberDetailContent: React.FC<{
   member: DrawerMember;
@@ -72,6 +79,7 @@ export const MemberDetailContent: React.FC<{
   defaultShowUsage?: boolean;
 }> = ({ member, onClose, defaultShowUsage = true }) => {
   const [showUsage, setShowUsage] = useState(defaultShowUsage);
+  const showCost = useShowCost();
   const navigate = useNavigate();
 
   return (
@@ -212,7 +220,7 @@ export const MemberDetailContent: React.FC<{
                   ) : null}
                   <span className="truncate">{t.title}</span>
                 </span>
-                {typeof t.costUsd === 'number' && (
+                {showCost && typeof t.costUsd === 'number' && (
                   <span className="shrink-0 n-label-regular text-text-muted">{fmtUsd(t.costUsd)}</span>
                 )}
               </div>
