@@ -464,7 +464,7 @@ function FeedWindow({ payload, reload, initialSession, isManager, goto }) {
           <Lock size={12} aria-hidden />
           <span>
             <strong>On this machine only.</strong> Your prompts and full history live here and
-            are never shared — your manager sees titles, AI summaries and totals, never this.
+            are never shared — your team sees titles, AI summaries and totals, never this.
           </span>
         </p>
         <Feed
@@ -904,8 +904,8 @@ const TEAM_STATUS_FILTERS = [
 // Effort is the default order. `cost: true` marks the one option that only
 // exists when the money setting is on.
 const TEAM_SORTS = [
-  { key: 'tokens', label: 'Tokens today (high→low)' },
-  { key: 'spend', label: 'Spend today (high→low)', cost: true },
+  { key: 'tokens', label: 'Tokens today (high→low)', metric: true },
+  { key: 'spend', label: 'Spend today (high→low)', cost: true, metric: true },
   { key: 'name', label: 'Name (A→Z)' },
   { key: 'recent', label: 'Recently active' },
 ];
@@ -1983,8 +1983,13 @@ function ManagerTeamView({ teams, isManager, myId, goto }) {
 
   // Turning the money setting off mid-session must not leave the grid sorted by
   // something nobody can see any more.
-  const sortOptions = TEAM_SORTS.filter((s) => showCost || !s.cost);
-  const sort = sortOptions.some((s) => s.key === sortKey) ? sortKey : 'tokens';
+  //
+  // Teammates can browse each other, and a peer-facing list ordered by a metric
+  // is a leaderboard however it is labelled — so ranking sorts are a manager's
+  // tool only. Everyone else gets name and recency.
+  const sortOptions = TEAM_SORTS.filter((s) => (showCost || !s.cost) && (isManager || !s.metric));
+  const fallback = isManager ? 'tokens' : 'name';
+  const sort = sortOptions.some((s) => s.key === sortKey) ? sortKey : fallback;
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -2190,10 +2195,15 @@ const NAV_ITEMS = [
 // anyone else, and leaving them off meant that opening Overview stranded them —
 // the bar dropped the tab they arrived on and offered no way back.
 const MANAGER_NAV = ['overview', 'team', 'feed', 'brain', 'teams2', 'roles', 'activity', 'dashboard', 'settings', 'home'];
-const MEMBER_NAV = ['activity', 'dashboard', 'feed', 'mywork', 'settings', 'home'];
+const MEMBER_NAV = ['activity', 'dashboard', 'feed', 'mywork', 'team', 'settings', 'home'];
 // Pages only a manager/admin may see at all — the render gates below refuse to
 // draw them otherwise, and no bar ever shows them to a plain member.
-const MANAGER_PAGES = new Set(['overview', 'brain', 'team', 'teams2', 'roles']);
+//
+// 'team' is deliberately NOT here: teammates browse each other. The server
+// decides who is in scope (TeamsService.listTeammateIds), so a member sees the
+// people they share a team with and nobody else — and every write on that
+// surface is still refused to them.
+const MANAGER_PAGES = new Set(['overview', 'brain', 'teams2', 'roles']);
 
 // Real device signature, not a login — the app has no auth of its own, so
 // this asks the backend "is this device's account an admin" the same way
