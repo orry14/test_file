@@ -1,7 +1,8 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, nativeTheme, screen, systemPreferences, session, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, nativeTheme, screen, systemPreferences, session, shell, dialog } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const { Worker } = require('worker_threads');
 const logger = require('./logger.cjs');
 const { hasClaudeCodeData, PROJECTS_DIR } = require('./dataReader.cjs');
@@ -374,6 +375,23 @@ ipcMain.handle('perm:screenStatus', () =>
 
 ipcMain.handle('shell:openExternal', (_e, url) => {
   if (typeof url === 'string' && /^https?:\/\//i.test(url)) shell.openExternal(url);
+});
+// Save the roster CSV template the server generated. The renderer supplies the
+// text but never the path — the user picks that in the native dialog.
+ipcMain.handle('roster:saveTemplate', async (_e, csv) => {
+  if (typeof csv !== 'string' || !csv) return { ok: false, error: 'Nothing to save' };
+  const { canceled, filePath } = await dialog.showSaveDialog({
+    title: 'Save roster template',
+    defaultPath: path.join(app.getPath('downloads'), 'roster-template.csv'),
+    filters: [{ name: 'CSV', extensions: ['csv'] }],
+  });
+  if (canceled || !filePath) return { ok: false, canceled: true };
+  try {
+    fs.writeFileSync(filePath, csv, 'utf8');
+    return { ok: true, filePath };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
 });
 ipcMain.handle('checkin:add', (_e, data) => {
   const entry = store.addCheckin(data || {});

@@ -2295,3 +2295,52 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .clb-chev { color: var(--text-faint); flex: none; }
 .clb-emptycol { margin: 0; border: 1px dashed var(--border); background: rgba(var(--tint-rgb),0.02);
   border-radius: 12px; padding: 22px 16px; text-align: center; font-size: 12px; color: var(--text-faint); }
+
+/* Roster admin — add members, CSV import, reporting lines */
+.tms-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-dim); }
+.tms-err { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px;
+  line-height: 1.45; color: var(--coral); }
+.tms-err svg { flex: none; margin-top: 1px; }
+.tms-area { min-height: 76px; resize: vertical; font-family: inherit; line-height: 1.5; }
+.tms-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tms-opt { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px;
+  color: var(--text); cursor: pointer; }
+.tms-opt input { margin-top: 2px; flex: none; accent-color: var(--accent); }
+.tms-opt em { font-style: normal; color: var(--text-dim); }
+.tms-btn.wide { width: 100%; justify-content: center; }
+.tms-drop { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 11px 14px; border-radius: 12px; border: 1px dashed var(--glass-border);
+  background: rgba(var(--tint-rgb),0.02); color: var(--text); cursor: pointer; }
+.tms-drop:hover { border-color: var(--glass-border-hover); }
+.tms-drop svg { flex: none; color: var(--text-dim); }
+.tms-drop span { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.tms-drop b { font-size: 12.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+.tms-drop em { font-style: normal; font-size: 11px; color: var(--text-faint); }
+.tms-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tms-sum-cell { display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 12px 8px; border-radius: 12px; border: 1px solid var(--border);
+  background: rgba(var(--tint-rgb),0.02); }
+.tms-sum-cell b { font-size: 17px; font-weight: 600; color: var(--text-strong); }
+.tms-sum-cell span { font-size: 11px; color: var(--text-faint); }
+.tms-sum-cell.danger b { color: var(--coral); }
+.tms-sum-list { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
+  background: rgba(var(--tint-rgb),0.02); }
+.tms-sum-list ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 150px;
+  overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.tms-sum-list li { font-size: 11.5px; line-height: 1.45; color: var(--text-dim); }
+
+.rl { margin-top: 18px; padding: 16px 18px; border-radius: 16px;
+  display: flex; flex-direction: column; gap: 6px; }
+.rl-group { margin-top: 12px; }
+.rl-group ul { list-style: none; margin: 6px 0 0; padding: 0;
+  display: flex; flex-direction: column; gap: 6px; }
+.rl-mgr { margin: 0; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--text-faint); }
+.rl-row { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 7px 12px; border-radius: 12px; border: 1px solid var(--border);
+  background: rgba(var(--tint-rgb),0.02); }
+.rl-who { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 12.5px;
+  color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-pick { display: flex; align-items: center; gap: 8px; flex: none; }
+.rl-pick .tms-input { width: 176px; }

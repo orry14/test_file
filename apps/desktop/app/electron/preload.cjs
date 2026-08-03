@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('tokenAPI', {
   setSessionPrivate: (id, isPrivate) => ipcRenderer.invoke('session:setPrivate', { id, private: isPrivate }),
   openWindow: (mode, arg) => ipcRenderer.invoke('window:open', mode, arg),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  saveRosterTemplate: (csv) => ipcRenderer.invoke('roster:saveTemplate', csv),
   openScreenRecordingSettings: () => ipcRenderer.invoke('perm:openScreenRecording'),
   screenPermissionStatus: () => ipcRenderer.invoke('perm:screenStatus'),
   openLogs: () => ipcRenderer.invoke('logs:open'),

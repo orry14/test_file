@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle, Check, Loader2, Mail, Pencil, Plus, Search, Trash2,
-  UserCheck, UserPlus, Users, X,
+  AlertTriangle, Check, Download, FileUp, Loader2, Mail, Pencil, Plus, Search, Trash2,
+  Upload, UserCheck, UserPlus, Users, X,
 } from 'lucide-react';
 import { WinHeader } from './WinChrome.jsx';
 import ClimbPanel from './ClimbPanel.jsx';
@@ -382,6 +382,355 @@ function AddMembersModal({ team, roster, onClose, onConfirm }) {
   );
 }
 
+// ── Roster admin — add people, import a CSV, edit reporting lines ───────────
+
+// Commas, semicolons, whitespace and newlines all separate — people paste from
+// anywhere.
+const parseEmails = (raw) => [
+  ...new Set(raw.split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean)),
+];
+
+function AddPeopleModal({ teams, onClose, onDone }) {
+  const [raw, setRaw] = useState('');
+  const [role, setRole] = useState('member');
+  const [teamId, setTeamId] = useState('');
+  const [notify, setNotify] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [result, setResult] = useState(null);
+
+  const emails = parseEmails(raw);
+
+  const submit = async () => {
+    if (!emails.length || busy) return;
+    setBusy(true); setError(null);
+    try {
+      if (notify) {
+        setResult(await op({ op: 'org-invite', emails, role, ...(teamId ? { teamId } : {}) }));
+      } else {
+        // No batch on the roster-only path — shape it like the emailed one so
+        // the summary reads the same either way.
+        const invited = []; const skipped = [];
+        for (const email of emails) {
+          try {
+            const u = await op({ op: 'user-invite', email });
+            invited.push({ email: (u && u.email) || email });
+          } catch (e) { skipped.push({ email, reason: e.message }); }
+        }
+        setResult({ invited, skipped, failed: [] });
+      }
+      onDone();
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+
+  if (result) {
+    return (
+      <TmsModal title="Add members" onClose={onClose}>
+        <InviteSummary result={result} onDone={onClose} />
+      </TmsModal>
+    );
+  }
+  return (
+    <TmsModal title="Add members" onClose={onClose}>
+      <div className="tms-form">
+        <p className="tms-note">
+          One address per line, or separated by commas. They join the organization;
+          teams are assigned separately.
+        </p>
+        <div className="tms-field">
+          <label className="tms-label" htmlFor="tms-emails">Email addresses</label>
+          <textarea
+            id="tms-emails" className="tms-input tms-area" rows={4} autoFocus value={raw}
+            onChange={(e) => setRaw(e.target.value)}
+            placeholder="someone@company.com, someone.else@company.com"
+          />
+        </div>
+        <div className="tms-row2">
+          <div className="tms-field">
+            <label className="tms-label" htmlFor="tms-role">Role</label>
+            <select id="tms-role" className="tms-input" value={role} onChange={(e) => setRole(e.target.value)}>
+              <option value="member">Member</option>
+              <option value="admin">Admin</option>
+            </select>
+          </div>
+          <div className="tms-field">
+            <label className="tms-label" htmlFor="tms-team">
+              Team <span className="tms-label-soft">(optional)</span>
+            </label>
+            <select id="tms-team" className="tms-input" value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+              <option value="">No team</option>
+              {(teams || []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </div>
+        </div>
+        <label className="tms-opt">
+          <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+          <span>
+            Email them an invitation link
+            {!notify && <em> — nothing is sent; they are added to the roster only</em>}
+          </span>
+        </label>
+        {error && <p className="tms-err"><AlertTriangle size={13} /> {error}</p>}
+        <div className="tms-modal-foot">
+          <button type="button" className="tms-btn" onClick={onClose}>Cancel</button>
+          <button type="button" className="tms-btn primary" disabled={!emails.length || busy} onClick={submit}>
+            {busy ? <Loader2 size={13} className="tms-spin" /> : <UserPlus size={13} />}
+            {busy ? 'Adding…' : emails.length > 1 ? `Add ${emails.length} people` : 'Add member'}
+          </button>
+        </div>
+      </div>
+    </TmsModal>
+  );
+}
+
+function SummaryTiles({ cells }) {
+  return (
+    <div className="tms-sum">
+      {cells.map((c) => (
+        <div key={c.label} className={'tms-sum-cell' + (c.danger && c.value > 0 ? ' danger' : '')}>
+          <b>{c.value}</b><span>{c.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SummaryList({ title, children }) {
+  return (
+    <div className="tms-sum-list">
+      <p className="tms-label">{title}</p>
+      <ul>{children}</ul>
+    </div>
+  );
+}
+
+function InviteSummary({ result, onDone }) {
+  const invited = result.invited || [];
+  const skipped = result.skipped || [];
+  const failed = result.failed || [];
+  return (
+    <div className="tms-form">
+      <SummaryTiles cells={[
+        { label: 'Added', value: invited.length },
+        { label: 'Skipped', value: skipped.length },
+        { label: 'Failed', value: failed.length, danger: true },
+      ]} />
+      {skipped.length > 0 && (
+        <SummaryList title="Skipped">
+          {skipped.map((s) => <li key={s.email}>{s.email} — {s.reason}</li>)}
+        </SummaryList>
+      )}
+      {failed.length > 0 && (
+        <SummaryList title="Failed">
+          {failed.map((f) => <li key={f.email}>{f.email} — {f.reason}</li>)}
+        </SummaryList>
+      )}
+      <div className="tms-modal-foot">
+        <button type="button" className="tms-btn primary" onClick={onDone}>Done</button>
+      </div>
+    </div>
+  );
+}
+
+function ImportRosterModal({ onClose, onDone }) {
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const [note, setNote] = useState(null);
+  const [result, setResult] = useState(null);
+  const inputRef = useRef(null);
+
+  const downloadTemplate = async () => {
+    setError(null); setNote(null); setSaving(true);
+    try {
+      const res = await op({ op: 'roster-template' });
+      const saved = await window.tokenAPI.saveRosterTemplate(res && res.csv);
+      if (saved && saved.error) setError(saved.error);
+      else if (saved && saved.ok) setNote('Template saved.');
+    } catch (e) { setError(e.message); }
+    finally { setSaving(false); }
+  };
+
+  const submit = async () => {
+    if (!file || busy) return;
+    setBusy(true); setError(null);
+    try {
+      const csv = await file.text();
+      setResult(await op({ op: 'roster-import', csv }));
+      onDone();
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+
+  if (result) {
+    return (
+      <TmsModal title="Import roster" onClose={onClose}>
+        <ImportSummary result={result} onDone={onClose} />
+      </TmsModal>
+    );
+  }
+  return (
+    <TmsModal title="Import roster" onClose={onClose}>
+      <div className="tms-form">
+        <p className="tms-note">
+          Add people in bulk. Download the template, fill in one person per row —
+          email and name, with optional role and manager columns — then upload it.
+          Everyone joins the org; teams are assigned separately.
+        </p>
+        <button type="button" className="tms-btn wide" disabled={saving} onClick={downloadTemplate}>
+          {saving ? <Loader2 size={13} className="tms-spin" /> : <Download size={13} />}
+          Download CSV template
+        </button>
+        <input
+          ref={inputRef} type="file" accept=".csv,text/csv" style={{ display: 'none' }}
+          onChange={(e) => { setError(null); setFile((e.target.files && e.target.files[0]) || null); }}
+        />
+        <button type="button" className="tms-drop" onClick={() => inputRef.current && inputRef.current.click()}>
+          <FileUp size={16} />
+          <span>
+            <b>{file ? file.name : 'Choose a CSV file…'}</b>
+            <em>{file ? `${(file.size / 1024).toFixed(1)} KB` : 'Exported from Excel or Sheets'}</em>
+          </span>
+        </button>
+        {note && <p className="tms-note">{note}</p>}
+        {error && <p className="tms-err"><AlertTriangle size={13} /> {error}</p>}
+        <div className="tms-modal-foot">
+          <button type="button" className="tms-btn" onClick={onClose}>Cancel</button>
+          <button type="button" className="tms-btn primary" disabled={!file || busy} onClick={submit}>
+            {busy && <Loader2 size={13} className="tms-spin" />}
+            {busy ? 'Importing…' : 'Import'}
+          </button>
+        </div>
+      </div>
+    </TmsModal>
+  );
+}
+
+function ImportSummary({ result, onDone }) {
+  const created = result.created || [];
+  const skipped = result.skipped || [];
+  const errors = result.errors || [];
+  return (
+    <div className="tms-form">
+      <SummaryTiles cells={[
+        { label: 'Added', value: created.length },
+        { label: 'Skipped', value: skipped.length },
+        { label: 'Errors', value: errors.length, danger: true },
+      ]} />
+      {skipped.length > 0 && (
+        <SummaryList title="Skipped — already in the organization">
+          {skipped.map((s) => <li key={s.email}>{s.email} — {s.reason}</li>)}
+        </SummaryList>
+      )}
+      {errors.length > 0 && (
+        <SummaryList title="Errors">
+          {errors.map((e, i) => (
+            <li key={`${e.row}-${i}`}>Row {e.row}{e.email ? ` (${e.email})` : ''} — {e.reason}</li>
+          ))}
+        </SummaryList>
+      )}
+      <div className="tms-modal-foot">
+        <button type="button" className="tms-btn primary" onClick={onDone}>Done</button>
+      </div>
+    </div>
+  );
+}
+
+function ReportingLines({ members, canEdit, onChanged }) {
+  const [savingId, setSavingId] = useState(null);
+  const [error, setError] = useState(null);
+
+  const nameOf = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
+  const sorted = useMemo(
+    () => [...members].sort((a, b) => a.name.localeCompare(b.name)),
+    [members],
+  );
+  const groups = useMemo(() => {
+    const by = new Map();
+    for (const m of members) {
+      if (!m.managerId) continue;
+      by.set(m.managerId, [...(by.get(m.managerId) || []), m]);
+    }
+    return [...by.entries()]
+      .map(([managerId, reports]) => ({
+        managerId,
+        // A manager removed from the org leaves their reports pointing at a name
+        // we no longer have; saying so beats an empty header.
+        managerName: nameOf.get(managerId) || 'Someone no longer in the org',
+        reports: [...reports].sort((a, b) => a.name.localeCompare(b.name)),
+      }))
+      .sort((a, b) => a.managerName.localeCompare(b.managerName));
+  }, [members, nameOf]);
+
+  const unassigned = useMemo(
+    () => sorted.filter((m) => !m.managerId),
+    [sorted],
+  );
+
+  const setManager = async (personId, managerId) => {
+    setSavingId(personId); setError(null);
+    try {
+      const r = await window.tokenAPI.syncSetManager(personId, managerId || null);
+      if (!r || r.ok === false) throw new Error((r && r.error) || 'That reporting line was refused.');
+      onChanged();
+    } catch (e) { setError(e.message); }
+    finally { setSavingId(null); }
+  };
+
+  const line = (m) => (
+    <li key={m.id} className="rl-row">
+      <span className="rl-who"><Avatar name={m.name} size={28} />{m.name}</span>
+      {canEdit ? (
+        <span className="rl-pick">
+          <span className="tms-label-soft">Reports to</span>
+          <select
+            className="tms-input" aria-label={`Reports to, for ${m.name}`}
+            value={m.managerId || ''} disabled={savingId === m.id}
+            onChange={(e) => setManager(m.id, e.target.value)}
+          >
+            <option value="">No manager</option>
+            {sorted.filter((c) => c.id !== m.id)
+              .map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </span>
+      ) : (
+        <span className="tms-label-soft">
+          {m.managerId ? `Reports to ${nameOf.get(m.managerId) || 'someone no longer here'}` : 'No manager'}
+        </span>
+      )}
+    </li>
+  );
+
+  return (
+    <section className="rl glass">
+      <p className="tms-strong">Reporting lines</p>
+      <p className="tms-note">
+        {canEdit
+          ? 'Who reports to whom. Change a line here, or clear it to move someone back to unassigned.'
+          : 'Who reports to whom. Only an admin can change these.'}
+      </p>
+      {error && <p className="tms-err"><AlertTriangle size={13} /> {error}</p>}
+      {groups.map((g) => (
+        <div key={g.managerId} className="rl-group">
+          <p className="rl-mgr">{g.managerName}</p>
+          <ul>{g.reports.map(line)}</ul>
+        </div>
+      ))}
+      {unassigned.length > 0 && (
+        <div className="rl-group">
+          <p className="rl-mgr">No manager yet · {unassigned.length}</p>
+          <ul>{unassigned.map(line)}</ul>
+        </div>
+      )}
+      {groups.length === 0 && unassigned.length === 0 && (
+        <p className="tms-note">Nobody on the roster yet.</p>
+      )}
+    </section>
+  );
+}
+
 function TeamDetail({
   team, allTeams, byId, canManage, isAdmin,
   onSelectTeam, onSelectMember, onRename, onDelete, onAddMembers, onRemoveMember, onSetRole,
@@ -523,6 +872,8 @@ function TeamsPane({ myId, isAdmin, goto, roster, teamsState, onChanged }) {
   const [showCreate, setShowCreate] = useState(false);
   const [showRename, setShowRename] = useState(false);
   const [showAddMembers, setShowAddMembers] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [showInvite, setShowInvite] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
   const [pendingRemoval, setPendingRemoval] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -629,9 +980,17 @@ function TeamsPane({ myId, isAdmin, goto, roster, teamsState, onChanged }) {
         subtitle="Create teams and assign people — a member can sit on more than one."
         live={false}
         actions={isAdmin && (
-          <button type="button" className="tms-btn primary" onClick={() => setShowCreate(true)}>
-            <Plus size={14} /> Create team
-          </button>
+          <>
+            <button type="button" className="tms-btn" onClick={() => setShowImport(true)}>
+              <Upload size={14} /> Import roster
+            </button>
+            <button type="button" className="tms-btn" onClick={() => setShowInvite(true)}>
+              <UserPlus size={14} /> Add members
+            </button>
+            <button type="button" className="tms-btn primary" onClick={() => setShowCreate(true)}>
+              <Plus size={14} /> Create team
+            </button>
+          </>
         )}
       />
       <main className="content">
@@ -739,6 +1098,19 @@ function TeamsPane({ myId, isAdmin, goto, roster, teamsState, onChanged }) {
       {showAddMembers && selected && (
         <AddMembersModal team={selected} roster={members} onClose={() => setShowAddMembers(false)} onConfirm={handleAdd} />
       )}
+      {showImport && (
+        <ImportRosterModal
+          onClose={() => setShowImport(false)}
+          onDone={() => { setToast('Roster imported'); onChanged(); }}
+        />
+      )}
+      {showInvite && (
+        <AddPeopleModal
+          teams={list}
+          onClose={() => setShowInvite(false)}
+          onDone={() => { setToast('Members added'); onChanged(); }}
+        />
+      )}
       {showDelete && selected && (
         <ConfirmDialog
           title="Delete team"
@@ -772,20 +1144,50 @@ function TeamsPane({ myId, isAdmin, goto, roster, teamsState, onChanged }) {
 export default function People({ goto, isAdmin, myId, mode = 'roles' }) {
   const roster = useRoster();
   const teamsState = useTeams();
-  const onChanged = () => { roster.reload(); teamsState.reload(); };
+  const [showAdd, setShowAdd] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const onChanged = useCallback(() => { roster.reload(); teamsState.reload(); }, [roster, teamsState]);
 
   if (mode === 'teams') {
-    return <TeamsPane myId={myId} isAdmin={isAdmin} goto={goto} roster={roster} teamsState={teamsState} onChanged={onChanged} />;
+    return (
+      <TeamsPane
+        myId={myId} isAdmin={isAdmin} goto={goto} roster={roster}
+        teamsState={teamsState} onChanged={onChanged}
+      />
+    );
   }
   return (
     <div className="single-col">
       <WinHeader
         title="Roles"
         subtitle="Org roles across the roster — same permissions as the web"
+        actions={isAdmin && (
+          <>
+            <button type="button" className="tms-btn xs" onClick={() => setShowImport(true)}>
+              <Upload size={12} /> Import members
+            </button>
+            <button type="button" className="tms-btn xs primary" onClick={() => setShowAdd(true)}>
+              <UserPlus size={12} /> Add members
+            </button>
+          </>
+        )}
       />
       <main className="content">
         <PeopleTab isAdmin={isAdmin} myId={myId} goto={goto} roster={roster} teams={teamsState.teams} onChanged={onChanged} />
+        {roster.members && (
+          <ReportingLines members={roster.members} canEdit={isAdmin} onChanged={onChanged} />
+        )}
       </main>
+      {showAdd && (
+        <AddPeopleModal
+          teams={teamsState.teams}
+          onClose={() => setShowAdd(false)}
+          onDone={onChanged}
+        />
+      )}
+      {showImport && (
+        <ImportRosterModal onClose={() => setShowImport(false)} onDone={onChanged} />
+      )}
     </div>
   );
 }
