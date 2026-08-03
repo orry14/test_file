@@ -267,8 +267,13 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
   // ── work reports (structured, rubric-scored) ──────────────────────────────
   // Same keying as stories: one per (member, window), the window start in the id
   // so an upsert replaces the previous generation. pk = memberId.
-  private reportDocId(memberId: string, windowFrom: string): string {
-    return `report:${memberId}:${windowFrom}`;
+  private reportDocId(memberId: string, windowFrom: string, windowLabel?: string): string {
+    // On a Monday, "Today" and "This Week" share a windowFrom, so keying on
+    // (member, from) alone let the Today sweep overwrite the week report
+    // minutes later. Non-week labels get their own key; reads by (member,
+    // from) still return the week row, which on a Monday is the same window.
+    const suffix = windowLabel && windowLabel !== 'This Week' ? `:${windowLabel}` : '';
+    return `report:${memberId}:${windowFrom}${suffix}`;
   }
 
   override async getReport(memberId: string, windowFrom: string): Promise<WorkReport | null> {
@@ -283,39 +288,40 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
   override async saveReport(report: WorkReport): Promise<WorkReport> {
     const stored = await this.base.upsert(DOC_TYPE.ROPE_REPORT, report.memberId, {
       ...report,
-      id: this.reportDocId(report.memberId, report.windowFrom),
+      id: this.reportDocId(report.memberId, report.windowFrom, report.windowLabel),
     });
     return { ...stored, id: `${report.memberId}:${report.windowFrom}` };
   }
 
   override async listReportsForWindow(windowFrom: string): Promise<WorkReport[]> {
-    // Match by RANGE, not exact key. Each desktop keys its week report to that
-    // laptop's local Monday, so a member in another timezone lands up to a day
-    // either side of the org's bucket — measured live: the digest read
-    // 2026-08-02T18:30Z (IST) while two US machines wrote 2026-08-03T04:00Z,
-    // so those members silently vanished from every digest. The label pins it
-    // to week reports; a bare range would also catch Monday's "Today" window.
+    // Range-matched: each desktop keys its week to that laptop's Monday, up to
+    // a day either side of the org bucket. Old builds send no windowLabel, so
+    // a null-label row counts as week when it SPANS one — a Today report
+    // spans under a day, so duration separates them.
     const from = new Date(windowFrom).getTime();
     const lo = new Date(from - 26 * 3600e3).toISOString();
     const hi = new Date(from + 26 * 3600e3).toISOString();
     const docs = await this.base.queryDocs<WorkReport>(
       `type = $1 AND ((doc->>'windowFrom' = $2) OR
-        (doc->>'windowLabel' = 'This Week' AND doc->>'windowFrom' >= $3 AND doc->>'windowFrom' <= $4))`,
+        (doc->>'windowFrom' >= $3 AND doc->>'windowFrom' <= $4 AND
+         (doc->>'windowLabel' = 'This Week' OR doc->>'windowLabel' IS NULL)))`,
       [DOC_TYPE.ROPE_REPORT, windowFrom, lo, hi],
     );
-    // One report per member: prefer the org-bucket row, then the freshest.
+    const DAY = 86400e3;
+    const weekish = (d: WorkReport) =>
+      d.windowLabel === 'This Week' ||
+      (!d.windowLabel && Date.parse(d.windowTo) - Date.parse(d.windowFrom) >= 3 * DAY);
+    const candidates = docs.filter((d) => d.windowFrom === windowFrom || weekish(d));
+    // One row per member: exact bucket beats range, week-shaped beats not,
+    // then freshest.
+    const rank = (d: WorkReport) => (d.windowFrom === windowFrom ? 2 : 0) + (weekish(d) ? 1 : 0);
     const byMember = new Map<string, WorkReport>();
-    for (const d of docs) {
+    for (const d of candidates) {
       const cur = byMember.get(d.memberId);
-      if (!cur) {
-        byMember.set(d.memberId, d);
-        continue;
-      }
-      const curExact = cur.windowFrom === windowFrom;
-      const dExact = d.windowFrom === windowFrom;
       if (
-        (dExact && !curExact) ||
-        (dExact === curExact && (d.createdAt ?? '') > (cur.createdAt ?? ''))
+        !cur ||
+        rank(d) > rank(cur) ||
+        (rank(d) === rank(cur) && (d.createdAt ?? '') > (cur.createdAt ?? ''))
       ) {
         byMember.set(d.memberId, d);
       }

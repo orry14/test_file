@@ -181,7 +181,10 @@ export class RopeteamRepository {
   }
 
   async saveReport(report: WorkReport): Promise<WorkReport> {
-    this.reports.set(`${report.memberId}:${report.windowFrom}`, report);
+    // Non-week labels get their own key — see the postgres twin.
+    const suffix =
+      report.windowLabel && report.windowLabel !== 'This Week' ? `:${report.windowLabel}` : '';
+    this.reports.set(`${report.memberId}:${report.windowFrom}${suffix}`, report);
     return report;
   }
 
@@ -191,25 +194,24 @@ export class RopeteamRepository {
    * other query because the org predicate is applied inside the base repository.
    */
   async listReportsForWindow(windowFrom: string): Promise<WorkReport[]> {
-    // Same range rule as the postgres twin: a member's laptop keys the week to
-    // ITS local Monday, so accept 'This Week' reports within a day either side.
+    // Mirrors the postgres twin: range match, null labels count as week when
+    // the window spans one, exact bucket preferred, one row per member.
     const from = new Date(windowFrom).getTime();
+    const DAY = 86400e3;
+    const weekish = (r: WorkReport) =>
+      r.windowLabel === 'This Week' ||
+      (!r.windowLabel && Date.parse(r.windowTo) - Date.parse(r.windowFrom) >= 3 * DAY);
     const inRange = (r: WorkReport) =>
       r.windowFrom === windowFrom ||
-      (r.windowLabel === 'This Week' &&
-        Math.abs(new Date(r.windowFrom).getTime() - from) <= 26 * 3600e3);
+      (weekish(r) && Math.abs(new Date(r.windowFrom).getTime() - from) <= 26 * 3600e3);
+    const rank = (r: WorkReport) => (r.windowFrom === windowFrom ? 2 : 0) + (weekish(r) ? 1 : 0);
     const byMember = new Map<string, WorkReport>();
     for (const r of [...this.reports.values()].filter(inRange)) {
       const cur = byMember.get(r.memberId);
-      if (!cur) {
-        byMember.set(r.memberId, r);
-        continue;
-      }
-      const curExact = cur.windowFrom === windowFrom;
-      const rExact = r.windowFrom === windowFrom;
       if (
-        (rExact && !curExact) ||
-        (rExact === curExact && (r.createdAt ?? '') > (cur.createdAt ?? ''))
+        !cur ||
+        rank(r) > rank(cur) ||
+        (rank(r) === rank(cur) && (r.createdAt ?? '') > (cur.createdAt ?? ''))
       ) {
         byMember.set(r.memberId, r);
       }
