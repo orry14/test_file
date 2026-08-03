@@ -9,6 +9,15 @@ Ordered roughly by what blocks whom.
 
 ## Product — decided, not built
 
+- [ ] **Team-pooled baselines in the stored work report** (`day-spine.ts`). Both
+      clients now draw their chart reference lines from the TEAM pool, but the
+      stored report still computes its own from the member's own trailing 90
+      days — so that one surface disagrees with every other. Not a one-liner:
+      the report is generated on each member's own machine, which has no
+      teammate data, so the baseline has to move server-side (or the report has
+      to be handed a pooled baseline at save time). Accepted knowingly on
+      2026-08-04; revisit when the report next gets worked on.
+
 - [ ] **Per-org digital twin / avatar.** Admins and managers should create or assign the twin
       their org uses; Napster keeps the current companion, every other org shows whatever its
       admin set. Applies to BOTH the "Call twin" action and the round avatar bubble, so a
