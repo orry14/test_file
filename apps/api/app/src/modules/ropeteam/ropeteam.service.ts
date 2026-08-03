@@ -1482,7 +1482,7 @@ export class RopeteamService {
    * any signed-in member (the scope is the permission):
    *   admin        → everyone using the app (panel-wide role)
    *   team manager → members of teams they MANAGE, plus themselves
-   *   plain member → just themselves (their own card in any team view)
+   *   plain member → everyone they SHARE A TEAM WITH, plus themselves
    * Team roles are per-team: managing Team A grants nothing in Team B. The
    * client team switcher only narrows within what's returned here — it never
    * widens it.
@@ -1492,9 +1492,7 @@ export class RopeteamService {
     // `explicitRole` is the device door's role (resolved by DeviceSignatureGuard
     // from the membership); JWT requests omit it and the ambient scope answers.
     if (!callerIsOrgStaff(explicitRole)) {
-      const managed = await this.teams.listManagedBy(actorId);
-      const visible = new Set(managed.flatMap((t) => t.members.map((m) => m.userId)));
-      visible.add(actorId); // your own card is always yours to see
+      const visible = await this.teams.listTeammateIds(actorId);
       all = all.filter((s) => visible.has(s.id));
     }
 
@@ -1568,13 +1566,12 @@ export class RopeteamService {
   /** GET /members/:userId — single drill-down. Admin/manager, or the member themself. */
   async getMemberSnapshot(actorId: string, userId: string): Promise<DevSnapshot> {
     if (actorId !== userId) {
-      // Same scoping as the team snapshot: admins see anyone; a team manager
-      // only members of teams they manage.
+      // Same scoping as the team snapshot: admins see anyone, everyone else
+      // sees the people they share a team with.
       if (!callerIsOrgStaff()) {
-        const managed = await this.teams.listManagedBy(actorId);
-        const canSee = managed.some((t) => t.members.some((m) => m.userId === userId));
-        if (!canSee) {
-          throw new ForbiddenException('Only an admin or this member’s team manager can view this');
+        const visible = await this.teams.listTeammateIds(actorId);
+        if (!visible.has(userId)) {
+          throw new ForbiddenException('You can only view people you share a team with');
         }
       }
     }
@@ -1809,10 +1806,8 @@ export class RopeteamService {
     }[];
   }> {
     const staff = ctx.role === 'owner' || ctx.role === 'admin';
-    const managed = staff ? null : await this.teams.listManagedBy(ctx.device.memberId);
-    if (!staff && (!managed || managed.length === 0)) {
-      throw new ForbiddenException('Only a manager or admin can view the roster');
-    }
+    // A plain member sees their teammates; a manager sees the teams they run.
+    const scope = staff ? null : await this.teams.listTeammateIds(ctx.device.memberId);
     const rows = await runInOrg(
       { orgId: ctx.orgId, userId: ctx.device.memberId, role: 'member' },
       () => this.users.listOrgMemberships(ctx.orgId),
@@ -1826,11 +1821,7 @@ export class RopeteamService {
     }
     const visible = staff
       ? rows
-      : rows.filter((r: { userId: string }) => {
-          const mine = new Set((managed ?? []).flatMap((t) => t.members.map((m) => m.userId)));
-          mine.add(ctx.device.memberId);
-          return mine.has(r.userId);
-        });
+      : rows.filter((r: { userId: string }) => scope!.has(r.userId));
     const members: {
       id: string;
       name: string;

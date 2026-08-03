@@ -218,10 +218,43 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       expect(adminView.team['mia']).toBeDefined(); // admin = whole org
     });
 
-    it('blocks a manager from drilling into a member outside their teams', async () => {
+    it('blocks anyone from drilling into a member they share no team with', async () => {
       await usersRepo.create(user('mia', { role: 'member' }));
       await makeAbhiATeamManager();
-      await expect(service.getMemberSnapshot('abhi', 'mia')).rejects.toThrow('team manager');
+      await expect(service.getMemberSnapshot('abhi', 'mia')).rejects.toThrow('share a team with');
+    });
+
+    // Teammates see each other. The rope only works if the line runs sideways
+    // as well as up — a member browsing a colleague is the point, not a leak.
+    it('lets a plain member see a teammate, and still refuses a stranger', async () => {
+      await usersRepo.create(user('mia', { role: 'member' }));
+      await usersRepo.create(user('sam', { role: 'member' }));
+      await service.getMemberSnapshot('mia', 'mia');
+      await service.getMemberSnapshot('abhi', 'abhi');
+      // abhi and mia share a team; sam is on none of them. Neither is a manager.
+      await teamsService.createTeam('edo', { name: 'Rope', memberIds: ['abhi', 'mia'] });
+
+      const peer = await service.getMemberSnapshot('abhi', 'mia');
+      expect(peer.id).toBe('mia');
+
+      const wall = await service.getTeamSnapshotForDevice(ctxFor('abhi'));
+      expect(wall.team['mia']).toBeDefined();
+
+      await expect(service.getMemberSnapshot('abhi', 'sam')).rejects.toThrow('share a team with');
+    });
+
+    // Reading sideways must never become writing sideways.
+    it('still refuses a plain member every admin write', async () => {
+      await usersRepo.create(user('mia', { role: 'member' }));
+      await teamsService.createTeam('edo', { name: 'Rope', memberIds: ['abhi', 'mia'] });
+      for (const body of [
+        { op: 'role-set', userId: 'mia', role: 'admin' },
+        { op: 'user-remove', userId: 'mia' },
+        { op: 'user-invite', email: 'x@y.com' },
+        { op: 'roster-import', csv: 'email\nx@y.com\n' },
+      ]) {
+        await expect(service.adminOpForDevice(ctxFor('abhi'), body)).rejects.toThrow();
+      }
     });
   });
 

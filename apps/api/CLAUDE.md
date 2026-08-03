@@ -81,7 +81,42 @@ Two traps, both already fixed, both easy to reintroduce:
   bucket start, so an IST day begins 05:30 before UTC: 23 July IST is stamped
   `2026-07-22T18:30Z` and a naive compare deletes day one for the whole team.
 
-### What a manager can and cannot see
+### Teammates see each other — the rope runs sideways, not just up
+
+A plain member used to see exactly one card: their own. Everything else was
+manager-only, which made the product feel like reporting — the accusation the
+Trust page exists to answer. Read scope is now **everyone you share a team
+with**, and the payload is the same summarised one a manager gets: titles, AI
+summaries, projects, totals. Never a prompt, never a transcript.
+
+`TeamsService.listTeammateIds(userId)` is the single function; all three read
+doors go through it (`getTeamSnapshot`, `getMemberSnapshot` — which also gates
+report and story — and `getMembersListForDevice`). Managers keep the wider
+`listManagedBy`; admins bypass both. One function so the doors cannot drift,
+same reasoning as `orgs/seats.ts`.
+
+Two things hold the line, and both are load-bearing:
+
+- **Reading sideways never becomes writing sideways.** Every write still goes
+  through `adminOpForDevice`, which refuses a non-admin. A spec pins that a
+  plain member with a visible teammate is still refused role-set, user-remove,
+  user-invite and roster-import.
+- **No leaderboard for peers.** Metric sorts (`tokens`, `spend`, `busiest`)
+  are manager-only on BOTH clients; everyone else gets name and recency, and a
+  stored metric selection falls back rather than silently ordering the grid by
+  a hidden ranking. A peer-facing list ordered by a metric is a scoreboard
+  however it is labelled — the same defeated-by-arithmetic failure the chart
+  baselines avoid.
+
+`MANAGER_PAGES` on the desktop no longer contains `team`, and the web sidebar
+already offered Team analytics to anyone on a team — the API was the limiter.
+
+The copy had to move in the same change, or it would have become a stale
+promise: the desktop feed note said "your manager sees…", and the homepage
+trust section and FAQ both said a lead was the only reader. All three now say
+teammates.
+
+## What a manager can and cannot see
 
 Verified against live data. A manager receives exactly these fields about someone
 else's session: `title, tokens, costUsd, endedAt, private, project, subTasks,

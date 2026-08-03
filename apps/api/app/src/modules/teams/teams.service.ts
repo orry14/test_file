@@ -126,6 +126,23 @@ export class TeamsService {
   }
 
   /**
+   * Everyone the user shares a team with, plus themselves — the READ scope for
+   * a plain member. Teammates can see each other's work; a manager's scope is
+   * still the wider `listManagedBy`, and admins bypass both.
+   *
+   * One function so every read door agrees. It answers ids only: what a peer
+   * may then SEE about those ids is the same summarised payload a manager gets
+   * (titles, AI summaries, totals — never a prompt), and writes stay with
+   * managers and admins regardless of what this returns.
+   */
+  async listTeammateIds(userId: string): Promise<Set<string>> {
+    const teams = await this.repo.listForUser(userId);
+    const ids = new Set<string>([userId]);
+    for (const t of teams) for (const m of t.members) ids.add(m.userId);
+    return ids;
+  }
+
+  /**
    * The user ids of a team's managers. Unscoped (no actor check) — this backs
    * system-side fan-out like notifying every manager when a member's task is
    * blocked, not a user-facing read. Empty array for an unknown team.
