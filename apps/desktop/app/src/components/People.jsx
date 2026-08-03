@@ -513,7 +513,9 @@ function TeamDetail({
 function TeamsPane({ isAdmin, goto, roster, teamsState, onChanged }) {
   const teams = teamsState.teams;
   const members = roster.members || [];
+  // A failed roster load must not masquerade as empty teams.
   const [error, setError] = useState(null);
+  useEffect(() => { if (roster.error) setError(roster.error); }, [roster.error]);
   const [toast, setToast] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [teamQuery, setTeamQuery] = useState('');
@@ -554,13 +556,14 @@ function TeamsPane({ isAdmin, goto, roster, teamsState, onChanged }) {
     let created;
     try { created = await op({ op: 'team-create', name }); }
     catch (e) { setError(e.message); return; }
+    let assignFailed = null;
     if (created?.id && memberIds.length > 0) {
       try { await op({ op: 'team-assign', teamId: created.id, userIds: memberIds }); }
-      catch (e) { setError(e.message); }
+      catch (e) { assignFailed = e.message; setError(e.message); }
     }
     if (created?.id) setSelectedId(created.id);
     setShowCreate(false);
-    setToast(`${name} created`);
+    setToast(assignFailed ? `${name} created — adding members failed` : `${name} created`);
     onChanged();
   };
 
