@@ -4,6 +4,7 @@ import {
   UserCheck, UserPlus, Users, X,
 } from 'lucide-react';
 import { WinHeader } from './WinChrome.jsx';
+import ClimbPanel from './ClimbPanel.jsx';
 
 // The web's Roles + Teams pages on the desktop, over the device door. Writes
 // call the same server methods the web does; the enrolled role authorizes.
@@ -665,6 +666,8 @@ function TeamsPane({ isAdmin, goto, roster, teamsState, onChanged }) {
             )}
           </div>
         ) : (
+      <ClimbPanel goto={goto} />
+
           <div className="tms-md">
             <div className="tms-list">
               <div className="tms-search">

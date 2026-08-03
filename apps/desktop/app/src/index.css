@@ -2246,3 +2246,24 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
   border: 1px solid var(--border); }
 .tf-avatar-txt { display: inline-grid; place-items: center; background: var(--bg-elev2);
   font-size: 9px; font-weight: 600; color: var(--text-dim); }
+
+/* Climb progress — the web Teams panel, on the app. */
+.clb-empty { margin: 4px 0 0; }
+.clb-floors { display: flex; flex-direction: column; }
+.clb-floor { display: flex; gap: 12px; padding: 10px 0; }
+.clb-floor + .clb-floor { border-top: 1px dashed var(--border); }
+.clb-rail { flex: none; width: 26px; display: flex; justify-content: center; }
+.clb-num { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border);
+  display: grid; place-items: center; font-size: 11px; color: var(--text-dim); }
+.clb-name { margin: 0; font-weight: 600; color: var(--text-strong); font-size: 13px; }
+.clb-desc { margin: 1px 0 7px; font-size: 12px; }
+.clb-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.clb-chip { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border);
+  background: var(--bg-elev2); padding: 0; overflow: hidden; cursor: pointer;
+  display: grid; place-items: center; font-size: 12px; font-weight: 600; color: var(--text); }
+.clb-chip img { width: 100%; height: 100%; object-fit: cover; }
+.clb-attn { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+.clb-attn-h { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--coral); }
+.clb-attn-row { display: flex; gap: 10px; align-items: baseline; width: 100%; text-align: left;
+  background: none; border: 0; padding: 5px 0; cursor: pointer; font-size: 12.5px; color: var(--text); }
+.clb-attn-name { font-weight: 600; }
