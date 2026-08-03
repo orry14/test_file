@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, ChevronRight, GitCommitHorizontal, MessageSquare, Trophy } from 'lucide-react';
 import { fmtTokens, fmtUSD } from '../lib/aggregate.js';
+import { useShowCost } from '../lib/cost.js';
 
 /**
  * The whole team's activity in one stream — the desktop twin of the web's
@@ -63,6 +64,7 @@ export default function TeamFeed({ team, onOpenMember }) {
   const [filter, setFilter] = useState('all');
   const [limit, setLimit] = useState(60);
   const [openKey, setOpenKey] = useState(null);
+  const showCost = useShowCost();
 
   const entries = useMemo(() => {
     const out = [];
@@ -185,8 +187,9 @@ export default function TeamFeed({ team, onOpenMember }) {
                   <div className="tf-chips">
                     {fmtSpan(s.startedAt, s.endedAt) && <span className="chip">{fmtSpan(s.startedAt, s.endedAt)}</span>}
                     {s.tokens?.total > 0 && <span className="chip">{fmtTokens(s.tokens.total)} tokens</span>}
-                    {/* Cost sits with the work, never on the collapsed line. */}
-                    {s.costUsd > 0 && <span className="chip">{fmtUSD(s.costUsd)}</span>}
+                    {/* Cost sits with the work, never on the collapsed line — and
+                        only when the member asked to see money at all. */}
+                    {showCost && s.costUsd > 0 && <span className="chip">{fmtUSD(s.costUsd)}</span>}
                     {s.project && <span className="chip">{s.project}</span>}
                   </div>
                   {(s.subTasks || []).length > 0 && (

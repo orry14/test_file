@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtUSD, fmtTokens, fmtInt, fmtDuration } from '../lib/aggregate.js';
+import { useShowCost } from '../lib/cost.js';
 import appIcon from '../assets/landing/appicon.png';
 
 const TYPES = [
@@ -51,13 +52,14 @@ function StepActions({ a }) {
 // what it actually did. Memoized so the 30s refresh never re-renders events
 // that haven't changed — only the newest (still-accumulating) one repaints.
 const StepBubble = React.memo(function StepBubble({ st }) {
+  const showCost = useShowCost();
   return (
     <div className="sp-step-bubble" title={st.label}>
       <div className="sp-step-label">{st.label}</div>
       <StepActions a={st.actions} />
       <div className="sp-step-meta">
         {st.inputWords ? <span className="step-in">✍ {fmtInt(st.inputWords)}w · </span> : null}
-        {clock(st.ts)} · {fmtTokens(st.tokens)} tok · {fmtUSD(st.cost)}
+        {clock(st.ts)} · {fmtTokens(st.tokens)} tok{showCost ? ` · ${fmtUSD(st.cost)}` : ''}
       </div>
     </div>
   );
@@ -117,6 +119,7 @@ export function useTypedText(target) {
 // Narration streams in word-by-word as the model generates it; revisions
 // backspace the outdated tail and retype — cursor blinking while it edits.
 function LiveBubble({ s, si, aiAvailable, stream, onOpen }) {
+  const showCost = useShowCost();
   const dur = fmtDuration(si.startTs, si.endTs);
   const mine = stream && stream.sessionId === s.id;
   const target = (mine && stream.text) || si.liveSummary
@@ -146,7 +149,7 @@ function LiveBubble({ s, si, aiAvailable, stream, onOpen }) {
         {cursor && <span className="sp-cursor" />}
       </div>
       <div className="sp-step-meta">
-        started {clock(si.startTs)} · {dur || '—'} · {fmtTokens(si.tokens)} tok · {fmtUSD(si.cost)}
+        started {clock(si.startTs)} · {dur || '—'} · {fmtTokens(si.tokens)} tok{showCost ? ` · ${fmtUSD(si.cost)}` : ''}
       </div>
     </div>
   );
@@ -202,6 +205,7 @@ export default function SidePanel({ sessions, checkins, records, inputs, pulses,
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
+  const showCost = useShowCost();
   const inputRef = useRef(null);
   const streamRef = useRef(null);
 
@@ -418,7 +422,7 @@ export default function SidePanel({ sessions, checkins, records, inputs, pulses,
                 <div className="sp-pulse" key={item.key}>
                   <span className="sp-pulse-dot">⟳</span>
                   <span>
-                    +{fmtTokens(item.pu.tokens)} tok · {fmtUSD(item.pu.cost)} · {item.pu.requests} req
+                    +{fmtTokens(item.pu.tokens)} tok{showCost ? ` · ${fmtUSD(item.pu.cost)}` : ''} · {item.pu.requests} req
                     {' · '}{item.pu.models.join(', ')}
                     {' · '}{item.pu.projects.slice(0, 2).join(', ')}
                     {' · '}{new Date(item.pu.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}

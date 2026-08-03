@@ -4,6 +4,7 @@ import {
 } from 'recharts';
 import { Lock, LockOpen } from 'lucide-react';
 import { windowStart, fmtUSD, fmtTokens, fmtInt, fmtDuration } from '../lib/aggregate.js';
+import { useShowCost } from '../lib/cost.js';
 
 const MODEL_COLORS = {
   'Opus 4.8': '#adadad', 'Opus 4.7': '#8a8a8a', 'Opus 4.6': '#676767',
@@ -49,6 +50,7 @@ function SessionChart({ s }) {
     }
     return [...buckets.values()].sort((a, b) => a.ts - b.ts);
   }, [s]);
+  const showCost = useShowCost();
   if (!data) return null;
   return (
     <div className="fd-chart">
@@ -72,7 +74,7 @@ function SessionChart({ s }) {
             const p = payload[0].payload;
             return (
               <div className="tooltip" style={{ maxWidth: 280 }}>
-                <div className="tt-b">{new Date(p.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {fmtTokens(p.tok)} tok · {fmtUSD(p.cost)}</div>
+                <div className="tt-b">{new Date(p.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {fmtTokens(p.tok)} tok{showCost ? ` · ${fmtUSD(p.cost)}` : ''}</div>
                 {p.top && <div className="tt-row">“{p.top.label}”</div>}
               </div>
             );
@@ -114,6 +116,7 @@ const PRIVATE_NOTE = 'Private — stays on this machine. Your team sees its cost
 function DetailCard({ s, defaultOpen, onSelect, isPrivate, onSetPrivate }) {
   const [open, setOpen] = useState(defaultOpen);
   const [collapsed, setCollapsed] = useState(false); // − : title + description only
+  const showCost = useShowCost();
   const live = (s.sittings || []).some((si) => si.live);
   const liveSit = (s.sittings || []).find((si) => si.live);
   const overview = s.narrative?.overview || (liveSit && liveSit.liveSummary) || s.description || '';
@@ -155,9 +158,9 @@ function DetailCard({ s, defaultOpen, onSelect, isPrivate, onSetPrivate }) {
             </div>
           </div>
           <div className="fc-stats">
-            <div className="fc-cost">{fmtUSD(s.cost)}</div>
+            <div className="fc-cost">{showCost ? fmtUSD(s.cost) : `${fmtTokens(s.tokens)} tok`}</div>
             <div className="fc-sub">
-              {fmtTokens(s.tokens)} · {fmtInt(s.requests)} req
+              {showCost ? `${fmtTokens(s.tokens)} · ` : ''}{fmtInt(s.requests)} req
               {s.firstTs && s.lastTs ? ` · over ${fmtDuration(s.firstTs, s.lastTs)}` : ''}
             </div>
             <div className="fc-input">✍ {fmtInt(s.inputWords || 0)} words typed · {fmtInt(s.prompts || 0)} prompts</div>
@@ -199,7 +202,7 @@ function DetailCard({ s, defaultOpen, onSelect, isPrivate, onSetPrivate }) {
               <div className="fd-stage-group" key={si.startTs}>
                 <div className="fd-stage-head">
                   {fmtDay(si.startTs)} {fmtClockShort(si.startTs)}–{fmtClockShort(si.endTs)}
-                  {' · '}{fmtDuration(si.startTs, si.endTs) || '—'} · {fmtTokens(si.tokens)} tok · {fmtUSD(si.cost)}
+                  {' · '}{fmtDuration(si.startTs, si.endTs) || '—'} · {fmtTokens(si.tokens)} tok{showCost ? ` · ${fmtUSD(si.cost)}` : ''}
                   {si.stepCount > steps.length ? ` · showing last ${steps.length} of ${si.stepCount}` : ''}
                 </div>
                 {steps.map((st, i) => (
@@ -208,7 +211,7 @@ function DetailCard({ s, defaultOpen, onSelect, isPrivate, onSetPrivate }) {
                     <div className="fd-step-body">
                       <div className="fd-step-label">{st.label}</div>
                       <ActionsLine a={st.actions} />
-                      <div className="tl-meta">{st.inputWords ? `✍ ${fmtInt(st.inputWords)} words · ` : ''}{fmtTokens(st.tokens)} tok · {fmtUSD(st.cost)} · {fmtInt(st.requests)} req</div>
+                      <div className="tl-meta">{st.inputWords ? `✍ ${fmtInt(st.inputWords)} words · ` : ''}{fmtTokens(st.tokens)} tok{showCost ? ` · ${fmtUSD(st.cost)}` : ''} · {fmtInt(st.requests)} req</div>
                     </div>
                   </div>
                 ))}
@@ -227,6 +230,7 @@ function SessionStory({ s, aiAvailable, isPrivate, onSetPrivate }) {
   const [narrative, setNarrative] = useState(s.narrative || null);
   const [narrating, setNarrating] = useState(false);
   const [narrErr, setNarrErr] = useState(null);
+  const showCost = useShowCost();
 
   useEffect(() => {
     setNarrative(s.narrative || null);
@@ -275,9 +279,9 @@ function SessionStory({ s, aiAvailable, isPrivate, onSetPrivate }) {
             </div>
           </div>
           <div className="fc-stats">
-            <div className="fc-cost">{fmtUSD(s.cost)}</div>
+            <div className="fc-cost">{showCost ? fmtUSD(s.cost) : `${fmtTokens(s.tokens)} tok`}</div>
             <div className="fc-sub">
-              {fmtTokens(s.tokens)} · {fmtInt(s.requests)} req
+              {showCost ? `${fmtTokens(s.tokens)} · ` : ''}{fmtInt(s.requests)} req
               {s.firstTs && s.lastTs ? ` · over ${fmtDuration(s.firstTs, s.lastTs)}` : ''}
             </div>
           </div>
@@ -285,22 +289,24 @@ function SessionStory({ s, aiAvailable, isPrivate, onSetPrivate }) {
 
         {isPrivate && <p className="fd-private-note">{PRIVATE_NOTE}</p>}
 
-        {chrono.length > 1 && (
-          <div className="spend-strip" title="Spend across the session, in order">
-            {chrono.map((st, i) => {
-              const max = Math.max(...chrono.map((x) => x.cost));
-              const h = max > 0 ? Math.max(8, (st.cost / max) * 100) : 8;
-              return (
+        {chrono.length > 1 && (() => {
+          // Effort across the session, in order. Tokens are the shape of the
+          // work; money only draws the bars when the member asked to see it.
+          const val = (x) => (showCost ? x.cost : x.tokens) || 0;
+          const max = Math.max(...chrono.map(val));
+          return (
+            <div className="spend-strip" title={showCost ? 'Spend across the session, in order' : 'Tokens across the session, in order'}>
+              {chrono.map((st, i) => (
                 <div
                   key={i}
-                  className={'ss-bar' + (st.cost === max ? ' peak' : '')}
-                  style={{ height: h + '%' }}
-                  title={`${fmtUSD(st.cost)} — ${st.label.slice(0, 80)}`}
+                  className={'ss-bar' + (val(st) === max ? ' peak' : '')}
+                  style={{ height: (max > 0 ? Math.max(8, (val(st) / max) * 100) : 8) + '%' }}
+                  title={`${showCost ? fmtUSD(st.cost) : `${fmtTokens(st.tokens)} tok`} — ${st.label.slice(0, 80)}`}
                 />
-              );
-            })}
-          </div>
-        )}
+              ))}
+            </div>
+          );
+        })()}
 
         {narrative ? (
           <>
@@ -350,7 +356,7 @@ function SessionStory({ s, aiAvailable, isPrivate, onSetPrivate }) {
                   )}
                   <ActionsLine a={n.st.actions} />
                   <div className="tl-meta">
-                    {fmtUSD(n.st.cost)} · {fmtInt(n.st.requests)} req · {fmtTokens(n.st.tokens)}
+                    {showCost ? `${fmtUSD(n.st.cost)} · ` : ''}{fmtInt(n.st.requests)} req · {fmtTokens(n.st.tokens)} tok
                     {n.st.ts && n.st.lastTs ? ` · ${fmtDuration(n.st.ts, n.st.lastTs)}` : ''}
                   </div>
                 </div>
@@ -362,7 +368,7 @@ function SessionStory({ s, aiAvailable, isPrivate, onSetPrivate }) {
                 <div className="tl-body">
                   <div className="tl-text agent-text">⚙ Delegated: {n.run.title}</div>
                   <div className="tl-meta">
-                    {n.run.kind} · {fmtUSD(n.run.cost)} · {fmtTokens(n.run.tokens)}
+                    {n.run.kind}{showCost ? ` · ${fmtUSD(n.run.cost)}` : ''} · {fmtTokens(n.run.tokens)} tok
                     {n.run.firstTs && n.run.lastTs ? ` · ${fmtDuration(n.run.firstTs, n.run.lastTs)}` : ''}
                   </div>
                 </div>
@@ -407,6 +413,7 @@ export default function Feed({ sessions, selectedId, onBack, onSelect, aiAvailab
   const [win, setWin] = useState('all');
   const [date, setDate] = useState('');   // yyyy-mm-dd → overrides the window
   const [query, setQuery] = useState('');
+  const showCost = useShowCost();
 
   const filtered = useMemo(() => {
     let base = sessions.filter((s) => (s.agentKind || 'main') === 'main' && s.lastTs);
@@ -452,7 +459,7 @@ export default function Feed({ sessions, selectedId, onBack, onSelect, aiAvailab
             <p className="panel-title">Models used in this session</p>
             <table>
               <thead>
-                <tr><th>Model</th><th className="num">Requests</th><th className="num">Tokens</th><th className="num">Cost</th></tr>
+                <tr><th>Model</th><th className="num">Requests</th><th className="num">Tokens</th>{showCost && <th className="num">Cost</th>}</tr>
               </thead>
               <tbody>
                 {sel.models.map((m) => (
@@ -460,7 +467,7 @@ export default function Feed({ sessions, selectedId, onBack, onSelect, aiAvailab
                     <td><span className="model-pill"><span className="dot" style={{ background: modelColor(m.name) }} />{m.name}</span></td>
                     <td className="num">{fmtInt(m.requests)}</td>
                     <td className="num">{fmtTokens(m.tokens)}</td>
-                    <td className="num cost-strong">{fmtUSD(m.cost)}</td>
+                    {showCost && <td className="num cost-strong">{fmtUSD(m.cost)}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -472,6 +479,7 @@ export default function Feed({ sessions, selectedId, onBack, onSelect, aiAvailab
   }
 
   const totalCost = filtered.reduce((sum, s) => sum + s.cost, 0);
+  const totalTokens = filtered.reduce((sum, s) => sum + (s.tokens || 0), 0);
 
   return (
     <div className="feed">
@@ -521,7 +529,7 @@ export default function Feed({ sessions, selectedId, onBack, onSelect, aiAvailab
       )}
 
       <div className="feed-summary">
-        {fmtInt(filtered.length)} session{filtered.length !== 1 ? 's' : ''} · {fmtUSD(totalCost)} total
+        {fmtInt(filtered.length)} session{filtered.length !== 1 ? 's' : ''} · {showCost ? `${fmtUSD(totalCost)} total` : `${fmtTokens(totalTokens)} tok total`}
         {date ? ` · on ${new Date(date + 'T00:00:00').toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })}` : ''}
         {query ? ` · matching “${query}”` : ''}
       </div>

@@ -5,6 +5,7 @@ import {
 } from 'recharts';
 import { ListChecks, X } from 'lucide-react';
 import { WINDOWS, windowStart, bucketLabel, fmtUSD, fmtTokens, fmtInt } from '../lib/aggregate.js';
+import { useShowCost } from '../lib/cost.js';
 import {
   displayIdentity, toDevCardShape, belayStatus, closurePct, isResolvedBlocker, timeAgo,
 } from '../lib/devshape.js';
@@ -139,10 +140,27 @@ function BaselineLines({ base, ReferenceLine, stroke }) {
   ];
 }
 
+// The effort chart's tooltip with money off — the same bucket, measured in
+// tokens. CostTooltip is still used when the setting is on.
+function TokenTooltip({ active, payload }) {
+  if (!active || !payload || !payload.length) return null;
+  const p = payload[0].payload;
+  return (
+    <div className="tooltip">
+      <div className="tt-b">{p.bucket}</div>
+      <div className="tt-row">Tokens: {fmtTokens(p.tokens)}</div>
+      {typeof p.words === 'number' && <div className="tt-row">Words typed: {fmtInt(p.words)}</div>}
+    </div>
+  );
+}
+
 export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbackSnapshot, isManager }) {
   // See AnalyticsWindow — the subscription is what recolours the charts.
   useTheme();
   const CT = chartTheme();
+  // Money is one setting, off by default. Everything below reads tokens as the
+  // measure of effort and only adds a dollar figure when this is on.
+  const showCost = useShowCost();
   const { team, loading, error, refreshedAt, reload } = useTeamSnapshot();
   // A plain member's card comes from mySnapshot, not the synced team.
   const isSelf =
@@ -172,6 +190,10 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
   );
   const wordsBaseline = useMemo(
     () => effortBaseline(recentDaily.map((p) => p.words || 0)),
+    [recentDaily],
+  );
+  const tokensBaseline = useMemo(
+    () => effortBaseline(recentDaily.map((p) => p.tok || 0)),
     [recentDaily],
   );
   const from = useMemo(() => rangeFrom(win, dev?.windows), [win, dev?.windows]);
@@ -231,6 +253,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
   // panel rather than draw a chart that's silently all zeroes on an old build.
   const trailHasCost = trail.some((p) => typeof p.cost === 'number');
   const trailHasWords = trail.some((p) => typeof p.words === 'number');
+  const trailHasTokens = trail.some((p) => p.tokens > 0);
 
   // Grouped from this window's sessions — the fallback for clients that
   // predate the windowed per-project rollup below.
@@ -246,9 +269,10 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
     }
     return [...by.entries()]
       .map(([n, v]) => ({ name: n, cost: v.cost, tokens: v.tokens, sessions: v.sessions }))
-      .sort((a, b) => b.cost - a.cost)
+      // Ranked by the column the reader can actually see.
+      .sort((a, b) => (showCost ? b.cost - a.cost : b.tokens - a.tokens))
       .slice(0, 12);
-  }, [sessions]);
+  }, [sessions, showCost]);
 
   const subTasks = useMemo(
     () => sessions.flatMap((s) => s.subTasks || []).sort((a, b) => (b.costUsd || 0) - (a.costUsd || 0)).slice(0, 8),
@@ -409,7 +433,11 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
           timeframe chosen above. */}
       <nav className="tabs section-tabs">
         <button className={'tab' + (section === 'work' ? ' active' : '')} onClick={() => setSection('work')}>Work</button>
-        <button className={'tab' + (section === 'cost' ? ' active' : '')} onClick={() => setSection('cost')}>Cost</button>
+        {/* Same tab either way — with money off it carries the token
+            equivalents, so naming it Cost would promise figures it won't show. */}
+        <button className={'tab' + (section === 'cost' ? ' active' : '')} onClick={() => setSection('cost')}>
+          {showCost ? 'Cost' : 'Usage'}
+        </button>
       </nav>
 
       <main className="content">
@@ -439,10 +467,20 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
           </p>
         ) : (
           <section className="kpis">
-            <KPICard label="Total cost" value={fmtUSD(w.cost)} sub={`${fmtInt(w.requests)} requests`} color="var(--green)" />
+            {/* The lead tile measures the window in tokens; the same window in
+                dollars is what the setting adds. Never a hole. */}
+            {showCost ? (
+              <KPICard label="Total cost" value={fmtUSD(w.cost)} sub={`${fmtInt(w.requests)} requests`} color="var(--green)" />
+            ) : (
+              <KPICard label="Total tokens" value={fmtTokens(w.tokens)} sub={`${fmtInt(w.requests)} requests`} color="var(--green)" />
+            )}
             <KPICard
-              label="AI tokens out" value={fmtTokens(w.tokens)} color="var(--accent)"
-              sub={typeof w.outputTokens === 'number' ? `Output ${fmtTokens(w.outputTokens)}` : undefined}
+              label={showCost ? 'AI tokens out' : 'Output tokens'}
+              value={showCost ? fmtTokens(w.tokens) : fmtTokens(w.outputTokens || 0)}
+              color="var(--accent)"
+              sub={showCost
+                ? (typeof w.outputTokens === 'number' ? `Output ${fmtTokens(w.outputTokens)}` : undefined)
+                : (typeof w.inputTokens === 'number' ? `Input ${fmtTokens(w.inputTokens)}` : undefined)}
             />
             <KPICard label="Words typed" value={fmtInt(w.words)} sub={`${fmtInt(w.prompts)} prompts`} color="var(--text-dim)" />
             <KPICard label="Leverage" value={leverage ? `${fmtInt(leverage)}×` : '—'} sub="AI tokens per word typed" color="var(--accent2)" />
@@ -465,7 +503,8 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
             </p>
           ) : todayHasWork ? (
             <p className="ma-status-line">
-              Today — {fmtUSD(todayWin.cost)} · {fmtInt(todayWin.prompts)} prompts · {fmtTokens(todayWin.tokens)} tokens
+              Today — {fmtTokens(todayWin.tokens)} tokens · {fmtInt(todayWin.prompts)} prompts
+              {showCost ? ` · ${fmtUSD(todayWin.cost)}` : ''}
             </p>
           ) : null}
 
@@ -497,7 +536,9 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
                   <span className="ds-title">{s.private ? 'Private session' : (s.title || 'Untitled session')}</span>
                   {s.project && <span className="ds-proj">{s.project}</span>}
                   <span className="md-when">{sessionWhen(s.startedAt || s.endedAt)}</span>
-                  <span className="ds-cost">{fmtUSD(s.costUsd || 0)}</span>
+                  <span className="ds-cost">
+                    {showCost ? fmtUSD(s.costUsd || 0) : `${fmtTokens(s.tokens?.total || 0)} tok`}
+                  </span>
                 </div>
               ))}
               {recentProjects.length > 0 && (
@@ -517,8 +558,15 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
             reserved and the chart sat in half the window. */}
         <section className="panels-1">
           {section === 'cost' && (
-          <Panel title="Cost over time" sub={`${winLabel} · ${chartBucket} · ${fmtUSD(w?.cost || 0)} total`}>
-            {!trailHasCost ? <div className="empty">No cost data synced yet for this range.</div> : (
+          <Panel
+            title={showCost ? 'Cost over time' : 'Tokens over time'}
+            sub={showCost
+              ? `${winLabel} · ${chartBucket} · ${fmtUSD(w?.cost || 0)} total`
+              : `${winLabel} · ${chartBucket} · ${fmtTokens(w?.tokens || 0)} total`}
+          >
+            {(showCost ? !trailHasCost : !trailHasTokens) ? (
+              <div className="empty">No {showCost ? 'cost' : 'token'} data synced yet for this range.</div>
+            ) : (
               <ResponsiveContainer width="100%" height={260}>
                 <AreaChart data={trail} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
                   <defs>
@@ -533,10 +581,14 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
                     tickFormatter={(v) => bucketLabel(v, win)}
                     tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={{ stroke: CT.axisLine }} minTickGap={42}
                   />
-                  <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={false} width={52} />
-                  <Tooltip content={<CostTooltip />} />
-                  <BaselineLines base={costBaseline} ReferenceLine={ReferenceLine} stroke="var(--text-faint)" />
-                  <Area type="monotone" dataKey="cost" stroke="#adadad" strokeWidth={1.6} dot={false} fill="url(#gCostM)" />
+                  <YAxis
+                    tickFormatter={(v) => (showCost ? '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2)) : fmtTokens(v))}
+                    tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={false} width={52}
+                  />
+                  <Tooltip content={showCost ? <CostTooltip /> : <TokenTooltip />} />
+                  {/* Own trailing 90 active days, never a team population. */}
+                  {BaselineLines({ base: showCost ? costBaseline : tokensBaseline, ReferenceLine, stroke: 'var(--text-faint)' })}
+                  <Area type="monotone" dataKey={showCost ? 'cost' : 'tokens'} stroke="#adadad" strokeWidth={1.6} dot={false} fill="url(#gCostM)" />
                 </AreaChart>
               </ResponsiveContainer>
             )}
@@ -572,7 +624,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
                       </div>
                     );
                   }} />
-                  <BaselineLines base={wordsBaseline} ReferenceLine={ReferenceLine} stroke="var(--text-faint)" />
+                  {BaselineLines({ base: wordsBaseline, ReferenceLine, stroke: 'var(--text-faint)' })}
                   <Bar dataKey="words" fill="#8a8a8a" radius={[2, 2, 0, 0]} maxBarSize={22} />
                 </BarChart>
               </ResponsiveContainer>
@@ -584,7 +636,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
         <Panel title="Top projects" sub={`Where the tokens went · ${winLabel}`}>
           {hasRichProjects ? (
             <table>
-              <thead><tr><th>Project</th><th className="num">Requests</th><th className="num">Input</th><th className="num">Output</th><th className="num">Cache read</th><th className="num">Cost</th></tr></thead>
+              <thead><tr><th>Project</th><th className="num">Requests</th><th className="num">Input</th><th className="num">Output</th><th className="num">Cache read</th><th className="num">{showCost ? 'Cost' : 'Tokens'}</th></tr></thead>
               <tbody>
                 {richProjects.slice(0, 12).map((p) => (
                   <tr key={p.name}>
@@ -593,7 +645,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
                     <td className="num">{fmtTokens(p.inputTokens || 0)}</td>
                     <td className="num">{fmtTokens(p.outputTokens || 0)}</td>
                     <td className="num">{fmtTokens(p.cacheReadTokens || 0)}</td>
-                    <td className="num cost-strong">{fmtUSD(p.cost)}</td>
+                    <td className="num cost-strong">{showCost ? fmtUSD(p.cost) : fmtTokens(p.tokens || 0)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -602,14 +654,14 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
             <div className="empty">No project data yet for this range.</div>
           ) : (
             <table>
-              <thead><tr><th>Project</th><th className="num">Sessions</th><th className="num">Tokens</th><th className="num">Cost</th></tr></thead>
+              <thead><tr><th>Project</th><th className="num">Sessions</th><th className="num">Tokens</th>{showCost && <th className="num">Cost</th>}</tr></thead>
               <tbody>
                 {fallbackProjects.map((p) => (
                   <tr key={p.name}>
                     <td className="mono">{p.name}</td>
                     <td className="num">{fmtInt(p.sessions)}</td>
-                    <td className="num">{fmtTokens(p.tokens)}</td>
-                    <td className="num cost-strong">{fmtUSD(p.cost)}</td>
+                    <td className={showCost ? 'num' : 'num cost-strong'}>{fmtTokens(p.tokens)}</td>
+                    {showCost && <td className="num cost-strong">{fmtUSD(p.cost)}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -620,15 +672,17 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
         {section === 'cost' && models.length > 0 && (
           <section className="panels-2">
             <Panel
-              title={<>Cost by model{!windowedModels && <span style={{ color: 'var(--text-dim)', fontWeight: 400, fontSize: 11 }}> · all-time</span>}</>}
-              sub={windowedModels ? `Share of spend · ${winLabel}` : 'Not windowed — their app only syncs a lifetime model rollup.'}
+              title={<>{showCost ? 'Cost by model' : 'Tokens by model'}{!windowedModels && <span style={{ color: 'var(--text-dim)', fontWeight: 400, fontSize: 11 }}> · all-time</span>}</>}
+              sub={windowedModels
+                ? `${showCost ? 'Share of spend' : 'Share of tokens'} · ${winLabel}`
+                : 'Not windowed — their app only syncs a lifetime model rollup.'}
             >
               <ResponsiveContainer width="100%" height={190}>
                 <PieChart>
-                  <Pie data={models} dataKey="cost" nameKey="name" cx="50%" cy="50%" innerRadius={52} outerRadius={82} paddingAngle={2} stroke="none">
+                  <Pie data={models} dataKey={showCost ? 'cost' : 'tokens'} nameKey="name" cx="50%" cy="50%" innerRadius={52} outerRadius={82} paddingAngle={2} stroke="none">
                     {models.map((m, i) => <Cell key={m.name} fill={MODEL_COLORS[i % MODEL_COLORS.length]} />)}
                   </Pie>
-                  <Tooltip formatter={(v, n) => [fmtUSD(v), n]} contentStyle={{ background: CT.tooltipBg, border: `1px solid ${CT.tooltipBorder}`, borderRadius: 10 }} />
+                  <Tooltip formatter={(v, n) => [showCost ? fmtUSD(v) : fmtTokens(v), n]} contentStyle={{ background: CT.tooltipBg, border: `1px solid ${CT.tooltipBorder}`, borderRadius: 10 }} />
                 </PieChart>
               </ResponsiveContainer>
               <div className="legend">
@@ -636,22 +690,25 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
                   <div className="legend-row" key={m.name}>
                     <span className="dot" style={{ background: MODEL_COLORS[i % MODEL_COLORS.length] }} />
                     <span className="lg-name">{m.name}</span>
-                    <span className="lg-val">{fmtUSD(m.cost)}</span>
+                    <span className="lg-val">{showCost ? fmtUSD(m.cost) : fmtTokens(m.tokens)}</span>
                   </div>
                 ))}
               </div>
             </Panel>
 
-            <Panel title="Model breakdown" sub={`Cost, requests, and tokens per model${windowedModels ? ` · ${winLabel}` : ''}`}>
+            <Panel
+              title="Model breakdown"
+              sub={`${showCost ? 'Cost, requests, and tokens' : 'Requests and tokens'} per model${windowedModels ? ` · ${winLabel}` : ''}`}
+            >
               <table>
-                <thead><tr><th>Model</th><th className="num">Requests</th><th className="num">Tokens</th><th className="num">Cost</th></tr></thead>
+                <thead><tr><th>Model</th><th className="num">Requests</th><th className="num">Tokens</th>{showCost && <th className="num">Cost</th>}</tr></thead>
                 <tbody>
                   {models.map((m, i) => (
                     <tr key={m.name}>
                       <td><span className="model-pill"><span className="dot" style={{ background: MODEL_COLORS[i % MODEL_COLORS.length] }} />{m.name}</span></td>
                       <td className="num">{fmtInt(m.requests)}</td>
-                      <td className="num">{fmtTokens(m.tokens)}</td>
-                      <td className="num cost-strong">{fmtUSD(m.cost)}</td>
+                      <td className={showCost ? 'num' : 'num cost-strong'}>{fmtTokens(m.tokens)}</td>
+                      {showCost && <td className="num cost-strong">{fmtUSD(m.cost)}</td>}
                     </tr>
                   ))}
                 </tbody>
@@ -731,13 +788,19 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
         </Panel>
         )}
 
+        {/* Sub-tasks sync a summary and a cost, no token figure, so with money
+            off this ranks them and prints nothing rather than a number we
+            don't hold. */}
         {section === 'cost' && subTasks.length > 0 && (
-          <Panel title="Costliest sub-tasks" sub="Per-task spend — resolved vs still circling">
+          <Panel
+            title={showCost ? 'Costliest sub-tasks' : 'Heaviest sub-tasks'}
+            sub={showCost ? 'Per-task spend — resolved vs still circling' : 'Heaviest first — resolved vs still circling'}
+          >
             {subTasks.map((t, i) => (
               <div className="ma-subtask" key={i}>
                 <span className="ma-subtask-dot" style={{ background: t.resolved ? 'var(--green)' : 'var(--coral)' }} />
                 <span className="ma-subtask-text">{t.summary}</span>
-                <span className="ma-subtask-cost">{fmtUSD(t.costUsd || 0)}</span>
+                {showCost && <span className="ma-subtask-cost">{fmtUSD(t.costUsd || 0)}</span>}
               </div>
             ))}
           </Panel>
@@ -761,6 +824,7 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
 // The sessions feed as a popup — the same rows the Sessions column lists,
 // reachable from the header without scrolling the page.
 function ActivitiesDialog({ name, windowLabel, sessions, undated, truncated, onClose }) {
+  const showCost = useShowCost();
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', onKey);
@@ -784,12 +848,14 @@ function ActivitiesDialog({ name, windowLabel, sessions, undated, truncated, onC
             <div className="ma-session" key={s.sessionId}>
               <div className="ma-session-top">
                 <span className="ma-session-title">{s.private ? 'Private session' : (s.title || 'Untitled session')}</span>
-                <span className="ds-cost">{fmtUSD(s.costUsd || 0)}</span>
+                <span className="ds-cost">
+                  {showCost ? fmtUSD(s.costUsd || 0) : `${fmtTokens(s.tokens?.total || 0)} tok`}
+                </span>
               </div>
               <div className="ma-session-meta">
                 {s.project && <span className="chip">{s.project}</span>}
                 <span>{sessionWhen(s.startedAt || s.endedAt)}</span>
-                {s.tokens?.total ? <span>{fmtTokens(s.tokens.total)} tok</span> : null}
+                {showCost && s.tokens?.total ? <span>{fmtTokens(s.tokens.total)} tok</span> : null}
               </div>
               {s.description && <p className="ma-session-desc">{s.description}</p>}
             </div>

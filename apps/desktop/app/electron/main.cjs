@@ -307,14 +307,21 @@ async function rebuildTray() {
   let s;
   try { s = await traySummary(); } catch { s = { today: { cost: 0, tokens: 0 }, week: { cost: 0, tokens: 0 }, month: { cost: 0, tokens: 0 } }; }
 
-  tray.setTitle(` ${usd(s.today.cost)}`);
+  tray.setTitle(store.getSettings().showCost ? ` ${usd(s.today.cost)}` : ` ${tok(s.today.tokens)}`);
+
+  // Tokens are the measure; the dollar column only appears if asked for.
+  const withCost = store.getSettings().showCost === true;
+  const row = (label, w) => ({
+    label: `${label}${withCost ? `${usd(w.cost)}  ·  ` : ''}${tok(w.tokens)} tok`,
+    enabled: false,
+  });
 
   const menu = Menu.buildFromTemplate([
     { label: 'Ropeteam', enabled: false },
     { type: 'separator' },
-    { label: `Today        ${usd(s.today.cost)}  ·  ${tok(s.today.tokens)} tok`, enabled: false },
-    { label: `This week    ${usd(s.week.cost)}  ·  ${tok(s.week.tokens)} tok`, enabled: false },
-    { label: `This month   ${usd(s.month.cost)}  ·  ${tok(s.month.tokens)} tok`, enabled: false },
+    row('Today        ', s.today),
+    row('This week    ', s.week),
+    row('This month   ', s.month),
     { type: 'separator' },
     { label: 'Open Activity', click: () => gotoView('activity') },
     { label: 'Open Analytics', click: () => gotoView('dashboard') },

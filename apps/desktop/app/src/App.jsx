@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
-  PieChart, Pie, Cell, BarChart, Bar,
+  PieChart, Pie, Cell, BarChart, Bar, ReferenceLine,
 } from 'recharts';
-import { WINDOWS, windowStart, aggregate, aggregateTrail, bucketLabel, fmtUSD, fmtTokens, fmtInt, fmtDuration } from './lib/aggregate.js';
+import { WINDOWS, windowStart, aggregate, aggregateTrail, bucketLabel, granularityMs, fmtUSD, fmtTokens, fmtInt, fmtDuration } from './lib/aggregate.js';
 import { REFRESH_MS, useTeamSnapshot } from './lib/use-team-snapshot.js';
+import { primeShowCost, useShowCost } from './lib/cost.js';
 import { displayIdentity, toDevCardShape, devClock, devWhen, belayStatus, closurePct, headlineFor } from './lib/devshape.js';
 import appIcon from './assets/landing/appicon.png';
 import Feed from './components/Feed.jsx';
@@ -21,7 +22,7 @@ import TeamStory from './components/TeamStory.jsx';
 import WorkReport from './components/WorkReport.jsx';
 import OneOnOne from './components/OneOnOne.jsx';
 import MemberAnalytics from './components/MemberAnalytics.jsx';
-import { WinHeader, KPICard, CostTooltip, MODEL_COLORS, TOKEN_COLORS } from './components/WinChrome.jsx';
+import { WinHeader, KPICard, MODEL_COLORS, TOKEN_COLORS } from './components/WinChrome.jsx';
 import { setTheme } from './lib/theme.js';
 import useTheme from './lib/use-theme.js';
 import { chartTheme, CappedBarCursor } from './lib/chart-theme.js';
@@ -53,6 +54,82 @@ const showCheckinBot = (email) => {
   return !!e && !CHECKIN_HIDDEN_EMAILS.has(e);
 };
 
+// Synced sessions carry `tokens: { total }`; the local hub shape carries a plain
+// number. Both reach the same rows, so read either.
+const sessionTokens = (s) => (typeof s.tokens === 'number' ? s.tokens : s.tokens?.total || 0);
+
+// Reference lines come from the SUBJECT'S OWN trailing history and nobody
+// else's. A band pooled from colleagues would let a reader rank one person
+// against another without any per-person aggregate ever being stored, which is
+// exactly what this product refuses to allow. Same percentile shape as
+// MemberAnalytics.jsx and the API's day-spine baseline — change them together.
+const BASELINE_DAYS = 90;
+// Records older than this are stored as 12h/daily aggregates (dataReader's
+// compressOldRecords), so a fine bucket must not reach past them: one collapsed
+// day landing in a 5-minute bucket would set the "top" line on its own.
+const RAW_RECORD_DAYS = 45;
+
+function effortBaseline(values) {
+  const active = values.filter((v) => typeof v === 'number' && v > 0).sort((a, b) => a - b);
+  if (active.length < 5) return null; // percentiles on 4 points are noise
+  const at = (q) => active[Math.min(active.length - 1, Math.floor(q * active.length))];
+  return {
+    p10: at(0.1),
+    p50: at(0.5),
+    mean: active.reduce((s, v) => s + v, 0) / active.length,
+    p90: at(0.9),
+  };
+}
+
+// Bucketed exactly like the chart it sits behind: a per-day median drawn over
+// 5-minute bars would sit far off the top of the plot and squash the data.
+function ownBaseline(rows, step, valueOf) {
+  const days = step >= 12 * 3600e3 ? BASELINE_DAYS : RAW_RECORD_DAYS;
+  const since = Date.now() - days * 86400e3;
+  const buckets = new Map();
+  for (const r of rows || []) {
+    if (!r.timestamp) continue;
+    const ms = new Date(r.timestamp).getTime();
+    if (!(ms >= since)) continue;
+    const bt = Math.floor(ms / step) * step;
+    buckets.set(bt, (buckets.get(bt) || 0) + (valueOf(r) || 0));
+  }
+  return effortBaseline([...buckets.values()]);
+}
+
+// Recharts matches chart children by component type, so these are returned as a
+// plain array — wrapped in a component of our own they would never be drawn.
+function baselineLines(base, stroke) {
+  if (!base) return null;
+  const line = (y, dash, opacity, label) => (
+    <ReferenceLine
+      key={label} y={y} stroke={stroke} strokeDasharray={dash} strokeOpacity={opacity}
+      label={{ value: label, position: 'right', fill: stroke, fontSize: 9 }}
+    />
+  );
+  return [
+    line(base.p90, '4 4', 0.5, 'top'),
+    line(base.mean, '2 3', 0.45, 'avg'),
+    line(base.p50, '6 3', 0.45, 'median'),
+    line(base.p10, '4 4', 0.35, 'low'),
+  ];
+}
+
+// Bucket tooltip for the usage charts. Tokens lead; the dollar row only exists
+// when the setting is on.
+function UsageTooltip({ active, payload, showCost }) {
+  if (!active || !payload?.length) return null;
+  const p = payload[0].payload;
+  return (
+    <div className="tooltip">
+      <div className="tt-b">{p.bucket}</div>
+      <div className="tt-row">Tokens: {fmtTokens(p.tokens)}</div>
+      <div className="tt-row">Requests: {fmtInt(p.requests)}</div>
+      {showCost && <div className="tt-row">Cost: {fmtUSD(p.cost)}</div>}
+    </div>
+  );
+}
+
 function useUsage() {
   const [payload, setPayload] = useState(null);
   const [err, setErr] = useState(null);
@@ -72,6 +149,7 @@ function AnalyticsWindow({ payload, reload }) {
   // Subscribing re-renders on a theme flip, which is what re-reads the
   // chart tokens below — Recharts props can't track a CSS variable.
   useTheme();
+  const showCost = useShowCost();
   const CT = chartTheme();
   const records = payload?.records || [];
   const inputs = payload?.inputs || [];
@@ -79,6 +157,13 @@ function AnalyticsWindow({ payload, reload }) {
   const [chartWin, setChartWin] = useState('week');
   const agg = useMemo(() => aggregate(records, win, undefined, inputs), [records, inputs, win]);
   const chartAgg = useMemo(() => aggregate(records, chartWin, undefined, inputs), [records, inputs, chartWin]);
+  // My own trailing 90 days on the chart's own bucket size — see ownBaseline.
+  const chartStep = granularityMs(chartWin);
+  const effortBase = useMemo(
+    () => ownBaseline(records, chartStep, (r) => (showCost ? r.cost : r.totalTokens)),
+    [records, chartStep, showCost],
+  );
+  const wordsBase = useMemo(() => ownBaseline(inputs, chartStep, (r) => r.words), [inputs, chartStep]);
   const t = agg.totals;
   const inp = agg.input;
   const leverage = inp.words > 0 ? Math.round(t.totalTokens / inp.words) : 0;
@@ -88,6 +173,10 @@ function AnalyticsWindow({ payload, reload }) {
     { name: 'Cache write', value: t.cacheWrite, key: 'cacheWrite' },
     { name: 'Cache read', value: t.cacheRead, key: 'cacheRead' },
   ].filter((d) => d.value > 0);
+  // Ranked by what is on screen: a model list ordered by spend while showing
+  // tokens reads as broken.
+  const models = showCost ? agg.models : [...agg.models].sort((a, b) => b.totalTokens - a.totalTokens);
+  const projects = showCost ? agg.projects : [...agg.projects].sort((a, b) => b.totalTokens - a.totalTokens);
   const updatedStr = payload?.generatedAt ? new Date(payload.generatedAt).toLocaleTimeString() : '—';
 
   return (
@@ -100,8 +189,17 @@ function AnalyticsWindow({ payload, reload }) {
       </nav>
       <main className="content">
         <section className="kpis">
-          <KPICard label="Total cost" value={fmtUSD(t.cost)} sub={`${fmtInt(t.requests)} requests`} color="var(--green)" />
-          <KPICard label="AI tokens out" value={fmtTokens(t.totalTokens)} sub={`Output ${fmtTokens(t.output)}`} color="var(--accent)" />
+          {/* Effort is the headline. The dollar tile only exists when the
+              setting is on, and tokens take its place when it is not. */}
+          {showCost
+            ? <KPICard label="Total cost" value={fmtUSD(t.cost)} sub={`${fmtInt(t.requests)} requests`} color="var(--green)" />
+            : <KPICard label="Total tokens" value={fmtTokens(t.totalTokens)} sub={`${fmtInt(t.requests)} requests`} color="var(--green)" />}
+          <KPICard
+            label={showCost ? 'AI tokens out' : 'Output tokens'}
+            value={fmtTokens(showCost ? t.totalTokens : t.output)}
+            sub={showCost ? `Output ${fmtTokens(t.output)}` : `Input ${fmtTokens(t.input)}`}
+            color="var(--accent)"
+          />
           <KPICard label="Words you typed" value={fmtInt(inp.words)} sub={`${fmtInt(inp.prompts)} prompts`} color="var(--text-dim)" />
           <KPICard label="Leverage" value={leverage ? `${fmtInt(leverage)}×` : '—'} sub="AI tokens per word typed" color="var(--accent2)" />
         </section>
@@ -109,14 +207,18 @@ function AnalyticsWindow({ payload, reload }) {
         <section className="panels">
           <div className="card">
             <div className="panel-head">
-              <p className="panel-title">Cost over time</p>
+              <p className="panel-title">{showCost ? 'Cost over time' : 'Tokens over time'}</p>
               <div className="chart-tabs">
                 {WINDOWS.map((w) => (
                   <button key={w.key} className={'chart-tab' + (w.key === chartWin ? ' active' : '')} onClick={() => setChartWin(w.key)}>{w.label}</button>
                 ))}
               </div>
             </div>
-            <p className="panel-sub">{WINDOWS.find((w) => w.key === chartWin)?.label} · bucketed by {chartAgg.gran} · {fmtUSD(chartAgg.totals.cost)} total</p>
+            <p className="panel-sub">
+              {WINDOWS.find((w) => w.key === chartWin)?.label} · bucketed by {chartAgg.gran} ·{' '}
+              {showCost ? `${fmtUSD(chartAgg.totals.cost)} total` : `${fmtTokens(chartAgg.totals.totalTokens)} tokens`}
+              {effortBase && <> · dashed: your own low/median/avg/top {chartAgg.gran}</>}
+            </p>
             {chartAgg.series.length === 0 ? <div className="empty">No usage in this range.</div> : (
               <ResponsiveContainer width="100%" height={260}>
                 <AreaChart data={chartAgg.series} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
@@ -132,9 +234,13 @@ function AnalyticsWindow({ payload, reload }) {
                     tickFormatter={(v) => bucketLabel(v, chartWin)}
                     tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={{ stroke: CT.axisLine }} minTickGap={42}
                   />
-                  <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={false} width={52} />
-                  <Tooltip content={<CostTooltip />} />
-                  <Area type="monotone" dataKey="cost" stroke="#adadad" strokeWidth={1.6} dot={false} fill="url(#gCost)" />
+                  <YAxis
+                    tickFormatter={showCost ? (v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2)) : (v) => fmtTokens(v)}
+                    tick={{ fill: CT.tick, fontSize: 11 }} tickLine={false} axisLine={false} width={52}
+                  />
+                  <Tooltip content={<UsageTooltip showCost={showCost} />} />
+                  {baselineLines(effortBase, CT.tick)}
+                  <Area type="monotone" dataKey={showCost ? 'cost' : 'tokens'} stroke="#adadad" strokeWidth={1.6} dot={false} fill="url(#gCost)" />
                 </AreaChart>
               </ResponsiveContainer>
             )}
@@ -142,7 +248,10 @@ function AnalyticsWindow({ payload, reload }) {
 
           <div className="card">
             <p className="panel-title">Your input over time <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>· words you typed</span></p>
-            <p className="panel-sub">{WINDOWS.find((w) => w.key === chartWin)?.label} · bucketed by {chartAgg.gran} · {fmtInt(chartAgg.input.words)} words · {fmtInt(chartAgg.input.prompts)} prompts</p>
+            <p className="panel-sub">
+              {WINDOWS.find((w) => w.key === chartWin)?.label} · bucketed by {chartAgg.gran} · {fmtInt(chartAgg.input.words)} words · {fmtInt(chartAgg.input.prompts)} prompts
+              {wordsBase && <> · dashed: your own low/median/avg/top {chartAgg.gran}</>}
+            </p>
             {chartAgg.input.words === 0 ? <div className="empty">No typed input in this range.</div> : (
               <ResponsiveContainer width="100%" height={200}>
                 <BarChart data={chartAgg.series} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
@@ -167,6 +276,7 @@ function AnalyticsWindow({ payload, reload }) {
                       </div>
                     );
                   }} />
+                  {baselineLines(wordsBase, CT.tick)}
                   <Bar dataKey="words" fill="#8a8a8a" radius={[2, 2, 0, 0]} maxBarSize={22} />
                 </BarChart>
               </ResponsiveContainer>
@@ -174,24 +284,24 @@ function AnalyticsWindow({ payload, reload }) {
           </div>
 
           <div className="card">
-            <p className="panel-title">Cost by model</p>
-            <p className="panel-sub">Share of spend · {WINDOWS.find((w) => w.key === win)?.label}</p>
-            {agg.models.length === 0 ? <div className="empty">No usage in this window.</div> : (
+            <p className="panel-title">{showCost ? 'Cost by model' : 'Tokens by model'}</p>
+            <p className="panel-sub">{showCost ? 'Share of spend' : 'Share of tokens'} · {WINDOWS.find((w) => w.key === win)?.label}</p>
+            {models.length === 0 ? <div className="empty">No usage in this window.</div> : (
               <>
                 <ResponsiveContainer width="100%" height={190}>
                   <PieChart>
-                    <Pie data={agg.models} dataKey="cost" nameKey="name" cx="50%" cy="50%" innerRadius={52} outerRadius={82} paddingAngle={2} stroke="none">
-                      {agg.models.map((m, i) => <Cell key={m.name} fill={MODEL_COLORS[i % MODEL_COLORS.length]} />)}
+                    <Pie data={models} dataKey={showCost ? 'cost' : 'totalTokens'} nameKey="name" cx="50%" cy="50%" innerRadius={52} outerRadius={82} paddingAngle={2} stroke="none">
+                      {models.map((m, i) => <Cell key={m.name} fill={MODEL_COLORS[i % MODEL_COLORS.length]} />)}
                     </Pie>
-                    <Tooltip formatter={(v, n) => [fmtUSD(v), n]} contentStyle={{ background: CT.tooltipBg, border: `1px solid ${CT.tooltipBorder}`, borderRadius: 10 }} />
+                    <Tooltip formatter={(v, n) => [showCost ? fmtUSD(v) : fmtTokens(v), n]} contentStyle={{ background: CT.tooltipBg, border: `1px solid ${CT.tooltipBorder}`, borderRadius: 10 }} />
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="legend">
-                  {agg.models.map((m, i) => (
+                  {models.map((m, i) => (
                     <div className="legend-row" key={m.name}>
                       <span className="dot" style={{ background: MODEL_COLORS[i % MODEL_COLORS.length] }} />
                       <span className="lg-name">{m.name}</span>
-                      <span className="lg-val">{fmtUSD(m.cost)}</span>
+                      <span className="lg-val">{showCost ? fmtUSD(m.cost) : fmtTokens(m.totalTokens)}</span>
                     </div>
                   ))}
                 </div>
@@ -221,17 +331,17 @@ function AnalyticsWindow({ payload, reload }) {
 
           <div className="card">
             <p className="panel-title">Model breakdown</p>
-            <p className="panel-sub">Cost, requests, and tokens per model</p>
+            <p className="panel-sub">{showCost ? 'Requests, tokens, and cost per model' : 'Requests and tokens per model'}</p>
             <table>
-              <thead><tr><th>Model</th><th className="num">Requests</th><th className="num">Tokens</th><th className="num">Cost</th></tr></thead>
+              <thead><tr><th>Model</th><th className="num">Requests</th><th className="num">Tokens</th>{showCost && <th className="num">Cost</th>}</tr></thead>
               <tbody>
-                {agg.models.length === 0 && <tr><td colSpan={4} className="empty">No usage in this window.</td></tr>}
-                {agg.models.map((m, i) => (
+                {models.length === 0 && <tr><td colSpan={showCost ? 4 : 3} className="empty">No usage in this window.</td></tr>}
+                {models.map((m, i) => (
                   <tr key={m.name}>
                     <td><span className="model-pill"><span className="dot" style={{ background: MODEL_COLORS[i % MODEL_COLORS.length] }} />{m.name}</span></td>
                     <td className="num">{fmtInt(m.requests)}</td>
                     <td className="num">{fmtTokens(m.totalTokens)}</td>
-                    <td className="num cost-strong">{fmtUSD(m.cost)}</td>
+                    {showCost && <td className="num cost-strong">{fmtUSD(m.cost)}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -243,17 +353,17 @@ function AnalyticsWindow({ payload, reload }) {
           <p className="panel-title">Top projects</p>
           <p className="panel-sub">Where the tokens went · {WINDOWS.find((w) => w.key === win)?.label}</p>
           <table>
-            <thead><tr><th>Project</th><th className="num">Requests</th><th className="num">Input</th><th className="num">Output</th><th className="num">Cache read</th><th className="num">Cost</th></tr></thead>
+            <thead><tr><th>Project</th><th className="num">Requests</th><th className="num">Input</th><th className="num">Output</th><th className="num">Cache read</th>{showCost && <th className="num">Cost</th>}</tr></thead>
             <tbody>
-              {agg.projects.length === 0 && <tr><td colSpan={6} className="empty">No usage in this window.</td></tr>}
-              {agg.projects.slice(0, 12).map((p) => (
+              {projects.length === 0 && <tr><td colSpan={showCost ? 6 : 5} className="empty">No usage in this window.</td></tr>}
+              {projects.slice(0, 12).map((p) => (
                 <tr key={p.name}>
                   <td className="mono">{p.name}</td>
                   <td className="num">{fmtInt(p.requests)}</td>
                   <td className="num">{fmtTokens(p.input)}</td>
                   <td className="num">{fmtTokens(p.output)}</td>
                   <td className="num">{fmtTokens(p.cacheRead)}</td>
-                  <td className="num cost-strong">{fmtUSD(p.cost)}</td>
+                  {showCost && <td className="num cost-strong">{fmtUSD(p.cost)}</td>}
                 </tr>
               ))}
             </tbody>
@@ -262,9 +372,12 @@ function AnalyticsWindow({ payload, reload }) {
 
         <footer className="footer">
           <span>Source: {payload?.sourceDir || '~/.claude/projects'}</span>
-          <span>Costs use Anthropic published pricing (cache write 1.25×/2×, cache read 0.1×)</span>
+          {showCost && <span>Costs use Anthropic published pricing (cache write 1.25×/2×, cache read 0.1×)</span>}
           {payload?.titlingOverhead?.calls > 0 && (
-            <span>AI overhead: {fmtTokens(payload.titlingOverhead.inputTokens + payload.titlingOverhead.outputTokens)} tok · {fmtUSD(payload.titlingOverhead.costUsd)} — excluded from totals</span>
+            <span>
+              AI overhead: {fmtTokens(payload.titlingOverhead.inputTokens + payload.titlingOverhead.outputTokens)} tok
+              {showCost ? ` · ${fmtUSD(payload.titlingOverhead.costUsd)}` : ''} — excluded from totals
+            </span>
           )}
         </footer>
       </main>
@@ -427,6 +540,7 @@ const dayKeyOf = (d) => new Date(d).toLocaleDateString('en-CA');
 // screenshot) lives on the member's analytics page the card clicks through
 // to, so every card in the grid is the same size.
 function DevCard({ dev, liveText, onSelect }) {
+  const showCost = useShowCost();
   // A stale live sitting (member's app stopped syncing mid-session) must not
   // read as "working on X" with a blinking cursor a day later.
   const live = dev.status === 'away' ? null : dev.live;
@@ -503,7 +617,7 @@ function DevCard({ dev, liveText, onSelect }) {
 
       <div className="dev-livemeta">
         {live
-          ? <>session {fmtDuration(live.startTs, live.endTs) || '—'} · {fmtTokens(live.tokens)} tok · {fmtUSD(live.cost)}</>
+          ? <>session {fmtDuration(live.startTs, live.endTs) || '—'} · {fmtTokens(live.tokens)} tok{showCost ? ` · ${fmtUSD(live.cost)}` : ''}</>
           : ' ' /* keep the row so every card lines up */}
       </div>
       <div className="dev-inputrow">
@@ -558,8 +672,8 @@ function DevCard({ dev, liveText, onSelect }) {
       <div className="dev-tiles">
         {tiles.map(([k, w]) => (
           <div className="dev-tile" key={k}>
-            <div className="dt-v">{fmtUSD(w?.cost || 0)}</div>
-            <div className="dt-t">{fmtTokens(w?.tokens || 0)} tok</div>
+            <div className="dt-v">{fmtTokens(w?.tokens || 0)}</div>
+            <div className="dt-t">tok{showCost ? ` · ${fmtUSD(w?.cost || 0)}` : ''}</div>
             <div className="dt-w">✍ {fmtInt(w?.words || 0)}</div>
             <div className="dt-k">{k}</div>
           </div>
@@ -576,6 +690,7 @@ function DevCard({ dev, liveText, onSelect }) {
 // leaf/personal-snapshot cards — landing there already *is* the destination,
 // so there's no backdrop and no close button.
 function OverviewMemberContent({ dev, goto }) {
+  const showCost = useShowCost();
   const [showUsage, setShowUsage] = useState(true);
   const belay = belayStatus(dev);
   // A stale live sitting (their app stopped syncing mid-session) must not
@@ -723,8 +838,10 @@ function OverviewMemberContent({ dev, goto }) {
             {[['Today', W.today], ['Yesterday', W.yesterday], ['This week', W.week], ['This month', W.month]].map(([label, w]) => (
               <div key={label} style={{ border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8, padding: '8px 10px', background: 'var(--bg-elev)' }}>
                 <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{label}</div>
-                <div style={{ fontSize: 13, fontWeight: 600, marginTop: 2 }}>{fmtUSD(w?.cost || 0)}</div>
-                <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 1 }}>{fmtTokens(w?.tokens || 0)} tok · {fmtInt(w?.prompts || 0)} prompts</div>
+                <div style={{ fontSize: 13, fontWeight: 600, marginTop: 2 }}>{fmtTokens(w?.tokens || 0)} tok</div>
+                <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 1 }}>
+                  {showCost ? `${fmtUSD(w?.cost || 0)} · ` : ''}{fmtInt(w?.prompts || 0)} prompts
+                </div>
               </div>
             ))}
           </div>
@@ -755,7 +872,9 @@ function OverviewMemberContent({ dev, goto }) {
               {s.source === 'cowork' && <span className="chip chip-cowork">Cowork</span>}
               <span className="ds-proj">{s.project}</span>
               <span className="md-when">{when(s.startedAt)}</span>
-              <span className="ds-cost">{fmtUSD(s.costUsd ?? s.cost ?? 0)}</span>
+              <span className="ds-cost">
+                {showCost ? fmtUSD(s.costUsd ?? s.cost ?? 0) : `${fmtTokens(sessionTokens(s))} tok`}
+              </span>
             </div>
           ))
         )}
@@ -782,8 +901,11 @@ const TEAM_STATUS_FILTERS = [
   { key: 'away', label: 'Away' },
 ];
 
+// Effort is the default order. `cost: true` marks the one option that only
+// exists when the money setting is on.
 const TEAM_SORTS = [
-  { key: 'spend', label: 'Spend today (high→low)' },
+  { key: 'tokens', label: 'Tokens today (high→low)' },
+  { key: 'spend', label: 'Spend today (high→low)', cost: true },
   { key: 'name', label: 'Name (A→Z)' },
   { key: 'recent', label: 'Recently active' },
 ];
@@ -794,7 +916,10 @@ function sortDevs(devs, sortKey) {
   if (sortKey === 'recent') {
     return [...devs].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
   }
-  return [...devs].sort((a, b) => byStatus(a, b) || (b.windows?.today?.cost || 0) - (a.windows?.today?.cost || 0));
+  if (sortKey === 'spend') {
+    return [...devs].sort((a, b) => byStatus(a, b) || (b.windows?.today?.cost || 0) - (a.windows?.today?.cost || 0));
+  }
+  return [...devs].sort((a, b) => byStatus(a, b) || (b.windows?.today?.tokens || 0) - (a.windows?.today?.tokens || 0));
 }
 
 // Everyone gets this tab; what it shows depends on the role the backend
@@ -1830,9 +1955,10 @@ function MyTeamCardView({ snapshot, myId, goto }) {
 
 function ManagerTeamView({ teams, isManager, myId, goto }) {
   const { team, loading, error } = useTeamSnapshot();
+  const showCost = useShowCost();
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [sortKey, setSortKey] = useState('spend');
+  const [sortKey, setSortKey] = useState('tokens');
 
   // Team switcher — the same teams managed on the web admin. 'all' = whatever
   // the server let this person see (admin: whole org; manager: their managed
@@ -1855,13 +1981,18 @@ function ManagerTeamView({ teams, isManager, myId, goto }) {
   const todayCost = devs.reduce((s, d) => s + (d.windows?.today?.cost || 0), 0);
   const todayTok = devs.reduce((s, d) => s + (d.windows?.today?.tokens || 0), 0);
 
+  // Turning the money setting off mid-session must not leave the grid sorted by
+  // something nobody can see any more.
+  const sortOptions = TEAM_SORTS.filter((s) => showCost || !s.cost);
+  const sort = sortOptions.some((s) => s.key === sortKey) ? sortKey : 'tokens';
+
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     let base = devs;
     if (statusFilter !== 'all') base = base.filter((d) => d.status === statusFilter);
     if (q) base = base.filter((d) => (d.name || '').toLowerCase().includes(q));
-    return sortDevs(base, sortKey);
-  }, [devs, query, statusFilter, sortKey]);
+    return sortDevs(base, sort);
+  }, [devs, query, statusFilter, sort]);
 
   return (
     <div className="single-col">
@@ -1874,8 +2005,8 @@ function ManagerTeamView({ teams, isManager, myId, goto }) {
         <div className="team-band">
           <div className="tb-item"><b>{devs.length}</b> developer{devs.length !== 1 ? 's' : ''}</div>
           <div className="tb-item"><b className="tb-green">{active}</b> active now</div>
-          <div className="tb-item"><b>{fmtUSD(todayCost)}</b> team spend today</div>
           <div className="tb-item"><b>{fmtTokens(todayTok)}</b> tokens today</div>
+          {showCost && <div className="tb-item"><b>{fmtUSD(todayCost)}</b> team spend today</div>}
         </div>
 
         <div className="fd-controls">
@@ -1903,11 +2034,11 @@ function ManagerTeamView({ teams, isManager, myId, goto }) {
             <select
               className="fd-search"
               style={{ width: 190 }}
-              value={sortKey}
+              value={sort}
               onChange={(e) => setSortKey(e.target.value)}
               aria-label="Sort team by"
             >
-              {TEAM_SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+              {sortOptions.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
             </select>
           </div>
           <input
@@ -2308,6 +2439,15 @@ export default function App() {
   useEffect(() => {
     if (isManager === false && MANAGER_PAGES.has(nav.mode)) setNav({ mode: 'mywork', arg: null });
   }, [isManager, nav.mode]);
+
+  // One source of truth for whether dollars render at all. Polled with the
+  // usage tick so flipping the setting reaches every open window.
+  useEffect(() => {
+    const read = () => window.tokenAPI.getSettings().then((s) => primeShowCost(s?.showCost)).catch(() => {});
+    read();
+    const id = setInterval(read, REFRESH_MS);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => {
     const off = window.tokenAPI.onGoto?.((data) => {

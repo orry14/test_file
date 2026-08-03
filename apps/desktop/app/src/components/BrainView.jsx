@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Check, CheckCircle2 } from 'lucide-react';
-import { fmtUSD } from '../lib/aggregate.js';
+import { fmtUSD, fmtTokens } from '../lib/aggregate.js';
+import { useShowCost } from '../lib/cost.js';
 import { INSIGHT_TONE, insightIcon } from './TeamStory.jsx';
 
 // The Team Brain — the org drawn as a brain-shaped constellation of member
@@ -212,6 +213,7 @@ export default function BrainView({ members = [], loading = false, error = null,
   const [focusIds, setFocusIds] = useState(null);
   // Findings ticked off this session, hidden ahead of the server's answer.
   const [dismissed, setDismissed] = useState(() => new Set());
+  const showCost = useShowCost();
 
   const placed = useMemo(() => {
     // Intensity: today's tokens, the same window the cards' TODAY tile reads.
@@ -344,6 +346,7 @@ export default function BrainView({ members = [], loading = false, error = null,
   const activeNow = members.filter((m) => m.active).length;
   const belayCount = members.filter((m) => m.blocked).length;
   const spendToday = members.reduce((s, m) => s + (m.costToday || 0), 0);
+  const tokensToday = members.reduce((s, m) => s + (m.tokensToday || 0), 0);
   const sparse = placed.length < 3;
 
   // The queue the pulses point at: findings ranked worst-first, then blocked
@@ -669,9 +672,9 @@ export default function BrainView({ members = [], loading = false, error = null,
               <p className="bf-tile-v" style={{ color: 'var(--coral)' }}>{belayCount}</p>
             </div>
             <div className="bf-tile">
-              <p className="bf-tile-k">AI spend today</p>
+              <p className="bf-tile-k">{showCost ? 'AI spend today' : 'AI tokens today'}</p>
               <p className="bf-tile-v" style={{ fontFamily: 'var(--mono)' }}>
-                {members.length > 0 ? fmtUSD(spendToday) : '—'}
+                {members.length === 0 ? '—' : showCost ? fmtUSD(spendToday) : fmtTokens(tokensToday)}
               </p>
             </div>
           </div>

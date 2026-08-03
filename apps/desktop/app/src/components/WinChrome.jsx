@@ -1,19 +1,23 @@
 import React from 'react';
 import appIcon from '../assets/landing/appicon.png';
 import { fmtUSD, fmtTokens, fmtInt } from '../lib/aggregate.js';
+import { useShowCost } from '../lib/cost.js';
 
 export const MODEL_COLORS = ['#adadad', '#8a8a8a', '#676767', '#4f4f4f', '#c9c9c9', '#dcdcdc', '#5b5b5b'];
 export const TOKEN_COLORS = { input: '#adadad', output: '#8a8a8a', cacheWrite: '#676767', cacheRead: '#4f4f4f' };
 
 export function CostTooltip({ active, payload }) {
+  // Above the early return — the hook has to run on every render of this
+  // component, including the ones where there is nothing to draw.
+  const showCost = useShowCost();
   if (!active || !payload || !payload.length) return null;
   const p = payload[0].payload;
   return (
     <div className="tooltip">
       <div className="tt-b">{p.bucket}</div>
-      <div className="tt-row">Cost: {fmtUSD(p.cost)}</div>
       <div className="tt-row">Tokens: {fmtTokens(p.tokens)}</div>
       <div className="tt-row">Requests: {fmtInt(p.requests)}</div>
+      {showCost && <div className="tt-row">Cost: {fmtUSD(p.cost)}</div>}
     </div>
   );
 }

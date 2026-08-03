@@ -49,6 +49,8 @@ const SYNC_ENVIRONMENTS = {
 
 const DEFAULT_SETTINGS = {
   autostart: false,
+  // Dollars are opt-in; the app speaks tokens unless someone turns this on.
+  showCost: false,
   claudeBannerDismissed: false, // "Claude Code not detected" banner, dismissed once seen
   avatarDataUrl: '',       // the member's own profile photo, a 256px base64 data URL ('' = initials)
   // Sessions the member marked private. Excluded at source: sync.cjs never puts

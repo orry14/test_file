@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { primeShowCost } from '../lib/cost.js';
 
 // Profile photos are downscaled to a 256px square before they're stored/synced,
 // so the base64 stays tiny (~15–30 KB) — well under the backend's avatar cap and
@@ -102,6 +103,7 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
 
   const flatten = (s) => ({
     autostart: !!s.autostart,
+    showCost: s.showCost === true,
     syncEnabled: !!s.sync?.enabled,
     syncEnvironment: s.sync?.environment || '',
     syncDisplayName: s.sync?.displayName || '',
@@ -190,8 +192,10 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
     if (!dirty || phase === 'saving') return;
     setPhase('saving');
     const avatarChanged = saved?.avatarDataUrl !== draft.avatarDataUrl;
+    primeShowCost(draft.showCost);
     const merged = await window.tokenAPI.setSettings({
       autostart: draft.autostart,
+      showCost: draft.showCost,
       sync: {
         enabled: draft.syncEnabled,
         environment: draft.syncEnvironment,
@@ -273,6 +277,19 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
             onChange={(e) => edit({ autostart: e.target.checked })}
           />
           <span>Start at login <span className="set-note">(installs a LaunchAgent; the app lives in the menu bar)</span></span>
+        </label>
+      </div>
+
+      <div className="card">
+        <p className="panel-title">Cost</p>
+        <p className="panel-sub">Effort is measured in tokens. Turn this on to also see what it cost.</p>
+        <label className="set-row">
+          <input
+            type="checkbox"
+            checked={draft.showCost}
+            onChange={(e) => edit({ showCost: e.target.checked })}
+          />
+          <span>Show cost <span className="set-note">(off by default — dollar figures stay hidden everywhere)</span></span>
         </label>
       </div>
 

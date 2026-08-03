@@ -4,6 +4,7 @@ import {
   PieChart, Pie, Cell, BarChart, Bar,
 } from 'recharts';
 import { aggregate, fmtUSD, fmtTokens, fmtInt, fmtDuration } from '../lib/aggregate.js';
+import { useShowCost } from '../lib/cost.js';
 import hero from '../assets/landing/hero.png';
 import featAnalytics from '../assets/landing/feat-analytics.png';
 import featFeed from '../assets/landing/feat-feed.png';
@@ -97,6 +98,7 @@ function ChartTip({ active, payload, label, unit }) {
 }
 
 export default function Home({ records = [], sessions = [], inputs = [] }) {
+  const showCost = useShowCost();
   const dataReady = records.length > 0;
   const agg = useMemo(() => aggregate(records, 'all', undefined, inputs), [records, inputs]);
   const t = agg.totals;
@@ -112,7 +114,15 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
     return items.slice(0, 8);
   }, [sessions]);
 
-  const topProjects = useMemo(() => agg.projects.slice(0, 6).map((p) => ({ name: p.name, cost: Number(p.cost.toFixed(2)) })), [agg]);
+  // Ranked by whatever is on screen — a "top projects" chart sorted by a figure
+  // it isn't drawing puts the wrong six bars up.
+  const topProjects = useMemo(() => {
+    const rank = showCost ? (p) => p.cost : (p) => p.totalTokens;
+    return [...agg.projects]
+      .sort((a, b) => rank(b) - rank(a))
+      .slice(0, 6)
+      .map((p) => ({ name: p.name, cost: Number(p.cost.toFixed(2)), tokens: p.totalTokens }));
+  }, [agg, showCost]);
 
   const slides = [
     { eyebrow: 'PRICED & CHARTED', accent: 'var(--text-dim)', img: featAnalytics,
@@ -155,7 +165,9 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
       {/* LIVE STAT BAND */}
       <Reveal className="stat-band">
         {[
-          { v: t.cost, f: fmtUSD, k: 'tracked all-time', c: 'var(--green)' },
+          showCost
+            ? { v: t.cost, f: fmtUSD, k: 'tracked all-time', c: 'var(--green)' }
+            : { v: t.requests, f: (n) => fmtInt(Math.round(n)), k: 'AI requests', c: 'var(--green)' },
           { v: inp.words, f: (n) => fmtInt(Math.round(n)), k: 'words you typed', c: 'var(--text-dim)' },
           { v: t.totalTokens, f: fmtTokens, k: 'AI tokens out', c: 'var(--accent)' },
           { v: inp.prompts, f: (n) => fmtInt(Math.round(n)), k: 'prompts sent', c: 'var(--accent2)' },
@@ -202,7 +214,7 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
                 permission popups and implemented collapsible feed entries — now verifying capture works end-to-end.
                 <span className="sp-cursor" />
               </div>
-              <div className="sp-step-meta">started 09:43 AM · 24m · 24.5M tok · $35.08</div>
+              <div className="sp-step-meta">started 09:43 AM · 24m · 24.5M tok{showCost ? ' · $35.08' : ''}</div>
             </div>
           </div>
 
@@ -219,8 +231,8 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
                   </div>
                 </div>
                 <div className="fc-stats">
-                  <div className="fc-cost">$403.24</div>
-                  <div className="fc-sub">336.3M · 721 req · over 3d 21h</div>
+                  <div className="fc-cost">{showCost ? '$403.24' : '336.3M tok'}</div>
+                  <div className="fc-sub">{showCost ? '336.3M · ' : ''}721 req · over 3d 21h</div>
                 </div>
               </div>
               <p className="fc-desc" style={{ fontSize: 12 }}>
@@ -233,19 +245,19 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
                 ))}
               </div>
               <div className="fd-stage-group" style={{ marginTop: 8 }}>
-                <div className="fd-stage-head">Jul 7 09:43–10:07 AM · 24m · 24.5M tok · $35.08</div>
+                <div className="fd-stage-head">Jul 7 09:43–10:07 AM · 24m · 24.5M tok{showCost ? ' · $35.08' : ''}</div>
                 <div className="fd-step">
                   <div className="fd-step-when">10:03 AM</div>
                   <div className="fd-step-body">
                     <div className="fd-step-label">also on the feed add a minus top left of every entry that will collapse it…</div>
-                    <div className="tl-meta">✎ Feed.jsx · 5 calls · 3.4M tok · $3.71</div>
+                    <div className="tl-meta">✎ Feed.jsx · 5 calls · 3.4M tok{showCost ? ' · $3.71' : ''}</div>
                   </div>
                 </div>
                 <div className="fd-step">
                   <div className="fd-step-when">09:43 AM</div>
                   <div className="fd-step-body">
                     <div className="fd-step-label">Okay, first I need you to fix the feed window. The tabs on top are not impacting…</div>
-                    <div className="tl-meta">✎ App.jsx, aggregate.js +2 · 18 tool calls · 15.2M tok · $24.57</div>
+                    <div className="tl-meta">✎ App.jsx, aggregate.js +2 · 18 tool calls · 15.2M tok{showCost ? ' · $24.57' : ''}</div>
                   </div>
                 </div>
               </div>
@@ -263,36 +275,36 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
         </div>
         <div className="glance-grid">
           <div className="glass big">
-            <div className="glass-title">Spend over time <span>· all-time, monthly</span></div>
+            <div className="glass-title">{showCost ? 'Spend' : 'Tokens'} over time <span>· all-time, monthly</span></div>
             {agg.series.length ? (
               <ResponsiveContainer width="100%" height={230}>
                 <AreaChart data={agg.series} margin={{ top: 8, right: 10, left: 0, bottom: 0 }}>
                   <defs><linearGradient id="hg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#adadad" stopOpacity={0.5} /><stop offset="100%" stopColor="#adadad" stopOpacity={0.02} /></linearGradient></defs>
                   <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
                   <XAxis dataKey="bucket" tick={{ fill: 'var(--text-dim)', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.10)' }} minTickGap={22} />
-                  <YAxis tickFormatter={(v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2))} tick={{ fill: 'var(--text-dim)', fontSize: 11 }} tickLine={false} axisLine={false} width={48} />
-                  <Tooltip content={<ChartTip unit="usd" />} />
-                  <Area type="monotone" dataKey="cost" stroke="#adadad" strokeWidth={2.5} fill="url(#hg)" />
+                  <YAxis tickFormatter={showCost ? (v) => '$' + (v >= 1 ? v.toFixed(0) : v.toFixed(2)) : (v) => fmtTokens(v)} tick={{ fill: 'var(--text-dim)', fontSize: 11 }} tickLine={false} axisLine={false} width={48} />
+                  <Tooltip content={<ChartTip unit={showCost ? 'usd' : 'tok'} />} />
+                  <Area type="monotone" dataKey={showCost ? 'cost' : 'tokens'} stroke="#adadad" strokeWidth={2.5} fill="url(#hg)" />
                 </AreaChart>
               </ResponsiveContainer>
             ) : <div className="empty">Run Claude Code to populate.</div>}
           </div>
 
           <div className="glass">
-            <div className="glass-title">Cost by model</div>
+            <div className="glass-title">{showCost ? 'Cost' : 'Tokens'} by model</div>
             {agg.models.length ? (
               <>
                 <ResponsiveContainer width="100%" height={150}>
                   <PieChart>
-                    <Pie data={agg.models} dataKey="cost" nameKey="name" cx="50%" cy="50%" innerRadius={42} outerRadius={64} paddingAngle={2} stroke="none">
+                    <Pie data={agg.models} dataKey={showCost ? 'cost' : 'totalTokens'} nameKey="name" cx="50%" cy="50%" innerRadius={42} outerRadius={64} paddingAngle={2} stroke="none">
                       {agg.models.map((m, i) => <Cell key={m.name} fill={MODEL_COLORS[i % MODEL_COLORS.length]} />)}
                     </Pie>
-                    <Tooltip formatter={(v, n) => [fmtUSD(v), n]} contentStyle={{ background: 'var(--chart-tooltip-bg)', border: '1px solid var(--border)', borderRadius: 10 }} />
+                    <Tooltip formatter={(v, n) => [showCost ? fmtUSD(v) : fmtTokens(v), n]} contentStyle={{ background: 'var(--chart-tooltip-bg)', border: '1px solid var(--border)', borderRadius: 10 }} />
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="mini-legend">
                   {agg.models.slice(0, 4).map((m, i) => (
-                    <div key={m.name}><span className="dot" style={{ background: MODEL_COLORS[i % MODEL_COLORS.length] }} />{m.name} <b>{fmtUSD(m.cost)}</b></div>
+                    <div key={m.name}><span className="dot" style={{ background: MODEL_COLORS[i % MODEL_COLORS.length] }} />{m.name} <b>{showCost ? fmtUSD(m.cost) : fmtTokens(m.totalTokens)}</b></div>
                   ))}
                 </div>
               </>
@@ -300,14 +312,14 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
           </div>
 
           <div className="glass">
-            <div className="glass-title">Top projects by spend</div>
+            <div className="glass-title">Top projects by {showCost ? 'spend' : 'tokens'}</div>
             {topProjects.length ? (
               <ResponsiveContainer width="100%" height={180}>
                 <BarChart data={topProjects} layout="vertical" margin={{ left: 6, right: 14 }}>
-                  <XAxis type="number" tickFormatter={(v) => '$' + v} tick={{ fill: 'var(--text-dim)', fontSize: 10 }} axisLine={false} tickLine={false} />
+                  <XAxis type="number" tickFormatter={showCost ? (v) => '$' + v : (v) => fmtTokens(v)} tick={{ fill: 'var(--text-dim)', fontSize: 10 }} axisLine={false} tickLine={false} />
                   <YAxis type="category" dataKey="name" tick={{ fill: 'var(--text)', fontSize: 11 }} axisLine={false} tickLine={false} width={92} />
-                  <Tooltip formatter={(v) => fmtUSD(v)} contentStyle={{ background: 'var(--chart-tooltip-bg)', border: '1px solid var(--border)', borderRadius: 10 }} cursor={{ fill: '#ffffff08' }} />
-                  <Bar dataKey="cost" radius={[0, 6, 6, 0]} fill="#adadad" />
+                  <Tooltip formatter={(v) => (showCost ? fmtUSD(v) : fmtTokens(v))} contentStyle={{ background: 'var(--chart-tooltip-bg)', border: '1px solid var(--border)', borderRadius: 10 }} cursor={{ fill: '#ffffff08' }} />
+                  <Bar dataKey={showCost ? 'cost' : 'tokens'} radius={[0, 6, 6, 0]} fill="#adadad" />
                 </BarChart>
               </ResponsiveContainer>
             ) : <div className="empty">—</div>}
@@ -328,7 +340,7 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
                 <span className="ra-node" />
                 <div className="ra-body">
                   <div className="ra-top"><span className="ra-overview">{si.overview || '(work)'}</span><span className="ra-chip">{si.project}</span></div>
-                  <div className="ra-meta">{new Date(si.startTs).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {fmtDuration(si.startTs, si.endTs) || '—'} · {fmtTokens(si.tokens)} tok · <b>{fmtUSD(si.cost)}</b></div>
+                  <div className="ra-meta">{new Date(si.startTs).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {fmtDuration(si.startTs, si.endTs) || '—'} · <b>{fmtTokens(si.tokens)} tok</b>{showCost ? <> · {fmtUSD(si.cost)}</> : null}</div>
                 </div>
               </Reveal>
             ))}
@@ -389,7 +401,9 @@ export default function Home({ records = [], sessions = [], inputs = [] }) {
 
       <footer className="home2-foot">
         <span className="foot-brand"><img className="th-mark" src={appIcon} alt="" />Ropeteam</span>
-        <span>Costs use Anthropic published pricing · cache write 1.25×/2×, cache read 0.1×</span>
+        {showCost
+          ? <span>Costs use Anthropic published pricing · cache write 1.25×/2×, cache read 0.1×</span>
+          : <span>Tokens are deduplicated at the source · cache writes and reads counted separately</span>}
       </footer>
     </div>
   );

@@ -27,6 +27,8 @@ import {
   Sprout,
   Users,
 } from 'lucide-react';
+import { fmtTokens } from '../lib/aggregate.js';
+import { useShowCost } from '../lib/cost.js';
 
 // Cents matter below $100 here — "$8.40 on churn" and "$8,400 on churn" are
 // different conversations — so this is deliberately not lib/aggregate's fmtUSD.
@@ -34,6 +36,8 @@ function fmtUsd(n) {
   const v = Number(n) || 0;
   return v >= 100 ? `$${Math.round(v).toLocaleString()}` : `$${v.toFixed(2).replace(/\.00$/, '')}`;
 }
+
+const fmtTok = (n) => `${fmtTokens(Number(n) || 0)} tok`;
 
 // Age of a need. Hours while the number still means something to a human, days
 // after that — past two days nobody counts in hours.
@@ -115,11 +119,13 @@ function Delta({ current, previous, invert = false, money = false }) {
   );
 }
 
-// Spend bucketed by what it PRODUCED. Cost never appears next to a person on
+// Effort bucketed by what it PRODUCED. It never appears next to a person on
 // this panel — only next to the impact tier of the work it bought, which is the
 // only framing that supports a decision instead of a comparison between people.
-function SpendBar({ spend }) {
-  const s = spend || {};
+// `fmt` decides the unit: dollars when the member asked for them, tokens
+// otherwise, and the buckets are the same four either way.
+function ImpactBar({ buckets, fmt }) {
+  const s = buckets || {};
   const segments = [
     { key: 'high', label: 'High impact', value: Number(s.high) || 0, cls: 'ts-seg--high' },
     { key: 'medium', label: 'Medium', value: Number(s.medium) || 0, cls: 'ts-seg--med' },
@@ -137,7 +143,7 @@ function SpendBar({ spend }) {
             key={x.key}
             className={'ts-seg ' + x.cls}
             style={{ width: `${(x.value / total) * 100}%` }}
-            title={`${x.label}: ${fmtUsd(x.value)}`}
+            title={`${x.label}: ${fmt(x.value)}`}
           />
         ))}
       </div>
@@ -145,7 +151,7 @@ function SpendBar({ spend }) {
         {shown.map((x) => (
           <span className="ts-legend-item" key={x.key}>
             <span className={'ts-swatch ' + x.cls} />
-            {x.label} <b>{fmtUsd(x.value)}</b>
+            {x.label} <b>{fmt(x.value)}</b>
           </span>
         ))}
       </div>
@@ -160,9 +166,26 @@ const COPY_LABEL = {
   empty: 'Nothing to copy yet',
 };
 
-function totalSpendOf(spend) {
-  const s = spend || {};
+function bucketTotal(buckets) {
+  const s = buckets || {};
   return (Number(s.high) || 0) + (Number(s.medium) || 0) + (Number(s.low) || 0) + (Number(s.churn) || 0);
+}
+
+// The digest carries no token rollup, only spendByImpact — so with money off,
+// the same four buckets are summed here from the tokens each item already
+// cites. Same classification the server uses for spend, different unit.
+function effortByImpact(items) {
+  const out = { high: 0, medium: 0, low: 0, churn: 0 };
+  for (const i of items || []) {
+    const tok = Number(i && i.evidence && i.evidence.tokens) || 0;
+    if (!tok) continue;
+    const r = i.rubric || {};
+    if (r.execution <= 2) out.churn += tok;
+    else if (r.impact >= 4) out.high += tok;
+    else if (r.impact === 3) out.medium += tok;
+    else out.low += tok;
+  }
+  return out;
 }
 
 export default function TeamStory({ windowLabel = 'This Week', from }) {
@@ -170,6 +193,7 @@ export default function TeamStory({ windowLabel = 'This Week', from }) {
   // Insight keys cleared in this session, hidden ahead of the server's answer.
   const [dismissed, setDismissed] = useState(() => new Set());
   const [copyState, setCopyState] = useState('idle'); // idle | busy | copied | empty
+  const showCost = useShowCost();
   // A late response from a superseded read (window changed mid-flight) is dropped.
   const runRef = useRef(0);
   const copyTimer = useRef(null);
@@ -262,13 +286,23 @@ export default function TeamStory({ windowLabel = 'This Week', from }) {
 
   const deltas = digest.deltas || {};
   const clearTime = digest.clearTime || {};
-  const scoping = digest.scoping || [];
+  // The scoping reference is a money reference and nothing else — it is a median
+  // of medianCostUsd over a wider set of reports than this digest carries, so
+  // there is no honest token version of it to show in its place.
+  const scoping = showCost ? (digest.scoping || []) : [];
   const projects = digest.projects || [];
   const needs = digest.needs || [];
   const covered = digest.coveredMemberIds || [];
-  const totalSpend = totalSpendOf(digest.spendByImpact);
+  const totalSpend = bucketTotal(digest.spendByImpact);
+  const effort = effortByImpact(digest.items);
+  const totalEffort = bucketTotal(effort);
   const cleared = Number(clearTime.cleared) || 0;
   const hasSpend = totalSpend > 0 || stats.total > 0;
+  const boughtTitle = showCost
+    ? `What did ${fmtUsd(totalSpend)} buy?`
+    : totalEffort > 0
+      ? `What did ${fmtTok(totalEffort)} buy?`
+      : 'What the work produced';
   const hasUnblock = cleared > 0 && typeof clearTime.medianHours === 'number';
   const asOf = fmtSince(digest.createdAt);
 
@@ -331,6 +365,9 @@ export default function TeamStory({ windowLabel = 'This Week', from }) {
         </div>
       )}
 
+      {/* With money off the two spend tiles go rather than converting: the digest
+          holds no prior-window token figure, and a tile whose whole job is
+          "versus last week" has nothing to say without one. */}
       {deltas.hasPrevious && (
         <div className="ts-tiles">
           {[
@@ -339,7 +376,7 @@ export default function TeamStory({ windowLabel = 'This Week', from }) {
             // A drop in either of the next two is good news — hence `invert`.
             { k: 'blocked', label: 'blocked', cur: deltas.blocked, prev: deltas.blockedPrev, invert: true },
             { k: 'churn', label: 'on churn', cur: deltas.churnSpend, prev: deltas.churnSpendPrev, money: true, invert: true },
-          ].map((d) => (
+          ].filter((d) => showCost || !d.money).map((d) => (
             <div className="ts-tile" key={d.k}>
               <div className="ts-tile-v">{d.money ? fmtUsd(d.cur) : Number(d.cur) || 0}</div>
               <div className="ts-tile-k">{d.label}</div>
@@ -377,8 +414,11 @@ export default function TeamStory({ windowLabel = 'This Week', from }) {
         <div className="ts-cols">
           {hasSpend && (
             <div className="ts-block">
-              <div className="ts-block-title">What did {fmtUsd(totalSpend)} buy?</div>
-              <SpendBar spend={digest.spendByImpact} />
+              <div className="ts-block-title">{boughtTitle}</div>
+              <ImpactBar
+                buckets={showCost ? digest.spendByImpact : effort}
+                fmt={showCost ? fmtUsd : fmtTok}
+              />
               <div className="ts-note">
                 {stats.shipped} of {stats.total} items shipped
                 {stats.blocked > 0 ? ` · ${stats.blocked} blocked` : ''}
@@ -393,7 +433,8 @@ export default function TeamStory({ windowLabel = 'This Week', from }) {
                 <div className="ts-proj" key={p.name}>
                   <span className="ts-proj-name" title={p.name}>{p.name}</span>
                   <span className="ts-proj-meta">
-                    {fmtUsd(p.costUsd)} · {p.shipped} shipped · {(p.memberIds || []).length} on it
+                    {showCost ? `${fmtUsd(p.costUsd)} · ` : ''}
+                    {p.shipped} shipped · {(p.memberIds || []).length} on it
                   </span>
                   <span
                     className={
