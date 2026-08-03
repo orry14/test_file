@@ -235,12 +235,25 @@ every number are the server's.
   project name and item ownership — if the server knows a fact, the server says it.
 - **`significance()` no longer weights by cost**, so spend does not silently
   decide which sessions the model is even shown.
-- **Chart baselines are the subject's OWN trailing 90 active days** (p10/p50/
-  mean/p90, suppressed under 5 days). Never a team population: a band pooled
-  from colleagues lets a manager rank someone precisely without any per-person
-  aggregate ever being stored — the rule defeated by arithmetic instead of by
-  schema. Three implementations exist (api `day-spine.ts`, web
-  `data/effortBaseline.ts`, desktop `MemberAnalytics.jsx`) and must agree.
+- **Chart baselines are TEAM-POOLED** (p10/p50/mean/p90 over every visible
+  member's daily values, suppressed under 5 values or fewer than 2 members).
+  Implementations must agree: api `day-spine.ts`, web `data/effortBaseline.ts`,
+  desktop `MemberAnalytics.jsx` and `App.jsx`.
+
+  **This reverses an earlier rule, deliberately — do not "fix" it back.** The
+  lines were the subject's own trailing 90 days precisely so a band pooled from
+  colleagues could not let a reader rank someone by eye, without any per-person
+  aggregate ever being stored. Edo asked for team averages twice; the objection
+  was put to him and he reaffirmed, so this is a product decision, not an
+  oversight. The cost is real and worth naming: a team median on every member's
+  page is a comparison, so the "no leaderboards" promise now rests entirely on
+  the UI refusing to SORT people by a metric (manager-only) rather than on the
+  numbers being incomparable. If that sort gate is ever loosened for peers, the
+  two together become a ranking.
+
+  The mitigation that must not be dropped: the lines are LABELLED as team
+  lines ("team median", not "median"). A team statistic under a personal-
+  sounding label is the one genuinely misleading outcome.
 
 Length is a consequence of coverage, not a target. A member who worked three
 days gets three days and a shorter report than before — that is correct output.
