@@ -511,7 +511,7 @@ function TeamDetail({
   );
 }
 
-function TeamsPane({ isAdmin, goto, roster, teamsState, onChanged }) {
+function TeamsPane({ myId, isAdmin, goto, roster, teamsState, onChanged }) {
   const teams = teamsState.teams;
   const members = roster.members || [];
   // A failed roster load must not masquerade as empty teams.
@@ -652,7 +652,7 @@ function TeamsPane({ isAdmin, goto, roster, teamsState, onChanged }) {
           />
         </div>
 
-        <ClimbPanel goto={goto} />
+        <ClimbPanel goto={goto} myId={myId} />
         {teams === null ? (
           <div className="empty">Loading teams…</div>
         ) : list.length === 0 ? (
@@ -775,7 +775,7 @@ export default function People({ goto, isAdmin, myId, mode = 'roles' }) {
   const onChanged = () => { roster.reload(); teamsState.reload(); };
 
   if (mode === 'teams') {
-    return <TeamsPane isAdmin={isAdmin} goto={goto} roster={roster} teamsState={teamsState} onChanged={onChanged} />;
+    return <TeamsPane myId={myId} isAdmin={isAdmin} goto={goto} roster={roster} teamsState={teamsState} onChanged={onChanged} />;
   }
   return (
     <div className="single-col">
