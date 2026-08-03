@@ -48,6 +48,7 @@ function PeopleTab({ isAdmin, myId, goto, roster, teams, onChanged }) {
   const [query, setQuery] = useState('');
   const [busyId, setBusyId] = useState(null);
   const [note, setNote] = useState(null);
+  const [pendingRemoval, setPendingRemoval] = useState(null);
 
   const act = async (id, body) => {
     setBusyId(id); setNote(null);
@@ -108,7 +109,7 @@ function PeopleTab({ isAdmin, myId, goto, roster, teams, onChanged }) {
                         className="ppl-x"
                         title="Remove from roster (they can sign back in later)"
                         disabled={busyId === m.id}
-                        onClick={() => act(m.id, { op: 'user-remove', userId: m.id })}
+                        onClick={() => setPendingRemoval(m)}
                       ><Trash2 size={13} /></button>
                     )}
                   </td>
@@ -119,6 +120,21 @@ function PeopleTab({ isAdmin, myId, goto, roster, teams, onChanged }) {
         </tbody>
       </table>
       <p className="ppl-count">{shown.length} of {members.length} people</p>
+      {pendingRemoval && (
+        <ConfirmDialog
+          title="Remove from roster"
+          message={<>
+            Remove <strong>{pendingRemoval.name}</strong> from the roster? Their work is
+            untouched, and signing in again puts them back.
+          </>}
+          confirmLabel="Remove" busyLabel="Removing…" busy={busyId === pendingRemoval.id}
+          onClose={() => setPendingRemoval(null)}
+          onConfirm={async () => {
+            await act(pendingRemoval.id, { op: 'user-remove', userId: pendingRemoval.id });
+            setPendingRemoval(null);
+          }}
+        />
+      )}
     </>
   );
 }
