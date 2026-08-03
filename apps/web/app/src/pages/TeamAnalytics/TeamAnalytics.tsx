@@ -11,7 +11,7 @@ import {
   type ApiRopeUsageWindow,
 } from '@services/api';
 import { fmtTokens } from '@data/format';
-import { effortBaseline } from '@data/effortBaseline';
+import { teamEffortBaseline, type EffortBaseline } from '@data/effortBaseline';
 import { fmtUsd, useShowCost } from '@data/showCost';
 import { useAppSelector } from '@store/store';
 import { selectCurrentUser, selectIsAdmin } from '@store/slices/userSlice';
@@ -102,8 +102,14 @@ const dayKeyOf = (d: string | number | Date) => new Date(d).toLocaleDateString('
  * the chart. The trail carries hourly buckets back to the team-wide
  * historyFrom date, so managers can flip through past days. Sparse days
  * render a padded flat segment with dots instead of nothing.
+ *
+ * `baseline` is the TEAM's, computed once by the page and handed to every card,
+ * so all the cards on the wall carry the same lines to read against.
  */
-const Trail: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
+const Trail: React.FC<{ dev: ApiDevSnapshot; baseline: EffortBaseline | null }> = ({
+  dev,
+  baseline,
+}) => {
   const todayKey = dayKeyOf(new Date());
   const [day, setDay] = useState(todayKey);
 
@@ -137,19 +143,6 @@ const Trail: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
     }
     return points;
   }, [dev.trail, day]);
-
-  /**
-   * Reference lines from THIS member's OWN trail — the same hourly buckets the
-   * chart plots, across every day the snapshot carries, so a spike reads
-   * against how this person usually works. Fixed across the day picker, so
-   * flipping to yesterday does not move the baseline under the reader's feet.
-   *
-   * Never pooled across the team. A band drawn from colleagues would let a
-   * manager rank one person against another precisely, without any per-person
-   * aggregate ever being stored — the rule defeated by arithmetic rather than
-   * by schema. Suppressed under five active buckets, where percentiles are noise.
-   */
-  const baseline = useMemo(() => effortBaseline((dev.trail ?? []).map((p) => p.tok)), [dev.trail]);
 
   const picker = (
     <div
@@ -190,35 +183,44 @@ const Trail: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
       {picker}
       <div className="h-20">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={data} margin={{ top: 4, right: 26, bottom: 0, left: 2 }}>
+          {/* right margin holds the reference labels — "team median" needs the
+              room, and a clipped one reads as a personal line. */}
+          <AreaChart data={data} margin={{ top: 4, right: 56, bottom: 0, left: 2 }}>
             <defs>
               <linearGradient id="ta-trail" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={accent} stopOpacity={0.35} />
                 <stop offset="100%" stopColor={accent} stopOpacity={0} />
               </linearGradient>
             </defs>
+            {/* extendDomain, because these lines are no longer this person's
+                own range: recharts discards a reference line that falls outside
+                the plotted data, so a quiet day would drop the team lines
+                silently — losing them exactly where they say the most. */}
             {baseline && (
               <>
                 <ReferenceLine
                   y={baseline.p90}
+                  ifOverflow="extendDomain"
                   stroke={AXIS}
                   strokeDasharray="4 4"
                   strokeOpacity={0.45}
-                  label={{ value: 'top', position: 'right', fill: AXIS, fontSize: 9 }}
+                  label={{ value: 'team top', position: 'right', fill: AXIS, fontSize: 9 }}
                 />
                 <ReferenceLine
                   y={baseline.p50}
+                  ifOverflow="extendDomain"
                   stroke={AXIS}
                   strokeDasharray="6 3"
                   strokeOpacity={0.4}
-                  label={{ value: 'median', position: 'right', fill: AXIS, fontSize: 9 }}
+                  label={{ value: 'team median', position: 'right', fill: AXIS, fontSize: 9 }}
                 />
                 <ReferenceLine
                   y={baseline.p10}
+                  ifOverflow="extendDomain"
                   stroke={AXIS}
                   strokeDasharray="4 4"
                   strokeOpacity={0.3}
-                  label={{ value: 'low', position: 'right', fill: AXIS, fontSize: 9 }}
+                  label={{ value: 'team low', position: 'right', fill: AXIS, fontSize: 9 }}
                 />
               </>
             )}
@@ -243,7 +245,10 @@ const Trail: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
   );
 };
 
-const DevCard: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
+const DevCard: React.FC<{ dev: ApiDevSnapshot; baseline: EffortBaseline | null }> = ({
+  dev,
+  baseline,
+}) => {
   const navigate = useNavigate();
   const presence = (['active', 'idle', 'away'] as const).includes(
     dev.status as 'active' | 'idle' | 'away',
@@ -336,7 +341,7 @@ const DevCard: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
       </div>
 
       {/* Trail */}
-      <Trail dev={dev} />
+      <Trail dev={dev} baseline={baseline} />
 
       {/* Four windows */}
       <div className="grid grid-cols-4 gap-1.5">
@@ -490,6 +495,18 @@ export const TeamAnalytics: React.FC = () => {
     }
     return all;
   }, [snapshot, teamFilter, teams]);
+
+  // One set of reference lines for the whole wall, pooled from everyone in
+  // scope instead of each person's own past. Pooled from `allMembers` — before
+  // the status filter and the search box — so typing a name cannot redraw the
+  // lines, or quietly narrow "the team" down to the one person on screen.
+  // Hourly buckets, because that is what these cards plot: daily totals would
+  // sit an order of magnitude above the area and never cross it.
+  const teamBaseline = useMemo(
+    () =>
+      teamEffortBaseline(allMembers, (d) => (d.trail ?? []).map((p) => p.tok)),
+    [allMembers],
+  );
 
   // Filter (status + name search) then sort — the same order the app applies.
   const members = useMemo(() => {
@@ -648,7 +665,7 @@ export const TeamAnalytics: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {members.map((dev) => (
-            <DevCard key={dev.id} dev={dev} />
+            <DevCard key={dev.id} dev={dev} baseline={teamBaseline} />
           ))}
         </div>
       )}

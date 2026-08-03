@@ -26,6 +26,7 @@ export interface ApiUser {
    * `-int` intern tag (an employment type, not a reporting line).
    */
   managerId?: string | null;
+  hideFromPeers?: boolean;
 }
 
 /** Per-team role (platform `admin` is separate and outranks both). */
@@ -201,6 +202,7 @@ export interface ApiOrgMembership {
   displayName?: string;
   avatarDataUrl?: string;
   managerId?: string | null;
+  hideFromPeers?: boolean;
   onboardingCompletedAt?: string | null;
 }
 
@@ -371,6 +373,9 @@ export const usersApi = {
    */
   setRole: (id: string, role: 'admin' | 'member') =>
     request<ApiUser>(`/api/users/${id}/role`, { method: 'PATCH', body: { role } }),
+  /** Hide someone's work from teammates — their manager and admins still see it. */
+  setPeerVisibility: (id: string, hidden: boolean) =>
+    request<ApiUser>(`/api/users/${id}/peer-visibility`, { method: 'PATCH', body: { hidden } }),
   /**
    * Remove a user from the roster — NOT destructive. Resets them to 'pending'
    * (drops off every roster page); their data is untouched, and logging back

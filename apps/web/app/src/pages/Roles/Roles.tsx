@@ -5,6 +5,8 @@ import {
   Search,
   ShieldCheck,
   Trash2,
+  Eye,
+  EyeOff,
   Upload,
   UserPlus,
   User as UserIcon,
@@ -119,6 +121,7 @@ export const Roles: React.FC = () => {
   // Platform role (admin ⇄ member) — DB-authoritative via PATCH /users/:id/role.
   // Only admins see the dropdown; the API additionally forbids changing your own.
   const [roleBusy, setRoleBusy] = useState<string | null>(null);
+  const [hideBusy, setHideBusy] = useState<string | null>(null);
   const [roleError, setRoleError] = useState<string | null>(null);
   const changePlatformRole = async (person: TeamMember, next: 'admin' | 'member') => {
     if (roleBusy || (person.role === 'Admin') === (next === 'admin')) return;
@@ -131,6 +134,21 @@ export const Roles: React.FC = () => {
       setRoleError(e instanceof Error ? e.message : 'Could not change the role.');
     } finally {
       setRoleBusy(null);
+    }
+  };
+
+  /** Hide someone's work from teammates — their manager and admins still see it. */
+  const togglePeerVisibility = async (person: TeamMember): Promise<void> => {
+    if (hideBusy) return;
+    setHideBusy(person.id);
+    setRoleError(null);
+    try {
+      await usersApi.setPeerVisibility(person.id, !person.hideFromPeers);
+      await dispatch(fetchRoster());
+    } catch (e) {
+      setRoleError(e instanceof Error ? e.message : 'Could not change that.');
+    } finally {
+      setHideBusy(null);
     }
   };
 
@@ -389,6 +407,21 @@ export const Roles: React.FC = () => {
                         <ShieldCheck size={13} className="text-text-dim" />
                         {person.role === 'Admin' ? 'Admin' : 'Member'}
                       </span>
+                    )}
+
+                    {me?.role === 'admin' && !isSelf && (
+                      <button
+                        type="button"
+                        onClick={() => void togglePeerVisibility(person)}
+                        disabled={hideBusy === person.id}
+                        title={person.hideFromPeers
+                          ? `${person.name}'s work is hidden from teammates — their manager and admins still see it`
+                          : `Hide ${person.name}'s work from teammates`}
+                        aria-label={person.hideFromPeers ? `Unhide ${person.name}` : `Hide ${person.name} from teammates`}
+                        className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50 ${person.hideFromPeers ? 'text-warning' : 'text-text-muted hover:text-text-primary'}`}
+                      >
+                        {person.hideFromPeers ? <EyeOff size={14} /> : <Eye size={14} />}
+                      </button>
                     )}
 
                     {me?.role === 'admin' && !isSelf && (

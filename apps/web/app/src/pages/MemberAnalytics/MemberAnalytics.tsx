@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getAnalyticsMember } from '@data/analyticsMembers';
 import { belayStatus, closurePct, isResolvedBlocker } from '@data/ropeteamDerive';
 import { fmtTokens, fmtLeverage } from '@data/format';
-import { effortBaseline } from '@data/effortBaseline';
+import { BASELINE_DAYS, teamEffortBaseline } from '@data/effortBaseline';
 import { fmtUsd, useShowCost } from '@data/showCost';
 import type { MemberStatus } from '@appTypes/models';
 import {
@@ -369,6 +369,9 @@ const SESSION_CAP = 20;
  */
 const FEED_LIMIT = 10;
 
+/** One member's trailing days, the span every pooled baseline reads. */
+const baselineDaysOf = (m: ApiDevSnapshot) => (m.dailyTrail ?? []).slice(-BASELINE_DAYS);
+
 /** Elevated dark tooltip — matches the dashboard, not recharts' default. */
 const ChartTip: React.FC<{
   active?: boolean;
@@ -523,6 +526,13 @@ export const MemberAnalytics: React.FC = () => {
   const isAdmin = useAppSelector(selectIsAdmin);
   const currentUserId = useAppSelector(selectCurrentUser)?.id;
   const [snap, setSnap] = useState<ApiDevSnapshot | null>(null);
+  /**
+   * Everyone this viewer can see, for the charts' reference lines only. The
+   * snapshot endpoint is scoped server-side to exactly that set, so nothing here
+   * is readable that Team analytics wouldn't already show — and only the pooled
+   * four numbers reach the screen, never a figure beside a name.
+   */
+  const [teamMembers, setTeamMembers] = useState<ApiDevSnapshot[]>([]);
   const [isSample, setIsSample] = useState(false);
   const [loading, setLoading] = useState(true);
   /**
@@ -544,6 +554,18 @@ export const MemberAnalytics: React.FC = () => {
 
   const loadSnapshot = useCallback(() => {
     setLoading(true);
+    // The pool behind the chart reference lines. Deliberately outside the page's
+    // own loading state: a viewer without team scope still gets the whole page,
+    // just no lines, rather than an error over someone's work.
+    ropeteamApi
+      .snapshot()
+      .then((s) => {
+        if (!cancelledRef.current) setTeamMembers(Object.values(s.team ?? {}));
+      })
+      .catch(() => {
+        if (!cancelledRef.current) setTeamMembers([]);
+      });
+
     const fallback = () => {
       if (cancelledRef.current) return;
       if (isDemo) {
@@ -649,29 +671,26 @@ export const MemberAnalytics: React.FC = () => {
     win === 'month' || win === 'quarter' || win === 'year' || win === 'all';
 
   /**
-   * Reference lines for the two effort charts, from this member's OWN trailing
-   * daily history — not the window on screen, so switching timeframe does not
-   * move the baseline under the reader's feet. Active days only; suppressed
-   * below five, where percentiles are noise.
+   * Reference lines for the two effort charts, pooled from the trailing daily
+   * values of every member this viewer can see — a day reads against how the
+   * team works, which the subject's own past cannot answer. Not the window on
+   * screen, so switching timeframe does not move the baseline under the
+   * reader's feet. Active days only; suppressed below five of them, and below
+   * two contributing members, where "team" would just be one person.
    */
-  const BASELINE_DAYS = 90;
-  const recentDaily = useMemo(
-    () => (snap?.dailyTrail ?? []).slice(-BASELINE_DAYS),
-    [snap?.dailyTrail],
-  );
   const costBaseline = useMemo(
-    () => effortBaseline(recentDaily.map((p) => p.cost ?? 0)),
-    [recentDaily],
+    () => teamEffortBaseline(teamMembers, (m) => baselineDaysOf(m).map((p) => p.cost)),
+    [teamMembers],
   );
-  // The same lines for the token series the chart falls back to when dollars
-  // are off — same own-history source, so the overlay never changes meaning.
+  // The same pool for the token series the chart falls back to when dollars are
+  // off — always pooled on the metric being plotted, never one against another.
   const tokenBaseline = useMemo(
-    () => effortBaseline(recentDaily.map((p) => p.tok ?? 0)),
-    [recentDaily],
+    () => teamEffortBaseline(teamMembers, (m) => baselineDaysOf(m).map((p) => p.tok)),
+    [teamMembers],
   );
   const wordsBaseline = useMemo(
-    () => effortBaseline(recentDaily.map((p) => p.words ?? 0)),
-    [recentDaily],
+    () => teamEffortBaseline(teamMembers, (m) => baselineDaysOf(m).map((p) => p.words)),
+    [teamMembers],
   );
   // Whichever series the trend chart is actually plotting.
   const trailBaseline = showCost ? costBaseline : tokenBaseline;
@@ -1269,7 +1288,10 @@ export const MemberAnalytics: React.FC = () => {
               ) : (
                 <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={trail} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                    {/* Right margin holds the reference-line labels; "team
+                        median" is wider than the "median" it replaced and would
+                        otherwise run off the plot. */}
+                    <AreaChart data={trail} margin={{ top: 8, right: 68, left: 0, bottom: 0 }}>
                       <defs>
                         {/* Green is the money colour on this page, so the token
                             series gets the neutral accent instead. */}
@@ -1293,16 +1315,14 @@ export const MemberAnalytics: React.FC = () => {
                         width={56}
                       />
                       <Tooltip content={<CostTrailTooltip />} cursor={{ stroke: 'rgba(255,255,255,.2)' }} />
-                      {/* Reference lines from THIS person's own active days —
-                          never a team population, which would let a manager
-                          rank someone against peers without any per-person
-                          aggregate ever being stored. */}
+                      {/* Pooled across the team in view, and labelled as such —
+                          a reader must never take the median for their own. */}
                       {trailBaseline && (
                         <>
-                          <ReferenceLine y={trailBaseline.p90} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.5} label={{ value: 'top', position: 'right', fill: AXIS, fontSize: 10 }} />
-                          <ReferenceLine y={trailBaseline.mean} stroke={AXIS} strokeDasharray="2 3" strokeOpacity={0.45} label={{ value: 'avg', position: 'right', fill: AXIS, fontSize: 10 }} />
-                          <ReferenceLine y={trailBaseline.p50} stroke={AXIS} strokeDasharray="6 3" strokeOpacity={0.45} label={{ value: 'median', position: 'right', fill: AXIS, fontSize: 10 }} />
-                          <ReferenceLine y={trailBaseline.p10} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.35} label={{ value: 'low', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={trailBaseline.p90} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.5} label={{ value: 'team top', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={trailBaseline.mean} stroke={AXIS} strokeDasharray="2 3" strokeOpacity={0.45} label={{ value: 'team avg', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={trailBaseline.p50} stroke={AXIS} strokeDasharray="6 3" strokeOpacity={0.45} label={{ value: 'team median', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={trailBaseline.p10} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.35} label={{ value: 'team low', position: 'right', fill: AXIS, fontSize: 10 }} />
                         </>
                       )}
                       <Area
@@ -1340,7 +1360,7 @@ export const MemberAnalytics: React.FC = () => {
               ) : (
                 <div className="h-56 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={trail} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                    <BarChart data={trail} margin={{ top: 8, right: 68, left: 0, bottom: 0 }}>
                       <CartesianGrid stroke={GRID} vertical={false} />
                       <XAxis
                         dataKey="t"
@@ -1356,12 +1376,14 @@ export const MemberAnalytics: React.FC = () => {
                         width={44}
                       />
                       <Tooltip content={<InputTrailTooltip />} cursor={{ fill: 'rgba(255,255,255,.04)' }} />
+                      {/* Words pooled against words — the pool always matches
+                          the series under it. */}
                       {wordsBaseline && (
                         <>
-                          <ReferenceLine y={wordsBaseline.p90} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.5} label={{ value: 'top', position: 'right', fill: AXIS, fontSize: 10 }} />
-                          <ReferenceLine y={wordsBaseline.mean} stroke={AXIS} strokeDasharray="2 3" strokeOpacity={0.45} label={{ value: 'avg', position: 'right', fill: AXIS, fontSize: 10 }} />
-                          <ReferenceLine y={wordsBaseline.p50} stroke={AXIS} strokeDasharray="6 3" strokeOpacity={0.45} label={{ value: 'median', position: 'right', fill: AXIS, fontSize: 10 }} />
-                          <ReferenceLine y={wordsBaseline.p10} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.35} label={{ value: 'low', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={wordsBaseline.p90} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.5} label={{ value: 'team top', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={wordsBaseline.mean} stroke={AXIS} strokeDasharray="2 3" strokeOpacity={0.45} label={{ value: 'team avg', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={wordsBaseline.p50} stroke={AXIS} strokeDasharray="6 3" strokeOpacity={0.45} label={{ value: 'team median', position: 'right', fill: AXIS, fontSize: 10 }} />
+                          <ReferenceLine y={wordsBaseline.p10} stroke={AXIS} strokeDasharray="4 4" strokeOpacity={0.35} label={{ value: 'team low', position: 'right', fill: AXIS, fontSize: 10 }} />
                         </>
                       )}
                       <Bar dataKey="words" name="Words" fill={SERIES[0]} radius={[3, 3, 0, 0]} />

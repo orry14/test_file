@@ -47,6 +47,8 @@ export interface MemberDay {
 }
 
 export interface TeamMember {
+  /** Their work is hidden from teammates; manager and admins still see it. */
+  hideFromPeers?: boolean;
   id: string;
   name: string;
   email: string;
