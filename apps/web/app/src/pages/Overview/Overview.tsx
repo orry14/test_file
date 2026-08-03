@@ -7,6 +7,7 @@ import {
   OrgBreadcrumb,
   LeafOverviewCard,
   PersonalSnapshotCard,
+  DirectReportsList,
 } from '@components/Dashboard';
 import { useAppSelector } from '@store/store';
 import { selectCurrentUser, selectIsAdmin } from '@store/slices/userSlice';
@@ -186,6 +187,9 @@ export const Overview: React.FC = () => {
             title={isRoot ? undefined : `${currentNode.name}'s team`}
             teamOptions={isRoot ? undefined : scopedTeams}
           />
+
+          {/* Same panel the desktop Overview has — drill down the reporting tree. */}
+          <DirectReportsList solid={directReports} canEdit={isAdmin} />
 
           <MemberCheckinTable key={`checkins-${currentNode.id}`} members={scopedMembers} />
         </>

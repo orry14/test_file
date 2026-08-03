@@ -76,6 +76,7 @@ export const Sidebar: React.FC = () => {
       ? [
           { icon: BarChart3, label: 'Analytics', to: '/analytics' },
           { icon: LayoutDashboard, label: 'Overview', to: '/overview' },
+          { icon: ChartColumnBig, label: 'Team analytics', to: '/team-analytics' },
           // Sits next to Overview because it came out of it — the activity
           // stream, now a destination you check rather than scroll past.
           { icon: Activity, label: 'Feed', to: '/feed' },
@@ -89,7 +90,9 @@ export const Sidebar: React.FC = () => {
     // Team analytics is broader than the staff pages: anyone on a team can
     // browse their assigned teams (managers see members' analytics in teams
     // they manage; plain members see their own card — server-scoped).
-    ...(isAdmin || isManager || hasAnyTeam
+    // Team analytics moved up beside Overview for staff; members without the
+    // staff block still get it here.
+    ...(!(isAdmin || isManager) && hasAnyTeam
       ? [{ icon: ChartColumnBig, label: 'Team analytics', to: '/team-analytics' }]
       : []),
     ...(isAdmin

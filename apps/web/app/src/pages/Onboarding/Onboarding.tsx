@@ -164,8 +164,8 @@ export const Onboarding: React.FC = () => {
           {isAdmin && (
             <StepCard
               icon={Users}
-              title="Create your teams"
-              body="Set up teams and assign people."
+              title="Set up your teams (optional)"
+              body="Assign people to teams — or skip; you can do this anytime from the Teams page."
               action={
                 <button
                   type="button"
