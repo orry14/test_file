@@ -119,6 +119,20 @@ export class UsersService {
     return this.memberships.listForOrg(orgId);
   }
 
+  /** Ids that have opted out of peer visibility — one read, not one per member. */
+  async listHiddenFromPeers(): Promise<Set<string>> {
+    const all = await this.repo.listForAdmin();
+    return new Set(all.filter((u) => u.hideFromPeers === true).map((u) => u.id));
+  }
+
+  /** Admin-only: hide or unhide someone from their teammates. */
+  async setHiddenFromPeers(targetUserId: string, hidden: boolean): Promise<User> {
+    const user = await this.findById(targetUserId);
+    const saved = await this.repo.update(user.id, { hideFromPeers: hidden });
+    if (!saved) throw new NotFoundException(`User ${targetUserId} not found`);
+    return saved;
+  }
+
   async findById(id: string): Promise<User> {
     const user = await this.repo.findById(id);
     if (!user) throw new NotFoundException(`User ${id} not found`);

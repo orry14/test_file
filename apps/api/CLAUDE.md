@@ -108,6 +108,22 @@ Two things hold the line, and both are load-bearing:
   however it is labelled — the same defeated-by-arithmetic failure the chart
   baselines avoid.
 
+**Sensitivity is a property of the WORK, not of someone's level.** The first
+proposal here was "your reports cannot see you". It was rejected on three
+counts: it contradicts the rope thesis (the lead is precisely whose route
+others should follow), "I can be seen but I cannot see" is the exact shape
+people call surveillance, and level is a bad proxy — a junior on incident
+response has more sensitive work than a manager doing sprint planning. It also
+failed on the live org chart: Edo is a root with ONE report, so the rule would
+have hidden him from 1 person out of 38.
+
+`User.hideFromPeers` answers it instead. Teammates stop seeing that person;
+their own manager and org admins still do. Set by an admin through the
+`user-hide-set` device op or the eye toggle on the desktop roster. For
+one-off sensitive work the per-session private toggle already existed and is
+still the better tool — this flag is for people whose work is categorically
+sensitive.
+
 `MANAGER_PAGES` on the desktop no longer contains `team`, and the web sidebar
 already offered Team analytics to anyone on a team — the API was the limiter.
 

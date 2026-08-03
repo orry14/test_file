@@ -139,6 +139,18 @@ export class TeamsService {
     const teams = await this.repo.listForUser(userId);
     const ids = new Set<string>([userId]);
     for (const t of teams) for (const m of t.members) ids.add(m.userId);
+
+    // Someone who opted out of peer visibility drops off a teammate's view, but
+    // never off their own manager's — a lead still has to be able to do the job.
+    const hidden = await this.users.listHiddenFromPeers();
+    if (hidden.size) {
+      const managed = new Set(
+        (await this.listManagedBy(userId)).flatMap((t) => t.members.map((m) => m.userId)),
+      );
+      for (const id of hidden) {
+        if (id !== userId && !managed.has(id)) ids.delete(id);
+      }
+    }
     return ids;
   }
 

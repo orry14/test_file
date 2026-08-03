@@ -1728,6 +1728,10 @@ export class RopeteamService {
           { emails, role, ...(teamId ? { teamId } : {}) },
         );
       }
+      case 'user-hide-set': {
+        if (!staff) throw new ForbiddenException('Only an admin can change this');
+        return this.users.setHiddenFromPeers(str('userId'), body.hidden === true);
+      }
       case 'roster-template':
         return { csv: buildRosterTemplateCsv() };
       case 'roster-import': {
@@ -1803,6 +1807,7 @@ export class RopeteamService {
       status: string;
       teams: string[];
       managerId: string | null;
+      hideFromPeers: boolean;
     }[];
   }> {
     const staff = ctx.role === 'owner' || ctx.role === 'admin';
@@ -1830,14 +1835,17 @@ export class RopeteamService {
       status: string;
       teams: string[];
       managerId: string | null;
+      hideFromPeers: boolean;
     }[] = [];
     for (const r of visible) {
       let name = r.email;
       let managerId: string | null = null;
+      let hideFromPeers = false;
       try {
         const user = await this.users.findById(r.userId);
         name = user.name || r.email;
         managerId = user.managerId ?? null;
+        hideFromPeers = user.hideFromPeers === true;
       } catch {
         /* user row raced away */
       }
@@ -1849,6 +1857,7 @@ export class RopeteamService {
         status: r.status,
         teams: teamsOf.get(r.userId) ?? [],
         managerId,
+        hideFromPeers,
       });
     }
     return { members };

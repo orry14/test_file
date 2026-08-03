@@ -243,6 +243,22 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       await expect(service.getMemberSnapshot('abhi', 'sam')).rejects.toThrow('share a team with');
     });
 
+    // Sensitivity belongs to the work, not to someone's level in the org chart.
+    it('drops someone who opted out of peer visibility, but not from their manager', async () => {
+      await usersRepo.create(user('mia', { role: 'member' }));
+      await service.getMemberSnapshot('mia', 'mia');
+      await service.getMemberSnapshot('abhi', 'abhi');
+      const t = await teamsService.createTeam('edo', { name: 'Rope', memberIds: ['abhi', 'mia'] });
+
+      await users.setHiddenFromPeers('mia', true);
+      await expect(service.getMemberSnapshot('abhi', 'mia')).rejects.toThrow('share a team with');
+
+      // Her own manager still sees her.
+      await teamsService.setMemberRole('edo', t.id, 'abhi', 'manager');
+      const seen = await service.getMemberSnapshot('abhi', 'mia');
+      expect(seen.id).toBe('mia');
+    });
+
     // Reading sideways must never become writing sideways.
     it('still refuses a plain member every admin write', async () => {
       await usersRepo.create(user('mia', { role: 'member' }));

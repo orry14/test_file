@@ -57,4 +57,13 @@ export interface User {
    * rejects any assignment that would create a cycle.
    */
   managerId?: string | null;
+  /**
+   * Opt out of PEER visibility. Sensitivity is a property of the work, not of
+   * someone's level in the org chart — a founder doing diligence and a junior
+   * doing incident response both need this, and neither is answered by "can my
+   * reports see me". Teammates stop seeing this person entirely; their own
+   * manager and org admins still do, and it changes nothing about what leaves
+   * the machine.
+   */
+  hideFromPeers?: boolean;
 }
