@@ -232,7 +232,9 @@ interface Placed {
 
 interface Rope {
   key: string;
-  team: string;
+  /** Team name, or project name when the wall ropes by project. */
+  label: string;
+  part: number;
   color: string;
   /** Anchor, then every climber top-to-bottom, then a short loose tail. */
   points: [number, number][];
@@ -281,6 +283,10 @@ export interface ClimbFieldProps {
   nodes: OrgNode[];
   /** Raw telemetry per user id (real mode) — today's tokens/cost, live session. */
   devices: Record<string, ApiDevSnapshot>;
+  /** What a rope means. With one team the org chart gives the ropes nothing to
+   *  say, so they group by each climber's dominant project this week instead —
+   *  routes on the codebase, and a one-person rope is single-owner risk. */
+  ropeBasis: 'team' | 'project';
   /** Which edge families are drawn. */
   visible: Record<EdgeKind, boolean>;
   /** Digest-derived layer — impact sizing, insight badges, work edges. */
@@ -295,6 +301,7 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
   members,
   nodes,
   devices,
+  ropeBasis,
   visible,
   signals,
   focusIds,
@@ -315,18 +322,44 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
       if (v > max) max = v;
     }
 
-    // One rope per team, big teams split across extra routes in the same
-    // colour. Sorted by id inside a team so member order can't move anyone.
-    const byTeam = new Map<string, Member[]>();
+    // One rope per group, big groups split across extra routes in the same
+    // colour. Sorted by id inside a group so member order can't move anyone.
+    // The group is the team — or, when the org chart is a single bucket, the
+    // climber's dominant shared project this week (by tokens; never private).
+    const weekAgo = Date.now() - 7 * 86_400_000;
+    const projectOf = (m: Member): string => {
+      const totals = new Map<string, number>();
+      for (const s of devices[m.id]?.sessions ?? []) {
+        if (s.private || !s.project) continue;
+        const ts = Date.parse(s.endedAt ?? s.startedAt ?? '');
+        if (!Number.isFinite(ts) || ts < weekAgo) continue;
+        totals.set(s.project, (totals.get(s.project) ?? 0) + (s.tokens?.total ?? 0) + 1);
+      }
+      let best = '';
+      let bestV = -1;
+      for (const [name, v] of [...totals.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+        if (v > bestV) {
+          best = name;
+          bestV = v;
+        }
+      }
+      return best || 'No project';
+    };
+    const groupOf = (m: Member): string =>
+      ropeBasis === 'project' ? projectOf(m) : m.team || 'No team';
+    const ropeColor = (group: string): string =>
+      teamColor(group === 'No project' ? '' : group);
+
+    const byGroup = new Map<string, Member[]>();
     for (const m of [...members].sort((a, b) => a.id.localeCompare(b.id))) {
-      const t = m.team || 'No team';
-      const list = byTeam.get(t) ?? [];
+      const t = groupOf(m);
+      const list = byGroup.get(t) ?? [];
       list.push(m);
-      byTeam.set(t, list);
+      byGroup.set(t, list);
     }
     const specs: { team: string; list: Member[]; part: number }[] = [];
-    for (const t of [...byTeam.keys()].sort((a, b) => a.localeCompare(b))) {
-      const list = byTeam.get(t) as Member[];
+    for (const t of [...byGroup.keys()].sort((a, b) => a.localeCompare(b))) {
+      const list = byGroup.get(t) as Member[];
       const parts = Math.max(1, Math.ceil(list.length / ROPE_CAP));
       const per = Math.ceil(list.length / parts);
       for (let p = 0; p < parts; p++)
@@ -382,10 +415,16 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
       const lastY = rows.length ? rows[rows.length - 1].y : topY;
       const tailY = Math.min(ROPE_BOTTOM, lastY + 44);
       clips.push([ropeXAt(pts, tailY), tailY]);
-      ropesOut.push({ key, team: spec.team, color: teamColor(spec.team), points: clips });
+      ropesOut.push({
+        key,
+        label: spec.team,
+        part: spec.part,
+        color: ropeColor(spec.team),
+        points: clips,
+      });
     });
     return { ropes: ropesOut, placed: placedOut };
-  }, [members, devices, signals]);
+  }, [members, devices, signals, ropeBasis]);
 
   const edges = useMemo<Edge[]>(() => {
     const at = new Map(placed.map((p) => [p.m.id, p]));
@@ -518,6 +557,32 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
             />
           ))}
         </g>
+
+        {/* Routes on the codebase get named — a rope means nothing to a manager
+            if they can't tell which project it is. Team mode stays unlabelled:
+            team colours already appear all over the product. */}
+        {ropeBasis === 'project' &&
+          ropes
+            .filter((r) => r.part === 0 && r.label !== 'No project')
+            .map((r, i) => (
+              <text
+                key={`rl-${r.key}`}
+                x={r.points[0][0]}
+                y={r.points[0][1] - (i % 2 ? 22 : 9)}
+                textAnchor="middle"
+                fontSize={10.5}
+                fontWeight={600}
+                paintOrder="stroke"
+                strokeWidth={3}
+                style={{
+                  fill: 'var(--color-text-primary, #EEF0F8)',
+                  stroke: 'var(--color-background, #06070F)',
+                  opacity: 0.85,
+                }}
+              >
+                {r.label.length > 18 ? `${r.label.slice(0, 17)}…` : r.label}
+              </text>
+            ))}
 
         {sparse &&
           PLACEHOLDER_ROPES.flatMap((r, i) =>

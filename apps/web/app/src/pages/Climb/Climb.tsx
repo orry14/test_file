@@ -217,6 +217,13 @@ export const Climb: React.FC = () => {
   const liveWord = !org.isReal ? 'demo data' : org.telemetryError ? 'telemetry unavailable' : 'live';
   const allClear = Boolean(digest?.allClear) && belayCount === 0 && rail.length === 0;
 
+  // With one team the org chart gives the ropes nothing to say, so the wall
+  // ropes by each climber's dominant project this week instead.
+  const ropeBasis = useMemo<'team' | 'project'>(() => {
+    const teams = new Set(org.members.map((m) => m.team).filter((t) => t && t !== 'No team'));
+    return teams.size <= 1 ? 'project' : 'team';
+  }, [org.members]);
+
   const header = (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="flex flex-col gap-1">
@@ -274,6 +281,7 @@ export const Climb: React.FC = () => {
             members={org.members}
             nodes={org.nodes}
             devices={org.devices}
+            ropeBasis={ropeBasis}
             visible={visible}
             signals={signals}
             focusIds={focusIds}
@@ -289,6 +297,9 @@ export const Climb: React.FC = () => {
             <div className="pointer-events-auto w-fit rounded-xl border border-white/10 bg-black/40 p-3 backdrop-blur-md">
               <p className="n-label-semibold text-text-secondary">Legend</p>
               <div className="mt-2 flex flex-col gap-1.5">
+                <span className="n-label-regular text-text-muted">
+                  {ropeBasis === 'project' ? 'Rope = project · this week' : 'Rope = team'}
+                </span>
                 {EDGE_FILTERS.map(({ kind }) => (
                   <span
                     key={kind}
