@@ -94,6 +94,10 @@ const ROPE_BOTTOM = IMG_Y + IMG_H * 0.82;
 const ANCHOR_DROP = 8;
 // Climbers per rope before a team gets a second route in its colour.
 const ROPE_CAP = 6;
+// Named project routes the wall carries — the long tail of solo folders
+// collapses into one quiet rope instead of a forest of one-person ropes.
+const MAX_PROJECT_ROPES = 8;
+const OTHER_ROPE = 'everything else';
 
 /* ---------------------------------------------------- seeded determinism */
 
@@ -270,12 +274,35 @@ export default function ClimbView({ members = [], loading = false, error = null,
 
     // One rope per group, big groups split across extra routes in the same
     // colour. Sorted by id inside a group so snapshot order can't move anyone.
-    const groupOf = (m) => (byProject ? m.project || 'No project' : m.team || 'No team');
+    const sorted = [...members].sort((a, b) => String(a.id).localeCompare(String(b.id)));
     const byGroup = new Map();
-    for (const m of [...members].sort((a, b) => String(a.id).localeCompare(String(b.id)))) {
-      const t = groupOf(m);
-      if (!byGroup.has(t)) byGroup.set(t, []);
-      byGroup.get(t).push(m);
+    if (byProject) {
+      const prelim = new Map();
+      for (const m of sorted) {
+        const p = m.project || 'No project';
+        if (!prelim.has(p)) prelim.set(p, []);
+        prelim.get(p).push(m);
+      }
+      // Only the most-climbed routes get named — everything else, including
+      // people with no shared work this week, shares one grey rope.
+      const keep = new Set(
+        [...prelim.entries()]
+          .filter(([name]) => name !== 'No project')
+          .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+          .slice(0, MAX_PROJECT_ROPES)
+          .map(([name]) => name),
+      );
+      for (const [name, list] of prelim) {
+        const key = keep.has(name) ? name : OTHER_ROPE;
+        byGroup.set(key, (byGroup.get(key) || []).concat(list));
+      }
+      for (const list of byGroup.values()) list.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    } else {
+      for (const m of sorted) {
+        const t = m.team || 'No team';
+        if (!byGroup.has(t)) byGroup.set(t, []);
+        byGroup.get(t).push(m);
+      }
     }
     const specs = [];
     for (const t of [...byGroup.keys()].sort((a, b) => a.localeCompare(b))) {
@@ -327,7 +354,7 @@ export default function ClimbView({ members = [], loading = false, error = null,
       const tailY = Math.min(ROPE_BOTTOM, lastY + 44);
       clips.push([ropeXAt(pts, tailY), tailY]);
       const color = byProject
-        ? (colorFor ? colorFor(spec.team === 'No project' ? '' : spec.team) : 'var(--text-dim)')
+        ? (colorFor ? colorFor(spec.team === OTHER_ROPE ? '' : spec.team) : 'var(--text-dim)')
         : spec.list[0]?.teamColor || 'var(--text-dim)';
       ropesOut.push({ key, label: spec.team, part: spec.part, color, points: clips });
     });
@@ -559,7 +586,7 @@ export default function ClimbView({ members = [], loading = false, error = null,
               unlabelled: team colours already appear all over the product. */}
           {byProject &&
             ropes
-              .filter((r) => r.part === 0 && r.label !== 'No project')
+              .filter((r) => r.part === 0 && r.label !== OTHER_ROPE)
               .map((r, i) => (
                 <text
                   key={`rl-${r.key}`}
