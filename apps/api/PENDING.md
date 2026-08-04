@@ -9,24 +9,17 @@ Ordered roughly by what blocks whom.
 
 ## Product — decided, not built
 
-- [ ] **Web theme toggle reloads the page.** `ThemeToggle` calls
-      `window.location.reload()` on purpose: 28 colour constants across 11 files
-      resolve `getComputedStyle` at MODULE scope, so they freeze at import and
-      every chart keeps the old theme's ink until a reload. Cost: filters,
-      scroll, selection and open dialogs are lost, and everything re-fetches.
-      The desktop already switches live (`useTheme()` → `chartTheme`), so the
-      two clients disagree.
-
-      Fix — make `cssVar` return `var(--name, fallback)` so the browser resolves
-      at paint and nothing needs to re-render. Blocked on one complication:
-      **46 sites append hex alpha to those colours** (`` `${CORAL}59` ``) across
-      14 files, which `var()` breaks. Each has to become
-      `color-mix(in oklab, var(--belay) 35%, transparent)`. So ~74 edit points
-      over ~20 files, every one a visual change that only shows up on the screen
-      it is on — the same class as the React #310 and `UserCog is not defined`
-      bugs. `components/Dashboard/chartUtils.ts` already has the right pattern
-      (`getChartTheme()`, render-time) and is the model to copy.
-      Scoped 2026-08-04; deliberately not attempted mid-release.
+- [x] **Web theme toggle switches live.** `window.location.reload()` is gone, so
+      filters, scroll, selection and open dialogs survive a flip and nothing
+      re-fetches. One `cssVar` in `services/theme.ts` returns
+      `var(--name, fallback)` — the browser resolves it at paint, so no
+      component re-renders — and the 54 hex-alpha appends became
+      `withAlpha(color, 0.35)`, which emits `color-mix` for a token and keeps
+      the old `rgba()` for a literal hex. The 18 duplicated module-scope
+      `getComputedStyle` helpers that froze every colour at import are deleted.
+      Canvas is the one exception (chart.js cannot read `var()`):
+      `ScoreSparkline` flattens through `resolveColor()` and depends on
+      `useTheme()`, and `getChartTheme()` was already render-time.
 
 - [ ] **Team-pooled baselines in the stored work report** (`day-spine.ts`). Both
       clients now draw their chart reference lines from the TEAM pool, but the

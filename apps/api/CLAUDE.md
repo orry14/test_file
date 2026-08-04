@@ -838,6 +838,32 @@ Neither reads as glass without ambient colour behind it: `.app-bg` (web) and
 do not make a card translucent if a rotating conic border sheen sits behind it —
 the whole cone shows through the face.
 
+## A colour in JS is a token, not a value
+
+The web theme toggle used to `window.location.reload()`, losing filters, scroll,
+selection and every open dialog, and re-fetching the page. The cause was
+eighteen copies of the same helper resolving `getComputedStyle` at MODULE
+scope: a `const CORAL = cssVar('--belay', …)` freezes at import, so every chart
+kept the ink of whatever theme was active when the bundle loaded.
+
+One `cssVar` in `services/theme.ts` now returns `var(--name, fallback)`. The
+browser resolves it at paint, so **nothing re-renders** — that is the whole
+point, and it is why this is cheaper than threading `useTheme()` through
+nineteen files.
+
+The complication was real and is worth knowing before you write a colour:
+**`${CORAL}59` cannot work on a `var()`**, and 54 sites did exactly that.
+`withAlpha(color, alpha)` is the replacement — `color-mix(in oklab, … , transparent)`
+for a token, the original `rgba()` for a literal hex, so fixed palettes are
+byte-identical to before. Never append hex alpha to a colour in JS again.
+
+Canvas is the one place a token cannot go: chart.js writes to a bitmap and
+never sees CSS. `ScoreSparkline` flattens with `resolveColor()` and depends on
+`useTheme()` so it redraws on a flip; `getChartTheme()` was already render-time.
+Recharts is safe — it renders SVG, and `var()` resolves in a presentation
+attribute. The desktop never had the bug: `chartTheme()` reads inside the
+function and its callers already use `useTheme()`.
+
 ## RULES
 
 1. Never add verbose comments , it should always be like human dev
