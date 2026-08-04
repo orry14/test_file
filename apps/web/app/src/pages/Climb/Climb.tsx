@@ -9,23 +9,24 @@ import { LoadingState } from '@components/Feedback/LoadingState';
 import { CORAL } from '@components/Dashboard/TeamOverviewGraph';
 import { INSIGHT_TONE, insightIcon } from '@components/Dashboard/TeamStoryCard';
 import {
-  BrainField,
+  ClimbField,
   EDGE_STYLE,
   insightTone,
-  type BrainSignals,
+  type ClimbSignals,
   type EdgeKind,
-} from '@components/Brain/BrainField';
+} from '@components/Climb/ClimbField';
 import { fmtTokens } from '@data/format';
 import { fmtUsd, useShowCost } from '@data/showCost';
 import { ropeteamApi, type ApiTeamDigest, type ApiTeamInsight } from '@services/api';
 import { withAlpha } from '@services/theme';
 
 /**
- * Team Brain — the org as a spatial insight layer. The same digest Overview
+ * The Climb — the org as a spatial insight layer. The same digest Overview
  * reads (one cached fetch, no new generation) pins its findings to the people
- * they're about: nodes sized by shipped impact, work edges where two people
- * touched the same project, a pulse where attention is needed, and a ranked
- * "Needs you now" rail that highlights who each finding points at.
+ * they're about: climbers sized by shipped impact, one rope per team, work
+ * edges where two people touched the same project, a pulse where attention is
+ * needed, and a ranked "Needs you now" rail that highlights who each finding
+ * points at.
  */
 
 const EDGE_FILTERS: { kind: EdgeKind; label: string }[] = [
@@ -48,7 +49,7 @@ interface RailRow {
   insight?: ApiTeamInsight;
 }
 
-export const Brain: React.FC = () => {
+export const Climb: React.FC = () => {
   const org = useOrgSource();
   const activeOrg = useAppSelector(selectActiveOrg);
   const navigate = useNavigate();
@@ -68,7 +69,7 @@ export const Brain: React.FC = () => {
   useEffect(() => {
     cancelled.current = false;
     // No args → the same cached This-Week digest Overview shows. A 403 (not a
-    // manager) or a missing digest both land as null and the field still works.
+    // manager) or a missing digest both land as null and the wall still works.
     ropeteamApi
       .teamDigest({})
       .then((d) => {
@@ -80,7 +81,7 @@ export const Brain: React.FC = () => {
     };
   }, []);
 
-  const signals = useMemo<BrainSignals | null>(() => {
+  const signals = useMemo<ClimbSignals | null>(() => {
     if (!digest) return null;
     const facts = new Map<string, { shipped: number; doing: number; blocked: number; impact: number }>();
     for (const it of digest.items ?? []) {
@@ -219,8 +220,8 @@ export const Brain: React.FC = () => {
   const header = (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="flex flex-col gap-1">
-        <p className="eyebrow">Team brain</p>
-        <h1 className="h-title text-text-primary">Where attention is needed.</h1>
+        <p className="eyebrow">The Climb</p>
+        <h1 className="h-title text-text-primary">Where the work is happening.</h1>
         <p className="n-p3 mt-1 text-text-muted">
           {orgName} · {org.members.length} {org.members.length === 1 ? 'member' : 'members'} ·{' '}
           {liveWord}
@@ -269,7 +270,7 @@ export const Brain: React.FC = () => {
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="relative rounded-2xl border border-white/10 bg-white/[0.03] p-2 sm:p-4">
-          <BrainField
+          <ClimbField
             members={org.members}
             nodes={org.nodes}
             devices={org.devices}
@@ -282,8 +283,8 @@ export const Brain: React.FC = () => {
             }
           />
 
-          {/* Legend + stat tiles: in-flow below the field on small screens,
-              overlaid on the (empty) bottom corners from md up. */}
+          {/* Legend + stat tiles: in-flow below the wall on small screens,
+              overlaid on the faded bottom corners from md up. */}
           <div className="pointer-events-none mt-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between md:absolute md:inset-x-4 md:bottom-4 md:mt-0">
             <div className="pointer-events-auto w-fit rounded-xl border border-white/10 bg-black/40 p-3 backdrop-blur-md">
               <p className="n-label-semibold text-text-secondary">Legend</p>
@@ -354,7 +355,7 @@ export const Brain: React.FC = () => {
         </div>
 
         {/* Needs you now — the queue the pulses point at. Hover a row and the
-            field dims to the people it's about; the ✓ is the same mark-handled
+            wall dims to the people it's about; the ✓ is the same mark-handled
             the Overview records. */}
         <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
           <p className="n-label-semibold uppercase tracking-wide text-text-muted">
@@ -365,7 +366,7 @@ export const Brain: React.FC = () => {
             <div className="flex items-start gap-2.5 rounded-xl border border-success/25 bg-success/[0.06] px-3.5 py-3">
               <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-success" />
               <p className="n-p3 text-text-secondary">
-                Nothing needs you — no blockers, no findings. The field below is just the team
+                Nothing needs you — no blockers, no findings. The wall below is just the team
                 working.
               </p>
             </div>
@@ -454,4 +455,4 @@ export const Brain: React.FC = () => {
   );
 };
 
-export default Brain;
+export default Climb;

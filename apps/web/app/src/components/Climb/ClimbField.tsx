@@ -9,15 +9,17 @@ import { UserAvatar, initialsOf } from '@components/UserAvatar';
 import type { OrgNode } from '@data/orgHierarchy';
 import type { ApiDevSnapshot, ApiTeamInsight } from '@services/api';
 import { cssVar, withAlpha } from '@services/theme';
+import mountain from '../../assets/mountain.webp';
 
 /**
- * The Team Brain field — the org drawn as a brain-shaped constellation of
- * member nodes, wired by the relationships the data actually carries: shared
- * work (same project this window), teams, reporting lines (managerId), and
- * shared blocked state. Pure SVG, no chart library; every position is seeded
+ * The Climb field — the org drawn as a wall: one rope per team hanging from
+ * the summit ridge, one climber per member on their team's rope, wired by the
+ * relationships the data actually carries: shared work (same project this
+ * window), teams, reporting lines (managerId), and shared blocked state. Pure
+ * SVG over the mountain image, no chart library; every position is seeded
  * from member ids so the same people land in the same place on every render.
  *
- * With a digest present this is the insight layer, not a decoration: nodes
+ * With a digest present this is the insight layer, not a decoration: climbers
  * are sized by shipped impact, insight findings pin to the people they're
  * about, and a pulse means "look here first".
  */
@@ -54,8 +56,8 @@ const TONE_COLOR: Record<ReturnType<typeof insightTone>, string> = {
   calm: 'rgba(255,255,255,0.45)',
 };
 
-/** What the digest knows about each person, reshaped for the field. */
-export interface BrainSignals {
+/** What the digest knows about each person, reshaped for the wall. */
+export interface ClimbSignals {
   /** Per-member work-item facts this window; impact = Σ rubric.impact of shipped items. */
   facts: Map<string, { shipped: number; doing: number; blocked: number; impact: number }>;
   insightsBy: Map<string, ApiTeamInsight[]>;
@@ -67,68 +69,49 @@ export interface BrainSignals {
   windowLabel: string;
 }
 
-/* ------------------------------------------------------------- silhouette */
+/* ------------------------------------------------------------------ wall */
 
-/** Anchor points of a side-profile brain (facing left), 900×640 viewBox.
- *  Smoothed below with a closed Catmull-Rom pass — the same curve feeds both
- *  the drawn path and the polygon the layout tests against, so a node can
- *  never sit outside the line it appears to live in. */
-const OUTLINE: [number, number][] = [
-  [163, 300], [172, 214], [222, 138], [315, 86], [432, 60], [556, 58],
-  [668, 84], [762, 136], [824, 214], [848, 306], [836, 396], [790, 462],
-  [800, 512], [752, 556], [668, 566], [610, 536], [520, 542], [416, 528],
-  [312, 520], [232, 488], [176, 420], [152, 356],
+/** The mountain fills the viewBox edge to edge; its alpha fade lets the page
+ *  background show through at the base, so it reads the same on both themes. */
+const VB_W = 900;
+const VB_H = 640;
+const IMG_Y = 24;
+const IMG_H = 591; // 900 / (1548 / 1016), the image's own aspect
+
+/** Summit ridge sampled as (x, y) fractions of the image — every rope anchors
+ *  where the wall's top edge actually is at its x. */
+const RIDGE: [number, number][] = [
+  [0.10, 0.42], [0.14, 0.26], [0.20, 0.17], [0.27, 0.145], [0.36, 0.115],
+  [0.44, 0.095], [0.52, 0.09], [0.60, 0.10], [0.68, 0.112], [0.76, 0.118],
+  [0.82, 0.14], [0.87, 0.19], [0.90, 0.42],
 ];
 
-const cubic = (p0: number, c1: number, c2: number, p1: number, t: number): number => {
-  const u = 1 - t;
-  return u * u * u * p0 + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * p1;
-};
-
-const { OUTLINE_PATH, POLY } = (() => {
-  const n = OUTLINE.length;
-  let d = `M ${OUTLINE[0][0]} ${OUTLINE[0][1]}`;
-  const poly: [number, number][] = [];
-  for (let i = 0; i < n; i++) {
-    const p0 = OUTLINE[(i - 1 + n) % n];
-    const p1 = OUTLINE[i];
-    const p2 = OUTLINE[(i + 1) % n];
-    const p3 = OUTLINE[(i + 2) % n];
-    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
-    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
-    d += ` C ${c1[0].toFixed(1)} ${c1[1].toFixed(1)}, ${c2[0].toFixed(1)} ${c2[1].toFixed(1)}, ${p2[0]} ${p2[1]}`;
-    for (let s = 1; s <= 8; s++) {
-      const t = s / 8;
-      poly.push([cubic(p1[0], c1[0], c2[0], p2[0], t), cubic(p1[1], c1[1], c2[1], p2[1], t)]);
+const ridgeY = (x: number): number => {
+  const fx = x / VB_W;
+  for (let i = 1; i < RIDGE.length; i++) {
+    if (fx <= RIDGE[i][0]) {
+      const [x0, y0] = RIDGE[i - 1];
+      const [x1, y1] = RIDGE[i];
+      const t = Math.min(1, Math.max(0, (fx - x0) / (x1 - x0)));
+      return IMG_Y + (y0 + (y1 - y0) * t) * IMG_H;
     }
   }
-  return { OUTLINE_PATH: `${d} Z`, POLY: poly };
-})();
-
-/** Field centroid + sampling box — hand-set to the silhouette above. */
-const CX = 495;
-const CY = 315;
-const BB = { x0: 150, y0: 55, x1: 850, y1: 570 };
-
-const inPoly = (x: number, y: number): boolean => {
-  let inside = false;
-  for (let i = 0, j = POLY.length - 1; i < POLY.length; j = i++) {
-    const [xi, yi] = POLY[i];
-    const [xj, yj] = POLY[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
+  return IMG_Y + 0.42 * IMG_H;
 };
 
-/** Inside the silhouette with room for a disc of radius m — approximated by
- *  testing the centre plus the four cardinal rim points. */
-const insideWithMargin = (x: number, y: number, m: number): boolean =>
-  inPoly(x, y) && inPoly(x - m, y) && inPoly(x + m, y) && inPoly(x, y - m) && inPoly(x, y + m);
+/** Routes hang between these bounds — the wall's climbable face. */
+const FACE_X0 = 171;
+const FACE_X1 = 720;
+/** Climbers stop above the fade; ropes run a little further into it. */
+const MEMBER_BOTTOM = IMG_Y + IMG_H * 0.76;
+const ROPE_BOTTOM = IMG_Y + IMG_H * 0.87;
+/** Climbers per rope before a team gets a second route in its colour. */
+const ROPE_CAP = 7;
 
 /* ---------------------------------------------------- seeded determinism */
 
 /** FNV-1a — the id-to-seed hash. No Math.random anywhere in this file, so a
- *  strict-mode double render (or a telemetry poll) redraws the same brain. */
+ *  strict-mode double render (or a telemetry poll) redraws the same wall. */
 const hashId = (s: string): number => {
   let h = 2166136261 >>> 0;
   for (let i = 0; i < s.length; i++) {
@@ -146,44 +129,60 @@ const mulberry32 = (seed: number) => (): number => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
-/** Nudge a point back inside the field: keep it, walk it toward the centroid,
- *  or give up and stay where it already legally was. */
-const clampInside = (
-  x: number,
-  y: number,
-  m: number,
-  fx: number,
-  fy: number,
-): [number, number] => {
-  if (insideWithMargin(x, y, m)) return [x, y];
-  for (let t = 0.1; t <= 1.001; t += 0.1) {
-    const nx = x + (CX - x) * t;
-    const ny = y + (CY - y) * t;
-    if (insideWithMargin(nx, ny, m)) return [nx, ny];
+/** A rope's spine: anchored on the ridge, wobbling gently on the way down. */
+const ropePoints = (x: number, topY: number, key: string): [number, number][] => {
+  const rnd = mulberry32(hashId(key));
+  const steps = 5;
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const y = topY + ((ROPE_BOTTOM - topY) * i) / steps;
+    pts.push([i === 0 ? x : x + (rnd() - 0.5) * 18, y]);
   }
-  return [fx, fy];
+  return pts;
 };
 
-/** Faint stand-in dots for the empty state — fixed seeds, so the empty brain
- *  is the same empty brain every time. */
-const PLACEHOLDERS: { x: number; y: number }[] = (() => {
-  const out: { x: number; y: number }[] = [];
-  for (let i = 0; i < 26; i++) {
-    const rnd = mulberry32(hashId(`placeholder-${i}`));
-    for (let k = 0; k < 80; k++) {
-      const x = BB.x0 + rnd() * (BB.x1 - BB.x0);
-      const y = BB.y0 + rnd() * (BB.y1 - BB.y0);
-      if (insideWithMargin(x, y, 14)) {
-        out.push({ x, y });
-        break;
-      }
+/** Where the rope is at a given height — climbers sit ON the line. */
+const ropeXAt = (pts: [number, number][], y: number): number => {
+  for (let i = 1; i < pts.length; i++) {
+    if (y <= pts[i][1]) {
+      const t = (y - pts[i - 1][1]) / (pts[i][1] - pts[i - 1][1] || 1);
+      return pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t;
     }
+  }
+  return pts[pts.length - 1][0];
+};
+
+/** Smooth open path through the spine — quadratics to segment midpoints. */
+const ropePath = (pts: [number, number][]): string => {
+  let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i][0] + pts[i + 1][0]) / 2;
+    const my = (pts[i][1] + pts[i + 1][1]) / 2;
+    d += ` Q ${pts[i][0].toFixed(1)} ${pts[i][1].toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}`;
+  }
+  const last = pts[pts.length - 1];
+  d += ` L ${last[0].toFixed(1)} ${last[1].toFixed(1)}`;
+  return d;
+};
+
+/** Faint stand-in routes for the empty state — fixed seeds, so the empty wall
+ *  is the same empty wall every time. */
+const PLACEHOLDER_ROPES: { pts: [number, number][]; dots: { x: number; y: number }[] }[] = (() => {
+  const out: { pts: [number, number][]; dots: { x: number; y: number }[] }[] = [];
+  for (let i = 0; i < 6; i++) {
+    const x = FACE_X0 + ((i + 0.5) / 6) * (FACE_X1 - FACE_X0);
+    const topY = ridgeY(x);
+    const pts = ropePoints(x, topY, `placeholder-${i}`);
+    const dots: { x: number; y: number }[] = [];
+    for (let k = 0; k < 4; k++) {
+      const y = topY + 40 + ((k + 0.5) / 4) * (MEMBER_BOTTOM - topY - 60);
+      dots.push({ x: ropeXAt(pts, y), y });
+    }
+    out.push({ pts, dots });
   }
   return out;
 })();
 
-const NODE_GAP = 5;
-const MARGIN = 4;
 const MAX_EDGES = 60;
 
 interface Placed {
@@ -194,6 +193,13 @@ interface Placed {
   /** 0–1, sqrt-compressed share of the busiest member's activity. */
   intensity: number;
   dev?: ApiDevSnapshot;
+}
+
+interface Rope {
+  key: string;
+  team: string;
+  color: string;
+  pts: [number, number][];
 }
 
 interface Edge {
@@ -217,23 +223,23 @@ const edgePath = (e: Edge): string => {
 };
 
 const FIELD_CSS = `
-@keyframes bf-dash { to { stroke-dashoffset: -56; } }
-.bf-edge { animation: bf-dash 5s linear infinite; }
-@keyframes bf-pulse {
+@keyframes cf-dash { to { stroke-dashoffset: -56; } }
+.cf-edge { animation: cf-dash 5s linear infinite; }
+@keyframes cf-pulse {
   0%, 100% { opacity: 0.9; transform: scale(1); }
   50% { opacity: 0.35; transform: scale(1.16); }
 }
-.bf-belay {
+.cf-belay {
   transform-box: fill-box;
   transform-origin: center;
-  animation: bf-pulse 1.8s ease-in-out infinite;
+  animation: cf-pulse 1.8s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .bf-edge, .bf-belay { animation: none; }
+  .cf-edge, .cf-belay { animation: none; }
 }
 `;
 
-export interface BrainFieldProps {
+export interface ClimbFieldProps {
   members: Member[];
   /** The same people as tree nodes — supply team lists + the reporting line. */
   nodes: OrgNode[];
@@ -242,14 +248,14 @@ export interface BrainFieldProps {
   /** Which edge families are drawn. */
   visible: Record<EdgeKind, boolean>;
   /** Digest-derived layer — impact sizing, insight badges, work edges. */
-  signals?: BrainSignals | null;
+  signals?: ClimbSignals | null;
   /** Members a rail row is pointing at — everyone else dims while it's hovered. */
   focusIds?: string[] | null;
   /** Click-through to the member's analytics surface; omit to disable clicks. */
   onSelect?: (m: Member) => void;
 }
 
-export const BrainField: React.FC<BrainFieldProps> = ({
+export const ClimbField: React.FC<ClimbFieldProps> = ({
   members,
   nodes,
   devices,
@@ -261,7 +267,7 @@ export const BrainField: React.FC<BrainFieldProps> = ({
   const [hover, setHover] = useState<Placed | null>(null);
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
 
-  const placed = useMemo<Placed[]>(() => {
+  const { ropes, placed } = useMemo<{ ropes: Rope[]; placed: Placed[] }>(() => {
     // Intensity: today's tokens when a device reports them; the week figure the
     // Member row already carries otherwise (demo mode, or no device enrolled).
     const raw = new Map<string, number>();
@@ -273,58 +279,69 @@ export const BrainField: React.FC<BrainFieldProps> = ({
       if (v > max) max = v;
     }
 
-    // Seeded rejection sampling — sorted by id so member order can't move anyone.
-    const list = [...members]
-      .sort((a, b) => a.id.localeCompare(b.id))
-      .map((m) => {
+    // One rope per team, big teams split across extra routes in the same
+    // colour. Sorted by id inside a team so member order can't move anyone.
+    const byTeam = new Map<string, Member[]>();
+    for (const m of [...members].sort((a, b) => a.id.localeCompare(b.id))) {
+      const t = m.team || 'No team';
+      const list = byTeam.get(t) ?? [];
+      list.push(m);
+      byTeam.set(t, list);
+    }
+    const specs: { team: string; list: Member[]; part: number }[] = [];
+    for (const t of [...byTeam.keys()].sort((a, b) => a.localeCompare(b))) {
+      const list = byTeam.get(t) as Member[];
+      const parts = Math.max(1, Math.ceil(list.length / ROPE_CAP));
+      const per = Math.ceil(list.length / parts);
+      for (let p = 0; p < parts; p++)
+        specs.push({ team: t, list: list.slice(p * per, (p + 1) * per), part: p });
+    }
+
+    const n = specs.length;
+    const ropesOut: Rope[] = [];
+    const placedOut: Placed[] = [];
+    specs.forEach((spec, i) => {
+      const x = n === 1 ? (FACE_X0 + FACE_X1) / 2 : FACE_X0 + ((i + 0.5) / n) * (FACE_X1 - FACE_X0);
+      const topY = ridgeY(x);
+      const key = `${spec.team}:${spec.part}`;
+      const pts = ropePoints(x, topY, key);
+      ropesOut.push({ key, team: spec.team, color: teamColor(spec.team), pts });
+
+      // Climbers spaced down the rope with seeded jitter, then a single pass
+      // keeps neighbours apart so two big discs can't overlap.
+      const top = topY + 34;
+      const span = Math.max(40, MEMBER_BOTTOM - top);
+      const rows = spec.list.map((m, j) => {
         const intensity = max > 0 ? Math.sqrt((raw.get(m.id) ?? 0) / max) : 0;
         // With a digest, size answers "who carried shipped impact this window";
-        // without one, fall back to activity so the field still breathes.
+        // without one, fall back to activity so the wall still breathes.
         const r =
           signals && signals.maxImpact > 0
             ? 10 + 8 * Math.sqrt((signals.facts.get(m.id)?.impact ?? 0) / signals.maxImpact)
             : 10 + 4 * intensity;
         const rnd = mulberry32(hashId(m.id));
-        let x = CX;
-        let y = CY;
-        for (let i = 0; i < 240; i++) {
-          const cx = BB.x0 + rnd() * (BB.x1 - BB.x0);
-          const cy = BB.y0 + rnd() * (BB.y1 - BB.y0);
-          if (insideWithMargin(cx, cy, r + MARGIN)) {
-            x = cx;
-            y = cy;
-            break;
-          }
-        }
-        return { m, x, y, r, intensity, dev: devices[m.id] };
+        const y = top + ((j + 0.5) / spec.list.length) * span + (rnd() - 0.5) * 16;
+        return { m, y: Math.min(MEMBER_BOTTOM, Math.max(top, y)), r, intensity };
       });
-
-    // A few repulsion passes so discs don't overlap; every move is re-clamped
-    // to the silhouette, so relaxing never pushes anyone out of the brain.
-    for (let iter = 0; iter < 30; iter++) {
-      for (let i = 0; i < list.length; i++) {
-        for (let j = i + 1; j < list.length; j++) {
-          const a = list[i];
-          const b = list[j];
-          let dx = b.x - a.x;
-          let dy = b.y - a.y;
-          let d = Math.hypot(dx, dy);
-          const min = a.r + b.r + NODE_GAP;
-          if (d >= min) continue;
-          if (d < 1e-3) {
-            // Same spot — split along an id-derived angle, still deterministic.
-            const ang = ((hashId(a.m.id + b.m.id) % 360) * Math.PI) / 180;
-            dx = Math.cos(ang);
-            dy = Math.sin(ang);
-            d = 1;
-          }
-          const push = (min - d) / 2 / d;
-          [a.x, a.y] = clampInside(a.x - dx * push, a.y - dy * push, a.r + MARGIN, a.x, a.y);
-          [b.x, b.y] = clampInside(b.x + dx * push, b.y + dy * push, b.r + MARGIN, b.x, b.y);
-        }
+      rows.sort((a, b) => a.y - b.y);
+      for (let k = 1; k < rows.length; k++) {
+        const need = rows[k - 1].r + rows[k].r + 6;
+        if (rows[k].y - rows[k - 1].y < need) rows[k].y = rows[k - 1].y + need;
       }
-    }
-    return list;
+      const over = rows.length ? rows[rows.length - 1].y - MEMBER_BOTTOM : 0;
+      if (over > 0) for (const row of rows) row.y -= over;
+      for (const row of rows) {
+        placedOut.push({
+          m: row.m,
+          x: ropeXAt(pts, row.y),
+          y: row.y,
+          r: row.r,
+          intensity: row.intensity,
+          dev: devices[row.m.id],
+        });
+      }
+    });
+    return { ropes: ropesOut, placed: placedOut };
   }, [members, devices, signals]);
 
   const edges = useMemo<Edge[]>(() => {
@@ -373,7 +390,7 @@ export const BrainField: React.FC<BrainFieldProps> = ({
       if (parent) add('report', p, at.get(parent), 1.5 + p.intensity);
     }
 
-    // Two people stuck on the same team — the loudest signal in the field.
+    // Two people stuck on the same team — the loudest signal on the wall.
     const blocked = placed.filter((p) => p.m.blocked);
     for (let i = 0; i < blocked.length; i++) {
       for (let j = i + 1; j < blocked.length; j++) {
@@ -409,34 +426,71 @@ export const BrainField: React.FC<BrainFieldProps> = ({
     <div className="relative">
       <style>{FIELD_CSS}</style>
       <svg
-        viewBox="0 0 900 640"
+        viewBox={`0 0 ${VB_W} ${VB_H}`}
         role="img"
-        aria-label="Team brain — one node per member, wired by team, reporting and blocker links"
+        aria-label="The Climb — one climber per member on their team's rope, wired by work, reporting and blocker links"
         className="block h-auto w-full select-none"
       >
-        <path
-          d={OUTLINE_PATH}
-          strokeWidth={1}
-          style={{
-            fill: 'color-mix(in oklab, var(--accent) 4%, transparent)',
-            stroke: 'color-mix(in oklab, var(--accent) 30%, transparent)',
-          }}
+        <defs>
+          {/* Ropes fade out with the wall instead of dangling over the page. */}
+          <linearGradient id="cf-fade" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0.68" stopColor="#fff" stopOpacity="1" />
+            <stop offset="1" stopColor="#fff" stopOpacity="0" />
+          </linearGradient>
+          <mask id="cf-rope-fade">
+            <rect x="0" y="0" width={VB_W} height={VB_H} fill="url(#cf-fade)" />
+          </mask>
+        </defs>
+
+        <image
+          href={mountain}
+          x={0}
+          y={IMG_Y}
+          width={VB_W}
+          height={IMG_H}
+          preserveAspectRatio="xMidYMid meet"
         />
 
-        {/* Empty / near-empty: faint stand-in dots where the team will appear */}
-        {sparse &&
-          PLACEHOLDERS.filter((d) =>
-            placed.every((p) => Math.hypot(p.x - d.x, p.y - d.y) > 40),
-          ).map((d, i) => (
-            <circle
-              key={`ph-${i}`}
-              cx={d.x}
-              cy={d.y}
-              r={5.5}
-              fill="rgba(255,255,255,0.06)"
-              stroke="rgba(255,255,255,0.10)"
+        <g mask="url(#cf-rope-fade)">
+          {/* Empty / near-empty: faint stand-in routes where the team will hang */}
+          {sparse &&
+            PLACEHOLDER_ROPES.map((r, i) => (
+              <path
+                key={`phr-${i}`}
+                d={ropePath(r.pts)}
+                fill="none"
+                stroke="rgba(255,255,255,0.35)"
+                strokeWidth={2}
+                strokeLinecap="round"
+              />
+            ))}
+          {ropes.map((r) => (
+            <path
+              key={r.key}
+              d={ropePath(r.pts)}
+              fill="none"
+              strokeWidth={3}
+              strokeLinecap="round"
+              style={{ stroke: r.color, opacity: 0.8 }}
             />
           ))}
+        </g>
+
+        {sparse &&
+          PLACEHOLDER_ROPES.flatMap((r, i) =>
+            r.dots
+              .filter((d) => placed.every((p) => Math.hypot(p.x - d.x, p.y - d.y) > 40))
+              .map((d, k) => (
+                <circle
+                  key={`ph-${i}-${k}`}
+                  cx={d.x}
+                  cy={d.y}
+                  r={5.5}
+                  fill="rgba(255,255,255,0.35)"
+                  stroke="rgba(0,0,0,0.15)"
+                />
+              )),
+          )}
 
         {edges.map((e) => {
           const mine = hover !== null && (e.a.m.id === hover.m.id || e.b.m.id === hover.m.id);
@@ -454,7 +508,7 @@ export const BrainField: React.FC<BrainFieldProps> = ({
             <path
               key={e.key}
               d={edgePath(e)}
-              className="bf-edge"
+              className="cf-edge"
               fill="none"
               strokeDasharray="5 9"
               strokeLinecap="round"
@@ -472,7 +526,7 @@ export const BrainField: React.FC<BrainFieldProps> = ({
           const dimmed = linked !== null && !linked.has(p.m.id);
           const base = p.m.blocked ? 1 : p.m.status === 'idle' ? 0.35 : 0.55 + 0.45 * p.intensity;
           const inSession = p.dev?.live != null || (!p.dev && p.m.status === 'in-progress');
-          const clipId = `bf-clip-${p.m.id}`;
+          const clipId = `cf-clip-${p.m.id}`;
           const pinned = signals?.insightsBy.get(p.m.id) ?? [];
           // Badge takes the worst tone pinned to this person; the pulse means
           // "look here first" — blocked, or a high-severity finding.
@@ -513,7 +567,7 @@ export const BrainField: React.FC<BrainFieldProps> = ({
                 <>
                   <circle r={p.r + 7} fill={CORAL} opacity={0.14} />
                   <circle
-                    className="bf-belay"
+                    className="cf-belay"
                     r={p.r + 3.5}
                     fill="none"
                     stroke={CORAL}
@@ -523,7 +577,7 @@ export const BrainField: React.FC<BrainFieldProps> = ({
               )}
               {urgent && (
                 <circle
-                  className="bf-belay"
+                  className="cf-belay"
                   r={p.r + 3.5}
                   fill="none"
                   stroke={AMBER}
@@ -544,7 +598,7 @@ export const BrainField: React.FC<BrainFieldProps> = ({
                 <circle
                   r={p.r + 3}
                   fill="none"
-                  stroke="rgba(255,255,255,0.28)"
+                  stroke="rgba(255,255,255,0.5)"
                   strokeWidth={1}
                   strokeDasharray="2.5 4"
                 />
@@ -630,7 +684,7 @@ export const BrainField: React.FC<BrainFieldProps> = ({
       {placed.length === 0 && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center p-6">
           <p className="max-w-sm text-center n-p3 leading-snug text-text-muted">
-            The brain fills in as your team works — install the desktop app to light it up.
+            The wall fills in as your team works — install the desktop app to put them on it.
           </p>
         </div>
       )}
@@ -709,4 +763,4 @@ export const BrainField: React.FC<BrainFieldProps> = ({
   );
 };
 
-export default BrainField;
+export default ClimbField;

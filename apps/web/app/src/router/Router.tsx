@@ -13,7 +13,7 @@ const InviteAccept = React.lazy(() => import('@pages/InviteAccept'));
 const Onboarding = React.lazy(() => import('@pages/Onboarding'));
 const Overview = React.lazy(() => import('@pages/Overview'));
 const TeamFeed = React.lazy(() => import('@pages/TeamFeed'));
-const Brain = React.lazy(() => import('@pages/Brain'));
+const Climb = React.lazy(() => import('@pages/Climb'));
 const MyDay = React.lazy(() => import('@pages/MyDay'));
 const Work = React.lazy(() => import('@pages/Work'));
 const Twin = React.lazy(() => import('@pages/Twin'));
@@ -94,16 +94,17 @@ export const AppRouter: React.FC = () => (
             </ProtectedRoute>
           }
         />
-        {/* "Team Brain" — the org as a brain-shaped field of member nodes wired
-            by live activity; same data and audience as Overview */}
+        {/* "The Climb" — the org as a wall of team ropes and member climbers
+            wired by live activity; same data and audience as Overview */}
         <Route
-          path="/brain"
+          path="/climb"
           element={
             <ProtectedRoute requireStaff>
-              <Brain />
+              <Climb />
             </ProtectedRoute>
           }
         />
+        <Route path="/brain" element={<Navigate to="/climb" replace />} />
         {/* "Analytics" — the member roster as cards, filterable by team/role/status/blocked;
             same audience as Overview (admins + team managers) */}
         <Route

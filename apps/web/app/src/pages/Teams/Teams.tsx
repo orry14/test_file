@@ -166,7 +166,7 @@ export const Teams: React.FC = () => {
   const selected = teams.find((t) => t.id === selectedId) ?? null;
 
   // "View person" — their analytics page (story mode etc.), the same
-  // destination the Brain nodes navigate to. Row management (role, remove)
+  // destination the Climb nodes navigate to. Row management (role, remove)
   // stays on the row itself.
   const openMemberAnalytics = (memberId: string) => {
     const m = membersById[memberId];

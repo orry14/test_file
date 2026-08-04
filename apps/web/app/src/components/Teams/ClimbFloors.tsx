@@ -236,7 +236,7 @@ export const ClimbFloors: React.FC = () => {
     [members],
   );
 
-  // "View person" — their analytics page, the same destination the Brain
+  // "View person" — their analytics page, the same destination the Climb
   // nodes and the Overview graph's hover card navigate to.
   const handleSelect = (m: ClimbMember) =>
     navigate(`/analytics/${m.id}`, { state: { name: m.name, team: m.team } });

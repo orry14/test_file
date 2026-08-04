@@ -266,7 +266,7 @@ const DevCard: React.FC<{ dev: ApiDevSnapshot; baseline: EffortBaseline | null }
   const w = dev.windows;
 
   // The whole card opens this person's full analytics page — same destination
-  // the Brain nodes and the Overview graph's hover card navigate to. Nested
+  // the Climb nodes and the Overview graph's hover card navigate to. Nested
   // controls (the day picker, the Full-analytics button) stop propagation.
   const openAnalytics = () => navigate(`/analytics/${dev.id}`, { state: { name: dev.name } });
   return (

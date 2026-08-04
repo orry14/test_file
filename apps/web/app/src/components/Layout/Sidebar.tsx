@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import {
   Sun,
   Activity,
-  Brain,
+  Mountain,
   LayoutDashboard,
   ListChecks,
   MessageSquare,
@@ -41,7 +41,7 @@ const VISIBLE_ROUTES = [
   '/team-analytics',
   '/roles',
   '/teams',
-  '/brain',
+  '/climb',
   '/platform',
 ];
 
@@ -83,8 +83,8 @@ export const Sidebar: React.FC = () => {
           // Sits next to Overview because it came out of it — the activity
           // stream, now a destination you check rather than scroll past.
           { icon: Activity, label: 'Feed', to: '/feed' },
-          // The org as a living brain of member nodes — Overview's data, spatial.
-          { icon: Brain, label: 'Brain', to: '/brain' },
+          // The org as a wall of team ropes — Overview's data, spatial.
+          { icon: Mountain, label: 'The Climb', to: '/climb' },
           // Ropeteam absorbed Digest — check-ins summarized (Digest tab, admins
           // only) and raw (Feed tab). Same subject, two levels of processing.
           { icon: Radio, label: 'Ropeteam', to: '/ropeteam' },
