@@ -1143,13 +1143,14 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .dev-card.active { border-color: color-mix(in oklab, var(--green) 40%, transparent); box-shadow: 0 0 0 1px color-mix(in oklab, var(--green) 8%, transparent), 0 6px 22px color-mix(in oklab, var(--green) 5%, transparent); }
 .dev-head { display: flex; align-items: center; gap: 11px; margin-bottom: 10px; }
 .dev-avatar { width: 38px; height: 38px; border-radius: 50%; background: rgba(var(--tint-rgb),0.08); border: 1px solid rgba(var(--tint-rgb),0.2); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; color: var(--accent); flex-shrink: 0; }
-/* Rollover peek — the photo eases up to 3x so a face is actually visible, then
- * springs back with a little overshoot. The out-curve lives on the base rule,
- * the in-curve on :hover, so each direction gets its own easing. */
-.dev-avatar { position: relative; transition: transform 0.4s cubic-bezier(0.34, 1.9, 0.5, 1); }
-.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0.22s ease-in-out; }
+/* Rollover peek — a real photo eases up to 3x so a face is actually visible,
+ * then springs back with a little overshoot. The out-curve lives on the base
+ * rule, the in-curve on :hover, so each direction gets its own easing.
+ * img-only: blowing up an initials disc shows nothing worth seeing. */
+img.dev-avatar { position: relative; transition: transform 0.4s cubic-bezier(0.34, 1.9, 0.5, 1); }
+img.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0.22s ease-in-out; }
 @media (prefers-reduced-motion: reduce) {
-  .dev-avatar, .dev-avatar:hover { transition: none; transform: none; }
+  img.dev-avatar, img.dev-avatar:hover { transition: none; transform: none; }
 }
 .dev-id { flex: 1; min-width: 0; }
 .dev-name { font-size: 15px; font-weight: 750; }
