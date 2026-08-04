@@ -13,7 +13,7 @@ import { useShowCost } from '../lib/cost.js';
  * never a prompt. Two different feeds is why they now have two different
  * names — calling both "Feed" was the confusion this fixes.
  *
- * Costs no extra request: it reads the same snapshot Team analytics and Brain
+ * Costs no extra request: it reads the same snapshot Team analytics and the Climb
  * already poll.
  */
 

@@ -15,7 +15,7 @@ import Home from './components/Home.jsx';
 import EdoBot from './components/EdoBot.jsx';
 import Onboarding from './components/Onboarding.jsx';
 import ProgressStory from './components/ProgressStory.jsx';
-import BrainView from './components/BrainView.jsx';
+import ClimbView from './components/ClimbView.jsx';
 import TeamFeed from './components/TeamFeed.jsx';
 import People from './components/People.jsx';
 import TeamStory from './components/TeamStory.jsx';
@@ -29,7 +29,7 @@ import { chartTheme, CappedBarCursor } from './lib/chart-theme.js';
 import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
   Settings as SettingsIcon, Info, LayoutDashboard, ChevronRight, UserMinus,
-  Brain as BrainIcon, Sun, Moon, LogOut, Lock, FileText, Users2, ShieldCheck,
+  Mountain, Sun, Moon, LogOut, Lock, FileText, Users2, ShieldCheck,
 } from 'lucide-react';
 
 // Accounts that own/operate the check-in companion — the floating check-in bot
@@ -403,7 +403,7 @@ function AnalyticsWindow({ payload, reload }) {
 
 // ---------- Team feed tab ----------
 // The web's Feed page, on the desktop. Reads the shared team snapshot, so it
-// costs no extra request — Brain and Team analytics already poll it.
+// costs no extra request — the Climb and Team analytics already poll it.
 function TeamFeedTab({ goto }) {
   const { team, loading, error } = useTeamSnapshot();
   if (loading && !Object.keys(team || {}).length) return <div className="empty">Loading your team…</div>;
@@ -1693,20 +1693,20 @@ function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
   );
 }
 
-// ---------- Brain window (manager-only) ----------
-// The web's Team Brain (Brain.tsx + BrainField.tsx) on this app's own data: the
+// ---------- Climb window (manager-only) ----------
+// The web's Climb (Climb.tsx + ClimbField.tsx) on this app's own data: the
 // same team snapshot Overview and Team already poll, mapped once into the node
-// shape BrainView draws. No new IPC, no second endpoint — the derivation reuses
+// shape ClimbView draws. No new IPC, no second endpoint — the derivation reuses
 // the very helpers Overview's bars are built from (toDevCardShape, belayStatus,
 // checkinStatusOf, teamColorFor), so the two views can never disagree on who's
 // stuck or which team someone is on.
-function BrainWindow({ goto }) {
+function ClimbWindow({ goto }) {
   const { team, loading, error } = useTeamSnapshot();
   const teams = useMyTeams();
 
   // The same cached This-Week digest the Overview's Team story reads — one
   // fetch, no new generation. Null (no digest yet, or not a manager) leaves
-  // the field on activity sizing with an honest note in the rail.
+  // the wall on activity sizing with an honest note in the rail.
   const [digest, setDigest] = useState(null);
   useEffect(() => {
     let cancelled = false;
@@ -1780,7 +1780,7 @@ function BrainWindow({ goto }) {
     };
   }, [digest, team]);
 
-  // Every team a member belongs to, not just the first — the brain's "same
+  // Every team a member belongs to, not just the first — the wall's "same
   // team" wiring is per-team, so someone on two teams threads into both.
   const teamsOf = useMemo(() => {
     const m = new Map();
@@ -1824,7 +1824,7 @@ function BrainWindow({ goto }) {
   return (
     <div className="single-col">
       <WinHeader
-        title="Brain"
+        title="The Climb"
         subtitle={
           'Manager view · where attention is needed' +
           (signals ? ` · sized by shipped impact · ${signals.windowLabel}` : '')
@@ -1832,7 +1832,7 @@ function BrainWindow({ goto }) {
         updatedStr={loading ? 'loading…' : error ? 'error' : 'synced'}
       />
       <main className="content" style={{ fontSize: 13 }}>
-        <BrainView
+        <ClimbView
           members={members}
           loading={loading}
           error={error}
@@ -2200,16 +2200,16 @@ const NAV_ITEMS = [
   // page the same way they reach anyone's.
   { key: 'mywork', label: 'My work', Icon: FileText },
   { key: 'overview', label: 'Overview', Icon: LayoutDashboard },
-  // The org as a living brain of member nodes — Overview's data, spatial.
-  { key: 'brain', label: 'Brain', Icon: BrainIcon },
+  // The org as a wall of team ropes — Overview's data, spatial.
+  { key: 'brain', label: 'The Climb', Icon: Mountain },
   { key: 'settings', label: 'Settings', Icon: SettingsIcon },
   { key: 'home', label: 'About', Icon: Info },
 ];
 
 // The two bars, in the order each audience gets them. Managers/admins get the
-// staff surface the web app now shows (Overview, Brain, Team, Analytics) plus
+// staff surface the web app now shows (Overview, the Climb, Team, Analytics) plus
 // Settings/About; everyone else keeps the personal surface they have today.
-// Overview and Brain appear in neither member list, so nothing manager-only
+// Overview and the Climb appear in neither member list, so nothing manager-only
 // can leak onto a plain member's bar.
 //
 // Managers keep Activity and Feed too: they write code on this machine like
@@ -2448,7 +2448,7 @@ export default function App() {
   const { payload, err, loading, reload } = useUsage();
   // Everyone gets the Team tab — it's just scoped by what TeamWindow shows
   // them (their own card vs. the whole org), not whether the tab exists.
-  // Overview and Brain are different: they're manager-only, hidden entirely
+  // Overview and the Climb are different: they're manager-only, hidden entirely
   // otherwise, same as on the web. `isManager === null` (role still loading)
   // falls to the member bar, so there's no flash of a staff tab before the role
   // check resolves.
@@ -2569,7 +2569,7 @@ export default function App() {
         {nav.mode === 'teams2' && isManager && <People mode="teams" goto={goto} isAdmin={isAdmin} myId={payload?.memberId} />}
         {nav.mode === 'team' && <TeamWindow isManager={isManager} mySnapshot={payload?.mySnapshot} myId={payload?.memberId} goto={goto} />}
         {nav.mode === 'overview' && isManager && <OverviewWindow goto={goto} scopeId={nav.arg} isAdmin={isAdmin} myName={payload?.developerName} />}
-        {nav.mode === 'brain' && isManager && <BrainWindow goto={goto} />}
+        {nav.mode === 'brain' && isManager && <ClimbWindow goto={goto} />}
       </div>
       </div>
       {/* Edo — the check-in bot, floating over every view. Members only: see

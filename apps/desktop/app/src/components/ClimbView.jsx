@@ -3,18 +3,20 @@ import { Check, CheckCircle2 } from 'lucide-react';
 import { fmtUSD, fmtTokens } from '../lib/aggregate.js';
 import { useShowCost } from '../lib/cost.js';
 import { INSIGHT_TONE, insightIcon } from './TeamStory.jsx';
+import mountain from '../assets/mountain.webp';
 
-// The Team Brain — the org drawn as a brain-shaped constellation of member
-// nodes, wired by the relationships the synced team snapshot actually carries:
-// shared teams, reporting lines (managerId) and shared blocked state. A port of
-// the web app's BrainField.tsx + Brain.tsx onto Ropeteam's own data and theme
-// tokens: plain SVG, no chart library, no new dependency.
+// The Climb — the org drawn as a wall: one rope per team hanging from the
+// summit ridge, one climber per member on their team's rope, wired by the
+// relationships the synced team snapshot actually carries: shared teams,
+// reporting lines (managerId) and shared blocked state. A port of the web
+// app's ClimbField.tsx + Climb.tsx onto Ropeteam's own data and theme tokens:
+// plain SVG over the mountain image, no chart library, no new dependency.
 //
 // Every position is seeded from the member id, so the same people land in the
 // same place on every render (a poll landing mid-hover doesn't reshuffle the
-// field, and a strict-mode double render draws the identical brain).
+// wall, and a strict-mode double render draws the identical wall).
 //
-// `members` is the shape App.jsx's BrainWindow derives from the team snapshot —
+// `members` is the shape App.jsx's ClimbWindow derives from the team snapshot —
 // the same devs Overview's bars are built from:
 //   { id, name, avatarUrl, team, teams[], teamColor, managerId, blocked,
 //     reason, work, statusLabel, statusColor, tokensToday, costToday,
@@ -49,63 +51,44 @@ const EDGE_FILTERS = [
   { kind: 'belay', label: 'Blockers' },
 ];
 
-/* --------------------------------------------------------------- silhouette */
+/* ------------------------------------------------------------------ wall */
 
-// Anchor points of a side-profile brain (facing left), 900x640 viewBox.
-// Smoothed below with a closed Catmull-Rom pass — the same curve feeds both the
-// drawn path and the polygon the layout tests against, so a node can never sit
-// outside the line it appears to live in.
-const OUTLINE = [
-  [163, 300], [172, 214], [222, 138], [315, 86], [432, 60], [556, 58],
-  [668, 84], [762, 136], [824, 214], [848, 306], [836, 396], [790, 462],
-  [800, 512], [752, 556], [668, 566], [610, 536], [520, 542], [416, 528],
-  [312, 520], [232, 488], [176, 420], [152, 356],
+// The mountain fills the viewBox edge to edge; its alpha fade lets the page
+// background show through at the base, so it reads the same on both themes.
+const VB_W = 900;
+const VB_H = 640;
+const IMG_Y = 24;
+const IMG_H = 591; // 900 / (1548 / 1016), the image's own aspect
+
+// Summit ridge sampled as (x, y) fractions of the image — every rope anchors
+// where the wall's top edge actually is at its x.
+const RIDGE = [
+  [0.10, 0.42], [0.14, 0.26], [0.20, 0.17], [0.27, 0.145], [0.36, 0.115],
+  [0.44, 0.095], [0.52, 0.09], [0.60, 0.10], [0.68, 0.112], [0.76, 0.118],
+  [0.82, 0.14], [0.87, 0.19], [0.90, 0.42],
 ];
 
-const cubic = (p0, c1, c2, p1, t) => {
-  const u = 1 - t;
-  return u * u * u * p0 + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * p1;
-};
-
-const { OUTLINE_PATH, POLY } = (() => {
-  const n = OUTLINE.length;
-  let d = `M ${OUTLINE[0][0]} ${OUTLINE[0][1]}`;
-  const poly = [];
-  for (let i = 0; i < n; i++) {
-    const p0 = OUTLINE[(i - 1 + n) % n];
-    const p1 = OUTLINE[i];
-    const p2 = OUTLINE[(i + 1) % n];
-    const p3 = OUTLINE[(i + 2) % n];
-    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
-    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
-    d += ` C ${c1[0].toFixed(1)} ${c1[1].toFixed(1)}, ${c2[0].toFixed(1)} ${c2[1].toFixed(1)}, ${p2[0]} ${p2[1]}`;
-    for (let s = 1; s <= 8; s++) {
-      const t = s / 8;
-      poly.push([cubic(p1[0], c1[0], c2[0], p2[0], t), cubic(p1[1], c1[1], c2[1], p2[1], t)]);
+const ridgeY = (x) => {
+  const fx = x / VB_W;
+  for (let i = 1; i < RIDGE.length; i++) {
+    if (fx <= RIDGE[i][0]) {
+      const [x0, y0] = RIDGE[i - 1];
+      const [x1, y1] = RIDGE[i];
+      const t = Math.min(1, Math.max(0, (fx - x0) / (x1 - x0)));
+      return IMG_Y + (y0 + (y1 - y0) * t) * IMG_H;
     }
   }
-  return { OUTLINE_PATH: `${d} Z`, POLY: poly };
-})();
-
-// Field centroid + sampling box — hand-set to the silhouette above.
-const CX = 495;
-const CY = 315;
-const BB = { x0: 150, y0: 55, x1: 850, y1: 570 };
-
-const inPoly = (x, y) => {
-  let inside = false;
-  for (let i = 0, j = POLY.length - 1; i < POLY.length; j = i++) {
-    const [xi, yi] = POLY[i];
-    const [xj, yj] = POLY[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
+  return IMG_Y + 0.42 * IMG_H;
 };
 
-// Inside the silhouette with room for a disc of radius m — approximated by
-// testing the centre plus the four cardinal rim points.
-const insideWithMargin = (x, y, m) =>
-  inPoly(x, y) && inPoly(x - m, y) && inPoly(x + m, y) && inPoly(x, y - m) && inPoly(x, y + m);
+// Routes hang between these bounds — the wall's climbable face.
+const FACE_X0 = 171;
+const FACE_X1 = 720;
+// Climbers stop above the fade; ropes run a little further into it.
+const MEMBER_BOTTOM = IMG_Y + IMG_H * 0.76;
+const ROPE_BOTTOM = IMG_Y + IMG_H * 0.87;
+// Climbers per rope before a team gets a second route in its colour.
+const ROPE_CAP = 7;
 
 /* ---------------------------------------------------- seeded determinism */
 
@@ -127,38 +110,60 @@ const mulberry32 = (seed) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
-// Nudge a point back inside the field: keep it, walk it toward the centroid,
-// or give up and stay where it already legally was.
-const clampInside = (x, y, m, fx, fy) => {
-  if (insideWithMargin(x, y, m)) return [x, y];
-  for (let t = 0.1; t <= 1.001; t += 0.1) {
-    const nx = x + (CX - x) * t;
-    const ny = y + (CY - y) * t;
-    if (insideWithMargin(nx, ny, m)) return [nx, ny];
+// A rope's spine: anchored on the ridge, wobbling gently on the way down.
+const ropePoints = (x, topY, key) => {
+  const rnd = mulberry32(hashId(key));
+  const steps = 5;
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const y = topY + ((ROPE_BOTTOM - topY) * i) / steps;
+    pts.push([i === 0 ? x : x + (rnd() - 0.5) * 18, y]);
   }
-  return [fx, fy];
+  return pts;
 };
 
-// Faint stand-in dots for the empty state — fixed seeds, so the empty brain is
-// the same empty brain every time.
-const PLACEHOLDERS = (() => {
-  const out = [];
-  for (let i = 0; i < 26; i++) {
-    const rnd = mulberry32(hashId(`placeholder-${i}`));
-    for (let k = 0; k < 80; k++) {
-      const x = BB.x0 + rnd() * (BB.x1 - BB.x0);
-      const y = BB.y0 + rnd() * (BB.y1 - BB.y0);
-      if (insideWithMargin(x, y, 14)) {
-        out.push({ x, y });
-        break;
-      }
+// Where the rope is at a given height — climbers sit ON the line.
+const ropeXAt = (pts, y) => {
+  for (let i = 1; i < pts.length; i++) {
+    if (y <= pts[i][1]) {
+      const t = (y - pts[i - 1][1]) / (pts[i][1] - pts[i - 1][1] || 1);
+      return pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t;
     }
+  }
+  return pts[pts.length - 1][0];
+};
+
+// Smooth open path through the spine — quadratics to segment midpoints.
+const ropePath = (pts) => {
+  let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i][0] + pts[i + 1][0]) / 2;
+    const my = (pts[i][1] + pts[i + 1][1]) / 2;
+    d += ` Q ${pts[i][0].toFixed(1)} ${pts[i][1].toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}`;
+  }
+  const last = pts[pts.length - 1];
+  d += ` L ${last[0].toFixed(1)} ${last[1].toFixed(1)}`;
+  return d;
+};
+
+// Faint stand-in routes for the empty state — fixed seeds, so the empty wall
+// is the same empty wall every time.
+const PLACEHOLDER_ROPES = (() => {
+  const out = [];
+  for (let i = 0; i < 6; i++) {
+    const x = FACE_X0 + ((i + 0.5) / 6) * (FACE_X1 - FACE_X0);
+    const topY = ridgeY(x);
+    const pts = ropePoints(x, topY, `placeholder-${i}`);
+    const dots = [];
+    for (let k = 0; k < 4; k++) {
+      const y = topY + 40 + ((k + 0.5) / 4) * (MEMBER_BOTTOM - topY - 60);
+      dots.push({ x: ropeXAt(pts, y), y });
+    }
+    out.push({ pts, dots });
   }
   return out;
 })();
 
-const NODE_GAP = 5;
-const MARGIN = 4;
 const MAX_EDGES = 60;
 
 const edgePath = (e) => {
@@ -177,21 +182,21 @@ const edgePath = (e) => {
 // only, and keeping them next to the nodes they animate means the
 // reduced-motion opt-out can't drift away from them.
 const FIELD_CSS = `
-@keyframes bf-dash { to { stroke-dashoffset: -56; } }
-.bf-edge { animation: bf-dash 5s linear infinite; }
-@keyframes bf-pulse {
+@keyframes cf-dash { to { stroke-dashoffset: -56; } }
+.cf-edge { animation: cf-dash 5s linear infinite; }
+@keyframes cf-pulse {
   0%, 100% { opacity: 0.9; transform: scale(1); }
   50% { opacity: 0.35; transform: scale(1.16); }
 }
-.bf-belay {
+.cf-belay {
   transform-box: fill-box;
   transform-origin: center;
-  animation: bf-pulse 1.8s ease-in-out infinite;
+  animation: cf-pulse 1.8s ease-in-out infinite;
 }
-.bf-node { transition: opacity 150ms ease; outline: none; }
+.cf-node { transition: opacity 150ms ease; outline: none; }
 @media (prefers-reduced-motion: reduce) {
-  .bf-edge, .bf-belay { animation: none; }
-  .bf-node { transition: none; }
+  .cf-edge, .cf-belay { animation: none; }
+  .cf-node { transition: none; }
 }
 `;
 
@@ -205,74 +210,75 @@ const initialsOf = (name) =>
     .map((w) => w[0].toUpperCase())
     .join('') || '?';
 
-export default function BrainView({ members = [], loading = false, error = null, signals = null, onSelect }) {
+export default function ClimbView({ members = [], loading = false, error = null, signals = null, onSelect }) {
   const [visible, setVisible] = useState({ work: true, team: false, report: true, belay: true });
   const [hover, setHover] = useState(null);
   const [cursor, setCursor] = useState(null);
-  // Members a rail row points at — the field dims to them while it's hovered.
+  // Members a rail row points at — the wall dims to them while it's hovered.
   const [focusIds, setFocusIds] = useState(null);
   // Findings ticked off this session, hidden ahead of the server's answer.
   const [dismissed, setDismissed] = useState(() => new Set());
   const showCost = useShowCost();
 
-  const placed = useMemo(() => {
+  const { ropes, placed } = useMemo(() => {
     // Intensity: today's tokens, the same window the cards' TODAY tile reads.
-    // Nobody working yet is a flat, quiet field rather than a faked spread.
+    // Nobody working yet is a flat, quiet wall rather than a faked spread.
     let max = 0;
     for (const m of members) max = Math.max(max, m.tokensToday || 0);
 
-    // Seeded rejection sampling — sorted by id so snapshot order can't move
-    // anyone when a poll returns the same people in a different order.
-    const list = [...members]
-      .sort((a, b) => String(a.id).localeCompare(String(b.id)))
-      .map((m) => {
+    // One rope per team, big teams split across extra routes in the same
+    // colour. Sorted by id inside a team so snapshot order can't move anyone.
+    const byTeam = new Map();
+    for (const m of [...members].sort((a, b) => String(a.id).localeCompare(String(b.id)))) {
+      const t = m.team || 'No team';
+      if (!byTeam.has(t)) byTeam.set(t, []);
+      byTeam.get(t).push(m);
+    }
+    const specs = [];
+    for (const t of [...byTeam.keys()].sort((a, b) => a.localeCompare(b))) {
+      const list = byTeam.get(t);
+      const parts = Math.max(1, Math.ceil(list.length / ROPE_CAP));
+      const per = Math.ceil(list.length / parts);
+      for (let p = 0; p < parts; p++) specs.push({ team: t, list: list.slice(p * per, (p + 1) * per), part: p });
+    }
+
+    const n = specs.length;
+    const ropesOut = [];
+    const placedOut = [];
+    specs.forEach((spec, i) => {
+      const x = n === 1 ? (FACE_X0 + FACE_X1) / 2 : FACE_X0 + ((i + 0.5) / n) * (FACE_X1 - FACE_X0);
+      const topY = ridgeY(x);
+      const key = `${spec.team}:${spec.part}`;
+      const pts = ropePoints(x, topY, key);
+      ropesOut.push({ key, team: spec.team, color: spec.list[0]?.teamColor || 'var(--text-dim)', pts });
+
+      // Climbers spaced down the rope with seeded jitter, then a single pass
+      // keeps neighbours apart so two big discs can't overlap.
+      const top = topY + 34;
+      const span = Math.max(40, MEMBER_BOTTOM - top);
+      const rows = spec.list.map((m, j) => {
         const intensity = max > 0 ? Math.sqrt((m.tokensToday || 0) / max) : 0;
         // With a digest, size answers "who carried shipped impact this window";
-        // without one, fall back to activity so the field still breathes.
+        // without one, fall back to activity so the wall still breathes.
         const r = signals && signals.maxImpact > 0
           ? 10 + 8 * Math.sqrt((signals.facts.get(m.id)?.impact || 0) / signals.maxImpact)
           : 10 + 4 * intensity;
         const rnd = mulberry32(hashId(m.id));
-        let x = CX;
-        let y = CY;
-        for (let i = 0; i < 240; i++) {
-          const px = BB.x0 + rnd() * (BB.x1 - BB.x0);
-          const py = BB.y0 + rnd() * (BB.y1 - BB.y0);
-          if (insideWithMargin(px, py, r + MARGIN)) {
-            x = px;
-            y = py;
-            break;
-          }
-        }
-        return { m, x, y, r, intensity };
+        const y = top + ((j + 0.5) / spec.list.length) * span + (rnd() - 0.5) * 16;
+        return { m, y: Math.min(MEMBER_BOTTOM, Math.max(top, y)), r, intensity };
       });
-
-    // A few repulsion passes so discs don't overlap; every move is re-clamped
-    // to the silhouette, so relaxing never pushes anyone out of the brain.
-    for (let iter = 0; iter < 30; iter++) {
-      for (let i = 0; i < list.length; i++) {
-        for (let j = i + 1; j < list.length; j++) {
-          const a = list[i];
-          const b = list[j];
-          let dx = b.x - a.x;
-          let dy = b.y - a.y;
-          let d = Math.hypot(dx, dy);
-          const min = a.r + b.r + NODE_GAP;
-          if (d >= min) continue;
-          if (d < 1e-3) {
-            // Same spot — split along an id-derived angle, still deterministic.
-            const ang = ((hashId(String(a.m.id) + String(b.m.id)) % 360) * Math.PI) / 180;
-            dx = Math.cos(ang);
-            dy = Math.sin(ang);
-            d = 1;
-          }
-          const push = (min - d) / 2 / d;
-          [a.x, a.y] = clampInside(a.x - dx * push, a.y - dy * push, a.r + MARGIN, a.x, a.y);
-          [b.x, b.y] = clampInside(b.x + dx * push, b.y + dy * push, b.r + MARGIN, b.x, b.y);
-        }
+      rows.sort((a, b) => a.y - b.y);
+      for (let k = 1; k < rows.length; k++) {
+        const need = rows[k - 1].r + rows[k].r + 6;
+        if (rows[k].y - rows[k - 1].y < need) rows[k].y = rows[k - 1].y + need;
       }
-    }
-    return list;
+      const over = rows.length ? rows[rows.length - 1].y - MEMBER_BOTTOM : 0;
+      if (over > 0) for (const row of rows) row.y -= over;
+      for (const row of rows) {
+        placedOut.push({ m: row.m, x: ropeXAt(pts, row.y), y: row.y, r: row.r, intensity: row.intensity });
+      }
+    });
+    return { ropes: ropesOut, placed: placedOut };
   }, [members, signals]);
 
   const edges = useMemo(() => {
@@ -316,7 +322,7 @@ export default function BrainView({ members = [], loading = false, error = null,
       if (p.m.managerId) add('report', p, at.get(p.m.managerId), 1.5 + p.intensity);
     }
 
-    // Two people stuck on the same team — the loudest signal in the field.
+    // Two people stuck on the same team — the loudest signal on the wall.
     const blocked = placed.filter((p) => p.m.blocked);
     for (let i = 0; i < blocked.length; i++) {
       for (let j = i + 1; j < blocked.length; j++) {
@@ -442,35 +448,74 @@ export default function BrainView({ members = [], loading = false, error = null,
         </div>
       </div>
 
-      <div className="bf-grid">
+      <div className="cf-grid">
       <div className="card" style={{ position: 'relative', padding: 12 }}>
         <svg
-          viewBox="0 0 900 640"
+          viewBox={`0 0 ${VB_W} ${VB_H}`}
           role="img"
-          aria-label="Team brain — one node per member, wired by team, reporting and blocker links"
+          aria-label="The Climb — one climber per member on their team's rope, wired by work, reporting and blocker links"
           style={{ display: 'block', width: '100%', height: 'auto', aspectRatio: '900 / 640', userSelect: 'none' }}
         >
-          <path
-            d={OUTLINE_PATH}
-            strokeWidth={1}
-            style={{
-              fill: 'color-mix(in srgb, var(--accent) 4%, transparent)',
-              stroke: 'color-mix(in srgb, var(--accent) 30%, transparent)',
-            }}
+          <defs>
+            {/* Ropes fade out with the wall instead of dangling over the page. */}
+            <linearGradient id="cf-fade" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0.68" stopColor="#fff" stopOpacity="1" />
+              <stop offset="1" stopColor="#fff" stopOpacity="0" />
+            </linearGradient>
+            <mask id="cf-rope-fade">
+              <rect x="0" y="0" width={VB_W} height={VB_H} fill="url(#cf-fade)" />
+            </mask>
+          </defs>
+
+          <image
+            href={mountain}
+            x={0}
+            y={IMG_Y}
+            width={VB_W}
+            height={IMG_H}
+            preserveAspectRatio="xMidYMid meet"
           />
 
-          {/* Empty / near-empty: faint stand-in dots where the team will appear */}
-          {sparse &&
-            PLACEHOLDERS.filter((d) => placed.every((p) => Math.hypot(p.x - d.x, p.y - d.y) > 40)).map((d, i) => (
-              <circle
-                key={`ph-${i}`}
-                cx={d.x}
-                cy={d.y}
-                r={5.5}
-                fill="rgba(var(--tint-rgb),0.06)"
-                stroke="rgba(var(--tint-rgb),0.10)"
+          <g mask="url(#cf-rope-fade)">
+            {/* Empty / near-empty: faint stand-in routes where the team will hang */}
+            {sparse &&
+              PLACEHOLDER_ROPES.map((r, i) => (
+                <path
+                  key={`phr-${i}`}
+                  d={ropePath(r.pts)}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.35)"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                />
+              ))}
+            {ropes.map((r) => (
+              <path
+                key={r.key}
+                d={ropePath(r.pts)}
+                fill="none"
+                strokeWidth={3}
+                strokeLinecap="round"
+                style={{ stroke: r.color, opacity: 0.8 }}
               />
             ))}
+          </g>
+
+          {sparse &&
+            PLACEHOLDER_ROPES.flatMap((r, i) =>
+              r.dots
+                .filter((d) => placed.every((p) => Math.hypot(p.x - d.x, p.y - d.y) > 40))
+                .map((d, k) => (
+                  <circle
+                    key={`ph-${i}-${k}`}
+                    cx={d.x}
+                    cy={d.y}
+                    r={5.5}
+                    fill="rgba(255,255,255,0.35)"
+                    stroke="rgba(0,0,0,0.15)"
+                  />
+                )),
+            )}
 
           {edges.map((e) => {
             const mine = hover !== null && (e.a.m.id === hover.m.id || e.b.m.id === hover.m.id);
@@ -484,7 +529,7 @@ export default function BrainView({ members = [], loading = false, error = null,
               <path
                 key={e.key}
                 d={edgePath(e)}
-                className="bf-edge"
+                className="cf-edge"
                 fill="none"
                 strokeDasharray="5 9"
                 strokeLinecap="round"
@@ -500,7 +545,7 @@ export default function BrainView({ members = [], loading = false, error = null,
           {placed.map((p) => {
             const dimmed = linked !== null && !linked.has(p.m.id);
             const base = p.m.blocked ? 1 : !p.m.active ? 0.4 : 0.55 + 0.45 * p.intensity;
-            const clipId = `bf-clip-${String(p.m.id).replace(/[^\w-]/g, '')}`;
+            const clipId = `cf-clip-${String(p.m.id).replace(/[^\w-]/g, '')}`;
             const pinned = (signals && signals.insightsBy.get(p.m.id)) || [];
             // Badge takes the worst tone pinned to this person; the pulse means
             // "look here first" — blocked, or a high-severity finding.
@@ -511,7 +556,7 @@ export default function BrainView({ members = [], loading = false, error = null,
             return (
               <g
                 key={p.m.id}
-                className="bf-node"
+                className="cf-node"
                 transform={`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`}
                 opacity={dimmed ? 0.2 : base}
                 style={{ cursor: onSelect ? 'pointer' : 'default' }}
@@ -538,18 +583,18 @@ export default function BrainView({ members = [], loading = false, error = null,
                 {p.m.blocked && (
                   <>
                     <circle r={p.r + 7} fill="var(--coral)" opacity={0.14} />
-                    <circle className="bf-belay" r={p.r + 3.5} fill="none" stroke="var(--coral)" strokeWidth={1.8} />
+                    <circle className="cf-belay" r={p.r + 3.5} fill="none" stroke="var(--coral)" strokeWidth={1.8} />
                   </>
                 )}
                 {urgent && (
-                  <circle className="bf-belay" r={p.r + 3.5} fill="none" stroke="var(--amber)" strokeWidth={1.6} />
+                  <circle className="cf-belay" r={p.r + 3.5} fill="none" stroke="var(--amber)" strokeWidth={1.6} />
                 )}
                 {p.m.inSession && !p.m.blocked && !urgent && (
                   <circle r={p.r + 3} fill="none" strokeWidth={1.4} opacity={0.9} style={{ stroke: 'var(--accent)' }} />
                 )}
                 {/* No report fed the digest — an honest hollow, not a small zero. */}
                 {uncovered && !p.m.blocked && !urgent && (
-                  <circle r={p.r + 3} fill="none" stroke="rgba(var(--tint-rgb),0.28)" strokeWidth={1} strokeDasharray="2.5 4" />
+                  <circle r={p.r + 3} fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth={1} strokeDasharray="2.5 4" />
                 )}
                 {p.m.avatarUrl ? (
                   <>
@@ -618,15 +663,15 @@ export default function BrainView({ members = [], loading = false, error = null,
                 ? 'Loading your team…'
                 : error
                   ? 'Couldn’t load your team right now.'
-                  : 'The brain fills in as your team works — no activity yet.'}
+                  : 'The wall fills in as your team works — no activity yet.'}
             </p>
           </div>
         )}
 
-        {/* Legend + stat tiles: in-flow under the field, overlaid on the
-            silhouette's empty bottom corners once there's width for it. */}
-        <div className="bf-footer">
-          <div className="bf-legend">
+        {/* Legend + stat tiles: in-flow under the wall, overlaid on the faded
+            bottom corners once there's width for it. */}
+        <div className="cf-footer">
+          <div className="cf-legend">
             <p style={{ margin: 0, fontSize: 11, fontWeight: 600, color: 'var(--text-dim)' }}>Legend</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 7 }}>
               {EDGE_FILTERS.map(({ kind }) => (
@@ -662,18 +707,18 @@ export default function BrainView({ members = [], loading = false, error = null,
             </div>
           </div>
 
-          <div className="bf-tiles">
-            <div className="bf-tile">
-              <p className="bf-tile-k">Active now</p>
-              <p className="bf-tile-v">{activeNow}</p>
+          <div className="cf-tiles">
+            <div className="cf-tile">
+              <p className="cf-tile-k">Active now</p>
+              <p className="cf-tile-v">{activeNow}</p>
             </div>
-            <div className="bf-tile" style={{ borderColor: 'rgba(255,107,107,0.35)', background: 'rgba(255,107,107,0.10)' }}>
-              <p className="bf-tile-k" style={{ color: 'var(--coral)' }}>Needs help</p>
-              <p className="bf-tile-v" style={{ color: 'var(--coral)' }}>{belayCount}</p>
+            <div className="cf-tile" style={{ borderColor: 'rgba(255,107,107,0.35)', background: 'rgba(255,107,107,0.10)' }}>
+              <p className="cf-tile-k" style={{ color: 'var(--coral)' }}>Needs help</p>
+              <p className="cf-tile-v" style={{ color: 'var(--coral)' }}>{belayCount}</p>
             </div>
-            <div className="bf-tile">
-              <p className="bf-tile-k">{showCost ? 'AI spend today' : 'AI tokens today'}</p>
-              <p className="bf-tile-v" style={{ fontFamily: 'var(--mono)' }}>
+            <div className="cf-tile">
+              <p className="cf-tile-k">{showCost ? 'AI spend today' : 'AI tokens today'}</p>
+              <p className="cf-tile-v" style={{ fontFamily: 'var(--mono)' }}>
                 {members.length === 0 ? '—' : showCost ? fmtUSD(spendToday) : fmtTokens(tokensToday)}
               </p>
             </div>
@@ -682,15 +727,15 @@ export default function BrainView({ members = [], loading = false, error = null,
       </div>
 
       {/* Needs you now — the queue the pulses point at. Hover a row and the
-          field dims to the people it's about; the tick is the same
+          wall dims to the people it's about; the tick is the same
           mark-handled the Overview records. */}
-      <div className="card bf-rail">
+      <div className="card cf-rail">
         <div className="md-sec-title" style={{ marginBottom: 10 }}>{allClear ? 'All clear' : 'Needs you now'}</div>
 
         {allClear && (
           <div className="ts-allclear" style={{ marginTop: 0 }}>
             <CheckCircle2 size={16} className="ts-allclear-icon" />
-            <p>Nothing needs you — no blockers, no findings. The field is just the team working.</p>
+            <p>Nothing needs you — no blockers, no findings. The wall is just the team working.</p>
           </div>
         )}
 
@@ -705,7 +750,7 @@ export default function BrainView({ members = [], loading = false, error = null,
           {rail.slice(0, 8).map((row) => (
             <div
               key={row.key}
-              className={'ts-ins bf-railrow ' + (row.insight ? (INSIGHT_TONE[row.insight.kind] || 'ts-ins--calm') : 'ts-ins--danger')}
+              className={'ts-ins cf-railrow ' + (row.insight ? (INSIGHT_TONE[row.insight.kind] || 'ts-ins--calm') : 'ts-ins--danger')}
               role={row.memberIds.length ? 'button' : undefined}
               tabIndex={row.memberIds.length ? 0 : undefined}
               onMouseEnter={() => setFocusIds(row.memberIds.length ? row.memberIds : null)}
