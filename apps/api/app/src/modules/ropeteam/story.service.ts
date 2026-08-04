@@ -48,6 +48,22 @@ export type StoryPreparation =
 const EPOCH = '1970-01-01T00:00:00.000Z';
 
 /**
+ * A model that decides it cannot write the story explains itself — to us, not
+ * to a manager. That text was being stored and rendered verbatim: "I can't
+ * write this story from the inputs provided… if you can supply the sessions,
+ * I'll produce the progress story." Same rule as upstream error text: nothing
+ * addressed to the operator ever reaches someone reading about a colleague.
+ *
+ * Narrow on purpose — it matches the model TALKING ABOUT the task, not a story
+ * that happens to mention a difficulty.
+ */
+const REFUSAL_RE =
+  /\b(i (?:can(?:'|’)?t|cannot|am unable to|won(?:'|’)?t) (?:write|produce|generate|create)|without inventing|the instructions (?:prohibit|forbid)|if you can (?:supply|provide)|no in-period activity to report|i(?:'|’)ll produce the)/i;
+
+export const looksLikeRefusal = (text: string): boolean => REFUSAL_RE.test(text || '');
+
+
+/**
  * A human display name for the member — never an email address. Prefers the
  * roster name; if that's missing or is itself an email, prettifies the email
  * local part ("renisha.gillus-int" → "Renisha Gillus Int").
@@ -187,6 +203,15 @@ export class StoryService {
       evidence: text,
     });
 
+    if (looksLikeRefusal(narrative)) {
+      // Rejected rather than stored. Callers treat a failed story as "nothing
+      // yet" and retry on the next tick, which is the honest state — better
+      // than a manager reading the model's note to us.
+      throw new UnprocessableEntityException(
+        'The generated story was a refusal rather than a summary; discarded.',
+      );
+    }
+
     const story: ProgressStory = {
       id: `${memberId}:${from}`,
       memberId,
@@ -280,6 +305,15 @@ export class StoryService {
     const n = (v: unknown): number =>
       typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
 
+    if (looksLikeRefusal(narrative)) {
+      // Rejected rather than stored. Callers treat a failed story as "nothing
+      // yet" and retry on the next tick, which is the honest state — better
+      // than a manager reading the model's note to us.
+      throw new UnprocessableEntityException(
+        'The generated story was a refusal rather than a summary; discarded.',
+      );
+    }
+
     const story: ProgressStory = {
       id: `${memberId}:${from}`,
       memberId,
@@ -322,10 +356,17 @@ export class StoryService {
   ): { text: string; counts: NonNullable<ProgressStory['evidence']> } {
     const fromMs = Date.parse(from);
     const toMs = Date.parse(to);
+    // An undated item used to be kept regardless of window, so a member with
+    // nothing in the week still cleared the "is there activity" guard — the
+    // model was then handed last month's work, saw none of it fell in range,
+    // and refused. That refusal was stored and shown as the story.
+    // Over all time there is no range to fall outside of, so keep them there.
+    const bounded = from !== EPOCH;
     const inWindow = (iso?: string): boolean => {
-      if (!iso) return true; // keep undated items rather than silently dropping
+      if (!iso) return !bounded;
       const t = Date.parse(iso);
-      return Number.isNaN(t) ? true : t >= fromMs && t <= toMs;
+      if (Number.isNaN(t)) return !bounded;
+      return t >= fromMs && t <= toMs;
     };
 
     // All sessions in the window (the story reaches as far back as the data;
