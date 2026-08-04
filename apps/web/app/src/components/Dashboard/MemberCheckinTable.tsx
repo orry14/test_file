@@ -11,6 +11,7 @@ import {
   type CheckinStatus,
   type Member,
 } from './TeamOverviewGraph';
+import { withAlpha } from '@services/theme';
 
 /** A clickable status filter pill with a live count. */
 const FilterChip: React.FC<{
@@ -27,7 +28,7 @@ const FilterChip: React.FC<{
       'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 n-label-medium transition-colors ' +
       (active ? '' : 'border-white/10 text-text-secondary hover:text-text-primary')
     }
-    style={active ? { borderColor: color, background: `${color}1e`, color } : undefined}
+    style={active ? { borderColor: color, background: withAlpha(color, 0.12), color } : undefined}
   >
     <span className="h-2 w-2 rounded-full" style={{ background: color }} />
     {label}
@@ -204,7 +205,7 @@ export const MemberCheckinTable: React.FC<MemberCheckinTableProps> = ({ members:
                       </span>
                       <span
                         className="shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium leading-none"
-                        style={{ background: `${teamColor(m.team)}22`, color: teamColor(m.team) }}
+                        style={{ background: withAlpha(teamColor(m.team), 0.13), color: teamColor(m.team) }}
                       >
                         {m.team}
                       </span>
@@ -215,7 +216,7 @@ export const MemberCheckinTable: React.FC<MemberCheckinTableProps> = ({ members:
                         pills read as a column rather than a ragged edge. */}
                     <span
                       className="inline-flex w-[104px] items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium leading-none"
-                      style={{ background: `${meta.color}1e`, color: meta.color }}
+                      style={{ background: withAlpha(meta.color, 0.12), color: meta.color }}
                     >
                       <span
                         className="h-1.5 w-1.5 shrink-0 rounded-full"

@@ -18,14 +18,7 @@ import { integrationsApi } from '@services/api';
 import { useToast } from '@components/Feedback/ToastProvider';
 import { timeAgo } from '@components/Dashboard/statusMeta';
 import { useShowCost, setShowCost } from '@data/showCost';
-
-/** Reads a theme CSS var at runtime — the integration list below is a plain JS
- *  array (module scope), and its `accent` strings feed an inline style (appended
- *  with an alpha suffix), so they need a resolved hex, not a `var()` reference. */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
+import { cssVar, withAlpha } from '@services/theme';
 
 /**
  * Settings — the signed-in member's own account surface, reached from the gear
@@ -299,7 +292,7 @@ const IntegrationCard: React.FC<IntegrationCardProps> = ({
         {/* Brand tile */}
         <div
           className="grid h-12 w-12 place-items-center rounded-2xl border"
-          style={{ backgroundColor: `${accent}14`, borderColor: `${accent}2b`, color: accent }}
+          style={{ backgroundColor: withAlpha(accent, 0.08), borderColor: withAlpha(accent, 0.17), color: accent }}
         >
           <Icon size={22} strokeWidth={2} />
         </div>

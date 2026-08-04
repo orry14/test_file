@@ -1,6 +1,7 @@
 import React from 'react';
 import { MetricBar } from './MetricBar';
 import { ScoreSparkline } from './ScoreSparkline';
+import { cssVar } from '@services/theme';
 
 export interface PulseMetric {
   label: string;
@@ -19,13 +20,6 @@ interface TeamPulsePanelProps {
 
 const RADIUS = 52;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
-
-/** Reads a theme CSS var at runtime — ScoreSparkline's `color` prop feeds
- *  `withAlpha()`, which parses the hex directly, so it needs a resolved value. */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
 
 const statusFor = (score: number): { label: string; color: string; bg: string; border: string } => {
   if (score >= 80) return { label: 'On track', color: 'var(--color-success)', bg: 'var(--color-success-bg)', border: 'var(--color-success-border)' };

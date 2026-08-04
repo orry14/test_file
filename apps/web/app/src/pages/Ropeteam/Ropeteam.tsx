@@ -25,6 +25,7 @@ import { fmtTokens, fmtLeverage } from '@data/format';
 import { fmtUsd, useShowCost } from '@data/showCost';
 import Digest from '@pages/Digest';
 import { CheckinTypeBadge } from '@components/Dashboard';
+import { cssVar } from '@services/theme';
 
 /**
  * Raw Ropeteam data — everything GET /api/ropeteam/snapshot returns, laid out
@@ -33,14 +34,6 @@ import { CheckinTypeBadge } from '@components/Dashboard';
  * member. Signals may legitimately be empty until a person's desktop app
  * computes them — shown as "no signal yet", never hidden or faked.
  */
-
-/** Reads a theme CSS var at runtime — inline styles/SVG props are plain JS
- *  values and can't reference Tailwind utility classes, so this is how they
- *  stay token-backed (module load happens client-side, so the DOM exists). */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
 
 const STATUS_DOT: Record<RopeDevStatus, string> = {
   active: cssVar('--success', '#57a773'),

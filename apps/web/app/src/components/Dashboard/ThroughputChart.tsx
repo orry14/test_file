@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
+import { cssVar, withAlpha } from '@services/theme';
 
 /**
  * Throughput over time — an interactive spline area chart above the bar graph.
@@ -7,14 +8,6 @@ import { Check, ChevronDown } from 'lucide-react';
  * toggle, per-member filter, pulsing crimson rings on blocked days, and a
  * hover tooltip. Sample data until live feeds are wired.
  */
-
-/** Reads a theme CSS var at runtime — SVG `fill`/`stroke` props are plain JS
- *  values and can't reference Tailwind utility classes, so this is how the
- *  palette stays token-backed. */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
 
 // One grey per source, shared with the activity heatmap: Jira rides the
 // accent ink, the rest sit on the grey ramp. Blocked markers use the belay red.
@@ -346,8 +339,8 @@ export const ThroughputChart: React.FC = () => {
                 className="mt-2 flex items-center gap-2 rounded-lg px-2.5 py-1.5 n-label-regular"
                 style={{
                   color: CRIMSON,
-                  background: `${CRIMSON}1f`,
-                  border: `1px solid ${CRIMSON}4d`,
+                  background: withAlpha(CRIMSON, 0.12),
+                  border: `1px solid ${withAlpha(CRIMSON, 0.3)}`,
                 }}
               >
                 <span className="h-1.5 w-1.5 rounded-full" style={{ background: CRIMSON }} />

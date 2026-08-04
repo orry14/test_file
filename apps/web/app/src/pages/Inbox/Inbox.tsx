@@ -8,15 +8,9 @@ import { makeSelectExtractedItems, toggleExtractedItem } from '@store/slices/ext
 import { dayLabel } from '@components/Dashboard/chartUtils';
 import { ActionItemList } from '@components/MyDay';
 import type { IngestSource, MemberDay } from '@appTypes/models';
+import { cssVar, withAlpha } from '@services/theme';
 
 const FEED_LIMIT = 20;
-
-/** Reads a theme CSS var at runtime — FeedSection's `accent` prop feeds an
- *  inline `style` (with an alpha suffix appended), so it needs a resolved hex. */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
 
 interface FeedRow {
   date: string;
@@ -132,7 +126,7 @@ const FeedSection: React.FC<FeedSectionProps> = ({ title, icon: Icon, accent, ro
             </div>
             <span
               className="shrink-0 rounded-full px-2.5 py-1 text-xs font-medium"
-              style={{ backgroundColor: `${accent}1a`, color: accent }}
+              style={{ backgroundColor: withAlpha(accent, 0.1), color: accent }}
             >
               {row.count} {row.unit}
               {row.count !== 1 ? 's' : ''}

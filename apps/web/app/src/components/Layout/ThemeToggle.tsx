@@ -1,19 +1,13 @@
 import React from 'react';
 import { Sun, Moon } from 'lucide-react';
-import { setTheme, type Theme } from '@services/theme';
+import { setTheme } from '@services/theme';
 import { useTheme } from '@hooks/useTheme';
 
 /** Light/dark switch — mirrors the TopBar icon-button style. */
 export const ThemeToggle: React.FC = () => {
   const theme = useTheme();
 
-  const toggle = () => {
-    const next: Theme = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    // Chart palettes are read from CSS vars at module scope, so a live switch
-    // leaves the previous theme's ink on every chart until a reload.
-    window.location.reload();
-  };
+  const toggle = () => setTheme(theme === 'dark' ? 'light' : 'dark');
 
   const isDark = theme === 'dark';
   return (

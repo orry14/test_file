@@ -39,15 +39,9 @@ import {
   type TaskStatus,
 } from '@services/api';
 import type { TeamMember } from '@appTypes/models';
+import { cssVar, withAlpha } from '@services/theme';
 
 /* ------------------------------------------------------------ meta maps ---- */
-
-/** Reads a theme CSS var at runtime — these maps feed inline `style`/prop
- *  values (plain JS, can't use Tailwind classes), so they stay token-backed. */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
 
 const STATUS_META: Record<TaskStatus, { label: string; color: string }> = {
   not_started: { label: 'Not started', color: cssVar('--color-text-secondary', '#a0a0a0') },
@@ -410,7 +404,7 @@ const InlineSelect: React.FC<{
     options={options}
     ariaLabel={label}
     triggerClassName="rounded-full border py-1.5 pl-3 pr-7 text-xs font-medium"
-    triggerStyle={{ backgroundColor: `${color}1f`, borderColor: `${color}33`, color }}
+    triggerStyle={{ backgroundColor: withAlpha(color, 0.12), borderColor: withAlpha(color, 0.2), color }}
     accentStyle={{ color }}
   />
 );

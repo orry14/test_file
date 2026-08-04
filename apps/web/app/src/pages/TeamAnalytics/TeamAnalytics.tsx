@@ -16,6 +16,7 @@ import { fmtUsd, useShowCost } from '@data/showCost';
 import { useAppSelector } from '@store/store';
 import { selectCurrentUser, selectIsAdmin } from '@store/slices/userSlice';
 import { makeSelectIsManagerAnywhere } from '@store/slices/teamsSlice';
+import { cssVar } from '@services/theme';
 
 /**
  * "Team analytics" — the manager's card wall: one card per person who has the
@@ -27,13 +28,6 @@ import { makeSelectIsManagerAnywhere } from '@store/slices/teamsSlice';
  * Read is admin/team-manager only, enforced server-side by GET /ropeteam/snapshot;
  * a non-manager simply gets their own card back.
  */
-
-/** Reads a theme CSS var at runtime — chart strokes and inline styles need a
- *  resolved value, not a `var()` reference. */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
 
 const AXIS = cssVar('--color-text-secondary', '#9BA2BC');
 

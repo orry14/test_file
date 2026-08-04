@@ -8,6 +8,7 @@ import {
 import { UserAvatar, initialsOf } from '@components/UserAvatar';
 import type { OrgNode } from '@data/orgHierarchy';
 import type { ApiDevSnapshot, ApiTeamInsight } from '@services/api';
+import { cssVar, withAlpha } from '@services/theme';
 
 /**
  * The Team Brain field — the org drawn as a brain-shaped constellation of
@@ -32,10 +33,6 @@ export const EDGE_STYLE: Record<EdgeKind, { color: string; label: string }> = {
 };
 
 // Resolved hexes — these feed SVG fill/stroke attributes, which can't take var().
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
 
 const AMBER = cssVar('--color-accent-amber', '#f59e0b');
 const GREEN = cssVar('--success', '#57a773');
@@ -671,7 +668,7 @@ export const BrainField: React.FC<BrainFieldProps> = ({
                 <span
                   className="ml-auto shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium leading-none"
                   style={{
-                    background: `${teamColor(hover.m.team)}22`,
+                    background: withAlpha(teamColor(hover.m.team), 0.13),
                     color: teamColor(hover.m.team),
                   }}
                 >

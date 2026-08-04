@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import { AlertTriangle, ChevronRight } from 'lucide-react';
 import { buildMembers, CORAL, teamColor, type Member } from '@components/Dashboard/TeamOverviewGraph';
 import { isTelemetryForbidden, TELEMETRY_POLL_MS, useOrgSource } from '@data/orgSource';
+import { cssVar, withAlpha } from '@services/theme';
 
 /**
  * "Climb progress" — a floors visualization (inspired by book-club reading
@@ -21,14 +22,6 @@ import { isTelemetryForbidden, TELEMETRY_POLL_MS, useOrgSource } from '@data/org
  * now appears on no floor at all — no signal is not the same as stage zero, and
  * the honest answer to "how is this person climbing" is nothing.
  */
-
-/** Reads a theme CSS var at runtime — inline `style`/SVG props are plain JS
- *  values and can't reference Tailwind utility classes, so this is how they
- *  stay token-backed. */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
 
 type ClimbStage = 'asking' | 'delegating' | 'orchestrating' | 'verifying';
 
@@ -361,7 +354,7 @@ export const ClimbFloors: React.FC = () => {
                           <span className="n-p3-medium text-text-primary">{m.name}</span>
                           <span
                             className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium leading-none"
-                            style={{ background: `${teamColor(m.team)}22`, color: teamColor(m.team) }}
+                            style={{ background: withAlpha(teamColor(m.team), 0.13), color: teamColor(m.team) }}
                           >
                             {m.team}
                           </span>
@@ -400,7 +393,7 @@ export const ClimbFloors: React.FC = () => {
                           <span className="n-p3-medium text-text-primary">{m.name}</span>
                           <span
                             className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium leading-none"
-                            style={{ background: `${teamColor(m.team)}22`, color: teamColor(m.team) }}
+                            style={{ background: withAlpha(teamColor(m.team), 0.13), color: teamColor(m.team) }}
                           >
                             {m.team}
                           </span>

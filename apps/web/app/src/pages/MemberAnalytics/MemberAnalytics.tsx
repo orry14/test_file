@@ -42,6 +42,7 @@ import {
   timeAgo,
 } from '@components/Dashboard';
 import { LoadingState } from '@components/Feedback/LoadingState';
+import { cssVar, withAlpha } from '@services/theme';
 
 /**
  * One member's analytics — the Ropeteam desktop app's "Analytics" view, rebuilt
@@ -52,14 +53,6 @@ import { LoadingState } from '@components/Feedback/LoadingState';
  * (The desktop app's per-model cost breakdown isn't in the sync payload — it's
  * computed locally from transcripts — so that one chart is deliberately absent.)
  */
-
-/** Reads a theme CSS var at runtime — Recharts props (`fill`, `stroke`,
- *  `stopColor`, tick `fill`, …) are plain JS values and can't reference
- *  Tailwind utility classes, so this is how the palette stays token-backed. */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
 
 // Chart palette — semantic colours from the tokens, grey ramp for series.
 const ACCENT = cssVar('--accent', '#ececec');
@@ -644,7 +637,6 @@ export const MemberAnalytics: React.FC = () => {
     };
   }, [snap, inRange]);
 
-
   /**
    * True when the buffer is full AND its oldest retained row starts after the
    * window opens — i.e. there was activity in this range that the server has
@@ -930,9 +922,9 @@ export const MemberAnalytics: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 n-label-medium"
               style={
                 isSample
-                  ? { borderColor: `${AMBER}66`, background: `${AMBER}1f`, color: AMBER }
+                  ? { borderColor: withAlpha(AMBER, 0.4), background: withAlpha(AMBER, 0.12), color: AMBER }
                   : snap
-                    ? { borderColor: `${GREEN}66`, background: `${GREEN}1f`, color: GREEN }
+                    ? { borderColor: withAlpha(GREEN, 0.4), background: withAlpha(GREEN, 0.12), color: GREEN }
                     : {
                         borderColor: 'rgba(255,255,255,.15)',
                         background: 'rgba(255,255,255,.05)',

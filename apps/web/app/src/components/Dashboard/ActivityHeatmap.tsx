@@ -1,12 +1,5 @@
 import React, { useMemo } from 'react';
-import { withAlpha } from './chartUtils';
-
-/** Reads a theme CSS var at runtime — METRICS.color feeds `withAlpha()`, which
- *  parses the hex directly, so it needs a resolved value, not a `var()` string. */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
+import { cssVar, withAlpha } from '@services/theme';
 
 export interface ActivityDay {
   date: string; // ISO date

@@ -33,6 +33,7 @@ import { ImportRosterModal } from '@components/Teams/ImportRosterModal';
 import { AddMemberModal } from '@components/Teams/AddMemberModal';
 import ConfirmDialog from '@components/Feedback/ConfirmDialog';
 import type { TeamMember, TeamRole } from '@appTypes/models';
+import { cssVar, withAlpha } from '@services/theme';
 
 /**
  * Roles — ONE list of people, for the team selected in the top bar.
@@ -61,13 +62,6 @@ import type { TeamMember, TeamRole } from '@appTypes/models';
 
 /** Membership filter — the thing the two old lists used to express structurally. */
 type ScopeFilter = 'all' | 'team';
-
-/** Reads a theme CSS var at runtime — ROLE_META.color feeds an inline `style`
- *  (with an alpha suffix appended), so it needs a resolved hex, not `var()`. */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
 
 // Distinct from the source colors (Gmail amber, Jira indigo) — this is a role
 // distinction, not an integration one, so it shouldn't borrow their meaning.
@@ -376,8 +370,8 @@ export const Roles: React.FC = () => {
                       <span
                         className="flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-xs"
                         style={{
-                          borderColor: `${ROLE_META[teamRole].color}55`,
-                          background: `${ROLE_META[teamRole].color}1e`,
+                          borderColor: withAlpha(ROLE_META[teamRole].color, 0.33),
+                          background: withAlpha(ROLE_META[teamRole].color, 0.12),
                           color: ROLE_META[teamRole].color,
                         }}
                         title={`${ROLE_META[teamRole].label} on ${team.name} — change on the Teams page`}

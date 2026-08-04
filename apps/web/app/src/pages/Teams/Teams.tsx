@@ -43,6 +43,7 @@ import ConfirmDialog from '@components/Feedback/ConfirmDialog';
 import { JoinRequestsPanel } from '@components/Teams/JoinRequestsPanel';
 import { ClimbFloors } from '@components/Teams/ClimbFloors';
 import type { Team, TeamMember, TeamRole } from '@appTypes/models';
+import { cssVar, withAlpha } from '@services/theme';
 
 /* ------------------------------------------------------------- helpers ----- */
 
@@ -92,12 +93,6 @@ const BTN_XS_DANGER =
 // Deterministic tint when a team doesn't carry its own — the same six team
 // hues the Overview graph uses, so a team reads as one colour everywhere.
 // The accent stays reserved for the single load-bearing element per screen.
-/** Reads a theme CSS var at runtime — this palette feeds inline `style` values
- *  (plain JS, can't use Tailwind classes), so it stays token-backed. */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
 
 const TEAM_COLORS = ['#adadad', '#8a8a8a', '#676767', '#4f4f4f', '#c9c9c9'];
 const hashStr = (s: string) => {
@@ -370,7 +365,7 @@ export const Teams: React.FC = () => {
                   >
                     <span
                       className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border n-label-semibold"
-                      style={{ backgroundColor: `${color}1f`, borderColor: `${color}33`, color }}
+                      style={{ backgroundColor: withAlpha(color, 0.12), borderColor: withAlpha(color, 0.2), color }}
                     >
                       {teamInitials(team.name)}
                     </span>
@@ -625,7 +620,7 @@ const TeamDetail: React.FC<TeamDetailProps> = ({
         <div className="flex items-start gap-3">
           <span
             className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border n-h4"
-            style={{ backgroundColor: `${color}1f`, borderColor: `${color}33`, color }}
+            style={{ backgroundColor: withAlpha(color, 0.12), borderColor: withAlpha(color, 0.2), color }}
           >
             {teamInitials(team.name)}
           </span>
@@ -730,7 +725,7 @@ const TeamDetail: React.FC<TeamDetailProps> = ({
                               }}
                               title={`Go to ${t.name}`}
                               className="rounded-full border px-2 py-0.5 n-label-regular transition-colors hover:brightness-125"
-                              style={{ backgroundColor: `${c}1f`, borderColor: `${c}33`, color: c }}
+                              style={{ backgroundColor: withAlpha(c, 0.12), borderColor: withAlpha(c, 0.2), color: c }}
                             >
                               {t.name}
                             </button>

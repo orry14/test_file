@@ -6,14 +6,7 @@ import { CORAL } from './TeamOverviewGraph';
 import { useAppDispatch } from '@store/store';
 import { fetchRoster } from '@store/slices/teamsSlice';
 import { usersApi } from '@services/api';
-
-/** Reads a theme CSS var at runtime — inline `style` props are plain JS values
- *  and can't reference Tailwind utility classes, so this is how the "dotted
- *  report" chip color stays token-backed. */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
+import { cssVar } from '@services/theme';
 
 /**
  * Replaces the reporting tree on the drilled-in dashboard: just the people

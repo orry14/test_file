@@ -11,6 +11,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { cssVar, withAlpha } from '@services/theme';
 
 /**
  * Team overview — the manager dashboard's lead visual. One bar per member,
@@ -30,15 +31,6 @@ import {
  * values it happens to use.
  */
 export type TeamKey = string;
-
-/** Reads a theme CSS var at runtime — Chart.js/SVG/inline-style color values
- *  are plain JS strings and can't reference Tailwind utility classes, so this
- *  is how the palette below stays token-backed (module load happens
- *  client-side, so the DOM already exists). */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
 
 /** Team tints ride the grey ramp — distinct from the semantic tokens so team
  *  tints never collide with status colours. */
@@ -385,7 +377,7 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
         </div>
         <div
           className="rounded-xl border px-4 py-3"
-          style={{ borderColor: `${CORAL}59`, background: `${CORAL}1f` }}
+          style={{ borderColor: withAlpha(CORAL, 0.35), background: withAlpha(CORAL, 0.12) }}
         >
           <p className="n-label-regular" style={{ color: CORAL }}>
             Needs help
@@ -649,7 +641,7 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
                       : `3px solid ${matched ? '#EEF0F8' : teamColor(m.team)}`,
                     opacity: dimmed ? 0.25 : emphasize ? 1 : isEmpty ? 0.9 : m.blocked ? 1 : 0.85,
                     filter: emphasize ? 'brightness(1.32) saturate(1.05)' : 'none',
-                    boxShadow: emphasize ? `0 4px 14px ${matched ? '#EEF0F8' : barColor}55` : 'none',
+                    boxShadow: emphasize ? `0 4px 14px ${withAlpha(matched ? '#EEF0F8' : barColor, 0.33)}` : 'none',
                   }}
                 />
               </div>
@@ -703,7 +695,7 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
             <span className="n-p3-medium text-text-primary">{hovered.name}</span>
             <span
               className="rounded-md px-2 py-0.5 text-[11px] font-medium leading-none"
-              style={{ background: `${teamColor(hovered.team)}22`, color: teamColor(hovered.team) }}
+              style={{ background: withAlpha(teamColor(hovered.team), 0.13), color: teamColor(hovered.team) }}
             >
               {hovered.team}
             </span>
@@ -722,8 +714,8 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
             className="mt-2.5 rounded-lg px-2.5 py-1.5 n-label-regular"
             style={
               hovered.blocked
-                ? { background: `${CORAL}1f`, color: CORAL }
-                : { background: `${TEAL}1f`, color: TEAL }
+                ? { background: withAlpha(CORAL, 0.12), color: CORAL }
+                : { background: withAlpha(TEAL, 0.12), color: TEAL }
             }
           >
             {hovered.blocked ? `Needs help — ${hovered.reason}` : 'On track'}
@@ -773,7 +765,7 @@ export const TeamOverviewGraph: React.FC<TeamOverviewGraphProps> = ({
                 </span>
                 <span
                   className="max-w-full justify-self-start truncate rounded-md px-2 py-0.5 text-[11px] font-medium leading-none"
-                  style={{ background: `${teamColor(m.team)}22`, color: teamColor(m.team) }}
+                  style={{ background: withAlpha(teamColor(m.team), 0.13), color: teamColor(m.team) }}
                   title={m.team}
                 >
                   {m.team}

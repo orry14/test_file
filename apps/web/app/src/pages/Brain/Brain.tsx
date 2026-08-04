@@ -18,6 +18,7 @@ import {
 import { fmtTokens } from '@data/format';
 import { fmtUsd, useShowCost } from '@data/showCost';
 import { ropeteamApi, type ApiTeamDigest, type ApiTeamInsight } from '@services/api';
+import { withAlpha } from '@services/theme';
 
 /**
  * Team Brain — the org as a spatial insight layer. The same digest Overview
@@ -327,7 +328,7 @@ export const Brain: React.FC = () => {
               </div>
               <div
                 className="rounded-xl border px-3.5 py-2.5 backdrop-blur-md"
-                style={{ borderColor: `${CORAL}59`, background: `${CORAL}1a` }}
+                style={{ borderColor: withAlpha(CORAL, 0.35), background: withAlpha(CORAL, 0.1) }}
               >
                 <p className="whitespace-nowrap n-label-regular" style={{ color: CORAL }}>
                   Needs help

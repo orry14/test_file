@@ -36,14 +36,6 @@ import {
  * is wired — the shape and interactions are real.
  */
 
-/** Reads a theme CSS var at runtime — these maps feed inline `style`/SVG props
- *  (plain JS, can't use Tailwind classes), so they stay token-backed (module
- *  load happens client-side, so the DOM already exists). */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
-
 /* --------------------------------------------------------------- data model */
 
 // Data model + roster now live in @data/orgHierarchy — shared with the
@@ -59,6 +51,7 @@ import {
   NODES,
   ROOT_ID,
 } from '@data/orgHierarchy';
+import { cssVar, withAlpha } from '@services/theme';
 
 /*
  * THREE INDEPENDENT COLOUR CHANNELS so nothing clashes:
@@ -267,7 +260,7 @@ const DetailPanel: React.FC<{
           <div className="flex items-center gap-3">
             <span
               className="grid h-12 w-12 shrink-0 place-items-center rounded-xl border-2 n-h4 text-text-primary"
-              style={{ borderColor: role, background: `${cCol}18` }}
+              style={{ borderColor: role, background: withAlpha(cCol, 0.09) }}
             >
               {node.initials}
             </span>
@@ -294,8 +287,8 @@ const DetailPanel: React.FC<{
                 className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 n-label-medium"
                 style={{
                   color: STATUS_COLOR[node.status],
-                  background: `${STATUS_COLOR[node.status]}1f`,
-                  border: `1px solid ${STATUS_COLOR[node.status]}44`,
+                  background: withAlpha(STATUS_COLOR[node.status], 0.12),
+                  border: `1px solid ${withAlpha(STATUS_COLOR[node.status], 0.27)}`,
                 }}
               >
                 <span className="h-2 w-2 rounded-full" style={{ background: STATUS_COLOR[node.status] }} />
@@ -309,7 +302,7 @@ const DetailPanel: React.FC<{
                 <span
                   key={t}
                   className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 n-label-medium"
-                  style={{ color: tc, background: `${tc}1f`, border: `1px solid ${tc}44` }}
+                  style={{ color: tc, background: withAlpha(tc, 0.12), border: `1px solid ${withAlpha(tc, 0.27)}` }}
                 >
                   <span className="h-2 w-2 rounded-full" style={{ background: tc }} />
                   {t}
@@ -326,8 +319,8 @@ const DetailPanel: React.FC<{
             <div
               className="flex items-start gap-2 rounded-xl px-4 py-3"
               style={{
-                background: `${STATUS_COLOR[node.status]}1a`,
-                border: `1px solid ${STATUS_COLOR[node.status]}59`,
+                background: withAlpha(STATUS_COLOR[node.status], 0.1),
+                border: `1px solid ${withAlpha(STATUS_COLOR[node.status], 0.35)}`,
               }}
             >
               <AlertTriangle
@@ -939,7 +932,7 @@ export const OrgTree: React.FC = () => {
                       </span>
                       <span
                         className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium leading-none"
-                        style={{ background: `${clusterColor(n.cluster)}22`, color: clusterColor(n.cluster) }}
+                        style={{ background: withAlpha(clusterColor(n.cluster), 0.13), color: clusterColor(n.cluster) }}
                       >
                         {n.role === 'engineer' ? n.cluster : n.role}
                       </span>
@@ -1058,7 +1051,7 @@ export const OrgTree: React.FC = () => {
         {belayCount > 0 && (
           <div
             className="flex items-center gap-2 rounded-full px-3.5 py-1.5"
-            style={{ background: `${CORAL}1f`, border: `1px solid ${CORAL}66` }}
+            style={{ background: withAlpha(CORAL, 0.12), border: `1px solid ${withAlpha(CORAL, 0.4)}` }}
           >
             <AlertTriangle size={14} style={{ color: STATUS_COLOR.blocked }} />
             <span className="n-label-medium" style={{ color: CORAL }}>
@@ -1219,7 +1212,7 @@ export const OrgTree: React.FC = () => {
                 : isMatch
                   ? '0 0 0 2px rgba(255,255,255,0.85)'
                   : passes
-                    ? `0 0 0 2px ${emphasis}, 0 0 14px ${emphasis}66`
+                    ? `0 0 0 2px ${emphasis}, 0 0 14px ${withAlpha(emphasis, 0.4)}`
                     : isSelected
                       ? '0 0 0 2px rgba(255,255,255,0.8), 0 8px 24px rgba(0,0,0,0.5)'
                       : undefined;
@@ -1229,7 +1222,7 @@ export const OrgTree: React.FC = () => {
               // Team hue tints the node — but the management spine (manager/director)
               // spans teams, so it stays neutral rather than borrowing a team colour.
               const isManagement = n.role === 'manager' || n.role === 'director';
-              const tint = isManagement ? 'rgba(255,255,255,0.06)' : `${cCol}1f`;
+              const tint = isManagement ? 'rgba(255,255,255,0.06)' : withAlpha(cCol, 0.12);
               return (
                 <button
                   key={id}

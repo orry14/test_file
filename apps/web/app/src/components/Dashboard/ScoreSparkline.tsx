@@ -9,7 +9,9 @@ import {
   type ChartOptions,
 } from 'chart.js';
 import { Line } from 'react-chartjs-2';
-import { dayLabel, withAlpha } from './chartUtils';
+import { resolveColor, withAlpha } from '@services/theme';
+import { useTheme } from '@hooks/useTheme';
+import { dayLabel } from './chartUtils';
 
 ChartJS.register(LinearScale, CategoryScale, PointElement, LineElement, Filler);
 
@@ -23,23 +25,25 @@ interface ScoreSparklineProps {
 
 /** Tiny axis-free trend line — the hero panel's trend strip, reused for each stat card's mini sparkline. */
 export const ScoreSparkline: React.FC<ScoreSparklineProps> = ({ values, color, height = 48, dates }) => {
-  const data = useMemo(
-    () => ({
+  // Canvas can't read a var() token, so flatten it here and redraw on a theme flip.
+  const theme = useTheme();
+  const data = useMemo(() => {
+    const ink = resolveColor(color);
+    return {
       labels: values.map((_, i) => i),
       datasets: [
         {
           data: values,
-          borderColor: color,
-          backgroundColor: withAlpha(color, 0.15),
+          borderColor: ink,
+          backgroundColor: withAlpha(ink, 0.15),
           fill: true,
           tension: 0.4,
           borderWidth: 2,
           pointRadius: 0,
         },
       ],
-    }),
-    [values, color],
-  );
+    };
+  }, [values, color, theme]);
 
   const options: ChartOptions<'line'> = {
     responsive: true,

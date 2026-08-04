@@ -1,14 +1,6 @@
 export const dayLabel = (iso: string): string =>
   new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
-export const withAlpha = (hex: string, alpha: number): string => {
-  const n = parseInt(hex.slice(1), 16);
-  const r = (n >> 16) & 255;
-  const g = (n >> 8) & 255;
-  const b = n & 255;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-};
-
 /**
  * Chart.js draws to canvas, so colors are JS values — they can't follow the CSS
  * theme automatically. This reads the current theme (and our CSS tokens) at

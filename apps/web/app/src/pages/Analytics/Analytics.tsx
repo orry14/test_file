@@ -15,6 +15,7 @@ import {
 import { timeAgo } from '@components/Dashboard/statusMeta';
 import { MEMBER_ROLES, type AnalyticsMember } from '@data/analyticsMembers';
 import { useOrgSource } from '@data/orgSource';
+import { withAlpha } from '@services/theme';
 
 /**
  * Analytics — the member roster as cards, with the filters a manager actually
@@ -272,7 +273,7 @@ const MemberCard: React.FC<{ member: AnalyticsMember }> = ({ member }) => {
             <div className="mt-1 flex items-center gap-1.5">
               <span
                 className="rounded-full border px-2 py-0.5 text-xs font-medium"
-                style={{ backgroundColor: `${accent}14`, borderColor: `${accent}2b`, color: accent }}
+                style={{ backgroundColor: withAlpha(accent, 0.08), borderColor: withAlpha(accent, 0.17), color: accent }}
               >
                 {team}
               </span>
@@ -285,8 +286,8 @@ const MemberCard: React.FC<{ member: AnalyticsMember }> = ({ member }) => {
         <span
           className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium"
           style={{
-            backgroundColor: `${meta.color}14`,
-            borderColor: `${meta.color}2b`,
+            backgroundColor: withAlpha(meta.color, 0.08),
+            borderColor: withAlpha(meta.color, 0.17),
             color: meta.color,
           }}
           title={meta.detail}

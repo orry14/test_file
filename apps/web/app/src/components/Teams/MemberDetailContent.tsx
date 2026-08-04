@@ -15,6 +15,7 @@ import {
 import { CORAL } from '@components/Dashboard/TeamOverviewGraph';
 import { ScoreSparkline, CheckinTypeBadge } from '@components/Dashboard';
 import type { DrawerMember, DrawerUsageWindow } from './MemberDrawer';
+import { cssVar, withAlpha } from '@services/theme';
 
 /**
  * The actual "click a name, see their snapshot" content — status, working on,
@@ -24,14 +25,6 @@ import type { DrawerMember, DrawerUsageWindow } from './MemberDrawer';
  * since landing there already *is* the destination — no backdrop, no close
  * button needed.
  */
-
-/** Reads a theme CSS var at runtime (module load happens client-side, so the
- *  DOM already exists) — inline styles/SVG props are plain JS values and can't
- *  reference Tailwind utility classes, so this is how they stay token-backed. */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
 
 const PRESENCE_DOT: Record<'active' | 'idle' | 'away', string> = {
   active: cssVar('--success', '#57a773'),
@@ -148,8 +141,8 @@ export const MemberDetailContent: React.FC<{
             <span
               className="rounded-full border px-2.5 py-1 n-label-regular"
               style={{
-                borderColor: `${CORAL}59`,
-                background: `${CORAL}1f`,
+                borderColor: withAlpha(CORAL, 0.35),
+                background: withAlpha(CORAL, 0.12),
                 color: CORAL,
               }}
             >

@@ -1,11 +1,5 @@
 import React from 'react';
-
-/** Reads a theme CSS var at runtime — inline styles can't reference Tailwind
- *  utility classes, so this is how the badge colour stays token-backed. */
-const cssVar = (name: string, fallback: string): string =>
-  (typeof document !== 'undefined'
-    ? getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-    : '') || fallback;
+import { cssVar, withAlpha } from '@services/theme';
 
 /** Colour per check-in type, so Blocker/Win jump out instead of every entry
  *  reading as the same flat grey — Note stays neutral since it's just a log.
@@ -31,7 +25,7 @@ export const CheckinTypeBadge: React.FC<{ type: string; resolved?: boolean }> = 
   return (
     <span
       className="shrink-0 rounded-full border px-2 py-0.5 n-label-regular uppercase"
-      style={{ borderColor: `${color}55`, background: `${color}1a`, color }}
+      style={{ borderColor: withAlpha(color, 0.33), background: withAlpha(color, 0.1), color }}
     >
       {type}
       {resolved && <span className="normal-case"> · resolved</span>}
