@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { BrandMark } from '@components/BrandMark';
 import { Navigate } from 'react-router-dom';
 import { ArrowRight, Building2, Check, Loader2, X } from 'lucide-react';
 import { orgsApi, ApiError } from '@services/api';
@@ -128,8 +129,7 @@ export const CreateOrg: React.FC = () => {
       <div className="flex w-full max-w-[430px] flex-col gap-6">
         {/* Brand */}
         <div className="flex items-center gap-2.5">
-          <img
-            src="/appicon.png"
+          <BrandMark
             alt="Ropeteam"
             width={34}
             height={34}

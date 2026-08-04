@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { BrandMark } from '@components/BrandMark';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, MailX } from 'lucide-react';
 import { invitesApi, orgsApi, ApiError } from '@services/api';
@@ -108,8 +109,7 @@ export const InviteAccept: React.FC = () => {
       <div className="flex w-full max-w-[430px] flex-col gap-6">
         {/* Brand */}
         <div className="flex items-center gap-2.5">
-          <img
-            src="/appicon.png"
+          <BrandMark
             alt="Ropeteam"
             width={34}
             height={34}

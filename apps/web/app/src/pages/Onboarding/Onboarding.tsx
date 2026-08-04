@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { BrandMark } from '@components/BrandMark';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -125,8 +126,7 @@ export const Onboarding: React.FC = () => {
             (e.g. signed in as the wrong account) still needs a way out. */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <img
-              src="/appicon.png"
+            <BrandMark
               alt="Ropeteam"
               width={34}
               height={34}
