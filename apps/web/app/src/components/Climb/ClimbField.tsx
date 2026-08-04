@@ -170,6 +170,36 @@ const ropePath = (pts: [number, number][]): string => {
   return d;
 };
 
+/** The rope itself: anchored on the ridge, clipped at every climber, slack in
+ *  between — each span bows a few px off the straight line so it reads as
+ *  rope, not as a plotted polyline. */
+const ropeSagPath = (pts: [number, number][], key: string): string => {
+  const rnd = mulberry32(hashId(key));
+  let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1];
+    const [x1, y1] = pts[i];
+    const span = Math.hypot(x1 - x0, y1 - y0) || 1;
+    const sag = Math.min(11, 4 + span * 0.08) * (rnd() < 0.5 ? -1 : 1);
+    const px = -(y1 - y0) / span;
+    const py = (x1 - x0) / span;
+    // Perpendicular bow plus a small downward lean — gravity, not geometry.
+    const cx = (x0 + x1) / 2 + px * sag;
+    const cy = (y0 + y1) / 2 + py * sag + 2;
+    d += ` Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  }
+  return d;
+};
+
+const agoLabel = (iso?: string): string => {
+  if (!iso) return '';
+  const m = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.round(h / 24)}d ago`;
+};
+
 /** Faint stand-in routes for the empty state — fixed seeds, so the empty wall
  *  is the same empty wall every time. */
 const PLACEHOLDER_ROPES: { pts: [number, number][]; dots: { x: number; y: number }[] }[] = (() => {
@@ -204,7 +234,8 @@ interface Rope {
   key: string;
   team: string;
   color: string;
-  pts: [number, number][];
+  /** Anchor, then every climber top-to-bottom, then a short loose tail. */
+  points: [number, number][];
 }
 
 interface Edge {
@@ -310,7 +341,6 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
       const topY = ridgeY(x) + ANCHOR_DROP;
       const key = `${spec.team}:${spec.part}`;
       const pts = ropePoints(x, topY, key);
-      ropesOut.push({ key, team: spec.team, color: teamColor(spec.team), pts });
 
       // Climbers spaced down the rope with seeded jitter, then a single pass
       // keeps neighbours apart so two big discs can't overlap.
@@ -335,16 +365,24 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
       }
       const over = rows.length ? rows[rows.length - 1].y - MEMBER_BOTTOM : 0;
       if (over > 0) for (const row of rows) row.y -= over;
+      const clips: [number, number][] = [[x, topY]];
       for (const row of rows) {
+        const rx = ropeXAt(pts, row.y);
+        clips.push([rx, row.y]);
         placedOut.push({
           m: row.m,
-          x: ropeXAt(pts, row.y),
+          x: rx,
           y: row.y,
           r: row.r,
           intensity: row.intensity,
           dev: devices[row.m.id],
         });
       }
+      // A little excess rope past the last climber, into the fade.
+      const lastY = rows.length ? rows[rows.length - 1].y : topY;
+      const tailY = Math.min(ROPE_BOTTOM, lastY + 44);
+      clips.push([ropeXAt(pts, tailY), tailY]);
+      ropesOut.push({ key, team: spec.team, color: teamColor(spec.team), points: clips });
     });
     return { ropes: ropesOut, placed: placedOut };
   }, [members, devices, signals]);
@@ -472,11 +510,11 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
           {ropes.map((r) => (
             <path
               key={r.key}
-              d={ropePath(r.pts)}
+              d={ropeSagPath(r.points, r.key)}
               fill="none"
-              strokeWidth={3}
+              strokeWidth={5}
               strokeLinecap="round"
-              style={{ stroke: r.color, opacity: 0.8 }}
+              style={{ stroke: r.color, opacity: 0.85 }}
             />
           ))}
         </g>
@@ -706,13 +744,20 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
       {hover &&
         cursor &&
         (() => {
-          const W = 248;
+          const W = 272;
           const left = Math.max(8, Math.min(cursor.x + 14, window.innerWidth - W - 8));
-          const top = Math.max(8, Math.min(cursor.y + 16, window.innerHeight - 220));
+          const top = Math.max(8, Math.min(cursor.y + 16, window.innerHeight - 240));
           const meta = STATUS_META[hover.m.status];
           const facts = signals?.facts.get(hover.m.id);
           const pinned = (signals?.insightsBy.get(hover.m.id) ?? []).slice(0, 2);
           const uncovered = signals != null && !signals.covered.has(hover.m.id);
+          // What they're actually climbing on: the live sitting first, then the
+          // newest shared sessions — same fields the Team cards narrate.
+          const live = hover.dev && hover.dev.status !== 'away' ? hover.dev.live : null;
+          const recent = [...(hover.dev?.sessions ?? [])]
+            .filter((s) => !s.private && (s.title || s.description))
+            .sort((a, b) => (b.endedAt ?? '').localeCompare(a.endedAt ?? ''))
+            .slice(0, 2);
           const factLine = facts
             ? [
                 facts.shipped ? `${facts.shipped} shipped` : '',
@@ -746,8 +791,23 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
                 {meta.label}
                 {hover.m.blocked && hover.m.reason ? ` — ${hover.m.reason}` : ''}
               </p>
-              {hover.m.work && (
-                <p className="mt-1.5 truncate n-label-regular text-text-secondary">
+              {live?.text?.trim() && (
+                <p className="mt-1.5 line-clamp-2 n-label-regular text-text-secondary">
+                  <span className="text-text-muted">Now · </span>
+                  {live.text.trim()}
+                </p>
+              )}
+              {recent.map((s) => (
+                <p key={s.sessionId} className="mt-1 line-clamp-1 n-label-regular text-text-secondary">
+                  {s.title || s.description}
+                  <span className="text-text-muted">
+                    {s.project ? ` · ${s.project}` : ''}
+                    {s.endedAt ? ` · ${agoLabel(s.endedAt)}` : ''}
+                  </span>
+                </p>
+              ))}
+              {!live?.text?.trim() && recent.length === 0 && hover.m.work && (
+                <p className="mt-1.5 line-clamp-2 n-label-regular text-text-secondary">
                   {hover.m.work}
                 </p>
               )}
