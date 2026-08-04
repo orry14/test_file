@@ -349,7 +349,7 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
             checked={draft.syncEnabled}
             onChange={(e) => edit({ syncEnabled: e.target.checked })}
           />
-          <span>Share my summaries with the team's Manager Agent</span>
+          <span>Share my summaries with my team</span>
         </label>
         <div className="set-field">
           <label>Environment</label>
@@ -365,7 +365,7 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
             ))}
           </select>
           <p className="set-note" style={{ marginTop: 4 }}>
-            Manager Agent endpoint:{' '}
+            Server:{' '}
             <code>{syncEnvs[draft.syncEnvironment] || configEndpoint || '(not configured)'}</code>
             {!draft.syncEnvironment && ' — following the team config.'}
           </p>
@@ -393,9 +393,9 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
                   {loggingOut ? 'Logging out…' : 'Log out'}
                 </button>
                 <p className="set-note" style={{ marginTop: 4 }}>
-                  Unlinks this device and returns to sign-in. Your synced history stays on the
-                  Manager Agent; ask an admin to revoke this device from Team settings if it's
-                  being retired for good.
+                  Unlinks this device and returns to sign-in. Your synced history is kept;
+                  ask an admin to revoke this device from Team settings if it's being retired
+                  for good.
                 </p>
               </div>
             </>

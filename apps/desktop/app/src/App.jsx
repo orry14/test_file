@@ -2419,7 +2419,7 @@ function TopBar({ onLoggedOut, org }) {
 // on first load) but is otherwise driven entirely by in-app nav-rail clicks
 // or the main process's 'goto' event (tray menu, Cmd+Shift+K, etc.).
 // Mandatory onboarding: the app shell only renders once this device is
-// enrolled with the Manager Agent. null = still checking (blank beat, no
+// enrolled with the backend. null = still checking (blank beat, no
 // flicker), false = show Onboarding, true = normal app.
 // Polls rather than checking once: a background sync can clear the local
 // identity on its own now (DeviceSignatureGuard rejecting a removed member —

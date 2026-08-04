@@ -476,7 +476,7 @@ export default function SidePanel({ sessions, checkins, records, inputs, pulses,
             ref={inputRef}
             rows={2}
             placeholder={
-              type === 'ask' ? 'Ask the team or manager agent…'
+              type === 'ask' ? 'Ask the team…'
               : type === 'blocker' ? "What's blocking you?"
               : type === 'win' ? 'What worked?'
               : type === 'note' ? 'Note to the system…'

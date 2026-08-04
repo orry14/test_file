@@ -225,7 +225,7 @@ function DetailCard({ s, defaultOpen, onSelect, isPrivate, onSetPrivate }) {
 }
 
 // The story view: a chronological timeline with LLM narration when available.
-// This is what a manager (or the Manager Agent) reads to understand the work.
+// This is what a teammate or manager reads to understand the work.
 function SessionStory({ s, aiAvailable, isPrivate, onSetPrivate }) {
   const [narrative, setNarrative] = useState(s.narrative || null);
   const [narrating, setNarrating] = useState(false);
