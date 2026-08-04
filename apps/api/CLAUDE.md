@@ -481,6 +481,23 @@ remote reached the same and bought five new failure modes plus repo URLs
 leaving the machine, which contradicts the About-page promise. Instrument for
 cross-machine duplicate clones before paying for it.
 
+**That instrumentation happened (2026-08-05), and the cross-machine case is
+real** — measured on the live database: `mentorsite-api` (5 members) and
+`mentor-api` (1 member) are the same repo under two clone names, and one
+product was split across TWELVE date-stamped folders (`companion-app-29072026-
+v1` …). So the repo now names ITSELF: `manifestNameOf(root)` in
+`dataReader.cjs` prefers the manifest's own name — `package.json`,
+`composer.json`, `pyproject.toml`, `go.mod` (major-version tails stripped),
+`Cargo.toml`, first present wins, scope/vendor prefixes dropped — over the
+clone folder's basename. Same string in every clone, read locally,
+deterministic; identity is never a model guess (AI-based project identity was
+proposed and refused — a 95%-right guess silently merges wrong projects, the
+failure with no symptom). `GENERIC_MANIFEST` refuses template defaults
+(`my-app`, `app`, `api`…) so two scaffolds cannot merge; a repo with no
+manifest keeps its folder name. Names self-heal on each member's next sync,
+same as the cwd fix. One accepted edge: an exclusion recorded under the old
+clone name may not suffix-match the manifest name.
+
 ## Project names come from `cwd`, never from the transcript path
 
 Claude Code encodes the working directory into its project directory name by
@@ -582,7 +599,12 @@ existing, never on whether a story was on screen. That note is gone.
    card's per-person "Spend today" is gone — it broke the
    cost-never-beside-a-name rule. Placement carries NO signal on purpose:
    rope = team (big teams split at `ROPE_CAP`), height = seeded spacing —
-   height tracking a metric would be a leaderboard read at a glance. The
+   height tracking a metric would be a leaderboard read at a glance. When the
+   org has ≤1 real team (Napster today), ropes group by each climber's
+   dominant SHARED project this week instead — labelled at the anchor, tokens
+   decide, private sessions never place anyone — because id-sliced ropes of
+   one team say nothing, and a one-person project rope is single-owner risk
+   made spatial. The
    mountain asset's soft alpha edge vanishes on the DARK theme, so `RIDGE`
    is sampled against the dark-visible lip, not the geometric edge; node
    dimming is nearly abandoned (transparency reads as invisible on a photo,
