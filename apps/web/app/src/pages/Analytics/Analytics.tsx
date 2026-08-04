@@ -266,7 +266,7 @@ const MemberCard: React.FC<{ member: AnalyticsMember }> = ({ member }) => {
       {/* Who — avatar ringed in their check-in status, name, role · team */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <UserAvatar name={name} size={44} ringColor={meta.color} className="avatar-pop" />
+          <UserAvatar name={name} size={44} ringColor={meta.color} />
           <div className="min-w-0">
             <h2 className="n-h4 truncate text-text-primary">{name}</h2>
             <p className="truncate text-xs text-text-muted">{email}</p>

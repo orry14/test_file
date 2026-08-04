@@ -293,7 +293,7 @@ const DevCard: React.FC<{ dev: ApiDevSnapshot; baseline: EffortBaseline | null }
               className="avatar-pop h-10 w-10 shrink-0 rounded-full border border-white/10 object-cover"
             />
           ) : (
-            <span className="avatar-pop grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-sm font-medium text-text-primary">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-sm font-medium text-text-primary">
               {initials(dev.name)}
             </span>
           )}
