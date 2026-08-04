@@ -245,7 +245,7 @@ const initialsOf = (name) =>
     .map((w) => w[0].toUpperCase())
     .join('') || '?';
 
-export default function ClimbView({ members = [], loading = false, error = null, signals = null, onSelect }) {
+export default function ClimbView({ members = [], loading = false, error = null, signals = null, colorFor, onSelect }) {
   const [visible, setVisible] = useState({ work: true, team: false, report: true, belay: true });
   const [hover, setHover] = useState(null);
   const [cursor, setCursor] = useState(null);
@@ -255,23 +255,31 @@ export default function ClimbView({ members = [], loading = false, error = null,
   const [dismissed, setDismissed] = useState(() => new Set());
   const showCost = useShowCost();
 
+  // With one team the org chart gives the ropes nothing to say, so the wall
+  // ropes by each climber's dominant project this week instead.
+  const byProject = useMemo(
+    () => new Set(members.map((m) => m.team).filter(Boolean)).size <= 1,
+    [members],
+  );
+
   const { ropes, placed } = useMemo(() => {
     // Intensity: today's tokens, the same window the cards' TODAY tile reads.
     // Nobody working yet is a flat, quiet wall rather than a faked spread.
     let max = 0;
     for (const m of members) max = Math.max(max, m.tokensToday || 0);
 
-    // One rope per team, big teams split across extra routes in the same
-    // colour. Sorted by id inside a team so snapshot order can't move anyone.
-    const byTeam = new Map();
+    // One rope per group, big groups split across extra routes in the same
+    // colour. Sorted by id inside a group so snapshot order can't move anyone.
+    const groupOf = (m) => (byProject ? m.project || 'No project' : m.team || 'No team');
+    const byGroup = new Map();
     for (const m of [...members].sort((a, b) => String(a.id).localeCompare(String(b.id)))) {
-      const t = m.team || 'No team';
-      if (!byTeam.has(t)) byTeam.set(t, []);
-      byTeam.get(t).push(m);
+      const t = groupOf(m);
+      if (!byGroup.has(t)) byGroup.set(t, []);
+      byGroup.get(t).push(m);
     }
     const specs = [];
-    for (const t of [...byTeam.keys()].sort((a, b) => a.localeCompare(b))) {
-      const list = byTeam.get(t);
+    for (const t of [...byGroup.keys()].sort((a, b) => a.localeCompare(b))) {
+      const list = byGroup.get(t);
       const parts = Math.max(1, Math.ceil(list.length / ROPE_CAP));
       const per = Math.ceil(list.length / parts);
       for (let p = 0; p < parts; p++) specs.push({ team: t, list: list.slice(p * per, (p + 1) * per), part: p });
@@ -318,10 +326,13 @@ export default function ClimbView({ members = [], loading = false, error = null,
       const lastY = rows.length ? rows[rows.length - 1].y : topY;
       const tailY = Math.min(ROPE_BOTTOM, lastY + 44);
       clips.push([ropeXAt(pts, tailY), tailY]);
-      ropesOut.push({ key, team: spec.team, color: spec.list[0]?.teamColor || 'var(--text-dim)', points: clips });
+      const color = byProject
+        ? (colorFor ? colorFor(spec.team === 'No project' ? '' : spec.team) : 'var(--text-dim)')
+        : spec.list[0]?.teamColor || 'var(--text-dim)';
+      ropesOut.push({ key, label: spec.team, part: spec.part, color, points: clips });
     });
     return { ropes: ropesOut, placed: placedOut };
-  }, [members, signals]);
+  }, [members, signals, byProject, colorFor]);
 
   const edges = useMemo(() => {
     const at = new Map(placed.map((p) => [p.m.id, p]));
@@ -543,6 +554,28 @@ export default function ClimbView({ members = [], loading = false, error = null,
             ))}
           </g>
 
+          {/* Routes on the codebase get named — a rope means nothing to a
+              manager if they can't tell which project it is. Team mode stays
+              unlabelled: team colours already appear all over the product. */}
+          {byProject &&
+            ropes
+              .filter((r) => r.part === 0 && r.label !== 'No project')
+              .map((r, i) => (
+                <text
+                  key={`rl-${r.key}`}
+                  x={r.points[0][0]}
+                  y={r.points[0][1] - (i % 2 ? 22 : 9)}
+                  textAnchor="middle"
+                  fontSize={10.5}
+                  fontWeight={600}
+                  paintOrder="stroke"
+                  strokeWidth={3}
+                  style={{ fill: 'var(--text)', stroke: 'var(--bg)', opacity: 0.85 }}
+                >
+                  {r.label.length > 18 ? `${r.label.slice(0, 17)}…` : r.label}
+                </text>
+              ))}
+
           {sparse &&
             PLACEHOLDER_ROPES.flatMap((r, i) =>
               r.dots
@@ -724,6 +757,9 @@ export default function ClimbView({ members = [], loading = false, error = null,
           <div className="cf-legend">
             <p style={{ margin: 0, fontSize: 11, fontWeight: 600, color: 'var(--text-dim)' }}>Legend</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 7 }}>
+              <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>
+                {byProject ? 'Rope = project · this week' : 'Rope = team'}
+              </span>
               {EDGE_FILTERS.map(({ kind }) => (
                 <span key={kind} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--text-faint)' }}>
                   <span

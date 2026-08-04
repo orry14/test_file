@@ -1793,6 +1793,25 @@ function ClimbWindow({ goto }) {
     return m;
   }, [teams]);
 
+  // Dominant shared project this week — what the wall ropes by when the org
+  // chart is a single bucket. Tokens decide; private sessions never place anyone.
+  const projectOf = (d) => {
+    const weekAgo = Date.now() - 7 * 86400e3;
+    const totals = new Map();
+    for (const s of d.sessions || []) {
+      if (s.private || !s.project) continue;
+      const ts = Date.parse(s.endedAt || s.startedAt || '');
+      if (!Number.isFinite(ts) || ts < weekAgo) continue;
+      totals.set(s.project, (totals.get(s.project) || 0) + (s.tokens?.total || 0) + 1);
+    }
+    let best = '';
+    let bestV = -1;
+    for (const [name, v] of [...totals.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      if (v > bestV) { best = name; bestV = v; }
+    }
+    return best || 'No project';
+  };
+
   const members = useMemo(() => Object.values(team).map((raw) => {
     const d = toDevCardShape(raw);
     const belay = belayStatus(d);
@@ -1806,6 +1825,7 @@ function ClimbWindow({ goto }) {
       team: primary,
       teams: memberTeams,
       teamColor: teamColorFor(primary),
+      project: projectOf(d),
       managerId: d.managerId || null,
       blocked: belay.blocked,
       reason: belay.reason || '',
@@ -1850,6 +1870,7 @@ function ClimbWindow({ goto }) {
           loading={loading}
           error={error}
           signals={signals}
+          colorFor={teamColorFor}
           onSelect={(m) => goto('dashboard', m.id)}
         />
       </main>
