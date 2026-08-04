@@ -246,7 +246,11 @@ export default function Onboarding({ onEnrolled }) {
             is signed by this device and only summaries you choose to share ever leave it.
           </span>
         </div>
-        {endpoint && <div className="onboarding-endpoint">Manager Agent: <code>{endpoint}</code></div>}
+        {endpoint && (
+          <div className="onboarding-endpoint">
+            Signing in to <code>{String(endpoint).replace(/^https?:\/\//, '').replace(/\/.*$/, '')}</code>
+          </div>
+        )}
       </div>
     </div>
   );
