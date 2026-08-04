@@ -2350,3 +2350,6 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
   text-transform: uppercase; color: var(--text-faint); }
 
 .ppl-x.on { color: var(--amber); border-color: color-mix(in oklab, var(--amber) 40%, transparent); }
+
+.tb-orglogo { width: 18px; height: 18px; border-radius: 5px; display: block; flex: none; }
+.tb-brand { display: inline-flex; align-items: center; gap: 8px; }

@@ -2261,6 +2261,9 @@ const ROLE_RETRY_MS = 5000;
 // poll/retry loop as isManager since they're answered by the same call.
 function useMyRole() {
   const [isManager, setIsManager] = useState(null);
+  // The org brands the top bar. It rides on the role poll rather than a
+  // second call — this already runs, and a logo changes about once a year.
+  const [org, setOrg] = useState({ name: '', logo: null });
   const [isAdmin, setIsAdmin] = useState(null);
   useEffect(() => {
     let cancelled = false;
@@ -2271,7 +2274,10 @@ function useMyRole() {
       let adminVerdict = null;
       try {
         const r = await window.tokenAPI.syncMyRole();
-        if (r && !r.error) { verdict = !!r.isManager; adminVerdict = !!r.isAdmin; }
+        if (r && !r.error) {
+          verdict = !!r.isManager; adminVerdict = !!r.isAdmin;
+          setOrg({ name: r.orgName || '', logo: r.orgLogoDataUrl || null });
+        }
       } catch { /* transport failure — treat as unknown */ }
       if (cancelled) return;
       if (verdict === null) {
@@ -2291,7 +2297,7 @@ function useMyRole() {
     poll();
     return () => { cancelled = true; clearTimeout(timer); };
   }, []);
-  return { isManager, isAdmin };
+  return { isManager, isAdmin, org };
 }
 
 // Left icon rail — the web app's Sidebar, same shape: brand mark on top, then
@@ -2340,7 +2346,7 @@ function useClock() {
 
 // The web's TopBar. The one part a desktop client has no use for is the org
 // switcher — this device is enrolled to a single member.
-function TopBar({ onLoggedOut }) {
+function TopBar({ onLoggedOut, org }) {
   const { time, date } = useClock();
   const theme = useTheme();
   const dark = theme === 'dark';
@@ -2363,7 +2369,11 @@ function TopBar({ onLoggedOut }) {
 
   return (
     <header className="app-topbar">
-      <span className="tb-brand">ropeteam<span className="tb-dot">.</span></span>
+      <span className="tb-brand">
+        {org?.logo && <img className="tb-orglogo" src={org.logo} alt="" />}
+        {org?.name || 'ropeteam'}
+        {!org?.name && <span className="tb-dot">.</span>}
+      </span>
       <div className="tb-right">
         <div className="tb-clock">
           <div className="tb-time">{time}</div>
@@ -2457,7 +2467,7 @@ export default function App() {
   // otherwise, same as on the web. `isManager === null` (role still loading)
   // falls to the member bar, so there's no flash of a staff tab before the role
   // check resolves.
-  const { isManager, isAdmin } = useMyRole();
+  const { isManager, isAdmin, org } = useMyRole();
 
   const [nav, setNav] = useState(() => {
     const raw = (window.location.hash || '').replace(/^#/, '');
@@ -2537,7 +2547,7 @@ export default function App() {
       {/* Rail on the left, bar across the content beside it — the web's
           MainLayout shape, so the two shells read the same. */}
       <div className="app-main">
-      <TopBar onLoggedOut={markLoggedOut} />
+      <TopBar onLoggedOut={markLoggedOut} org={org} />
       <div className="app-content">
         {nav.mode === 'activity' && (
           <ActivityWindow payload={payload} reload={reload} err={err} loading={loading} focusTick={focusTick} />
