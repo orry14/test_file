@@ -184,7 +184,7 @@ Settings screen states the active mode in plain language. Do not enable it witho
 telling the team.
 
 Enabling it contradicts copy that already exists in three places, and they must be
-updated first: the desktop About page (`ropeteam-app/app/src/components/Home.jsx:366`
+updated first: the desktop About page (`ropeteam-app/app/src/components/Home.jsx:379`
 — "Local-first. Raw transcripts and prompts physically never leave this machine",
 which is ORIGINAL project copy, present in the initial commit, not written by us),
 the web homepage trust section, and the homepage FAQ answer to "Is this
