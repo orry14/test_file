@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { orgsApi, type ApiOrgBranding } from '@services/api';
 import {
   Mail,
   SquareKanban,
@@ -11,7 +12,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@store/store';
-import { selectCurrentUser } from '@store/slices/userSlice';
+import { selectCurrentUser, selectIsAdmin } from '@store/slices/userSlice';
 import { selectIsDemo } from '@store/slices/appMetaSlice';
 import { extractFromSource, type ExtractSource } from '@store/slices/extractedActivitySlice';
 import { integrationsApi } from '@services/api';
@@ -114,6 +115,37 @@ export const Settings: React.FC = () => {
   const user = useAppSelector(selectCurrentUser);
   const isDemo = useAppSelector(selectIsDemo);
   const showCost = useShowCost();
+  const isAdmin = useAppSelector(selectIsAdmin);
+  const [branding, setBranding] = useState<ApiOrgBranding | null>(null);
+  const [logoBusy, setLogoBusy] = useState(false);
+  useEffect(() => {
+    void orgsApi.branding().then(setBranding).catch(() => setBranding(null));
+  }, []);
+
+  /** Downscaled to a 128px square before it is stored — this renders at 18px. */
+  const pickLogo = (file: File): void => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = 128;
+        c.height = 128;
+        const ctx = c.getContext('2d');
+        if (!ctx) return;
+        const side = Math.min(img.width, img.height);
+        ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 128, 128);
+        setLogoBusy(true);
+        void orgsApi
+          .setBranding(c.toDataURL('image/png'))
+          .then((b) => { setBranding(b); toast.success('Logo updated'); })
+          .catch(() => toast.error('Could not save that logo'))
+          .finally(() => setLogoBusy(false));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
   const email = user?.email ?? 'you@example.com';
   const [integrations, setIntegrations] = useState<Integration[]>(INITIAL_INTEGRATIONS);
 
@@ -204,6 +236,54 @@ export const Settings: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-6">
+      {isAdmin && (
+        <section className="glass flex flex-col gap-3 rounded-2xl p-5">
+          <div className="flex flex-col gap-1">
+            <p className="n-p2 text-text-secondary">Organization logo</p>
+            <p className="n-p3 text-text-muted">
+              Shown in the top bar beside your organization's name. Square works best.
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            {branding?.logoDataUrl ? (
+              <img src={branding.logoDataUrl} alt="" className="h-10 w-10 rounded-lg" />
+            ) : (
+              <div className="grid h-10 w-10 place-items-center rounded-lg border border-dashed border-white/15 text-xs text-text-muted">
+                —
+              </div>
+            )}
+            <label className="cursor-pointer rounded-xl border border-white/10 bg-white/5 px-3.5 py-2 text-sm text-text-primary hover:bg-white/10">
+              {logoBusy ? 'Saving…' : branding?.logoDataUrl ? 'Replace' : 'Upload'}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) pickLogo(f);
+                }}
+              />
+            </label>
+            {branding?.logoDataUrl && (
+              <button
+                type="button"
+                disabled={logoBusy}
+                onClick={() => {
+                  setLogoBusy(true);
+                  void orgsApi
+                    .setBranding(null)
+                    .then(setBranding)
+                    .finally(() => setLogoBusy(false));
+                }}
+                className="text-sm text-text-muted hover:text-error"
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Page header */}
       <div className="flex flex-col gap-1">
         <p className="eyebrow">Settings</p>

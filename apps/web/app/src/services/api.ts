@@ -236,7 +236,20 @@ export interface ApiOrgSummary {
 /** Every org the caller can enter — memberships with org name/slug. */
 const listMyOrgs = () => request<ApiOrgSummary[]>('/api/me/orgs');
 
+export interface ApiOrgBranding {
+  name: string;
+  logoDataUrl: string | null;
+}
+
 export const orgsApi = {
+  /** The org's own logo. Separate from `current` so the hot org read stays small. */
+  branding: () => request<ApiOrgBranding>('/api/orgs/current/branding'),
+  /** Admin only. Pass null to clear. */
+  setBranding: (logoDataUrl: string | null) =>
+    request<ApiOrgBranding>('/api/orgs/current/branding', {
+      method: 'PATCH',
+      body: { logoDataUrl },
+    }),
   /** Create an org (identity bearer). Returns an ORG token — no switch needed. */
   create: (body: { name: string; slug?: string; timezone?: string }) =>
     request<CreateOrgResponse>('/api/orgs', { body }),

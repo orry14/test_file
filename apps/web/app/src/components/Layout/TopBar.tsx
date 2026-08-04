@@ -3,6 +3,7 @@ import { useNavigate, NavLink } from 'react-router-dom';
 import { LogOut, Settings } from 'lucide-react';
 import clsx from 'clsx';
 import { useAppDispatch } from '@store/store';
+import { orgsApi, type ApiOrgBranding } from '@services/api';
 import { resetUser } from '@store/slices/userSlice';
 import { ThemeToggle } from './ThemeToggle';
 import { NotificationBell } from './NotificationBell';
@@ -23,6 +24,13 @@ const useClock = () => {
 };
 
 export const TopBar: React.FC = () => {
+  // The org brands this bar; the left rail keeps the Ropeteam mark. Fetched on
+  // its own because branding is a separate doc — a logo changes about once a
+  // year, so the hot org read never carries an image.
+  const [branding, setBranding] = useState<ApiOrgBranding | null>(null);
+  useEffect(() => {
+    void orgsApi.branding().then(setBranding).catch(() => setBranding(null));
+  }, []);
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const { time, date } = useClock();
@@ -41,7 +49,15 @@ export const TopBar: React.FC = () => {
         {/* Brand + org scope */}
         <div className="flex min-w-0 items-center gap-2 sm:gap-3.5">
           <span className="shrink-0 text-[16px] font-semibold tracking-[-0.02em] text-text-primary">
-            ropeteam<span className="text-primary">.</span>
+            {branding?.logoDataUrl && (
+              <img
+                src={branding.logoDataUrl}
+                alt=""
+                className="mr-2 inline-block h-[18px] w-[18px] shrink-0 rounded-[5px] align-[-3px]"
+              />
+            )}
+            {branding?.name || 'ropeteam'}
+            {!branding?.name && <span className="text-primary">.</span>}
           </span>
           <OrgSwitcher />
         </div>
