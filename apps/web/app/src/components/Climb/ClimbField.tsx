@@ -524,7 +524,9 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
         {placed.map((p) => {
           const meta = STATUS_META[p.m.status];
           const dimmed = linked !== null && !linked.has(p.m.id);
-          const base = p.m.blocked ? 1 : p.m.status === 'idle' ? 0.35 : 0.55 + 0.45 * p.intensity;
+          // The wall is a photo, not a flat field — floors are high because a
+          // low-opacity disc disappears into the rock instead of reading as dim.
+          const base = p.m.blocked ? 1 : p.m.status === 'idle' ? 0.55 : 0.75 + 0.25 * p.intensity;
           const inSession = p.dev?.live != null || (!p.dev && p.m.status === 'in-progress');
           const clipId = `cf-clip-${p.m.id}`;
           const pinned = signals?.insightsBy.get(p.m.id) ?? [];
@@ -603,6 +605,8 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
                   strokeDasharray="2.5 4"
                 />
               )}
+              {/* Backing disc — cuts the climber out of the rock texture. */}
+              <circle r={p.r + 1.5} fill="var(--color-background, #06070F)" opacity={0.85} />
               {p.m.avatarUrl ? (
                 <>
                   <clipPath id={clipId}>
@@ -621,8 +625,8 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
                     r={p.r}
                     fill="none"
                     stroke={teamColor(p.m.team)}
-                    strokeOpacity={0.55}
-                    strokeWidth={1}
+                    strokeOpacity={0.9}
+                    strokeWidth={1.5}
                   />
                 </>
               ) : (
@@ -631,8 +635,8 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
                     r={p.r}
                     fill="var(--color-card-elevated, #10131E)"
                     stroke={teamColor(p.m.team)}
-                    strokeOpacity={0.55}
-                    strokeWidth={1}
+                    strokeOpacity={0.9}
+                    strokeWidth={1.5}
                   />
                   <text
                     textAnchor="middle"
