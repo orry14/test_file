@@ -79,11 +79,14 @@ const IMG_Y = 24;
 const IMG_H = 591; // 900 / (1548 / 1016), the image's own aspect
 
 /** Summit ridge sampled as (x, y) fractions of the image — every rope anchors
- *  where the wall's top edge actually is at its x. */
+ *  where the wall's top edge actually is at its x. Sampled against the DARK
+ *  theme, where the image's soft alpha edge vanishes into the background and
+ *  the visible lip sits lower than the geometric one — anchoring to the
+ *  geometric edge left outer ropes floating in the dark. */
 const RIDGE: [number, number][] = [
-  [0.10, 0.42], [0.14, 0.26], [0.20, 0.17], [0.27, 0.145], [0.36, 0.115],
-  [0.44, 0.095], [0.52, 0.09], [0.60, 0.10], [0.68, 0.112], [0.76, 0.118],
-  [0.82, 0.14], [0.87, 0.19], [0.90, 0.42],
+  [0.10, 0.46], [0.14, 0.32], [0.20, 0.20], [0.27, 0.165], [0.36, 0.14],
+  [0.44, 0.12], [0.52, 0.115], [0.60, 0.125], [0.68, 0.14], [0.76, 0.165],
+  [0.82, 0.19], [0.87, 0.26], [0.90, 0.46],
 ];
 
 const ridgeY = (x: number): number => {
@@ -100,13 +103,15 @@ const ridgeY = (x: number): number => {
 };
 
 /** Routes hang between these bounds — the wall's climbable face. */
-const FACE_X0 = 171;
-const FACE_X1 = 720;
+const FACE_X0 = 189;
+const FACE_X1 = 702;
 /** Climbers stop above the fade; ropes run a little further into it. */
-const MEMBER_BOTTOM = IMG_Y + IMG_H * 0.76;
-const ROPE_BOTTOM = IMG_Y + IMG_H * 0.87;
+const MEMBER_BOTTOM = IMG_Y + IMG_H * 0.72;
+const ROPE_BOTTOM = IMG_Y + IMG_H * 0.82;
+/** Anchors sit just below the lip, not on the edge itself. */
+const ANCHOR_DROP = 8;
 /** Climbers per rope before a team gets a second route in its colour. */
-const ROPE_CAP = 7;
+const ROPE_CAP = 6;
 
 /* ---------------------------------------------------- seeded determinism */
 
@@ -171,7 +176,7 @@ const PLACEHOLDER_ROPES: { pts: [number, number][]; dots: { x: number; y: number
   const out: { pts: [number, number][]; dots: { x: number; y: number }[] }[] = [];
   for (let i = 0; i < 6; i++) {
     const x = FACE_X0 + ((i + 0.5) / 6) * (FACE_X1 - FACE_X0);
-    const topY = ridgeY(x);
+    const topY = ridgeY(x) + ANCHOR_DROP;
     const pts = ropePoints(x, topY, `placeholder-${i}`);
     const dots: { x: number; y: number }[] = [];
     for (let k = 0; k < 4; k++) {
@@ -302,14 +307,14 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
     const placedOut: Placed[] = [];
     specs.forEach((spec, i) => {
       const x = n === 1 ? (FACE_X0 + FACE_X1) / 2 : FACE_X0 + ((i + 0.5) / n) * (FACE_X1 - FACE_X0);
-      const topY = ridgeY(x);
+      const topY = ridgeY(x) + ANCHOR_DROP;
       const key = `${spec.team}:${spec.part}`;
       const pts = ropePoints(x, topY, key);
       ropesOut.push({ key, team: spec.team, color: teamColor(spec.team), pts });
 
       // Climbers spaced down the rope with seeded jitter, then a single pass
       // keeps neighbours apart so two big discs can't overlap.
-      const top = topY + 34;
+      const top = topY + 26;
       const span = Math.max(40, MEMBER_BOTTOM - top);
       const rows = spec.list.map((m, j) => {
         const intensity = max > 0 ? Math.sqrt((raw.get(m.id) ?? 0) / max) : 0;
@@ -317,8 +322,8 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
         // without one, fall back to activity so the wall still breathes.
         const r =
           signals && signals.maxImpact > 0
-            ? 10 + 8 * Math.sqrt((signals.facts.get(m.id)?.impact ?? 0) / signals.maxImpact)
-            : 10 + 4 * intensity;
+            ? 13 + 9 * Math.sqrt((signals.facts.get(m.id)?.impact ?? 0) / signals.maxImpact)
+            : 13 + 4 * intensity;
         const rnd = mulberry32(hashId(m.id));
         const y = top + ((j + 0.5) / spec.list.length) * span + (rnd() - 0.5) * 16;
         return { m, y: Math.min(MEMBER_BOTTOM, Math.max(top, y)), r, intensity };
@@ -434,8 +439,8 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
         <defs>
           {/* Ropes fade out with the wall instead of dangling over the page. */}
           <linearGradient id="cf-fade" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0.68" stopColor="#fff" stopOpacity="1" />
-            <stop offset="1" stopColor="#fff" stopOpacity="0" />
+            <stop offset="0.6" stopColor="#fff" stopOpacity="1" />
+            <stop offset="0.82" stopColor="#fff" stopOpacity="0" />
           </linearGradient>
           <mask id="cf-rope-fade">
             <rect x="0" y="0" width={VB_W} height={VB_H} fill="url(#cf-fade)" />
@@ -524,9 +529,10 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
         {placed.map((p) => {
           const meta = STATUS_META[p.m.status];
           const dimmed = linked !== null && !linked.has(p.m.id);
-          // The wall is a photo, not a flat field — floors are high because a
-          // low-opacity disc disappears into the rock instead of reading as dim.
-          const base = p.m.blocked ? 1 : p.m.status === 'idle' ? 0.55 : 0.75 + 0.25 * p.intensity;
+          // The wall is a photo, not a flat field — transparency reads as
+          // invisible here, not as dim, so quiet is the status dot's job and
+          // opacity only barely nods to it.
+          const base = p.m.blocked ? 1 : p.m.status === 'idle' ? 0.85 : 1;
           const inSession = p.dev?.live != null || (!p.dev && p.m.status === 'in-progress');
           const clipId = `cf-clip-${p.m.id}`;
           const pinned = signals?.insightsBy.get(p.m.id) ?? [];
@@ -605,8 +611,11 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
                   strokeDasharray="2.5 4"
                 />
               )}
-              {/* Backing disc — cuts the climber out of the rock texture. */}
-              <circle r={p.r + 1.5} fill="var(--color-background, #06070F)" opacity={0.85} />
+              {/* Backing disc — cuts the climber out of the rock texture. The
+                  ring is theme ink, not team colour: the rope already says the
+                  team, and an ink ring is the only one that contrasts the rock
+                  in both themes. */}
+              <circle r={p.r + 1.5} fill="var(--color-background, #06070F)" opacity={0.9} />
               {p.m.avatarUrl ? (
                 <>
                   <clipPath id={clipId}>
@@ -624,9 +633,9 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
                   <circle
                     r={p.r}
                     fill="none"
-                    stroke={teamColor(p.m.team)}
-                    strokeOpacity={0.9}
-                    strokeWidth={1.5}
+                    stroke="var(--color-text-primary, #EEF0F8)"
+                    strokeOpacity={0.95}
+                    strokeWidth={1.75}
                   />
                 </>
               ) : (
@@ -634,9 +643,9 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
                   <circle
                     r={p.r}
                     fill="var(--color-card-elevated, #10131E)"
-                    stroke={teamColor(p.m.team)}
-                    strokeOpacity={0.9}
-                    strokeWidth={1.5}
+                    stroke="var(--color-text-primary, #EEF0F8)"
+                    strokeOpacity={0.95}
+                    strokeWidth={1.75}
                   />
                   <text
                     textAnchor="middle"
