@@ -1,0 +1,495 @@
+# PRD — Workspace: agent sessions, chat, and agents in one surface
+
+Status: approved direction, implementation starts on `feature/workspace`.
+This replaces the two earlier split PRDs (buzz-messaging, agent-workbench);
+their vendor research survives as appendices A and B. Spike results in
+appendix C were measured on this machine on 2026-08-04. This revision
+incorporates a three-reviewer verification pass (codebase claims, decision
+consistency, adversarial) run the same day.
+
+## The product in one paragraph
+
+A member starts a coding task inside Ropeteam. That creates a **session** —
+one object with two faces: an agent run (Claude, on the member's machine, in
+the real project directory) and a **thread**. The agent posts its progress
+into the thread as it works. The session is private by default; sharing it is
+an explicit act, and a shared session's thread appears in team chat where
+teammates can read along and post into it. Around that live channels, DMs,
+mentions, reactions and files — one message model, one visibility door, one
+transport. Agents are participants, not features: the coding agent posts into
+its own session, and later the digest posts itself into a managers channel.
+
+This is Buzz's insight (agents belong in the conversation) built
+session-first instead of channel-first, because Ropeteam's data model is
+work-first — sessions, projects, reports — and the session gives the thread a
+natural boundary and lifecycle.
+
+## Decisions already made (do not re-litigate without Abhi)
+
+| # | Decision | Consequence |
+|---|---|---|
+| 1 | **Merged from the start** — sessions and chat share one architecture; shipping is phased | One message model, three thread kinds; no separate "chat feature" and "workbench feature" |
+| 2 | **Credentials tiered: BYO subscription default, org Anthropic key as fallback/enterprise tier** | Same UI both tiers; only credential resolution differs |
+| 3 | **No key on the device, ever** | Org key lives server-side; inference proxies through our API; device holds only a short-lived revocable token |
+| 4 | **No Napster in this system** | Napster stays confined to the voice check-in. Agents here are ours, built on Claude. The @twin-in-chat idea is dropped |
+| 5 | **No code reuse from Buzz or grok-build** | Both are Rust, welded to their own stacks (appendices). We run Claude Code's engine; we do not rebuild or fork anyone's |
+| 6 | **One engine: the `claude` CLI in headless stream-json mode** | Confirmed working on 2.1.220 (appendix C). The Agent SDK is not used in v1 — the CLI covers both credential tiers with one code path, and the SDK's auth policy points the same way |
+| 7 | **Feature scope** (see table below) | Reactions, files, edit/delete, search: yes. Calls: link-out only for now. Presence/typing/read-receipts: never |
+| 8 | **Sessions private by default; sharing is an explicit publish, redacted on-device** | Default publish scope: assistant messages + tool-call headlines, through `redact.cjs` first. Not file bodies, not the member's prompt history. Sharing publishes transcript-derived content, so the About-page copy changes when share ships (phase 2) |
+
+## The thread substrate
+
+One message model, three thread kinds, all on the existing `chat_message`
+doc type whose partition key is already the thread:
+
+| Thread kind | `threadKey` | Membership / visibility |
+|---|---|---|
+| DM (ships today) | sorted pair `a\|b` | share a team, or either party is org staff (owner or admin — `isOrgStaff`, the deliberate "anyone may message an admin" rule) |
+| Channel | `channel:<teamId>`, plus `channel:org` for #general and `channel:managers` | team membership via `TeamsService`; the managers channel's membership is exactly those who pass the digest gate |
+| Session | `session:<sessionId>` | **visible(member) AND session is shared.** Visibility via `listTeammateIds` / `listManagedBy` / admin, `hideFromPeers` respected. An unshared session has no thread, and its non-existence must not be probeable — teammates already hold `sessionId` in the standard visible-session payload, so the shared check is the gate, not the key's secrecy |
+
+Today's `assertCanChat` is a private, pair-shaped method (it takes
+`(actorId, peerId)` and everything downstream builds `threadKeyFor(a,b)`;
+the repository's read model is two-party — `toId`, `readAt`). Phase 1
+refactors it into a **kind-dispatched thread-membership door** — one function
+answering "may this user read/post this threadKey" for all three kinds. That
+function is the one door; every read, post, search filter and SSE fan-out
+goes through it.
+
+Structural rules — these are acceptance criteria, not descriptions of
+current state; each becomes a spec in the phase that ships the behavior:
+
+- Visibility flows through the one door. A thread must never become a fourth
+  read path that can drift from `getTeamSnapshot` / `getMemberSnapshot` /
+  `getMembersListForDevice`.
+- **Chat content never feeds the work layer.** No message text reaches
+  reports, stories, digests, insights, or any model call. Messages are not
+  work data; a DM influencing a performance story is the product-killing
+  failure. A spec on report/digest input assembly pins it.
+- **Search is membership-filtered, not merely org-scoped.** An org-scoped
+  FTS query would return other people's DMs and hidden members' threads —
+  exactly the drifting extra read path the first rule forbids. Search results
+  pass through the same thread-membership door as reads; spec-pinned.
+- **No presence dots, no typing indicators, no seen-by.** Recorded non-goals;
+  a chat surface is exactly where they would sneak back in. Read state powers
+  your own unread badge and nothing else. `status:'active'` (live sitting)
+  remains the only liveness in the product.
+- **Timestamps are server-stamped on receipt.** Ordering and the `?after`
+  cursor sort on `createdAt`, and device clocks are tolerated to ±5 minutes
+  of skew — a client-stamped time would reorder conversations and silently
+  drop messages past a poller's cursor. The device's clock is never trusted
+  for ordering.
+- Threads on messages via `replyTo`; no nested forums.
+- `convert-message-to-task` extends from DMs to channels and session threads
+  unchanged — this join into tasks/notifications is a differentiator, keep it
+  prominent.
+
+## The session runner
+
+### Engine
+
+`claude -p --output-format stream-json --verbose`, spawned from the desktop
+main process — a sibling of `claude-cli.cjs` sharing `locateBinary` and
+`childEnv`. Long-lived child per session; line-delimited JSON parsed in main;
+events forwarded to the renderer over new `workbench:*` IPC channels — which
+must be added to the renderer↔main channel allowlist in `main.cjs` and to
+the `preload.cjs` bridge, not just emitted (`live:delta` precedent).
+Follow-ups resume via `--resume <sessionId>` (the id arrives in the stream's
+init event). Stop button sends SIGINT, escalates to SIGKILL; orphans killed
+on quit. No fixed timeout — the 90s default is for one-shot calls, not
+interactive sessions.
+
+Measured behaviors the renderer must handle (appendix C): `system` events
+including the member's own SessionStart hooks firing inside the session
+(their `.claude` config loads — a feature, and a latency note); a structured
+auth failure (`error:"authentication_failed"`, `terminal_reason:"api_error"`)
+that must render as "sign in to Claude", never as a dead session; a final
+`result` event carrying `total_cost_usd` and per-model usage.
+
+### Permissions
+
+Headless mode does not prompt; it denies non-allowlisted tools.
+
+- v1: `--permission-mode acceptEdits` behind explicit per-project consent
+  ("the agent may edit files in this project"), Bash gated by a member-edited
+  allowlist (`--allowedTools`/`--disallowedTools`). A denied tool surfaces in
+  the member's view as a "blocked — allow in settings?" card.
+- v1.1: real mid-run approval via `--permission-prompt-tool` backed by a
+  local MCP tool the main process hosts.
+- `--dangerously-skip-permissions` is never shipped, not even behind a flag.
+
+### The cwd invariant — test-pinned before anything ships
+
+Generation calls (story, report, titles, narration) keep the metrics-excluded
+scratch cwd. **Only member-initiated workbench sessions get a real project
+cwd.** Their transcripts then land in `~/.claude/projects` and flow into
+metrics, reports and stories with zero new ingest — that is the point: the
+work self-reports. Drift in either direction is the original
+self-inflation bug or invisible work; a test holds the line.
+
+Project picker offers repos the scanner already knows (same `repoRootOf`
+identities) plus a browse button. No free-text paths.
+
+### Credential resolution — one spawn, two tiers
+
+| | Tier A — BYO subscription (default) | Tier B — org key (enterprise) |
+|---|---|---|
+| Who | Members with their own Claude plan | Members without one, in orgs that entered an Anthropic key |
+| Env | Strip `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` / `CLAUDE_CODE_OAUTH_TOKEN` (exactly today's `childEnv`) — forces the member's login | `ANTHROPIC_BASE_URL` → our inference proxy; `ANTHROPIC_AUTH_TOKEN` → short-lived Ropeteam-minted token. The org key never leaves the server |
+| Cost | Member's plan; free to the org | Org's Anthropic bill, metered and capped by us |
+| Requires | `claude` installed and signed in | `claude` installed (no login needed); org key configured by an admin |
+
+Resolution order: member signed in → tier A; else org key present → tier B;
+else the workbench explains what to install. Both tiers still require the
+Claude Code binary on the machine — we locate it, we never bundle or
+distribute it.
+
+### The inference proxy (tier B, phase 5)
+
+- **Allowlist exactly `POST /v1/messages`, with `stream:true` forced;
+  everything else 404s.** A path-agnostic passthrough would hand the proxy
+  token the whole Anthropic API on the org's key — including the Batches API,
+  whose asynchronous billing never appears in the response the proxy meters
+  (caps bypassed) and whose inputs persist at Anthropic (trust copy broken).
+- Streaming end to end — Node's fetch drops idle sockets at 300s and we have
+  the digest scar to prove it; a passthrough keeps bytes moving.
+- **On client disconnect, the proxy keeps draining upstream** to capture the
+  final usage event (accumulated deltas as the fallback meter) — dropping the
+  socket before `message_stop` must not dodge the caps, because Anthropic
+  bills for what was generated either way.
+- Token mint: a device-signed route issues a short-lived (≈1h) proxy token
+  bound to memberId+org. **The proxy validates membership `tokenVersion` per
+  request** — revocation is the per-request check, not token expiry; an
+  offboarded member loses inference immediately, and the ≈1h lifetime is only
+  the outer bound on a stolen token whose membership still validates.
+- Metering at the proxy from response usage — token counts and model, never
+  content. Per-member and per-org caps and alerts enforced here, which makes
+  them unbypassable by construction; over-cap returns 429 and the workbench
+  says so plainly. The proxy does not persist prompt or response bodies, and
+  the trust copy states exactly that: usage recorded, content not.
+- Org key storage: encrypted server-side following the existing integrations
+  precedent (Gmail/Jira token store).
+- Capacity note: many long-lived streams against a single Railway instance —
+  measure concurrent-stream headroom before GA, and this is the feature that
+  finally justifies Sentry/metrics from PENDING.md's debt list.
+
+### Anthropic terms and naming — settle before tier decisions ship
+
+The Agent SDK docs state third-party products may not offer claude.ai login
+without prior approval; API-key auth is the sanctioned path. Consequences:
+
+- **Tier B is the officially sanctioned model.** Nothing to ask permission
+  for beyond normal Commercial Terms.
+- **Tier A is defensible only as "Ropeteam launches your locally installed
+  Claude Code"** — the same footing as today's story generation, where the
+  member installed and authenticated their own CLI and we invoke it. Have the
+  approval conversation with Anthropic before marketing the workbench on
+  subscription auth; do not silently assume.
+- Branding: "Powered by Claude" and "Claude Agent" are allowed; **"Claude
+  Code" as a product label is not.** In-product copy says the workbench is
+  powered by Claude.
+
+## Sharing a session
+
+Private by default. An unshared session behaves exactly like today: local
+transcript, only the usual title/summary/totals sync, and **no thread exists
+at all** — the server refuses thread reads and posts for an unshared
+session, so neither its content nor its existence leaks.
+
+Sharing is a deliberate publish — closer to opening a PR than flipping a
+visibility toggle. The member sees precisely what is being posted as it is
+posted. What publishing means, exactly:
+
+- **Scope:** the agent's assistant messages and tool-call headlines ("edited
+  `report.service.ts`", "ran `pnpm test`"). Not file bodies, not diffs, not
+  the member's prompt history.
+- **Everything published passes through `electron/redact.cjs` on the device
+  first** — it exists, 19 tests, strips vendor keys, JWTs, bearer headers,
+  key=value secrets, URL userinfo, PEM blocks, high-entropy tokens. This is
+  load-bearing, not optional: tool headlines are command lines, and command
+  lines carry secrets (`psql postgres://user:pass@…`, `curl -H
+  'Authorization: …'`); assistant text can quote file contents back while
+  debugging. Redaction is a safety net, not a guarantee — which is exactly
+  why the About-page copy moves in phase 2 (below), the same reasoning
+  CLAUDE.md records for full-detail sharing.
+- **System and error events never publish.** A teammate watching a shared
+  thread sees neutral status only — "running", "paused", "waiting on the
+  member" — never upstream error text, per the copy rule (never a machine, a
+  CLI, a device, a sync, a snapshot, or an HTTP status). The member alone
+  sees the real error ("sign in to Claude", "blocked — allow in settings?").
+- **Transport:** the member's machine is the publisher, through the
+  device-signed envelope. The route verifies the envelope's `memberId` owns
+  the session and that the session is shared. All device writes — sync
+  batches, heartbeats, thread posts — go through **one serialized envelope
+  queue in the main process**, because the protocol's per-device `seq` is
+  strictly monotonic and a second concurrent writer would 409 against the
+  sync loop. If the queue's latency ever hurts liveness, a per-channel seq
+  namespace is the recorded fallback; "just post concurrently" is not.
+
+### Teammates in the thread — and the injection firewall
+
+Teammates with visibility can open a shared thread, watch live over SSE, and
+post into it — questions, redirects, handoffs. The member driving the
+session sees teammate messages in their workbench view. In v1 the member's
+desktop polls the open thread at the web's proven 8s cadence while the
+session is shared and running (device-door SSE is v1.1), so a redirect
+arrives usably fast — and stated plainly: under `acceptEdits`, an edit may
+land before a redirect is read. That is the trade of live collaboration with
+a permission mode the member chose.
+
+**Teammate messages never enter the agent's context automatically.** This is
+the injection firewall and it is spec-pinned like the visibility door: a
+shared thread is writable by everyone with teammate visibility, and "post a
+message" must never be a route to executing text on the member's machine
+under the member's credentials. A teammate's message reaches the agent only
+when the member explicitly forwards it ("send to agent"), and forwarded text
+is wrapped as untrusted quoted input, not as the member's own instruction.
+
+### Unshare, retraction, and lifecycle
+
+- **Unshare** stops future publishing. Already-published messages remain
+  readable — and honestly: SSE cannot recall what teammates have already
+  received. The UI says so.
+- **Retraction** deletes the session, its screenshots, and the entire thread
+  — including teammate messages. The member is warned before confirming
+  ("this also deletes N messages from teammates").
+- **Erasure intents delete the thread; capacity ageing does not.** The
+  history floor (`ROPETEAM_HISTORY_FROM`) deletes threads with their
+  sessions — a thread describing erased work defeats the erasure. But a
+  session ageing past `MAX_SESSIONS_KEPT` (a 75-slot ring, capacity not
+  intent) keeps its thread: teammate conversation is not destroyed because a
+  buffer rolled. The orphaned thread falls under ordinary org chat
+  retention, with the session link marked unavailable.
+- **Member leaves the org or is flipped to `hideFromPeers`:** thread access
+  follows the visibility door at read time — peers lose it with the member;
+  managers via `listManagedBy` and admins retain per the standard rules.
+- Cost totals may appear on the session thread header: cost beside work is
+  allowed (peers already receive per-session `costUsd` today); cost beside a
+  name never is.
+
+## Transport
+
+- One SSE endpoint (`@Sse`, org-scoped) fed by the in-process
+  `EventEmitter2` already used for task events. Correct while the API is a
+  single Railway instance; the moment we run two, this needs Redis pub/sub —
+  recorded here so the scaling doc can't miss it.
+- **Web: a fetch-based SSE reader, not native `EventSource`** — EventSource
+  cannot send an `Authorization` header, this API has no cookie session, and
+  tokens never go in query strings (they would land in access logs).
+  Reconnect resumes via the existing `?after` cursor; the 8s/30s polls stay
+  as automatic fallback.
+- **Revocation reaches live streams.** `tv` is checked on connect *and* the
+  stream is severed when the membership `tokenVersion` bumps (emitter hook;
+  a periodic re-check as belt-and-braces) — role removal and `hideFromPeers`
+  flips take effect in seconds, not whenever the socket happens to die.
+- Desktop: keeps polling in v1 through `sync.cjs` (plus the 8s open-thread
+  cadence while a shared session runs); a device-signed handshake that mints
+  a short-lived stream token is the v1.1 refinement.
+
+## Feature scope (decided)
+
+| Feature | Verdict | Notes |
+|---|---|---|
+| Channels + DMs + session threads | Yes — the substrate | Three thread kinds, one model, one membership door |
+| @mentions | Yes | Wires the existing unused `mention` notification kind; resolvable only against visible members |
+| Reactions + emoji | Yes | Unicode picker + reaction records; no custom emoji economy |
+| File & image send | Yes | Extend the **screenshot R2 pattern** (`shot-storage.service.ts`: presigned 15-minute reads, visibility-gated) — not the Azure `BlobService`, which is twin media on a different lifecycle. Gate = thread membership; modest size cap; purge deletes blobs |
+| Message edit/delete | Yes | Edited marker; deletes honored in retention and purge |
+| Search | Yes, incremental | Postgres FTS over the doc store, **filtered through the thread-membership door** — org scope alone would leak DMs and hidden members' threads |
+| Group calls / huddles | Not v1–v2 | "Start a call" drops an external link into the thread. Real audio = media infra (vendor like LiveKit later, on demand). The differentiated version — voice around a live session thread — is recorded as a later idea, not scoped |
+| Link previews | Defer | SSRF surface for little value |
+| Status messages, apps, canvases, screen share | Out | Not the product |
+| Presence / typing / read receipts | **Never** | Recorded non-goals |
+
+## Agents in the room (ours, on Claude)
+
+- **The digest posts itself (phase 4) — into the managers channel, not
+  #general.** The digest is a manager-gated artifact (`assertCanReadDigest`:
+  org staff + managers), full of spend figures and per-member findings;
+  posting it org-wide would hand peers manager-only content and break
+  cost-never-beside-a-name. The auto-provisioned `channel:managers` has
+  exactly the digest gate as its membership, so the post and its Overview
+  link land only where the reader can follow them. Whether any peer-safe
+  subset ever posts to team channels is a separate product decision, not
+  assumed. Server-side text that already exists — zero new model calls;
+  env-gated until proven.
+- **Report-ready pings**: notification into the managers channel when a
+  member's weekly report lands — the notification, never the content; copy
+  follows the full rule (never a machine, a CLI, a device, a sync, a
+  snapshot, or an HTTP status). **Pings about a `hideFromPeers` member are
+  suppressed from any peer-visible surface** — announcing that a hidden
+  member's report just landed would leak exactly what the flag hides.
+- Agent messages carry an agent chip, are attributed, rate-limited
+  server-side, and logged. Agents never DM first and never post into threads
+  they weren't invited into.
+- Open decision: a server-side agent needs a credential, so any *generative*
+  agent behavior (beyond posting existing text) runs on the org key where one
+  exists, else stays on the manager-machine path the digest uses today.
+
+## Privacy, trust, and the copy that must move
+
+- The three shipped promises: desktop About — "Local-first. Raw transcripts
+  and prompts physically never leave this machine" — now at
+  `ropeteam-app/app/src/components/Home.jsx:379` (the line drifted from the
+  :366 CLAUDE.md records; original project copy, present in the initial
+  commit), the homepage trust section, and the homepage FAQ.
+- **Phase 2 (share) already breaks the literal promise** — published
+  assistant messages are transcript-derived content, however redacted. The
+  copy therefore changes in the same change as share, not with the proxy:
+  the boundary stated crisply is "your sessions stay on this machine unless
+  *you* share one; sharing posts the agent's messages and action summaries,
+  redacted, to teammates you choose."
+- **Phase 5 (org key) changes it again**: workbench work on the org key runs
+  through Ropeteam's relay — usage recorded, content not stored. Same rule:
+  copy ships in the same change, all three places. A stale promise is worse
+  than never having made it.
+- Admins cannot read others' DMs through any surface; the staff bypass in
+  `assertCanChat` is for *membership* (anyone may message an owner/admin),
+  never for reading others' content. Operator-level DB access exists (same
+  as every doc in the store) — the trust page says "your admins can't read
+  your DMs", not "nobody can".
+- Retention: org-configurable. **Phase 3 extends the admin purge endpoint**
+  (today it deletes synced activity only) to cover chat messages and their
+  blobs. The web's ⌘⇧K opens the purge panel; note the desktop already binds
+  Cmd+Shift+K to "Log a Check-in…" — a desktop purge surface needs a
+  different shortcut. Chat and files enter the DPA scope alongside the
+  pending Napster sub-processor work — decide the retention default with
+  that.
+- Seats unchanged: chat and workbench are capabilities of a membership.
+
+## Phases
+
+Merged-from-the-start means the architecture is merged — one substrate, one
+message model, one credential seam — not that everything ships at once.
+
+| Phase | Scope | Verify (specs written in-phase; none exist yet) |
+|---|---|---|
+| 0 ✅ | Spike: stream-json mechanics, auth-failure shape, SDK auth policy (appendix C) | Done — results baked into this doc |
+| 1 | Thread-membership door refactor (kind-dispatched, replaces pair-shaped `assertCanChat`) + substrate (channel/session threadKeys, reactions model, mention wiring, server-stamped `createdAt`) + desktop workbench, **private only** (runner, stream UI, permission cards, resume). Credential seam built, tier A only | cwd-invariant spec; door spec (all three kinds, incl. unshared-session refusal); `check:hooks` + `check:undef`; `pnpm check:all && pnpm test` |
+| 2 | Share pipeline (device-signed thread posts through the serialized envelope queue, on-device redaction) + SSE (fetch-based, tv-severed) + thread views web/desktop + **About/homepage/FAQ copy change ships here** | Redaction spec (headlines + assistant text); injection-firewall spec (teammate text never auto-enters agent context); publish-scope spec (system/error events never publish); live-watch demo |
+| 3 | Channels, DMs unified into the new surface, files (R2 pattern), search (membership-filtered), edit/delete, reactions UI, purge extension to messages+blobs | chat-never-feeds-reports spec; search-door spec; purge-deletes-blobs spec |
+| 4 | Digest self-post to managers channel + report pings (hideFromPeers-suppressed) | Copy review against the full manager-copy rule |
+| 5 | Tier B: org-key vault, streaming proxy (POST /v1/messages only, stream forced, drain-on-disconnect metering, per-request tv), token mint, caps/alerts, **second copy change in the same change**, Anthropic conversation concluded | Proxy soak (long streams); cap spec incl. disconnect and batch-refusal; revocation spec (offboard mid-stream) |
+| — | Demand-gated: grok-build session reader (existence check first), Buzz/Slack outbound digest bot, calls vendor | Each gates on a measured trigger, not enthusiasm |
+
+Branch discipline: all of this lands on `feature/workspace` (mirrored
+branch name in `ropeteam-app` and `ropeteam-ui` when code starts there);
+merge and deploy only when finished.
+
+## Non-goals
+
+- No server-side execution of agent tools — tools run on the member's
+  machine, always. The proxy relays inference, nothing else.
+- No manager-facing "watch any member live" — watching requires the member's
+  explicit share. That is the line between collaboration and surveillance.
+- No E2EE claims we don't implement.
+- No embedding of Buzz's SPA, no hosting of their relay, no Nostr identities,
+  no fork of grok-build, no bundling of anyone's binaries.
+- No general-workspace ambitions (canvases, git forge, app marketplace).
+  Chat exists here because the conversation about the work belongs next to
+  the picture of the work — the moment it competes with the picture for
+  attention, scoping has failed.
+
+## Open questions
+
+1. Anthropic approval for tier A framing; branding copy ("Powered by
+   Claude") — before the workbench is marketed, not before it's built.
+2. Publish-scope default (assistant text + tool headlines, redacted) —
+   adopted; Abhi may widen (diffs) or narrow (headline-only).
+3. Retention default — decide with the DPA work.
+4. Surface naming on the rails (working assumption: "Workbench" to run,
+   "Chat" to talk, one shared substrate underneath).
+5. Digest-agent credential when generative behavior arrives (org key vs
+   manager machine).
+6. Whether any peer-safe digest subset should ever post to team channels
+   (v1 answer: no — managers channel only).
+
+---
+
+## Appendix A — Buzz research (verified 2026-08-04)
+
+Block, Inc.'s open-source "hive mind communication platform" at
+github.com/block/buzz: Slack-like chat (channels, threads, DMs, huddles,
+canvases) plus a git forge plus an agent runtime, built on Nostr. Apache-2.0
+(LICENSE diffed against canonical). 22.3k stars, 82 contributors, public
+since ~mid-July 2026, near-daily releases. Rust/Axum relay + Postgres 17 +
+Redis + S3; Tauri desktop, Vite/React web, Flutter mobile WIP. Agents are
+members with their own keypairs, driven through an ACP harness — Goose,
+Codex, and Claude Code all plug in; BYOK, no hosted inference. Formal
+multi-tenancy spec mechanized in TLA+ and Tamarin. Hosted offering exists
+with no published pricing.
+
+**Why we didn't adopt it as our backend** (re-evaluate if these change):
+
+1. Identity is secp256k1 Nostr keypairs only — no OIDC/SAML/JWT bridge
+   anywhere; we would custody a second identity per member.
+2. OSS multi-tenancy is a merged spec, not a shipped path — provisioning
+   runs through Block's non-OSS Builderlab service; self-hosting is one
+   community per deployment today.
+3. No embed story — standalone SPA and Tauri app, no iframe/SDK; our desktop
+   has no webview usage anywhere and `contextIsolation` on, so embedding a
+   foreign SPA would mean opening a surface that today simply doesn't exist.
+4. Trust conflicts — native DMs are operator-readable plaintext, presence
+   has no off-switch for humans, no retention/export tooling, and no rate
+   limiting is enforced (their own limitations table).
+
+What we took instead: agents-as-members (built session-first on our rails),
+self-only read state as policy, Postgres-FTS-is-enough validation, and the
+outbound-bot integration shape (a Ropeteam keypair posting digests into a
+customer's Buzz community — demand-gated, same shape as a future Slack app).
+
+## Appendix B — grok-build research (verified 2026-08-04)
+
+xAI's coding agent CLI/TUI at github.com/xai-org/grok-build: Rust workspace
+(~65 crates), Apache-2.0, 24.1k stars, public since 2026-07-16 as a
+**bot-synced mirror — issues/PRs disabled, no external contributions**, no
+GitHub releases (binaries via x.ai installer + auto-updater). Consumer
+SuperGrok OAuth on the member's machine; provider-agnostic (can drive the
+Anthropic Messages API); deep Claude Code compatibility — reads `.claude`
+settings/skills/CLAUDE.md, imports Claude transcripts, and its headless
+`streaming-messages-json` output is documented as matching Claude Code's
+stream-json framing. UI is a Ratatui terminal app — not embeddable; the
+sanctioned programmatic surfaces are ACP JSON-RPC and headless stream-json.
+
+**Role for us**: not the engine (members hold Claude subscriptions; grok
+sessions would be invisible to our reader; fork economics are terrible), but
+a candidate *observed tool*: `~/.grok/sessions/<url-encoded-cwd>/<uuid>/`
+holds `summary.json`, append-only JSONL, and a `signals.json` with
+pre-aggregated per-session counters — cleaner than Claude's format (their
+cwd encoding is reversible). Demand-gated: cheap existence check on the
+heartbeat first, parser only when the count is nonzero. Privacy note for the
+copy when it ships: grok-build syncs `signals.json` telemetry to xAI under
+its own settings — our local-first promise does not govern their binary.
+Their monitoring docs (external OTel export, content-free) are prior art in
+our product category. Version at research time 0.2.119; the format moves
+daily — re-verify at build time.
+
+## Appendix C — Phase 0 spike results (this machine, 2026-08-04)
+
+`claude` 2.1.220 at `~/.local/bin/claude`. Ran `claude -p 'Reply with
+exactly: ok' --output-format stream-json --verbose` from a directory named
+`ropeteamStoryScratch` (the scanner's own exclusion marker, so the test
+never touched real metrics), with the three vendor env tokens stripped to
+mirror `childEnv`.
+
+Confirmed:
+
+- Wire format as designed: `system:init` (session_id, cwd, model,
+  permissionMode, tool list), message events, terminal `result` event with
+  `total_cost_usd`, per-model `modelUsage`, `num_turns`, `duration_ms`.
+- The member's own Claude config loads into headless sessions — SessionStart
+  hooks fired and emitted `system:hook_started`/`hook_response` events the
+  renderer must tolerate; plugins and skills listed in init. Workbench
+  sessions inherit the member's real environment, which is a feature.
+- Auth failure is structured, not silent: with stale/absent credentials the
+  stream still completes, carrying `error:"authentication_failed"`,
+  `is_api_error_message:true`, `terminal_reason:"api_error"`, and a
+  human-readable message ("OAuth session expired and could not be
+  refreshed"). The workbench maps this to a sign-in prompt. This also proves
+  the failure mode is real on developer machines — tokens go stale — so the
+  sign-in path is first-run UX, not an edge case.
+- `apiKeySource:"none"` confirms no key was in play — subscription-only
+  resolution behaves as the architecture assumes.
+- Agent SDK docs (fetched same day): TypeScript + Python only; other
+  languages are told to run the CLI with `-p` — validating the CLI-spawn
+  choice; and the auth-policy note quoted in the terms section above.
