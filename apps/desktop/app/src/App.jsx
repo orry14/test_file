@@ -1961,34 +1961,19 @@ function TeamWindow({ isManager, mySnapshot, myId, goto }) {
       </div>
     );
   }
-  // Only managers/admins get the team browser (every managed member's card).
-  // A plain member — even one who belongs to teams — has no one to review, so
-  // they get their own-card view instead of a one-card "team" listing.
-  return isManager
-    ? <ManagerTeamView teams={teams} isManager={isManager} myId={myId} goto={goto} />
-    : <MyTeamCardView snapshot={mySnapshot} myId={myId} goto={goto} />;
+  // Everyone gets the browser now — teammates see each other, so the server
+  // already returns every colleague a member shares a team with. Gating this on
+  // isManager threw that away and showed them a single card.
+  //
+  // What still differs by role is inside: ranking sorts are manager-only, so a
+  // peer gets name and recency. Someone with nobody else in scope simply sees a
+  // wall of one, which needs no separate view.
+  return <ManagerTeamView teams={teams} isManager={isManager} myId={myId} goto={goto} />;
 }
 
 // Your own card goes to your own analytics page, same as a manager's card goes
 // to that member's — one destination for "tell me more about this person",
 // instead of a card that opens a summary overlay and a card that navigates.
-function MyTeamCardView({ snapshot, myId, goto }) {
-  return (
-    <div className="single-col">
-      <WinHeader title="Team analytics" subtitle="Your snapshot" updatedStr={snapshot ? 'synced' : 'loading…'} />
-      <main className="content">
-        {!snapshot ? (
-          <div className="empty">Loading your snapshot…</div>
-        ) : (
-          <div className="team-grid">
-            <DevCard dev={snapshot} onSelect={() => goto('dashboard', myId || snapshot.id)} />
-          </div>
-        )}
-      </main>
-    </div>
-  );
-}
-
 function ManagerTeamView({ teams, isManager, myId, goto }) {
   const { team, loading, error } = useTeamSnapshot();
   const showCost = useShowCost();
