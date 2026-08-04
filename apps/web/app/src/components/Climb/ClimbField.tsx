@@ -112,6 +112,10 @@ const ROPE_BOTTOM = IMG_Y + IMG_H * 0.82;
 const ANCHOR_DROP = 8;
 /** Climbers per rope before a team gets a second route in its colour. */
 const ROPE_CAP = 6;
+/** Named project routes the wall carries — the long tail of solo folders
+ *  collapses into one quiet rope instead of a forest of one-person ropes. */
+const MAX_PROJECT_ROPES = 8;
+const OTHER_ROPE = 'everything else';
 
 /* ---------------------------------------------------- seeded determinism */
 
@@ -345,17 +349,40 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
       }
       return best || 'No project';
     };
-    const groupOf = (m: Member): string =>
-      ropeBasis === 'project' ? projectOf(m) : m.team || 'No team';
     const ropeColor = (group: string): string =>
-      teamColor(group === 'No project' ? '' : group);
+      teamColor(group === OTHER_ROPE ? '' : group);
 
+    const sorted = [...members].sort((a, b) => a.id.localeCompare(b.id));
     const byGroup = new Map<string, Member[]>();
-    for (const m of [...members].sort((a, b) => a.id.localeCompare(b.id))) {
-      const t = groupOf(m);
-      const list = byGroup.get(t) ?? [];
-      list.push(m);
-      byGroup.set(t, list);
+    if (ropeBasis === 'project') {
+      const prelim = new Map<string, Member[]>();
+      for (const m of sorted) {
+        const p = projectOf(m);
+        const list = prelim.get(p) ?? [];
+        list.push(m);
+        prelim.set(p, list);
+      }
+      // Only the most-climbed routes get named — everything else, including
+      // people with no shared work this week, shares one grey rope.
+      const keep = new Set(
+        [...prelim.entries()]
+          .filter(([name]) => name !== 'No project')
+          .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+          .slice(0, MAX_PROJECT_ROPES)
+          .map(([name]) => name),
+      );
+      for (const [name, list] of prelim) {
+        const key = keep.has(name) ? name : OTHER_ROPE;
+        byGroup.set(key, (byGroup.get(key) ?? []).concat(list));
+      }
+      for (const list of byGroup.values()) list.sort((a, b) => a.id.localeCompare(b.id));
+    } else {
+      for (const m of sorted) {
+        const t = m.team || 'No team';
+        const list = byGroup.get(t) ?? [];
+        list.push(m);
+        byGroup.set(t, list);
+      }
     }
     const specs: { team: string; list: Member[]; part: number }[] = [];
     for (const t of [...byGroup.keys()].sort((a, b) => a.localeCompare(b))) {
@@ -563,7 +590,7 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
             team colours already appear all over the product. */}
         {ropeBasis === 'project' &&
           ropes
-            .filter((r) => r.part === 0 && r.label !== 'No project')
+            .filter((r) => r.part === 0 && r.label !== OTHER_ROPE)
             .map((r, i) => (
               <text
                 key={`rl-${r.key}`}
