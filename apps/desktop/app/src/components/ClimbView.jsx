@@ -151,6 +151,36 @@ const ropePath = (pts) => {
   return d;
 };
 
+// The rope itself: anchored on the ridge, clipped at every climber, slack in
+// between — each span bows a few px off the straight line so it reads as
+// rope, not as a plotted polyline.
+const ropeSagPath = (pts, key) => {
+  const rnd = mulberry32(hashId(key));
+  let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1];
+    const [x1, y1] = pts[i];
+    const span = Math.hypot(x1 - x0, y1 - y0) || 1;
+    const sag = Math.min(11, 4 + span * 0.08) * (rnd() < 0.5 ? -1 : 1);
+    const px = -(y1 - y0) / span;
+    const py = (x1 - x0) / span;
+    // Perpendicular bow plus a small downward lean — gravity, not geometry.
+    const cx = (x0 + x1) / 2 + px * sag;
+    const cy = (y0 + y1) / 2 + py * sag + 2;
+    d += ` Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+  }
+  return d;
+};
+
+const agoLabel = (iso) => {
+  if (!iso) return '';
+  const m = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.round(h / 24)}d ago`;
+};
+
 // Faint stand-in routes for the empty state — fixed seeds, so the empty wall
 // is the same empty wall every time.
 const PLACEHOLDER_ROPES = (() => {
@@ -255,7 +285,6 @@ export default function ClimbView({ members = [], loading = false, error = null,
       const topY = ridgeY(x) + ANCHOR_DROP;
       const key = `${spec.team}:${spec.part}`;
       const pts = ropePoints(x, topY, key);
-      ropesOut.push({ key, team: spec.team, color: spec.list[0]?.teamColor || 'var(--text-dim)', pts });
 
       // Climbers spaced down the rope with seeded jitter, then a single pass
       // keeps neighbours apart so two big discs can't overlap.
@@ -279,9 +308,17 @@ export default function ClimbView({ members = [], loading = false, error = null,
       }
       const over = rows.length ? rows[rows.length - 1].y - MEMBER_BOTTOM : 0;
       if (over > 0) for (const row of rows) row.y -= over;
+      // Anchor, every climber top-to-bottom, then a short loose tail.
+      const clips = [[x, topY]];
       for (const row of rows) {
-        placedOut.push({ m: row.m, x: ropeXAt(pts, row.y), y: row.y, r: row.r, intensity: row.intensity });
+        const rx = ropeXAt(pts, row.y);
+        clips.push([rx, row.y]);
+        placedOut.push({ m: row.m, x: rx, y: row.y, r: row.r, intensity: row.intensity });
       }
+      const lastY = rows.length ? rows[rows.length - 1].y : topY;
+      const tailY = Math.min(ROPE_BOTTOM, lastY + 44);
+      clips.push([ropeXAt(pts, tailY), tailY]);
+      ropesOut.push({ key, team: spec.team, color: spec.list[0]?.teamColor || 'var(--text-dim)', points: clips });
     });
     return { ropes: ropesOut, placed: placedOut };
   }, [members, signals]);
@@ -497,11 +534,11 @@ export default function ClimbView({ members = [], loading = false, error = null,
             {ropes.map((r) => (
               <path
                 key={r.key}
-                d={ropePath(r.pts)}
+                d={ropeSagPath(r.points, r.key)}
                 fill="none"
-                strokeWidth={3}
+                strokeWidth={5}
                 strokeLinecap="round"
-                style={{ stroke: r.color, opacity: 0.8 }}
+                style={{ stroke: r.color, opacity: 0.85 }}
               />
             ))}
           </g>
@@ -811,9 +848,9 @@ export default function ClimbView({ members = [], loading = false, error = null,
         <div
           className="tooltip"
           style={{
-            position: 'fixed', zIndex: 50, width: 248, pointerEvents: 'none',
-            left: Math.max(8, Math.min(cursor.x + 14, window.innerWidth - 256)),
-            top: Math.max(8, Math.min(cursor.y + 16, window.innerHeight - 190)),
+            position: 'fixed', zIndex: 50, width: 272, pointerEvents: 'none',
+            left: Math.max(8, Math.min(cursor.x + 14, window.innerWidth - 280)),
+            top: Math.max(8, Math.min(cursor.y + 16, window.innerHeight - 210)),
           }}
         >
           <div className="tt-b" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -836,7 +873,22 @@ export default function ClimbView({ members = [], loading = false, error = null,
             {hover.m.statusLabel}
             {hover.m.blocked && hover.m.reason ? ` — ${hover.m.reason}` : ''}
           </div>
-          {hover.m.work && (
+          {hover.m.now && (
+            <div className="tt-row" style={{ marginTop: 4 }}>
+              <span style={{ color: 'var(--text-faint)' }}>Now · </span>
+              {hover.m.now}
+            </div>
+          )}
+          {(hover.m.recent || []).map((s) => (
+            <div key={s.id} className="tt-row" style={{ marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {s.title}
+              <span style={{ color: 'var(--text-faint)' }}>
+                {s.project ? ` · ${s.project}` : ''}
+                {s.endedAt ? ` · ${agoLabel(s.endedAt)}` : ''}
+              </span>
+            </div>
+          ))}
+          {!hover.m.now && !(hover.m.recent || []).length && hover.m.work && (
             <div className="tt-row" style={{ marginTop: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {hover.m.work}
             </div>

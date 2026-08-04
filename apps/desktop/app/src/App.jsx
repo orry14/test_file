@@ -1810,6 +1810,19 @@ function ClimbWindow({ goto }) {
       blocked: belay.blocked,
       reason: belay.reason || '',
       work: (d.checkins || [])[0]?.text || '',
+      // What their card would narrate: the live sitting, then newest shared
+      // sessions — the tooltip's answer to "what are they climbing on".
+      now: d.status !== 'away' && d.live?.text ? String(d.live.text).trim() : '',
+      recent: [...(d.sessions || [])]
+        .filter((s) => !s.private && (s.title || s.description))
+        .sort((a, b) => String(b.endedAt || '').localeCompare(String(a.endedAt || '')))
+        .slice(0, 2)
+        .map((s) => ({
+          id: s.sessionId,
+          title: s.title || s.description,
+          project: s.project || '',
+          endedAt: s.endedAt || '',
+        })),
       statusLabel: CHECKIN_STATUS_META[status].label,
       statusColor: CHECKIN_STATUS_META[status].color,
       tokensToday: d.windows?.today?.tokens ?? 0,
