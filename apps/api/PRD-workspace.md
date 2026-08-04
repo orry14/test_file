@@ -423,6 +423,52 @@ service, no NoSQL, no premature Redis. Every one of these was checked
 against the load model and loses to boring Postgres at this scale; the
 danger at 5k users is over-architecture, not under.
 
+## Architecture decisions (canonical list)
+
+The one place to look before implementing. Each has a reason and a
+reversal/trigger; the surrounding sections carry the detail.
+
+| # | Decision | Why | Reverse / trigger |
+|---|---|---|---|
+| A1 | **Postgres, existing JSONB doc store, one row per message** | Inherits fail-closed org-scoping for free; load is 3 orders below where anything else earns its ops cost | Dedicated partitioned table at ~10M chat rows (shape designed in phase 3) |
+| A2 | **One engine: `claude` CLI headless `stream-json`, not the Agent SDK** | One code path serves both credential tiers; no new dependency; SDK docs tell other-language callers to spawn the CLI anyway | If headless permission control disappoints, coide's PTY route is the fallback (still the CLI, not the SDK) |
+| A3 | **Two credential tiers, one spawn; org key never on the device** | BYO subscription self-reports into metrics for free; org key is the sanctioned path per Anthropic's terms | — |
+| A4 | **Org-key inference proxies through our API as its own Railway role** | API deploys never kill minutes-long streams; caps enforced where they can't be bypassed | — |
+| A5 | **Merged substrate: one message model, three thread kinds, one membership door** | The door can't drift into a fourth read path; refactors pair-shaped `assertCanChat` into kind-dispatched | — |
+| A6 | **Composite `(createdAt, id)` cursors, server-stamped time** | `?after` is the correctness backbone of every resync; ms-ties silently lose or dup messages otherwise | — |
+| A7 | **Fan-out behind a bus seam** (EventEmitter2 → Redis behind a flag) | Single instance now, second instance later without a rewrite | Redis on at 2nd API instance or ~2k concurrent streams |
+| A8 | **SSE replaces polling at scale**; fetch-based reader, `tv`-severed, jittered reconnect | 5k clients polling at 8s is ~625 req/s of heavy reads vs holding idle sockets | Desktop stream token (v1.1) is load-bearing, not cosmetic |
+| A9 | **Sessions private by default; sharing is an explicit publish**, redacted on-device; system/error events never publish | Preserves the local-first promise until the member chooses otherwise | Copy changes ship with the share phase, not later |
+| A10 | **Injection firewall: teammate text never auto-enters the agent's context** | A shared thread is writable by ~everyone visible; a message must never become code executed on the member's machine | Only the member's explicit forward, wrapped as untrusted input |
+| A11 | **Proxy allowlists `POST /v1/messages`, forces streaming, checkpoints metering to Postgres** | Path-agnostic passthrough leaks the whole API on the org key; in-memory-only metering repeats the voice tool-session loss | — |
+| A12 | **Backups graduate to a phase blocker with a tested restore** | Chat is the first data existing only in our Postgres | WAL-level archiving or managed PITR before phase 3 |
+| A13 | **No Napster here; no code reuse from Buzz or grok-build** | Napster stays voice-only; both vendors are Rust welded to their own stacks | grok-build stays a candidate *observed* tool (demand-gated) |
+
+## Security double-checks
+
+Every invariant below is enforced at a named point and pinned by a named
+test written in the phase that ships it. This is the review checklist for
+the whole feature — an implementer ticks these, a reviewer re-checks them,
+and a security-auditor pass runs against them before each phase merges.
+
+| # | Invariant | Threat it blocks | Enforced at | Pinned by |
+|---|---|---|---|---|
+| S1 | Thread read/post/search all resolve through the one kind-dispatched door | A fourth read path drifting from the three snapshot doors | `ThreadAccess.assert()` (the refactored `assertCanChat`) | door spec — every kind incl. unshared-session refusal |
+| S2 | An unshared session has no thread; reads and posts for it are refused, and its existence is not probeable | Teammates already hold `sessionId`; a private session leaking via thread existence | door: session kind requires `visible(member) AND session.shared` | door spec — POST to an unshared session's threadKey → 403, not 404-vs-200 oracle |
+| S3 | A device thread-post envelope must prove `memberId` owns the session | A signed device posting into someone else's session thread | device-post route ownership check | share-pipeline spec |
+| S4 | Teammate messages never enter the agent's `--resume` context automatically | Prompt injection → tool execution on the member's machine with their creds | runner: only an explicit "send to agent" forwards, wrapped as untrusted quoted input | injection-firewall spec |
+| S5 | Everything published passes `redact.cjs` on-device before the envelope | Secrets in Bash command headlines / echoed file bodies reaching teammates | on-device redaction in the publish path | redaction spec — key/JWT/bearer/PEM cases |
+| S6 | System and upstream-error events never publish to a shared thread | Raw CLI/HTTP error text in peer-visible copy (manager-copy rule) | publish scope filter (assistant + tool headlines only) | publish-scope spec |
+| S7 | Proxy accepts only `POST /v1/messages`, forces `stream:true`, everything else 404s | Org key used against Batches (async billing dodges caps, inputs persist at Anthropic) | proxy route allowlist | proxy cap spec |
+| S8 | Proxy validates membership `tokenVersion` per request and checkpoints usage | Offboarded member keeping org-billed inference; deploy losing the meter mid-stream | per-request `tv` check; ~30s usage checkpoints | revocation spec (offboard mid-stream), cap spec (deploy mid-stream) |
+| S9 | Live SSE streams are severed on `tokenVersion` bump / `hideFromPeers` flip | A stream opened before removal keeps delivering org events | emitter hook + periodic re-check | revocation spec |
+| S10 | The org key never leaves the server; the device holds only a short-lived minted token | A stolen 0600 device key becoming a billing credential | tier-B env sets `ANTHROPIC_BASE_URL` + minted token, never the key | credential-seam spec |
+| S11 | The metrics-cwd invariant holds: only member sessions get a real cwd | The app's own generation inflating member metrics (original bug, reversed) | runner cwd resolution | cwd-invariant spec |
+| S12 | Search is membership-filtered, not merely org-scoped | An org-scoped FTS query returning others' DMs and hidden members' threads | search query joins the door | search-door spec |
+| S13 | Chat content never reaches report/story/digest/insight/model inputs | A DM steering a performance story | report/digest input assembly | chat-never-feeds-reports spec |
+| S14 | Purge and retraction delete message blobs, not just rows | Orphaned R2 objects surviving a purge | purge path deletes objects | purge-deletes-blobs spec |
+| S15 | `@channel` in a large channel is permission-gated; agent pings about a `hideFromPeers` member are suppressed | Fan-out amplification; leaking hidden work via a ping | mention resolver; ping suppression | fan-out spec |
+
 ## Feature scope (decided)
 
 | Feature | Verdict | Notes |
