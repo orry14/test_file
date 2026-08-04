@@ -187,6 +187,38 @@ function collapseWorktree(dir) {
  * app may have no git on PATH and a call that blocks on an unmounted volume
  * would stall the whole read.
  */
+/**
+ * The repo's own name for itself. A clone's folder name is whatever the member
+ * typed — measured live: mentorsite-api on one machine was mentor-api on
+ * another, and one product was split across twelve date-stamped copies. The
+ * manifest name is the same string in every clone, so it is the cross-machine
+ * identity — deterministic, local, no git, no model. Template defaults are
+ * refused: two apps scaffolded as "my-app" must not merge.
+ */
+const GENERIC_MANIFEST = new Set([
+  'app', 'api', 'web', 'ui', 'src', 'my-app', 'my-project', 'test', 'demo',
+  'example', 'template', 'starter', 'client', 'server', 'frontend', 'backend',
+  'website', 'sample', 'project', 'root', 'main', 'workspace', 'monorepo',
+]);
+const manifestNameCache = new Map();
+function manifestNameOf(root) {
+  if (manifestNameCache.has(root)) return manifestNameCache.get(root);
+  let name = null;
+  try {
+    const pkgPath = path.join(root, 'package.json');
+    if (fs.existsSync(pkgPath) && fs.statSync(pkgPath).size < 262144) {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+      const raw = typeof pkg.name === 'string' ? pkg.name.trim() : '';
+      if (raw) name = raw.includes('/') ? raw.split('/').pop() : raw;
+    }
+  } catch {
+    name = null;
+  }
+  if (name && (GENERIC_MANIFEST.has(name.toLowerCase()) || name.length > 60)) name = null;
+  manifestNameCache.set(root, name);
+  return name;
+}
+
 const repoRootCache = new Map();
 function repoRootOf(dir) {
   if (repoRootCache.has(dir)) return repoRootCache.get(dir);
@@ -233,7 +265,8 @@ function projectNameFromContent(content, fallbackLabel) {
   if (!m) return fallbackLabel;
   const dir = collapseWorktree(m[1].replace(/\\\\/g, '/').replace(/\/+$/, ''));
   if (!dir) return fallbackLabel;
-  const base = (repoRootOf(dir) || dir).split('/').pop();
+  const root = repoRootOf(dir);
+  const base = root ? manifestNameOf(root) || root.split('/').pop() : dir.split('/').pop();
   return base || fallbackLabel;
 }
 

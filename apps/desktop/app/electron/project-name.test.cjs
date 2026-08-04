@@ -93,3 +93,71 @@ test('repo-root resolution is memoized and spawns no subprocess', () => {
   // Still answers from cache after the directory is gone.
   assert.strictEqual(repoRootOf(dir), dir);
 });
+
+// ── the manifest names the project, the folder is just a clone ──────────────
+
+test('the manifest name wins over the clone folder name', () => {
+  // Measured live: mentorsite-api on one machine was mentor-api on another.
+  const fs = require('node:fs');
+  const root = path.join(require('node:os').tmpdir(), `rt-manifest-${process.pid}`);
+  fs.mkdirSync(path.join(root, 'mentor-api', '.git'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'mentor-api', 'package.json'), '{"name":"mentorsite-api"}');
+  assert.strictEqual(projectNameFromContent(line(path.join(root, 'mentor-api')), 'x'), 'mentorsite-api');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('date-stamped copies of one app merge under the manifest name', () => {
+  const fs = require('node:fs');
+  const root = path.join(require('node:os').tmpdir(), `rt-copies-${process.pid}`);
+  for (const clone of ['companion-app-29072026-v1', 'companion-app-30072026-v1-2']) {
+    fs.mkdirSync(path.join(root, clone, '.git'), { recursive: true });
+    fs.writeFileSync(path.join(root, clone, 'package.json'), '{"name":"companion-app"}');
+  }
+  const a = projectNameFromContent(line(path.join(root, 'companion-app-29072026-v1')), 'x');
+  const b = projectNameFromContent(line(path.join(root, 'companion-app-30072026-v1-2')), 'x');
+  assert.strictEqual(a, 'companion-app');
+  assert.strictEqual(a, b);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a scoped manifest name keeps only its own segment', () => {
+  const fs = require('node:fs');
+  const root = path.join(require('node:os').tmpdir(), `rt-scope-${process.pid}`);
+  fs.mkdirSync(path.join(root, 'clone', '.git'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'clone', 'package.json'), '{"name":"@napster/learn-api"}');
+  assert.strictEqual(projectNameFromContent(line(path.join(root, 'clone')), 'x'), 'learn-api');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a template-default manifest name must not merge unrelated repos', () => {
+  // Two apps scaffolded as "my-app" are different projects; the folder tells
+  // them apart and the generic manifest name is refused.
+  const fs = require('node:fs');
+  const root = path.join(require('node:os').tmpdir(), `rt-generic-${process.pid}`);
+  for (const repo of ['checkout-flow', 'admin-panel']) {
+    fs.mkdirSync(path.join(root, repo, '.git'), { recursive: true });
+    fs.writeFileSync(path.join(root, repo, 'package.json'), '{"name":"my-app"}');
+  }
+  const a = projectNameFromContent(line(path.join(root, 'checkout-flow')), 'x');
+  const b = projectNameFromContent(line(path.join(root, 'admin-panel')), 'x');
+  assert.strictEqual(a, 'checkout-flow');
+  assert.strictEqual(b, 'admin-panel');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a repo without a manifest keeps its folder name', () => {
+  const fs = require('node:fs');
+  const root = path.join(require('node:os').tmpdir(), `rt-nomanifest-${process.pid}`);
+  fs.mkdirSync(path.join(root, 'ops-scripts', '.git'), { recursive: true });
+  assert.strictEqual(projectNameFromContent(line(path.join(root, 'ops-scripts')), 'x'), 'ops-scripts');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a broken manifest falls back to the folder name', () => {
+  const fs = require('node:fs');
+  const root = path.join(require('node:os').tmpdir(), `rt-broken-${process.pid}`);
+  fs.mkdirSync(path.join(root, 'legacy-tool', '.git'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'legacy-tool', 'package.json'), '{not json');
+  assert.strictEqual(projectNameFromContent(line(path.join(root, 'legacy-tool')), 'x'), 'legacy-tool');
+  fs.rmSync(root, { recursive: true, force: true });
+});
