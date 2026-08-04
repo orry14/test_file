@@ -70,16 +70,21 @@ current state; each becomes a spec in the phase that ships the behavior:
   FTS query would return other people's DMs and hidden members' threads —
   exactly the drifting extra read path the first rule forbids. Search results
   pass through the same thread-membership door as reads; spec-pinned.
-- **No presence dots, no typing indicators, no seen-by.** Recorded non-goals;
-  a chat surface is exactly where they would sneak back in. Read state powers
-  your own unread badge and nothing else. `status:'active'` (live sitting)
-  remains the only liveness in the product.
+- **Presence in chat is the existing signal, not a new one.** The dot beside
+  a name mirrors `status:'active'` (live sitting) — already shipped, already
+  shown on Team cards, same visibility gates — so chat reveals nothing the
+  snapshot doesn't. What stays out: app-open presence (tried and reverted
+  once — an app left open all weekend read as active), last-seen timestamps
+  (after-hours reconstruction, the recorded non-goal), typing indicators,
+  and seen-by. Read state powers your own unread badge and nothing else.
 - **Timestamps are server-stamped on receipt.** Ordering and the `?after`
   cursor sort on `createdAt`, and device clocks are tolerated to ±5 minutes
   of skew — a client-stamped time would reorder conversations and silently
   drop messages past a poller's cursor. The device's clock is never trusted
   for ordering.
-- Threads on messages via `replyTo`; no nested forums.
+- **Reply threads are in** — Slack-style, on any message in any thread kind,
+  via `replyTo` plus a thread view. Excluded is only the forum shape:
+  threads-inside-threads and Buzz-style forum channels.
 - `convert-message-to-task` extends from DMs to channels and session threads
   unchanged — this join into tasks/notifications is a differentiator, keep it
   prominent.
@@ -105,6 +110,15 @@ including the member's own SessionStart hooks firing inside the session
 auth failure (`error:"authentication_failed"`, `terminal_reason:"api_error"`)
 that must render as "sign in to Claude", never as a dead session; a final
 `result` event carrying `total_cost_usd` and per-model usage.
+
+Reference worth reading before phase 1: `vicmaster/coide` — MIT-licensed
+Electron+React GUI over the Claude Code CLI (personal project, single
+maintainer, ~9 stars — a proof of shape and a pattern source, not a
+foundation). Its permission dialogs, Monaco diff viewer and session search
+are worth studying, and unlike Buzz or grok-build its license and stack
+permit lifting patterns outright. It drives the CLI through a PTY where we
+chose structured stream-json; if the headless permission spike disappoints,
+the PTY route is the recorded fallback.
 
 ### Permissions
 
@@ -299,7 +313,8 @@ is wrapped as untrusted quoted input, not as the member's own instruction.
 | Group calls / huddles | Not v1–v2 | "Start a call" drops an external link into the thread. Real audio = media infra (vendor like LiveKit later, on demand). The differentiated version — voice around a live session thread — is recorded as a later idea, not scoped |
 | Link previews | Defer | SSRF surface for little value |
 | Status messages, apps, canvases, screen share | Out | Not the product |
-| Presence / typing / read receipts | **Never** | Recorded non-goals |
+| Presence dot | Yes | Mirrors `status:'active'` (live sitting) — no new signal, same visibility gates |
+| App-open presence, last-seen, typing, read receipts | **Never** | Recorded non-goals. Last-seen is after-hours reconstruction; seen-by is a pressure mechanic in a manager-member chat; app-open presence already shipped once as a bug |
 
 ## Agents in the room (ours, on Claude)
 
