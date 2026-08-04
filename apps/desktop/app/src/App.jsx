@@ -2582,7 +2582,7 @@ export default function App() {
         )}
         {nav.mode === 'roles' && isManager && <People mode="roles" goto={goto} isAdmin={isAdmin} myId={payload?.memberId} />}
         {nav.mode === 'teams2' && isManager && <People mode="teams" goto={goto} isAdmin={isAdmin} myId={payload?.memberId} />}
-        {nav.mode === 'team' && isManager && <TeamWindow isManager={isManager} mySnapshot={payload?.mySnapshot} myId={payload?.memberId} goto={goto} />}
+        {nav.mode === 'team' && <TeamWindow isManager={isManager} mySnapshot={payload?.mySnapshot} myId={payload?.memberId} goto={goto} />}
         {nav.mode === 'overview' && isManager && <OverviewWindow goto={goto} scopeId={nav.arg} isAdmin={isAdmin} myName={payload?.developerName} />}
         {nav.mode === 'brain' && isManager && <BrainWindow goto={goto} />}
       </div>
