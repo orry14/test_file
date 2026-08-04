@@ -778,7 +778,7 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.exit(0); // immediate, unconditional — app.quit() can race window creation
 } else {
-  app.on('second-instance', () => gotoView('activity'));
+  app.on('second-instance', () => { const w = openMain(); w.show(); w.focus(); });
 }
 
 app.whenReady().then(() => {
@@ -842,7 +842,9 @@ app.whenReady().then(() => {
     }).catch(() => {});
   }, 2500);
 
-  app.on('activate', () => { gotoView('activity'); });
+  // Reactivating shows the window where it was left — navigating here sent
+  // every cmd-tab and dock click back to Activity.
+  app.on('activate', () => { const w = openMain(); w.show(); w.focus(); });
 });
 
 app.on('before-quit', () => { isQuitting = true; });
