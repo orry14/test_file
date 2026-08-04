@@ -432,14 +432,18 @@ export class OrgsService {
    * reads it on every invite — and none of them want to drag a base64 image
    * along. A logo changes about once a year; those paths run constantly.
    */
-  async getBranding(orgId: string): Promise<{ logoDataUrl: string | null }> {
-    const doc = await this.orgs.findBranding(orgId);
-    return { logoDataUrl: doc?.logoDataUrl ?? null };
+  async getBranding(orgId: string): Promise<{ name: string; logoDataUrl: string | null }> {
+    const [org, doc] = await Promise.all([
+      this.orgs.findById(orgId),
+      this.orgs.findBranding(orgId),
+    ]);
+    // Name rides along so the top bar needs one call, not two.
+    return { name: org?.name ?? '', logoDataUrl: doc?.logoDataUrl ?? null };
   }
 
-  async setBranding(orgId: string, logoDataUrl: string | null): Promise<{ logoDataUrl: string | null }> {
+  async setBranding(orgId: string, logoDataUrl: string | null) {
     await this.orgs.saveBranding(orgId, logoDataUrl);
-    return { logoDataUrl };
+    return this.getBranding(orgId);
   }
 
   async updateCurrentOrg(orgId: string, input: UpdateOrgInput): Promise<Org> {

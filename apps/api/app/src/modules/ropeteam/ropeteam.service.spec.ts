@@ -15,6 +15,7 @@ import { RopeteamRepository } from './ropeteam.repository.js';
 import { RopeteamService } from './ropeteam.service.js';
 import type { ShotStorageService } from './shot-storage.service.js';
 import { InvitesService } from '../invites/invites.service.js';
+import { OrgsRepository } from '../orgs/orgs.repository.js';
 import { ToolSessionStore } from './tool-session.store.js';
 
 /** R2 unconfigured in tests — shots stay inline, exactly like local dev. */
@@ -30,6 +31,13 @@ const shotStorageStub = {
 const invitesStub = {
   createInvites: async () => ({ invited: [], skipped: [], failed: [] }),
 } as unknown as InvitesService;
+
+/** Org identity is decoration on these paths; branding is never under test. */
+const orgsStub = {
+  findById: async () => ({ name: 'Test Org' }),
+  findBranding: async () => null,
+} as unknown as OrgsRepository;
+
 
 
 import {
@@ -121,6 +129,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       toolSessions,
       shotStorageStub,
       invitesStub,
+      orgsStub,
     );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
@@ -647,6 +656,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
         toolSessions,
         configured,
         invitesStub,
+        orgsStub,
       );
 
       await svc.acceptSync(ctxFor('abhi'), {
@@ -690,6 +700,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
         toolSessions,
         configured,
         invitesStub,
+        orgsStub,
       );
       const send = (seq: number, body: Record<string, unknown>) =>
         svc.acceptSync(ctxFor('abhi'), {

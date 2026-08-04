@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { OrgsRepository } from '../orgs/orgs.repository.js';
 import type { AppConfigService } from '../config/config.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { TeamsService } from '../teams/teams.service.js';
@@ -46,6 +47,13 @@ describe('adminOpForDevice — roster admin', () => {
         return { invited: [], skipped: [], failed: [] };
       },
     } as unknown as InvitesService;
+
+/** Org identity is decoration on these paths; branding is never under test. */
+const orgsStub = {
+  findById: async () => ({ name: 'Test Org' }),
+  findBranding: async () => null,
+} as unknown as OrgsRepository;
+
     service = new RopeteamService(
       new RopeteamRepository(),
       users,
@@ -57,6 +65,7 @@ describe('adminOpForDevice — roster admin', () => {
       new ToolSessionStore(),
       { configured: false } as unknown as ShotStorageService,
       invites,
+      orgsStub,
     );
   });
 

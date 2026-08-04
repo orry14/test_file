@@ -15,6 +15,7 @@ import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { UsersService } from '../users/users.service.js';
 import { buildRosterTemplateCsv, parseRosterCsv } from '../users/roster-import.js';
 import { InvitesService } from '../invites/invites.service.js';
+import { OrgsRepository } from '../orgs/orgs.repository.js';
 import { AVATAR_DATA_URL, AVATAR_MAX_LENGTH } from '../users/dto/update-me.dto.js';
 import type { RopeSyncContext } from './device-signature.guard.js';
 import { NapsterClient } from './napster-client.js';
@@ -527,6 +528,7 @@ export class RopeteamService {
     private readonly toolSessions: ToolSessionStore,
     private readonly shots: ShotStorageService,
     private readonly invites: InvitesService,
+    private readonly orgs: OrgsRepository,
   ) {}
 
   /**
@@ -1623,6 +1625,8 @@ export class RopeteamService {
     memberId: string;
     email: string;
     name: string;
+    orgName: string;
+    orgLogoDataUrl: string | null;
   }> {
     // ctx.role is the member's role in the DEVICE's org, resolved by
     // DeviceSignatureGuard from the membership row — the per-org answer, where
@@ -1645,7 +1649,26 @@ export class RopeteamService {
     } catch {
       /* member removed — role still answers, identity stays blank */
     }
-    return { isManager, isAdmin, memberId: ctx.device.memberId, email, name };
+    // The desktop already polls this; the org's own identity rides along so the
+    // top bar can brand itself without a second call.
+    let orgName = '';
+    let orgLogoDataUrl: string | null = null;
+    try {
+      const org = await this.orgs.findById(ctx.orgId);
+      orgName = org?.name ?? '';
+      orgLogoDataUrl = (await this.orgs.findBranding(ctx.orgId))?.logoDataUrl ?? null;
+    } catch {
+      /* branding is decoration — never fail the role check over it */
+    }
+    return {
+      isManager,
+      isAdmin,
+      memberId: ctx.device.memberId,
+      email,
+      name,
+      orgName,
+      orgLogoDataUrl,
+    };
   }
 
   /**

@@ -46,6 +46,13 @@ const invitesStub = {
   createInvites: async () => ({ invited: [], skipped: [], failed: [] }),
 } as unknown as InvitesService;
 
+/** Org identity is decoration on these paths; branding is never under test. */
+const orgsStub = {
+  findById: async () => ({ name: 'Test Org' }),
+  findBranding: async () => null,
+} as unknown as OrgsRepository;
+
+
 
 function user(id: string, over: Partial<User> = {}): User {
   return {
@@ -186,6 +193,7 @@ describe('ReportService — structured work reports and the team digest', () => 
       new ToolSessionStore(),
       shotStorageStub,
       invitesStub,
+      orgsStub,
     );
     service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
 
@@ -702,6 +710,7 @@ describe('ReportService — the server-side digest fallback actually lands', () 
       new ToolSessionStore(),
       shotStorageStub,
       invitesStub,
+      orgsStub,
     );
 
     generated = 0;
@@ -778,6 +787,7 @@ describe('ReportService — the digest cannot outgrow its own token budget', () 
       new ToolSessionStore(),
       shotStorageStub,
       invitesStub,
+      orgsStub,
     );
     const service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
 
@@ -844,6 +854,7 @@ describe('ReportService — a fresh digest is not rebuilt just because people ke
       new ToolSessionStore(),
       shotStorageStub,
       invitesStub,
+      orgsStub,
     );
     generated = 0;
     const llm = new ReportLlmClient(cfg);
@@ -924,6 +935,7 @@ describe('ReportService — one digest bucket per org per week, whoever asks', (
       new ToolSessionStore(),
       shotStorageStub,
       invitesStub,
+      orgsStub,
     );
     service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
     await usersRepo.create(user('edo', { role: 'admin' }));
@@ -1011,6 +1023,7 @@ describe('ReportService — a digest item belongs to whoever did the work', () =
       new ToolSessionStore(),
       shotStorageStub,
       invitesStub,
+      orgsStub,
     );
     service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
 
@@ -1138,6 +1151,7 @@ describe('ReportService — the money in a report is measured, not claimed', () 
       new ToolSessionStore(),
       shotStorageStub,
       invitesStub,
+      orgsStub,
     );
     service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
     await usersRepo.create(user('abhi'));
