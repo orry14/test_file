@@ -7,7 +7,7 @@ cold.
 
 | Repo | What | Deploy |
 |---|---|---|
-| `ropeteam-api` | NestJS 11, ESM (`.js` import suffixes), pnpm, Postgres | Railway, `railway up --service api --detach` (manual — the GitHub link is broken) |
+| `ropeteam-api` | NestJS 11, ESM (`.js` import suffixes), pnpm, Postgres | Railway, `railway up --service api --detach` **from `app/`** (manual — the GitHub link is broken) |
 | `ropeteam-ui` | React 18 + Vite + Tailwind v4. `app/` = the web app, `home/` = the marketing site | Vercel, two projects: root dir `app` → app.ropeteam.ai, root dir `home` → www.ropeteam.ai |
 | `ropeteam-app` | Electron desktop: `electron/*.cjs` main process, `src/*.jsx` renderer | `npm run package` → a universal .dmg |
 
@@ -813,6 +813,12 @@ equal a from-scratch scan after append / add / remove / rewrite.
   check `spctl -a -vvv -t exec` before assuming a signing problem.
 - `railway variables --set "KEY="` with an empty value **silently no-ops**. Use
   `railway variables delete KEY`.
+- **`railway up` must run from `app/`, not the repo root.** The Dockerfile,
+  `railway.json` and `package.json` all live there; from the root Railpack sees
+  only markdown and `app/`, cannot identify a language, and fails the build
+  before it starts. The error names no directory — it prints the file listing it
+  analyzed, which is the tell. Cost two failed deploys. The running instance is
+  untouched by a failed build, so the only symptom is a red deployment.
 - `railway up` returns before the new instance serves — a readiness check can pass
   against the old one. Poll for a behaviour the new code has.
 - Vercel serves `ropeteam.ai` via a 308 to `www` — absolute URLs in meta tags must
