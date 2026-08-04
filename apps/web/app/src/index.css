@@ -1164,3 +1164,23 @@ html[data-theme='light'] .n-btn.n-btn-primary:hover:not(:disabled) {
 html[data-theme='light'] .n-btn.n-btn-secondary {
   color: var(--color-text-primary);
 }
+
+/* Avatar rollover peek — eases up to 3x so a face is actually visible, then
+ * springs back with a little overshoot. The out-curve lives on the base rule,
+ * the in-curve on :hover, so each direction gets its own easing. */
+.avatar-pop {
+  position: relative;
+  transition: transform 0.4s cubic-bezier(0.34, 1.9, 0.5, 1);
+}
+.avatar-pop:hover {
+  transform: scale(3);
+  z-index: 40;
+  transition: transform 0.22s ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .avatar-pop,
+  .avatar-pop:hover {
+    transition: none;
+    transform: none;
+  }
+}
