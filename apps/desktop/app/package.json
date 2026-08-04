@@ -1,6 +1,6 @@
 {
   "name": "ropeteam",
-  "version": "1.7.3",
+  "version": "1.7.4",
   "description": "Audits Claude Code token consumption on this machine with live cost dashboards.",
   "author": "edo",
   "main": "electron/main.cjs",
