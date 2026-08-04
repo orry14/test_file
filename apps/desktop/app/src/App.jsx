@@ -84,6 +84,19 @@ function effortBaseline(values) {
 
 // Bucketed exactly like the chart it sits behind: a per-day median drawn over
 // 5-minute bars would sit far off the top of the plot and squash the data.
+// The member cards plot per-hour buckets inside ONE day, so the band pools
+// the SAME series across members — "a typical hour on this team". Pooling whole
+// days here would sit an order of magnitude above the plot and never cross it.
+// Under two contributing members it draws nothing: a "team" line from one
+// person is that person's own line wearing a team label.
+function teamTrailBaseline(devs, day) {
+  const perMember = (devs || [])
+    .map((d) => (d.trail || []).filter((pt) => dayKeyOf(pt.t) === day).map((pt) => pt.tok || 0))
+    .filter((vals) => vals.some((v) => v > 0));
+  if (perMember.length < 2) return null;
+  return effortBaseline(perMember.flat());
+}
+
 function ownBaseline(rows, step, valueOf) {
   const days = step >= 12 * 3600e3 ? BASELINE_DAYS : RAW_RECORD_DAYS;
   const since = Date.now() - days * 86400e3;
@@ -542,7 +555,7 @@ const dayKeyOf = (d) => new Date(d).toLocaleDateString('en-CA');
 // window tiles. Everything variable-height (live crumbs, session list,
 // screenshot) lives on the member's analytics page the card clicks through
 // to, so every card in the grid is the same size.
-function DevCard({ dev, liveText, onSelect }) {
+function DevCard({ dev, liveText, onSelect, peers }) {
   const showCost = useShowCost();
   // A stale live sitting (member's app stopped syncing mid-session) must not
   // read as "working on X" with a blinking cursor a day later.
@@ -553,6 +566,9 @@ function DevCard({ dev, liveText, onSelect }) {
   // the card offers a day picker (defaults to today) scoping the chart.
   const todayKey = dayKeyOf(new Date());
   const [day, setDay] = useState(todayKey);
+  // Pooled across everyone on screen, for the day this card is showing — so the
+  // band moves with the day picker instead of describing a different one.
+  const teamBand = useMemo(() => teamTrailBaseline(peers, day), [peers, day]);
   const days = useMemo(() => {
     const keys = new Set((dev.trail || []).map((p) => dayKeyOf(p.t)));
     keys.add(todayKey); // today is always offered, even before any data
@@ -660,6 +676,23 @@ function DevCard({ dev, liveText, onSelect }) {
                   </div>
                 );
               }} />
+              {teamBand && [
+                { y: teamBand.p90, label: 'team top', op: 0.5 },
+                { y: teamBand.p50, label: 'team median', op: 0.45 },
+                { y: teamBand.p10, label: 'team low', op: 0.3 },
+              ].map((l) => (
+                <ReferenceLine
+                  key={l.label}
+                  y={l.y}
+                  // Recharts discards a line above the plotted day's max, which
+                  // drops the band from exactly the quiet days it explains.
+                  ifOverflow="extendDomain"
+                  stroke="var(--text-faint)"
+                  strokeDasharray="4 4"
+                  strokeOpacity={l.op}
+                  label={{ value: l.label, position: 'right', fill: 'var(--text-faint)', fontSize: 8 }}
+                />
+              ))}
               <Area
                 type="monotone" dataKey="tok" stroke="#adadad" strokeWidth={1.5}
                 // Sparse days: draw visible dots so one or two buckets read as
@@ -2065,7 +2098,7 @@ function ManagerTeamView({ teams, isManager, myId, goto }) {
           <div className="empty">No one matches this search or filter.</div>
         )}
         <div className="team-grid">
-          {shown.map((d) => <DevCard key={d.id} dev={d} onSelect={() => goto('dashboard', d.id)} />)}
+          {shown.map((d) => <DevCard key={d.id} dev={d} peers={devs} onSelect={() => goto('dashboard', d.id)} />)}
         </div>
       </main>
     </div>
