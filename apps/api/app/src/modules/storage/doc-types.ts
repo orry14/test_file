@@ -99,8 +99,6 @@ export const GLOBAL_DOC_TYPES: ReadonlySet<DocType> = new Set<DocType>([
   // *defines* the scope, and it must be readable before one exists (slug
   // availability checks and org creation both run with no org in context).
   DOC_TYPE.ORG,
-  // Keyed by orgId like ORG itself, and global for the same reason.
-  DOC_TYPE.ORG_BRANDING,
   // Issued before we know which org — or even which user — the caller is acting
   // as. An OTP is looked up by email at the very start of sign-in, when there is
   // no tenant to scope it to.
