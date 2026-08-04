@@ -62,6 +62,7 @@ export const DOC_TYPE = {
   NOTIFICATION: 'notification',
   /** A tenant — the organization record itself (name, slug, plan, auto-join domains). */
   ORG: 'org',
+  ORG_BRANDING: 'org_branding',
   /** One person's membership of one org — their per-org role, profile and status. */
   ORG_MEMBER: 'org_member',
   /** A pending invitation to join an org, redeemed by token. */
@@ -98,6 +99,8 @@ export const GLOBAL_DOC_TYPES: ReadonlySet<DocType> = new Set<DocType>([
   // *defines* the scope, and it must be readable before one exists (slug
   // availability checks and org creation both run with no org in context).
   DOC_TYPE.ORG,
+  // Keyed by orgId like ORG itself, and global for the same reason.
+  DOC_TYPE.ORG_BRANDING,
   // Issued before we know which org — or even which user — the caller is acting
   // as. An OTP is looked up by email at the very start of sign-in, when there is
   // no tenant to scope it to.

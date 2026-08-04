@@ -426,6 +426,22 @@ export class OrgsService {
   // ── mutations ───────────────────────────────────────────────────────────
 
   /** Patch the current org's settings. `slug` is not patchable — see UpdateOrgDto. */
+  /**
+   * Branding lives on its own doc, deliberately NOT on the Org row. `findById`
+   * has eleven call sites — the digest window reads it for a timezone, seats
+   * reads it on every invite — and none of them want to drag a base64 image
+   * along. A logo changes about once a year; those paths run constantly.
+   */
+  async getBranding(orgId: string): Promise<{ logoDataUrl: string | null }> {
+    const doc = await this.orgs.findBranding(orgId);
+    return { logoDataUrl: doc?.logoDataUrl ?? null };
+  }
+
+  async setBranding(orgId: string, logoDataUrl: string | null): Promise<{ logoDataUrl: string | null }> {
+    await this.orgs.saveBranding(orgId, logoDataUrl);
+    return { logoDataUrl };
+  }
+
   async updateCurrentOrg(orgId: string, input: UpdateOrgInput): Promise<Org> {
     const patch: Partial<Org> = {};
 

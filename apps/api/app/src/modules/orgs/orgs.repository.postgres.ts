@@ -23,6 +23,18 @@ export class PostgresOrgsRepository extends OrgsRepository {
     super();
   }
 
+  override async findBranding(orgId: string): Promise<{ logoDataUrl: string | null } | null> {
+    return this.base.pointRead<{ logoDataUrl: string | null }>(
+      DOC_TYPE.ORG_BRANDING,
+      orgId,
+      orgId,
+    );
+  }
+
+  override async saveBranding(orgId: string, logoDataUrl: string | null): Promise<void> {
+    await this.base.upsert(DOC_TYPE.ORG_BRANDING, orgId, { id: orgId, logoDataUrl });
+  }
+
   override async findById(id: string): Promise<Org | null> {
     return this.base.pointRead<Org>(DOC_TYPE.ORG, id, id);
   }

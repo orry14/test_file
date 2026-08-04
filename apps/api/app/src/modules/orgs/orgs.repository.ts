@@ -14,6 +14,15 @@ import type { Org } from './orgs.types.js';
 @Injectable()
 export class OrgsRepository {
   private readonly byId = new Map<string, Org>();
+  private readonly branding = new Map<string, string | null>();
+
+  async findBranding(orgId: string): Promise<{ logoDataUrl: string | null } | null> {
+    return this.branding.has(orgId) ? { logoDataUrl: this.branding.get(orgId) ?? null } : null;
+  }
+
+  async saveBranding(orgId: string, logoDataUrl: string | null): Promise<void> {
+    this.branding.set(orgId, logoDataUrl);
+  }
 
   async findById(id: string): Promise<Org | null> {
     return this.byId.get(id) ?? null;

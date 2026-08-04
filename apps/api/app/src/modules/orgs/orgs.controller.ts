@@ -24,6 +24,7 @@ import { CreateOrgDto } from './dto/create-org.dto.js';
 import { SlugAvailabilityQueryDto } from './dto/slug-availability.dto.js';
 import { UpdateMemberRoleDto } from './dto/update-member-role.dto.js';
 import { UpdateOrgDto } from './dto/update-org.dto.js';
+import { UpdateBrandingDto } from './dto/update-branding.dto.js';
 import { OrgsService, type RosterActor } from './orgs.service.js';
 
 /**
@@ -115,6 +116,26 @@ export class OrgsController {
   update(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateOrgDto) {
     const { orgId } = requireOrgActor(user);
     return this.orgs.updateCurrentOrg(orgId, dto);
+  }
+
+  @Get('current/branding')
+  @Roles('member')
+  @ApiOperation({
+    summary:
+      "The org's own logo, for the top bar. Separate from GET current so the " +
+      'hot org read never carries an image.',
+  })
+  branding(@CurrentUser() user: AuthenticatedUser) {
+    const { orgId } = requireOrgActor(user);
+    return this.orgs.getBranding(orgId);
+  }
+
+  @Patch('current/branding')
+  @Roles('owner', 'admin')
+  @ApiOperation({ summary: "Set or clear the org's logo (admin only). Send null to clear." })
+  setBranding(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateBrandingDto) {
+    const { orgId } = requireOrgActor(user);
+    return this.orgs.setBranding(orgId, dto.logoDataUrl ?? null);
   }
 
   @Get('current/members')
