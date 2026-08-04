@@ -544,7 +544,9 @@ export default function ClimbView({ members = [], loading = false, error = null,
 
           {placed.map((p) => {
             const dimmed = linked !== null && !linked.has(p.m.id);
-            const base = p.m.blocked ? 1 : !p.m.active ? 0.4 : 0.55 + 0.45 * p.intensity;
+            // The wall is a photo, not a flat field — floors are high because a
+            // low-opacity disc disappears into the rock instead of reading as dim.
+            const base = p.m.blocked ? 1 : !p.m.active ? 0.55 : 0.75 + 0.25 * p.intensity;
             const clipId = `cf-clip-${String(p.m.id).replace(/[^\w-]/g, '')}`;
             const pinned = (signals && signals.insightsBy.get(p.m.id)) || [];
             // Badge takes the worst tone pinned to this person; the pulse means
@@ -596,6 +598,8 @@ export default function ClimbView({ members = [], loading = false, error = null,
                 {uncovered && !p.m.blocked && !urgent && (
                   <circle r={p.r + 3} fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth={1} strokeDasharray="2.5 4" />
                 )}
+                {/* Backing disc — cuts the climber out of the rock texture. */}
+                <circle r={p.r + 1.5} fill="var(--bg)" opacity={0.85} />
                 {p.m.avatarUrl ? (
                   <>
                     <clipPath id={clipId}>
@@ -610,11 +614,11 @@ export default function ClimbView({ members = [], loading = false, error = null,
                       clipPath={`url(#${clipId})`}
                       preserveAspectRatio="xMidYMid slice"
                     />
-                    <circle r={p.r} fill="none" stroke={p.m.teamColor} strokeOpacity={0.55} strokeWidth={1} />
+                    <circle r={p.r} fill="none" stroke={p.m.teamColor} strokeOpacity={0.9} strokeWidth={1.5} />
                   </>
                 ) : (
                   <>
-                    <circle r={p.r} fill="var(--bg)" stroke={p.m.teamColor} strokeOpacity={0.55} strokeWidth={1} />
+                    <circle r={p.r} fill="var(--bg)" stroke={p.m.teamColor} strokeOpacity={0.9} strokeWidth={1.5} />
                     <text
                       textAnchor="middle"
                       dominantBaseline="central"
