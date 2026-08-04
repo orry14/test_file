@@ -10,6 +10,12 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+// Electron's fetch, not Node's. Node has its own DNS, proxy and CA handling and
+// ignores the machine's: behind a corporate proxy or a TLS-inspecting security
+// agent, every call dies as a bare "fetch failed" while the same machine's
+// browser is fine. net.fetch goes through Chromium, so it honours the system
+// proxy (including PAC) and the keychain's root certificates.
+const { net } = require('electron');
 const { buildSignals } = require('./signals.cjs');
 const { redact } = require('./redact.cjs');
 
@@ -568,7 +574,7 @@ async function post(endpoint, pathName, body, headers = {}) {
   const timer = setTimeout(() => ctrl.abort(), 20000);
   let res;
   try {
-    res = await fetch(joinUrl(endpoint, pathName), {
+    res = await net.fetch(joinUrl(endpoint, pathName), {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body),
