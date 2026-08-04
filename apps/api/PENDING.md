@@ -2,7 +2,7 @@
 
 Live and working: signup (open to any domain), org + roster, sign-in, web app
 (app.ropeteam.ai), homepage (ropeteam.ai), API + Postgres (Railway), desktop app v1.1.0,
-check-in avatar with tools calling back into api.ropeteam.ai, Brain on web and desktop,
+check-in avatar with tools calling back into api.ropeteam.ai, the Climb on web and desktop,
 progress story on both.
 
 Ordered roughly by what blocks whom.

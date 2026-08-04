@@ -545,7 +545,7 @@ existing, never on whether a story was on screen. That note is gone.
    The desktop tab is **"My feed"** now and carries a `.local-only-note` saying
    "On this machine only… your manager sees titles, AI summaries and totals,
    never this". The desktop also gained **"Team feed"** (`components/TeamFeed.jsx`,
-   manager-only, reading the same `useTeamSnapshot` Brain and Team analytics
+   manager-only, reading the same `useTeamSnapshot` the Climb and Team analytics
    already poll, so it costs no request) — the web's Feed page, on the app.
    Both live at ONE rail destination with two tabs, the shape the web uses for
    Work; the rail reads "Feed" for a manager and "My feed" for everyone else.
@@ -565,19 +565,28 @@ existing, never on whether a story was on screen. That note is gone.
    work.** It is built from local transcripts and shows raw prompts; that data
    never syncs, because the About page promises it never leaves the machine.
    Anyone proposing to add it is proposing to break that promise.
-2. ~~**Brain is decorative**~~ Done — it is the spatial insight layer now, same
-   on both surfaces (`pages/Brain` + `components/Brain/BrainField` on web,
-   `BrainView.jsx` on app). It reads the SAME cached digest the Overview story
-   does (one `teamDigest` fetch, no new generation): nodes sized by shipped
-   impact (Σ `rubric.impact` of shipped items — a visual, never a printed
-   per-person score), "worked together" edges from digest projects ∪ live
-   synced sessions (amber when the shared project is churning), insight
-   findings pinned to their `memberIds` as tone badges, coral/amber pulse
-   where attention is needed, a dashed ring for "no report in the digest",
-   and a ranked "Needs you now" rail — hover highlights who a finding is
-   about, ✓ is the same mark-handled the Overview records, click opens the
-   member. The old hover card's per-person "Spend today" is gone — it broke
-   the cost-never-beside-a-name rule.
+2. ~~**Brain is decorative**~~ Done — and renamed **The Climb** (2026-08-05):
+   the org drawn on the mountain, one rope per team hanging from the summit
+   ridge, one climber per member (`pages/Climb` + `components/Climb/ClimbField`
+   on web, route `/climb` with a `/brain` redirect; `ClimbView.jsx` on app,
+   internal nav key still `brain` — same key≠label precedent as `teams2`).
+   It reads the SAME cached digest the Overview story does (one `teamDigest`
+   fetch, no new generation): climbers sized by shipped impact (Σ
+   `rubric.impact` of shipped items — a visual, never a printed per-person
+   score), "worked together" edges from digest projects ∪ live synced sessions
+   (amber when the shared project is churning), insight findings pinned to
+   their `memberIds` as tone badges, coral/amber pulse where attention is
+   needed, a dashed ring for "no report in the digest", and a ranked "Needs
+   you now" rail — hover highlights who a finding is about, ✓ is the same
+   mark-handled the Overview records, click opens the member. The old hover
+   card's per-person "Spend today" is gone — it broke the
+   cost-never-beside-a-name rule. Placement carries NO signal on purpose:
+   rope = team (big teams split at `ROPE_CAP`), height = seeded spacing —
+   height tracking a metric would be a leaderboard read at a glance. The
+   mountain asset's soft alpha edge vanishes on the DARK theme, so `RIDGE`
+   is sampled against the dark-visible lip, not the geometric edge; node
+   dimming is nearly abandoned (transparency reads as invisible on a photo,
+   quiet is the status dot's job) and the ring is theme ink, not team colour.
 3. **Feed → its own nav route with click-to-expand.** One line per event,
    expanding into session detail. It is a daily habit surface and should not be
    something you scroll past Overview to reach.
