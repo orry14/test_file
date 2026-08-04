@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtUSD, fmtTokens, fmtInt, fmtDuration } from '../lib/aggregate.js';
 import { useShowCost } from '../lib/cost.js';
-import appIcon from '../assets/landing/appicon.png';
+import { useAppIcon } from '../lib/brand.js';
 
 const TYPES = [
   { key: 'ask', label: 'Ask', color: 'var(--text-dim)' },
@@ -201,6 +201,7 @@ const IconGear = () => (
 );
 
 export default function SidePanel({ sessions, checkins, records, inputs, pulses, cycleId, refreshMs, loading, err, aiAvailable, claudeCodeDetected, onManualRefresh, onRefreshCheckins, onOpenDetailed, onOpenWindow, focusTick }) {
+  const appIcon = useAppIcon();
   const [type, setType] = useState('doing');
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);

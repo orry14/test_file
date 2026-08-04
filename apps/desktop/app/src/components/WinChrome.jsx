@@ -1,5 +1,4 @@
 import React from 'react';
-import appIcon from '../assets/landing/appicon.png';
 import { fmtUSD, fmtTokens, fmtInt } from '../lib/aggregate.js';
 import { useShowCost } from '../lib/cost.js';
 
@@ -42,7 +41,6 @@ export function WinHeader({ title, subtitle, updatedStr, onRefresh, actions, liv
       <div className="wh-title">
         {eyebrow && <p className="wh-eyebrow">{eyebrow}</p>}
         <div className="wh-titlerow">
-          <img className="win-mark" src={appIcon} alt="" />
           <h1>{title}</h1>
         </div>
         {subtitle && <p>{subtitle}</p>}
