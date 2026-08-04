@@ -5,6 +5,11 @@
 // sales-coach worker (createConnection). The renderer never sees the API key;
 // it stays in the main process and is read from local settings.
 
+// Chromium's network stack, not Node's — it honours the system proxy and the
+// keychain's root certificates, which is exactly what the timeout note below
+// is about. Node ignores both and dies as a bare "fetch failed".
+const { net } = require('electron');
+
 const BASE = 'https://companion-api.napster.com';
 
 function headers(apiKey) {
@@ -19,7 +24,7 @@ async function fetchT(url, opts = {}, ms = 20000) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
   try {
-    return await fetch(url, { ...opts, signal: ctrl.signal });
+    return await net.fetch(url, { ...opts, signal: ctrl.signal });
   } catch (e) {
     if (e && e.name === 'AbortError') {
       throw new Error('Connection timed out — the network is blocking realtime traffic (VPN, firewall, or proxy). Try another network.');
