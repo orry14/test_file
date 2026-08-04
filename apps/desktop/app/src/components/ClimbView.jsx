@@ -581,28 +581,6 @@ export default function ClimbView({ members = [], loading = false, error = null,
             ))}
           </g>
 
-          {/* Routes on the codebase get named — a rope means nothing to a
-              manager if they can't tell which project it is. Team mode stays
-              unlabelled: team colours already appear all over the product. */}
-          {byProject &&
-            ropes
-              .filter((r) => r.part === 0 && r.label !== OTHER_ROPE)
-              .map((r, i) => (
-                <text
-                  key={`rl-${r.key}`}
-                  x={r.points[0][0]}
-                  y={r.points[0][1] - (i % 2 ? 22 : 9)}
-                  textAnchor="middle"
-                  fontSize={10.5}
-                  fontWeight={600}
-                  paintOrder="stroke"
-                  strokeWidth={3}
-                  style={{ fill: 'var(--text)', stroke: 'var(--bg)', opacity: 0.85 }}
-                >
-                  {r.label.length > 18 ? `${r.label.slice(0, 17)}…` : r.label}
-                </text>
-              ))}
-
           {sparse &&
             PLACEHOLDER_ROPES.flatMap((r, i) =>
               r.dots
