@@ -9,6 +9,25 @@ Ordered roughly by what blocks whom.
 
 ## Product — decided, not built
 
+- [ ] **Web theme toggle reloads the page.** `ThemeToggle` calls
+      `window.location.reload()` on purpose: 28 colour constants across 11 files
+      resolve `getComputedStyle` at MODULE scope, so they freeze at import and
+      every chart keeps the old theme's ink until a reload. Cost: filters,
+      scroll, selection and open dialogs are lost, and everything re-fetches.
+      The desktop already switches live (`useTheme()` → `chartTheme`), so the
+      two clients disagree.
+
+      Fix — make `cssVar` return `var(--name, fallback)` so the browser resolves
+      at paint and nothing needs to re-render. Blocked on one complication:
+      **46 sites append hex alpha to those colours** (`` `${CORAL}59` ``) across
+      14 files, which `var()` breaks. Each has to become
+      `color-mix(in oklab, var(--belay) 35%, transparent)`. So ~74 edit points
+      over ~20 files, every one a visual change that only shows up on the screen
+      it is on — the same class as the React #310 and `UserCog is not defined`
+      bugs. `components/Dashboard/chartUtils.ts` already has the right pattern
+      (`getChartTheme()`, render-time) and is the model to copy.
+      Scoped 2026-08-04; deliberately not attempted mid-release.
+
 - [ ] **Team-pooled baselines in the stored work report** (`day-spine.ts`). Both
       clients now draw their chart reference lines from the TEAM pool, but the
       stored report still computes its own from the member's own trailing 90
