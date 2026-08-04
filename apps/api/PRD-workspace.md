@@ -283,10 +283,10 @@ is wrapped as untrusted quoted input, not as the member's own instruction.
 
 ## Transport
 
-- One SSE endpoint (`@Sse`, org-scoped) fed by the in-process
-  `EventEmitter2` already used for task events. Correct while the API is a
-  single Railway instance; the moment we run two, this needs Redis pub/sub —
-  recorded here so the scaling doc can't miss it.
+- One SSE endpoint (`@Sse`, org-scoped) fed through a **bus interface** —
+  in-process `EventEmitter2` (already driving task events) on one instance,
+  Redis pub/sub behind an env flag for the day a second instance or ~2k
+  concurrent streams arrive. See "Architecture for scale".
 - **Web: a fetch-based SSE reader, not native `EventSource`** — EventSource
   cannot send an `Authorization` header, this API has no cookie session, and
   tokens never go in query strings (they would land in access logs).
@@ -298,7 +298,130 @@ is wrapped as untrusted quoted input, not as the member's own instruction.
   flips take effect in seconds, not whenever the socket happens to die.
 - Desktop: keeps polling in v1 through `sync.cjs` (plus the 8s open-thread
   cadence while a shared session runs); a device-signed handshake that mints
-  a short-lived stream token is the v1.1 refinement.
+  a short-lived stream token is the v1.1 refinement — and at scale it is
+  load-bearing, not cosmetic (see below: the desktop's 30s poll alone is
+  ~167 req/s at 5k members).
+
+## Architecture for scale
+
+Written against a resilience target of **~5,000 members across ~200 orgs**,
+using facts measured in-repo (pg pool `max 20`, 2s connect / 5s statement
+timeouts, sized for Railway's ~100-connection plan; one Railway replica;
+Node heap capped at 512MB in the Dockerfile; throttle 120 req/min per IP;
+three indexes on the doc store) and adversarially reviewed the same way as
+the rest of this doc. Estimated workspace load at target: ~200k chat
+messages/day (2–3/s sustained, ~100/s bursts), low tens of agent-thread
+posts/s, a few thousand concurrent SSE streams, low hundreds of concurrent
+proxied inference streams.
+
+**Postgres stays, and it is not close.** Sustained write load is three
+orders of magnitude below where Kafka-class infrastructure earns its ops
+cost; Buzz runs all of Slack-shaped chat plus full-text search on plain
+Postgres and formally rejected a separate search service; and the doc
+store's fail-closed org-scoping injection is worth more than any datastore
+swap. What actually fails first is query shapes and the connection budget —
+so those are the decisions below. (Our PG version is unpinned — floor is 15
+via `security_invoker`; pin and verify the Railway version before phase 3.)
+
+### Data
+
+- **One row per message, forever.** Appending into a JSONB array doc
+  rewrites the whole doc per message, hits TOAST within a few hundred
+  messages, and breaks both the cursor and per-message FTS — the 400KB
+  snapshot lesson generalizes.
+- **Chat stays in the doc store initially; the dedicated partitioned table
+  is a planned exit, not a rescue.** Trigger: ~10M chat rows — which at full
+  target scale is only ~50 days away, so the partition shape (org-hash vs
+  time-range, what stays pk) gets designed in phase 3, not discovered in an
+  incident. The latency trigger (p95 thread read > 50ms) only exists if
+  something measures it: **a request-duration histogram ships with phase 1**
+  (a log-line percentile is enough) or that trigger is fiction.
+- **Cursors are composite `(createdAt, id)`, never `createdAt` alone**
+  (phase 1). Timestamps are millisecond-precision and same-ms collisions are
+  routine at burst rates; strict `>` silently skips tied messages and `>=`
+  duplicates them. `?after` is the correctness backbone of every resync in
+  this design, so this is substrate, not polish. The partial index matches:
+  `(org_id, pk, (doc->>'createdAt'), id) WHERE type='chat_message'` — and
+  thread reads filter **pk** (the query today filters `doc->>'threadKey'`,
+  which no index serves; they are the same value).
+- **The inbox is membership docs, not an OR-scan.** Today's thread list
+  (`listInvolving`) is an unindexable `fromId OR toId` over the org's whole
+  chat corpus with a sort — a 500-person org writes ~7M rows/year, which
+  meets the 5s statement timeout head-on. Per-user thread-membership docs
+  (threadKey, lastMessageAt, read cursor) make inbox, unread and mark-read
+  bounded reads — replacing today's unbounded `listUnread` and
+  2-queries-per-message `markRead` while the pair-shaped repository is
+  rebuilt in the door refactor anyway.
+- **FTS**: partial GIN `WHERE type='chat_message'` — snapshot-doc churn
+  never touches it, so write amplification is confined to chat inserts.
+  Search gets its own timeout and LIMIT discipline (the global 5s
+  statement timeout is the wrong bound in both directions), and the GIN
+  pending list / autovacuum on the shared table goes on the watch list.
+
+### Fan-out
+
+- **Bus seam from day one**: fan-out speaks to an interface — in-process
+  `EventEmitter2` on one instance, Redis pub/sub behind an env flag — turned
+  on when a second API instance exists or SSE concurrency passes ~2k.
+- **The door is checked at subscribe time, cached per connection, and
+  invalidated by events** (tv bump, team change, `hideFromPeers` flip), with
+  a periodic re-check as belt-and-braces. The one-door rule is about
+  authority, not query placement: evaluated per delivered event it would be
+  500 DB checks per message in a 500-member channel — 5,000 q/s against a
+  20-connection pool at 10 msg/s.
+- **Mentions fan out in one statement, off the request path** (phase 3).
+  Notification writes are one awaited insert per recipient today; @channel
+  in a 500-member org must become a single multi-row insert with async
+  delivery, and @channel is permission-gated in channels above ~50 members —
+  the amplification is per-recipient, so per-user post limits never bound it.
+
+### SSE
+
+- The poll-replacement arithmetic, verified: 5k clients polling at 8s is
+  ~625 req/s of JSONB reads; 5k idle SSE sockets are ~100–250MB — trivial
+  for one instance, though the 512MB heap cap gets revisited for the
+  SSE-heavy deployment.
+- **A deploy is a reconnect storm, and it must be shaped**: every deploy
+  severs every stream on a replace-style rollout onto a cold cache. The SSE
+  `retry` field carries randomized 30–60s backoff, reconnect resync rides
+  the composite cursor as an index-only read, and ~3 streams/user caps the
+  ceiling. Unshaped, 3k clients × 3 queries in 5s is ~1,800 q/s demanded of
+  a pool that queues at 2s — a self-sustaining outage after every deploy.
+- Per-IP throttling (120/min) meets corporate NATs badly once whole teams
+  chat from one egress IP — authed routes move to per-user throttle keys
+  when chat ships.
+
+### The proxy role
+
+- Separate Railway deployment of the same codebase (role env var): API
+  deploys never kill minutes-long agent streams, and the two scale
+  independently. The in-process TTL reaper runs **only in the API role** —
+  the code's own comment says N replicas mean N identical DELETEs, and the
+  proxy is the second replica arriving.
+- **Metering checkpoints to Postgres every ~30s of stream**, reconciled at
+  stream end. Purely in-memory accumulation repeats the voice tool-session
+  lesson: a proxy deploy would silently lose the metering for every
+  in-flight stream while Anthropic bills for what was generated. Until
+  checkpointing exists, proxy deploys happen in quiet windows — the same
+  operational rule voice already lives by.
+
+### Backups — phase-blocker, stated precisely
+
+Chat messages are the **first data that exists only in our Postgres**;
+everything else re-syncs from member desktops. "Railway PITR" was an
+assumption, not a fact — Railway's backup story is likely scheduled volume
+snapshots, which puts the floor at ~24h loss of the only copy. Before phase
+3 ships: verify what the plan actually provides; if snapshot-only, add
+WAL-level archiving (wal-g/pgBackRest into the existing R2) or move to a
+managed Postgres with real point-in-time recovery — **and run a restore**. A
+snapshot never restored is not a backup.
+
+### What we are deliberately not doing
+
+No Kafka, no microservices beyond the proxy role, no separate search
+service, no NoSQL, no premature Redis. Every one of these was checked
+against the load model and loses to boring Postgres at this scale; the
+danger at 5k users is over-architecture, not under.
 
 ## Feature scope (decided)
 
@@ -380,11 +503,11 @@ message model, one credential seam — not that everything ships at once.
 | Phase | Scope | Verify (specs written in-phase; none exist yet) |
 |---|---|---|
 | 0 ✅ | Spike: stream-json mechanics, auth-failure shape, SDK auth policy (appendix C) | Done — results baked into this doc |
-| 1 | Thread-membership door refactor (kind-dispatched, replaces pair-shaped `assertCanChat`) + substrate (channel/session threadKeys, reactions model, mention wiring, server-stamped `createdAt`) + desktop workbench, **private only** (runner, stream UI, permission cards, resume). Credential seam built, tier A only | cwd-invariant spec; door spec (all three kinds, incl. unshared-session refusal); `check:hooks` + `check:undef`; `pnpm check:all && pnpm test` |
-| 2 | Share pipeline (device-signed thread posts through the serialized envelope queue, on-device redaction) + SSE (fetch-based, tv-severed) + thread views web/desktop + **About/homepage/FAQ copy change ships here** | Redaction spec (headlines + assistant text); injection-firewall spec (teammate text never auto-enters agent context); publish-scope spec (system/error events never publish); live-watch demo |
-| 3 | Channels, DMs unified into the new surface, files (R2 pattern), search (membership-filtered), edit/delete, reactions UI, purge extension to messages+blobs | chat-never-feeds-reports spec; search-door spec; purge-deletes-blobs spec |
+| 1 | Thread-membership door refactor (kind-dispatched, replaces pair-shaped `assertCanChat`) + substrate (channel/session threadKeys, reactions model, mention wiring, server-stamped `createdAt`, composite `(createdAt,id)` cursors, per-user thread-membership docs, partial indexes, request-duration histogram) + desktop workbench, **private only** (runner, stream UI, permission cards, resume). Credential seam built, tier A only | cwd-invariant spec; door spec (all three kinds, incl. unshared-session refusal); cursor spec (same-ms ties); `check:hooks` + `check:undef`; `pnpm check:all && pnpm test` |
+| 2 | Share pipeline (device-signed thread posts through the serialized envelope queue, on-device redaction) + SSE (fetch-based, tv-severed, jittered reconnect backoff, subscribe-time door cache) + thread views web/desktop + **About/homepage/FAQ copy change ships here** | Redaction spec (headlines + assistant text); injection-firewall spec (teammate text never auto-enters agent context); publish-scope spec (system/error events never publish); live-watch demo |
+| 3 | Channels, DMs unified into the new surface, files (R2 pattern), search (membership-filtered, own timeout), edit/delete, reactions UI, purge extension to messages+blobs, batched mention fan-out, per-user throttle keys, **verified WAL-level backups before ship** | chat-never-feeds-reports spec; search-door spec; purge-deletes-blobs spec; a tested restore |
 | 4 | Digest self-post to managers channel + report pings (hideFromPeers-suppressed) | Copy review against the full manager-copy rule |
-| 5 | Tier B: org-key vault, streaming proxy (POST /v1/messages only, stream forced, drain-on-disconnect metering, per-request tv), token mint, caps/alerts, **second copy change in the same change**, Anthropic conversation concluded | Proxy soak (long streams); cap spec incl. disconnect and batch-refusal; revocation spec (offboard mid-stream) |
+| 5 | Tier B: org-key vault, streaming proxy as its own Railway role (POST /v1/messages only, stream forced, drain-on-disconnect metering with ~30s usage checkpoints to Postgres, per-request tv, reaper off), token mint, caps/alerts, **second copy change in the same change**, Anthropic conversation concluded | Proxy soak (long streams); cap spec incl. disconnect, deploy-mid-stream, and batch-refusal; revocation spec (offboard mid-stream) |
 | — | Demand-gated: grok-build session reader (existence check first), Buzz/Slack outbound digest bot, calls vendor | Each gates on a measured trigger, not enthusiasm |
 
 Branch discipline: all of this lands on `feature/workspace` (mirrored
