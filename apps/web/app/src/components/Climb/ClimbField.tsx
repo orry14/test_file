@@ -585,32 +585,6 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
           ))}
         </g>
 
-        {/* Routes on the codebase get named — a rope means nothing to a manager
-            if they can't tell which project it is. Team mode stays unlabelled:
-            team colours already appear all over the product. */}
-        {ropeBasis === 'project' &&
-          ropes
-            .filter((r) => r.part === 0 && r.label !== OTHER_ROPE)
-            .map((r, i) => (
-              <text
-                key={`rl-${r.key}`}
-                x={r.points[0][0]}
-                y={r.points[0][1] - (i % 2 ? 22 : 9)}
-                textAnchor="middle"
-                fontSize={10.5}
-                fontWeight={600}
-                paintOrder="stroke"
-                strokeWidth={3}
-                style={{
-                  fill: 'var(--color-text-primary, #EEF0F8)',
-                  stroke: 'var(--color-background, #06070F)',
-                  opacity: 0.85,
-                }}
-              >
-                {r.label.length > 18 ? `${r.label.slice(0, 17)}…` : r.label}
-              </text>
-            ))}
-
         {sparse &&
           PLACEHOLDER_ROPES.flatMap((r, i) =>
             r.dots
