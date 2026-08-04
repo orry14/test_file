@@ -201,16 +201,54 @@ const GENERIC_MANIFEST = new Set([
   'website', 'sample', 'project', 'root', 'main', 'workspace', 'monorepo',
 ]);
 const manifestNameCache = new Map();
+function readSmall(file) {
+  if (!fs.existsSync(file) || fs.statSync(file).size >= 262144) return null;
+  return fs.readFileSync(file, 'utf8');
+}
+// Not every repo is Node: composer/pyproject/go.mod/Cargo carry the same
+// self-name for PHP, Python, Go and Rust. First manifest present wins.
+function extractManifestName(root) {
+  const json = (file, key) => {
+    const raw = readSmall(path.join(root, file));
+    if (!raw) return null;
+    const v = JSON.parse(raw)[key];
+    return typeof v === 'string' ? v.trim() : null;
+  };
+  const toml = (file) => {
+    const raw = readSmall(path.join(root, file));
+    const m = raw && raw.match(/^\s*name\s*=\s*["']([^"']+)["']/m);
+    return m ? m[1].trim() : null;
+  };
+  const readers = [
+    () => json('package.json', 'name'),
+    () => json('composer.json', 'name'),
+    () => toml('pyproject.toml'),
+    () => {
+      const raw = readSmall(path.join(root, 'go.mod'));
+      const m = raw && raw.match(/^module\s+(\S+)/m);
+      if (!m) return null;
+      // A module path's tail can be a major-version marker, not a name.
+      const segs = m[1].split('/');
+      while (segs.length > 1 && /^v\d+$/.test(segs[segs.length - 1])) segs.pop();
+      return segs[segs.length - 1];
+    },
+    () => toml('Cargo.toml'),
+  ];
+  for (const read of readers) {
+    try {
+      const raw = read();
+      if (raw) return raw.includes('/') ? raw.split('/').pop() : raw;
+    } catch {
+      // One unreadable manifest must not hide the next one.
+    }
+  }
+  return null;
+}
 function manifestNameOf(root) {
   if (manifestNameCache.has(root)) return manifestNameCache.get(root);
   let name = null;
   try {
-    const pkgPath = path.join(root, 'package.json');
-    if (fs.existsSync(pkgPath) && fs.statSync(pkgPath).size < 262144) {
-      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-      const raw = typeof pkg.name === 'string' ? pkg.name.trim() : '';
-      if (raw) name = raw.includes('/') ? raw.split('/').pop() : raw;
-    }
+    name = extractManifestName(root);
   } catch {
     name = null;
   }

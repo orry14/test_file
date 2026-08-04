@@ -161,3 +161,18 @@ test('a broken manifest falls back to the folder name', () => {
   assert.strictEqual(projectNameFromContent(line(path.join(root, 'legacy-tool')), 'x'), 'legacy-tool');
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('PHP, Python and Go repos name themselves too', () => {
+  const fs = require('node:fs');
+  const root = path.join(require('node:os').tmpdir(), `rt-poly-${process.pid}`);
+  fs.mkdirSync(path.join(root, 'php-clone', '.git'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'php-clone', 'composer.json'), '{"name":"napster/billing-service"}');
+  fs.mkdirSync(path.join(root, 'py-clone', '.git'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'py-clone', 'pyproject.toml'), '[project]\nname = "ml-pipeline"\nversion = "0.1"\n');
+  fs.mkdirSync(path.join(root, 'go-clone', '.git'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'go-clone', 'go.mod'), 'module github.com/napster/ingest-gateway/v2\n\ngo 1.22\n');
+  assert.strictEqual(projectNameFromContent(line(path.join(root, 'php-clone')), 'x'), 'billing-service');
+  assert.strictEqual(projectNameFromContent(line(path.join(root, 'py-clone')), 'x'), 'ml-pipeline');
+  assert.strictEqual(projectNameFromContent(line(path.join(root, 'go-clone')), 'x'), 'ingest-gateway');
+  fs.rmSync(root, { recursive: true, force: true });
+});
