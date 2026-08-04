@@ -97,6 +97,23 @@ same reasoning as `orgs/seats.ts`.
 
 Two things hold the line, and both are load-bearing:
 
+**A reporting line is mutual.** The read scope is three things unioned:
+everyone in your teams, your whole subtree DOWN, and your own chain UP
+(`listAncestorIds`). Your line only — a sibling's manager is not yours, and a
+cousin is reached through a shared team or not at all.
+
+The upward half was added deliberately on 2026-08-04, reversing a spec that
+pinned the opposite. Without it the asymmetry fell out of team structure rather
+than a decision: a manager on a different team from their report kept watching
+that report while the report could see nothing of them. One-way sight up the
+chain is the exact shape the Trust page denies, and it contradicts the rope
+thesis — the lead is precisely whose route others should follow.
+
+`hideFromPeers` is asymmetric on purpose: it WINS going up (someone senior who
+hides disappears from the people below) and LOSES going down (a lead still sees
+a report who hid, because the job requires it). Protection points up,
+responsibility points down.
+
 - **Reading sideways never becomes writing sideways.** Every write still goes
   through `adminOpForDevice`, which refuses a non-admin. A spec pins that a
   plain member with a visible teammate is still refused role-set, user-remove,

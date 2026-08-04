@@ -131,6 +131,30 @@ export class TeamsService {
    * Walks down only. Nobody ever gains sight of someone above them, which is
    * what keeps this from widening what a report can see.
    */
+  /**
+   * Everyone ABOVE this user: their manager, that manager's manager, up to the
+   * root. A reporting relationship is mutual — the alternative is your lead
+   * watching your work while you cannot see theirs, which is the exact shape
+   * people call surveillance. Your line only: a sibling's manager is not yours.
+   */
+  async listAncestorIds(userId: string): Promise<Set<string>> {
+    const ids = new Set<string>();
+    let cur: string | null = userId;
+    const seen = new Set<string>([userId]);
+    while (cur) {
+      const user: { managerId?: string | null } | null = await this.users
+        .findById(cur)
+        .catch(() => null);
+      const next: string | null = user?.managerId ?? null;
+      // The store rejects cycles, but a walk must not hang if one ever exists.
+      if (!next || seen.has(next)) break;
+      seen.add(next);
+      ids.add(next);
+      cur = next;
+    }
+    return ids;
+  }
+
   async listManagedIds(userId: string): Promise<Set<string>> {
     const ids = new Set<string>([userId]);
     for (const t of await this.listManagedBy(userId)) {
@@ -180,11 +204,18 @@ export class TeamsService {
     // a manager loses sight of a report the moment they sit on another team.
     const managed = await this.listManagedIds(userId);
     for (const id of managed) ids.add(id);
+    // Plus your own chain upward, so a reporting line means mutual sight no
+    // matter how the teams happen to be drawn.
+    const ancestors = await this.listAncestorIds(userId);
+    for (const id of ancestors) ids.add(id);
 
     // Someone who opted out of peer visibility drops off a teammate's view, but
     // never off their own manager's — a lead still has to be able to do the job.
     const hidden = await this.users.listHiddenFromPeers();
     if (hidden.size) {
+      // `managed` is the exemption: a lead still sees a report who hid, because
+      // the job requires it. Ancestors get NO exemption — someone senior hiding
+      // must actually disappear from the people below them.
       for (const id of hidden) {
         if (id !== userId && !managed.has(id)) ids.delete(id);
       }

@@ -281,8 +281,48 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       expect((await service.getMemberSnapshot('abhi', 'mia')).id).toBe('mia');
       // the whole subtree, not just the direct report
       expect((await service.getMemberSnapshot('abhi', 'sam')).id).toBe('sam');
-      // and it only walks DOWN — a report never gains sight of their manager
-      await expect(service.getMemberSnapshot('sam', 'abhi')).rejects.toThrow();
+      // Mutual, deliberately: a reporting line is a relationship, not a lens
+      // pointed one way. Reversed on 2026-08-04 — see listAncestorIds.
+      expect((await service.getMemberSnapshot('sam', 'abhi')).id).toBe('abhi');
+    });
+
+    // Abhi → Hanif → Nikul, and Abhi → Rajeesh → Haritha, on separate teams so
+    // the reporting chain is the only thing granting sight.
+    it('gives a reporting line mutual sight, up the whole chain but never sideways', async () => {
+      for (const id of ['hanif', 'nikul', 'rajeesh', 'haritha']) {
+        await usersRepo.create(user(id, { role: 'member' }));
+        await service.getMemberSnapshot(id, id);
+      }
+      await users.setManager('hanif', 'abhi');
+      await users.setManager('nikul', 'hanif');
+      await users.setManager('rajeesh', 'abhi');
+      await users.setManager('haritha', 'rajeesh');
+
+      // Up the whole chain, not just one rung.
+      expect((await service.getMemberSnapshot('nikul', 'hanif')).id).toBe('hanif');
+      expect((await service.getMemberSnapshot('nikul', 'abhi')).id).toBe('abhi');
+      // And still down.
+      expect((await service.getMemberSnapshot('abhi', 'nikul')).id).toBe('nikul');
+
+      // Your line only — a cousin is not on it.
+      await expect(service.getMemberSnapshot('nikul', 'haritha')).rejects.toThrow();
+      await expect(service.getMemberSnapshot('hanif', 'rajeesh')).rejects.toThrow();
+    });
+
+    // Protection points up, responsibility points down.
+    it('hides a senior from the people below, but never from their own manager', async () => {
+      await usersRepo.create(user('hanif', { role: 'member' }));
+      await usersRepo.create(user('nikul', { role: 'member' }));
+      await service.getMemberSnapshot('hanif', 'hanif');
+      await service.getMemberSnapshot('nikul', 'nikul');
+      await users.setManager('hanif', 'abhi');
+      await users.setManager('nikul', 'hanif');
+
+      await users.setHiddenFromPeers('hanif', true);
+      // Hiding works upward: the report loses sight of their lead.
+      await expect(service.getMemberSnapshot('nikul', 'hanif')).rejects.toThrow();
+      // But not downward: Hanif's own manager still sees him.
+      expect((await service.getMemberSnapshot('abhi', 'hanif')).id).toBe('hanif');
     });
 
     // Reading sideways must never become writing sideways.
