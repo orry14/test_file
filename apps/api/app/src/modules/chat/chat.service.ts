@@ -6,16 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
-import { Optional } from '@nestjs/common';
-import { currentOrgContextOrNull } from '../../common/context/org-context.js';
-import { MembershipsRepository } from '../orgs/memberships.repository.js';
-import type { OrgRole } from '../orgs/orgs.types.js';
 import { TasksService } from '../tasks/tasks.service.js';
-import { callerIsOrgStaff, isOrgStaff } from '../teams/org-staff.js';
-import { TeamsService } from '../teams/teams.service.js';
-import { UsersService } from '../users/users.service.js';
 import { ChatRepository } from './chat.repository.js';
 import { threadKeyFor, type ChatMessage, type ChatThreadSummary } from './chat.types.js';
+import { ThreadAccess } from './thread-access.js';
 
 const MAX_TEXT = 4000;
 
@@ -38,46 +32,15 @@ export class ChatService {
 
   constructor(
     private readonly repo: ChatRepository,
-    private readonly users: UsersService,
-    private readonly teams: TeamsService,
     private readonly tasks: TasksService,
-    // Optional so unit tests can construct without the orgs domain; without it
-    // the peer-staff exemption simply never applies, which is the safe default.
-    @Optional() private readonly memberships?: MembershipsRepository,
+    private readonly access: ThreadAccess,
   ) {}
 
   // ── permissions ─────────────────────────────────────────────────────────
 
-  /** The PEER's role in the current org, or null when it cannot be resolved. */
-  private async peerOrgRole(peerId: string): Promise<OrgRole | null> {
-    const ctx = currentOrgContextOrNull();
-    if (!ctx || !this.memberships) return null;
-    const m = await this.memberships.findByOrgAndUser(ctx.orgId, peerId);
-    return m && m.status === 'active' ? m.role : null;
-  }
-
-  private async assertCanChat(actorId: string, peerId: string): Promise<void> {
-    if (actorId === peerId) throw new ConflictException('That’s you — pick someone else.');
-    const [actor, peer] = await Promise.all([
-      this.users.findByIdOrNull(actorId),
-      this.users.findByIdOrNull(peerId),
-    ]);
-    if (!actor) throw new ForbiddenException('Unknown acting user');
-    if (!peer || peer.status === 'deactivated') {
-      throw new NotFoundException('That person is not on the roster');
-    }
-    // Staff short-circuit reads the PER-ORG role, not the legacy global field.
-    // The peer-side exemption ("anyone may message an admin") intentionally
-    // stays keyed on who is staff in THIS org — being an owner somewhere else
-    // earns no DM privileges here.
-    if (callerIsOrgStaff() || isOrgStaff(await this.peerOrgRole(peerId))) return;
-
-    // Must share a team. listForActor(actor) returns the actor's teams.
-    const myTeams = await this.teams.listForActor(actorId);
-    const shared = myTeams.some((t) => t.members.some((m) => m.userId === peerId));
-    if (!shared) {
-      throw new ForbiddenException('You can only message people on your teams');
-    }
+  /** DM pair rule now lives in the one door; the widget runs through it. */
+  private assertCanChat(actorId: string, peerId: string): Promise<void> {
+    return this.access.assertDmPair(actorId, peerId);
   }
 
   // ── reads ───────────────────────────────────────────────────────────────

@@ -31,3 +31,42 @@ export interface ChatThreadSummary {
   /** Messages from the peer the caller hasn't read yet. */
   unread: number;
 }
+
+/**
+ * All three thread kinds share one message store; the key's prefix says which.
+ * A pair key (`a|b`) is a DM, `channel:*` a channel, `session:*` a session
+ * thread. User ids are never namespaced, so the prefixes can't collide.
+ */
+export type ThreadKind = 'dm' | 'channel' | 'session';
+
+export const ORG_CHANNEL_KEY = 'channel:org';
+export const MANAGERS_CHANNEL_KEY = 'channel:managers';
+
+export const channelKeyForTeam = (teamId: string): string => `channel:${teamId}`;
+export const sessionThreadKey = (sessionId: string): string => `session:${sessionId}`;
+
+export const threadKindOf = (threadKey: string): ThreadKind => {
+  if (threadKey.startsWith('channel:')) return 'channel';
+  if (threadKey.startsWith('session:')) return 'session';
+  return 'dm';
+};
+
+/** The team id behind `channel:<teamId>` — null for the reserved org/managers keys. */
+export const teamIdFromChannelKey = (threadKey: string): string | null => {
+  if (!threadKey.startsWith('channel:')) return null;
+  const rest = threadKey.slice('channel:'.length);
+  return rest === 'org' || rest === 'managers' ? null : rest;
+};
+
+export const sessionIdFromThreadKey = (threadKey: string): string | null =>
+  threadKey.startsWith('session:') ? threadKey.slice('session:'.length) : null;
+
+/** The other side of a DM pair key, or null when the actor isn't a participant. */
+export const dmPeerOf = (threadKey: string, actorId: string): string | null => {
+  const parts = threadKey.split('|');
+  if (parts.length !== 2) return null;
+  const [a, b] = parts;
+  if (actorId === a) return b;
+  if (actorId === b) return a;
+  return null;
+};

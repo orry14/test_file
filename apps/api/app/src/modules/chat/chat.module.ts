@@ -9,12 +9,14 @@ import { ChatController } from './chat.controller.js';
 import { ChatRepository } from './chat.repository.js';
 import { PostgresChatRepository } from './chat.repository.postgres.js';
 import { ChatService } from './chat.service.js';
+import { ThreadAccess } from './thread-access.js';
 
 @Module({
   imports: [UsersModule, TeamsModule, TasksModule, OrgsModule],
   controllers: [ChatController],
   providers: [
     ChatService,
+    ThreadAccess,
     // Backend chosen by dbDriver() — house pattern.
     {
       provide: ChatRepository,
@@ -26,6 +28,6 @@ import { ChatService } from './chat.service.js';
       inject: [AppConfigService, PostgresBaseRepository],
     },
   ],
-  exports: [ChatService],
+  exports: [ChatService, ThreadAccess],
 })
 export class ChatModule {}

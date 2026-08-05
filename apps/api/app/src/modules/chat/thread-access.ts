@@ -1,0 +1,105 @@
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import { currentOrgContextOrNull } from '../../common/context/org-context.js';
+import { MembershipsRepository } from '../orgs/memberships.repository.js';
+import type { OrgRole } from '../orgs/orgs.types.js';
+import { callerIsOrgStaff, isOrgStaff } from '../teams/org-staff.js';
+import { TeamsService } from '../teams/teams.service.js';
+import { UsersService } from '../users/users.service.js';
+import {
+  dmPeerOf,
+  MANAGERS_CHANNEL_KEY,
+  ORG_CHANNEL_KEY,
+  teamIdFromChannelKey,
+  threadKindOf,
+} from './chat.types.js';
+
+/**
+ * The one door for every thread kind. Read or post, DM or channel or session —
+ * who-may-touch-what resolves here, so the check can never fork into a second
+ * read path that drifts from the snapshot's own visibility.
+ *
+ * DMs keep the widget's original rule verbatim: share a team, or either party
+ * is org staff. Channels resolve through team membership (`getTeam` already
+ * throws for non-members). Session threads are refused outright — an unshared
+ * session has no thread and its existence must not be probeable, so every
+ * session key denies uniformly until sharing exists.
+ */
+@Injectable()
+export class ThreadAccess {
+  constructor(
+    private readonly users: UsersService,
+    private readonly teams: TeamsService,
+    // Optional so unit tests can construct without the orgs domain; without it
+    // the peer-staff exemption simply never applies, which is the safe default.
+    @Optional() private readonly memberships?: MembershipsRepository,
+  ) {}
+
+  async assertCanAccess(actorId: string, threadKey: string, actorRole?: OrgRole): Promise<void> {
+    switch (threadKindOf(threadKey)) {
+      case 'dm': {
+        const peer = dmPeerOf(threadKey, actorId);
+        if (!peer) throw new ForbiddenException('Not your conversation');
+        return this.assertDmPair(actorId, peer);
+      }
+      case 'channel':
+        return this.assertChannel(actorId, threadKey, actorRole);
+      case 'session':
+        throw new ForbiddenException('That session has no shared thread');
+    }
+  }
+
+  /** DM pair rule — the single implementation the widget also runs through. */
+  async assertDmPair(actorId: string, peerId: string): Promise<void> {
+    if (actorId === peerId) throw new ConflictException('That’s you — pick someone else.');
+    const [actor, peer] = await Promise.all([
+      this.users.findByIdOrNull(actorId),
+      this.users.findByIdOrNull(peerId),
+    ]);
+    if (!actor) throw new ForbiddenException('Unknown acting user');
+    if (!peer || peer.status === 'deactivated') {
+      throw new NotFoundException('That person is not on the roster');
+    }
+    if (callerIsOrgStaff() || isOrgStaff(await this.peerOrgRole(peerId))) return;
+
+    const myTeams = await this.teams.listForActor(actorId);
+    const shared = myTeams.some((t) => t.members.some((m) => m.userId === peerId));
+    if (!shared) {
+      throw new ForbiddenException('You can only message people on your teams');
+    }
+  }
+
+  private async assertChannel(
+    actorId: string,
+    threadKey: string,
+    actorRole?: OrgRole,
+  ): Promise<void> {
+    if (threadKey === ORG_CHANNEL_KEY) {
+      // Everyone authenticated in this org belongs to #general; existence only.
+      const actor = await this.users.findByIdOrNull(actorId);
+      if (!actor) throw new ForbiddenException('Unknown acting user');
+      return;
+    }
+    if (threadKey === MANAGERS_CHANNEL_KEY) {
+      if (callerIsOrgStaff(actorRole) || (await this.teams.isManagerAnywhere(actorId))) return;
+      throw new ForbiddenException('The managers channel is for admins and team managers');
+    }
+    const teamId = teamIdFromChannelKey(threadKey);
+    if (!teamId) throw new ForbiddenException('Unknown channel');
+    // getTeam throws Forbidden/NotFound unless the actor is on the team or staff.
+    await this.teams.getTeam(actorId, teamId, actorRole);
+  }
+
+  /** The PEER's role in the current org, or null when it cannot be resolved. */
+  private async peerOrgRole(peerId: string): Promise<OrgRole | null> {
+    const ctx = currentOrgContextOrNull();
+    if (!ctx || !this.memberships) return null;
+    const m = await this.memberships.findByOrgAndUser(ctx.orgId, peerId);
+    return m && m.status === 'active' ? m.role : null;
+  }
+}
