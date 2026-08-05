@@ -7,8 +7,8 @@ import type { TeamsService } from '../teams/teams.service.js';
 import type { UsersService } from '../users/users.service.js';
 import {
   channelKeyForTeam,
-  MANAGERS_CHANNEL_KEY,
-  ORG_CHANNEL_KEY,
+  managersChannelKey,
+  orgChannelKey,
   sessionThreadKey,
   threadKeyFor,
 } from './chat.types.js';
@@ -100,26 +100,52 @@ describe('ThreadAccess — the one door', () => {
       );
     });
 
+    const inOrg = <T>(fn: () => Promise<T>, orgId = ORG): Promise<T> =>
+      runInOrg({ orgId, userId: ACTOR, role: 'member' as OrgRole }, fn);
+
     it('allows any known member into #general', async () => {
-      await expect(access.assertCanAccess(ACTOR, ORG_CHANNEL_KEY)).resolves.toBeUndefined();
+      await expect(
+        inOrg(() => access.assertCanAccess(ACTOR, orgChannelKey(ORG))),
+      ).resolves.toBeUndefined();
     });
 
     it('allows a manager into the managers channel', async () => {
       teams.isManagerAnywhere.mockResolvedValue(true);
-      await expect(access.assertCanAccess(ACTOR, MANAGERS_CHANNEL_KEY)).resolves.toBeUndefined();
+      await expect(
+        inOrg(() => access.assertCanAccess(ACTOR, managersChannelKey(ORG))),
+      ).resolves.toBeUndefined();
     });
 
     it('allows staff into the managers channel by explicit role', async () => {
       await expect(
-        access.assertCanAccess(ACTOR, MANAGERS_CHANNEL_KEY, 'admin' as OrgRole),
+        inOrg(() => access.assertCanAccess(ACTOR, managersChannelKey(ORG), 'admin' as OrgRole)),
       ).resolves.toBeUndefined();
     });
 
     it('rejects a plain member from the managers channel', async () => {
       teams.isManagerAnywhere.mockResolvedValue(false);
-      await expect(access.assertCanAccess(ACTOR, MANAGERS_CHANNEL_KEY)).rejects.toBeInstanceOf(
-        ForbiddenException,
-      );
+      await expect(
+        inOrg(() => access.assertCanAccess(ACTOR, managersChannelKey(ORG))),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it("REFUSES another org's #general even though the key is well-formed", async () => {
+      // The whole point of namespacing the key. Before this, #general was the
+      // global string `channel:org` and the door checked only that the acting
+      // user existed — and USER is a global doc type, so a member of ANY org
+      // passed. Tenancy rested entirely on the repository's org filter.
+      await expect(
+        inOrg(() => access.assertCanAccess(ACTOR, orgChannelKey('some-other-org'))),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it("REFUSES another org's managers channel", async () => {
+      teams.isManagerAnywhere.mockResolvedValue(true);
+      await expect(
+        inOrg(() =>
+          access.assertCanAccess(ACTOR, managersChannelKey('some-other-org'), 'admin' as OrgRole),
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
     });
 
     it('allows a team channel when getTeam resolves', async () => {

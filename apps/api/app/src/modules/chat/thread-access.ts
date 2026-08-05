@@ -5,7 +5,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { currentOrgContextOrNull } from '../../common/context/org-context.js';
+import { currentOrgContextOrNull, currentOrgId } from '../../common/context/org-context.js';
 import { MembershipsRepository } from '../orgs/memberships.repository.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { callerIsOrgStaff, isOrgStaff } from '../teams/org-staff.js';
@@ -14,8 +14,9 @@ import { UsersService } from '../users/users.service.js';
 import {
   channelKeyForTeam,
   dmPeerOf,
-  MANAGERS_CHANNEL_KEY,
-  ORG_CHANNEL_KEY,
+  managersChannelKey,
+  orgChannelKey,
+  reservedChannelOf,
   teamIdFromChannelKey,
   threadKindOf,
 } from './chat.types.js';
@@ -64,9 +65,10 @@ export class ThreadAccess {
     actorId: string,
     actorRole?: OrgRole,
   ): Promise<Array<{ threadKey: string; name: string }>> {
-    const channels = [{ threadKey: ORG_CHANNEL_KEY, name: 'General' }];
+    const orgId = currentOrgId();
+    const channels = [{ threadKey: orgChannelKey(orgId), name: 'General' }];
     if (callerIsOrgStaff(actorRole) || (await this.teams.isManagerAnywhere(actorId))) {
-      channels.push({ threadKey: MANAGERS_CHANNEL_KEY, name: 'Managers' });
+      channels.push({ threadKey: managersChannelKey(orgId), name: 'Managers' });
     }
     const teams = await this.teams.listForActor(actorId, actorRole);
     for (const t of teams) {
@@ -100,13 +102,21 @@ export class ThreadAccess {
     threadKey: string,
     actorRole?: OrgRole,
   ): Promise<void> {
-    if (threadKey === ORG_CHANNEL_KEY) {
-      // Everyone authenticated in this org belongs to #general; existence only.
-      const actor = await this.users.findByIdOrNull(actorId);
-      if (!actor) throw new ForbiddenException('Unknown acting user');
-      return;
-    }
-    if (threadKey === MANAGERS_CHANNEL_KEY) {
+    const reserved = reservedChannelOf(threadKey);
+    if (reserved) {
+      // The key names its tenant, and the door compares it. Without this the
+      // check for #general is existence-only against a GLOBAL user row, so a
+      // member of any org would pass — safe today only because the repository
+      // injects org_id on the read, and not safe at all for a push stream that
+      // never touches the repository.
+      if (reserved.orgId !== currentOrgId()) {
+        throw new ForbiddenException('Unknown channel');
+      }
+      if (reserved.kind === 'org') {
+        const actor = await this.users.findByIdOrNull(actorId);
+        if (!actor) throw new ForbiddenException('Unknown acting user');
+        return;
+      }
       if (callerIsOrgStaff(actorRole) || (await this.teams.isManagerAnywhere(actorId))) return;
       throw new ForbiddenException('The managers channel is for admins and team managers');
     }

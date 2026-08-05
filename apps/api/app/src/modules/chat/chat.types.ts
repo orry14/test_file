@@ -100,8 +100,36 @@ export interface ChatThreadSummary {
  */
 export type ThreadKind = 'dm' | 'channel' | 'session';
 
-export const ORG_CHANNEL_KEY = 'channel:org';
-export const MANAGERS_CHANNEL_KEY = 'channel:managers';
+/**
+ * Reserved channels are namespaced BY ORG.
+ *
+ * They used to be the global constants `channel:org` / `channel:managers` —
+ * byte-identical in every tenant. Nothing leaked, because reads go through
+ * PostgresBaseRepository and it injects `org_id = currentOrgId()`. But that
+ * made the repository filter the ONLY thing separating one customer's #general
+ * from another's: the door never compares orgs, and for #general it only checks
+ * that the acting user exists — and USER is a GLOBAL doc type, so that resolves
+ * for a user in ANY tenant. Any future path that trusts the door without an
+ * org-scoped read (a push stream is exactly that) would cross tenants.
+ *
+ * Putting the org in the key means the key itself carries the tenant, so a
+ * subscriber in org B cannot even name org A's channel.
+ */
+export const orgChannelKey = (orgId: string): string => `channel:${orgId}:org`;
+export const managersChannelKey = (orgId: string): string => `channel:${orgId}:managers`;
+
+/** `channel:<orgId>:<org|managers>` → its parts, or null when it is a team channel. */
+export const reservedChannelOf = (
+  threadKey: string,
+): { orgId: string; kind: 'org' | 'managers' } | null => {
+  if (!threadKey.startsWith('channel:')) return null;
+  const rest = threadKey.slice('channel:'.length);
+  const cut = rest.lastIndexOf(':');
+  if (cut < 0) return null;
+  const kind = rest.slice(cut + 1);
+  if (kind !== 'org' && kind !== 'managers') return null;
+  return { orgId: rest.slice(0, cut), kind };
+};
 
 export const channelKeyForTeam = (teamId: string): string => `channel:${teamId}`;
 export const sessionThreadKey = (sessionId: string): string => `session:${sessionId}`;
@@ -115,8 +143,8 @@ export const threadKindOf = (threadKey: string): ThreadKind => {
 /** The team id behind `channel:<teamId>` — null for the reserved org/managers keys. */
 export const teamIdFromChannelKey = (threadKey: string): string | null => {
   if (!threadKey.startsWith('channel:')) return null;
-  const rest = threadKey.slice('channel:'.length);
-  return rest === 'org' || rest === 'managers' ? null : rest;
+  if (reservedChannelOf(threadKey)) return null;
+  return threadKey.slice('channel:'.length);
 };
 
 export const sessionIdFromThreadKey = (threadKey: string): string | null =>
