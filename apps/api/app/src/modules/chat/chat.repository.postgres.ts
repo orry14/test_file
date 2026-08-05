@@ -46,19 +46,28 @@ export class PostgresChatRepository extends ChatRepository {
     const params: unknown[] = [DOC_TYPE.CHAT_MESSAGE, threadKey];
     let where = `type = $1 AND doc->>'threadKey' = $2`;
     if (after) {
-      params.push(after);
-      where += ` AND doc->>'createdAt' > $${params.length}`;
+      const pipe = after.indexOf('|');
+      if (pipe >= 0) {
+        // Composite cursor: row-value compare on (createdAt, id) so two messages
+        // sharing a millisecond are neither dropped nor duplicated past it.
+        params.push(after.slice(0, pipe), after.slice(pipe + 1));
+        where += ` AND (doc->>'createdAt', id) > ($${params.length - 1}, $${params.length})`;
+      } else {
+        params.push(after);
+        where += ` AND doc->>'createdAt' > $${params.length}`;
+      }
     }
     const rows = await this.base.queryDocs<ChatMessage>(where, params, {
-      orderBy: `doc->>'createdAt' DESC`,
+      orderBy: `doc->>'createdAt' DESC, id DESC`,
       limit,
     });
     return rows.reverse();
   }
 
   override async listInvolving(userId: string, limit = 300): Promise<ChatMessage[]> {
+    // `toId IS NOT NULL` keeps channel and session posts out of the DM inbox.
     return this.base.queryDocs<ChatMessage>(
-      `type = $1 AND (doc->>'fromId' = $2 OR doc->>'toId' = $2)`,
+      `type = $1 AND (doc->>'fromId' = $2 OR doc->>'toId' = $2) AND doc->>'toId' IS NOT NULL`,
       [DOC_TYPE.CHAT_MESSAGE, userId],
       { orderBy: `doc->>'createdAt' DESC`, limit },
     );

@@ -6,9 +6,16 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
+import type { OrgRole } from '../orgs/orgs.types.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { ChatRepository } from './chat.repository.js';
-import { threadKeyFor, type ChatMessage, type ChatThreadSummary } from './chat.types.js';
+import {
+  dmPeerOf,
+  threadKeyFor,
+  threadKindOf,
+  type ChatMessage,
+  type ChatThreadSummary,
+} from './chat.types.js';
 import { ThreadAccess } from './thread-access.js';
 
 const MAX_TEXT = 4000;
@@ -50,6 +57,9 @@ export class ChatService {
     const recent = await this.repo.listInvolving(actorId);
     const byThread = new Map<string, ChatThreadSummary>();
     for (const msg of recent) {
+      // listInvolving is DM-only, so toId is always present here; the guard both
+      // proves it to the type checker and skips any stray non-DM row.
+      if (msg.toId == null) continue;
       let summary = byThread.get(msg.threadKey);
       if (!summary) {
         summary = {
@@ -73,6 +83,17 @@ export class ChatService {
     return this.repo.listThread(threadKeyFor(actorId, peerId), after);
   }
 
+  /** Any thread by key — DM, channel, or (once shared) session — through the door. */
+  async readThread(
+    actorId: string,
+    threadKey: string,
+    after?: string,
+    actorRole?: OrgRole,
+  ): Promise<ChatMessage[]> {
+    await this.access.assertCanAccess(actorId, threadKey, actorRole);
+    return this.repo.listThread(threadKey, after);
+  }
+
   // ── mutations ───────────────────────────────────────────────────────────
 
   async send(actorId: string, peerId: string, text: string): Promise<ChatMessage> {
@@ -87,10 +108,43 @@ export class ChatService {
       toId: peerId,
       text: trimmed.slice(0, MAX_TEXT),
       createdAt: new Date().toISOString(),
+      threadKind: 'dm',
       readAt: null,
       taskId: null,
     });
     return message;
+  }
+
+  /**
+   * Post to any thread by key, gated by the one door. A DM key resolves the
+   * recipient so the pair inbox still sees it; a channel or session key carries
+   * no recipient. `createdAt` is server-stamped — the client's clock never
+   * decides ordering.
+   */
+  async postToThread(
+    actorId: string,
+    threadKey: string,
+    text: string,
+    opts: { actorRole?: OrgRole; replyTo?: string } = {},
+  ): Promise<ChatMessage> {
+    await this.access.assertCanAccess(actorId, threadKey, opts.actorRole);
+    const trimmed = text.trim();
+    if (!trimmed) throw new ConflictException('Message is empty');
+
+    const kind = threadKindOf(threadKey);
+    const toId = kind === 'dm' ? dmPeerOf(threadKey, actorId) : null;
+    return this.repo.create({
+      id: uuidv4(),
+      threadKey,
+      fromId: actorId,
+      toId,
+      text: trimmed.slice(0, MAX_TEXT),
+      createdAt: new Date().toISOString(),
+      threadKind: kind,
+      ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
+      readAt: null,
+      taskId: null,
+    });
   }
 
   /** Mark everything the peer sent me in this thread as read. */

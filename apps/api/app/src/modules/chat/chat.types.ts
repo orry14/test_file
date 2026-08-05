@@ -1,18 +1,23 @@
 /**
- * Direct messages between two users — the "talk to your manager" widget's
- * store. One thread per user pair (regardless of entry point, per the comms
- * plan); voice/twin turns will join the same threads in the twin phase.
+ * One message in one thread. The store is shared across all three thread kinds
+ * (DMs, channels, session threads); `threadKey` is the storage pk, so a whole
+ * thread lives in one partition. `toId` is a DM-only convenience — the other
+ * participant — and is absent for channels and session threads.
  */
 
 export interface ChatMessage {
   id: string;
-  /** Canonical pair key — `threadKeyFor(a, b)`. Also the storage pk, so a
-   * whole conversation lives in one partition. */
+  /** The thread this belongs to — a pair key, `channel:*`, or `session:*`. */
   threadKey: string;
   fromId: string;
-  toId: string;
+  /** The DM recipient. Absent for channel and session-thread messages. */
+  toId?: string | null;
   text: string;
   createdAt: string;
+  /** The message this one replies to (Slack-style reply threads). */
+  replyTo?: string | null;
+  /** Which kind of thread this is; derivable from `threadKey`, stored for reads. */
+  threadKind?: ThreadKind;
   /** Set when the recipient marked the thread read at/after this message. */
   readAt?: string | null;
   /** Set when this message was converted into a task (source `chat`). */
@@ -21,6 +26,14 @@ export interface ChatMessage {
 
 /** Same key for either direction — sorted pair. */
 export const threadKeyFor = (a: string, b: string): string => [a, b].sort().join('|');
+
+/**
+ * Stable pagination cursor: created-at plus id. `createdAt` is fixed-width ISO,
+ * so string order of `<createdAt>|<id>` equals `(createdAt, id)` tuple order —
+ * which is why same-millisecond messages never collide or drop past a cursor.
+ */
+export const cursorOf = (msg: Pick<ChatMessage, 'createdAt' | 'id'>): string =>
+  `${msg.createdAt}|${msg.id}`;
 
 /** A thread summary for the widget's conversation list. */
 export interface ChatThreadSummary {

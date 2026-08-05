@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { ChatMessage } from './chat.types.js';
+import { cursorOf, type ChatMessage } from './chat.types.js';
 
 /**
  * Default in-memory implementation of the chat repository contract.
@@ -26,19 +26,27 @@ export class ChatRepository {
     return updated;
   }
 
-  /** Messages of one thread, oldest → newest, optionally only after an ISO time. */
+  /**
+   * Messages of one thread, oldest → newest. `after` is either a composite
+   * `<createdAt>|<id>` cursor (exact, no same-ms loss) or a bare ISO time
+   * (legacy, strictly after that instant).
+   */
   async listThread(threadKey: string, after?: string, limit = 100): Promise<ChatMessage[]> {
+    const composite = after?.includes('|') ?? false;
     return [...this.byId.values()]
       .filter((m) => m.threadKey === threadKey)
-      .filter((m) => !after || m.createdAt > after)
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .filter((m) => {
+        if (!after) return true;
+        return composite ? cursorOf(m) > after : m.createdAt > after;
+      })
+      .sort((a, b) => cursorOf(a).localeCompare(cursorOf(b)))
       .slice(-limit);
   }
 
-  /** Recent messages involving the user across all threads (for summaries). */
+  /** Recent DMs involving the user (channels never enter the pair inbox). */
   async listInvolving(userId: string, limit = 300): Promise<ChatMessage[]> {
     return [...this.byId.values()]
-      .filter((m) => m.fromId === userId || m.toId === userId)
+      .filter((m) => m.toId != null && (m.fromId === userId || m.toId === userId))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, limit);
   }
