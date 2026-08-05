@@ -33,6 +33,32 @@ test('start refuses a cwd that is not a directory', () => {
   assert.equal(res.error, 'That project folder is missing.');
 });
 
+test('permission mode and effort reach the CLI only from the accepted sets', () => {
+  // The renderer names one; this file decides. A window carrying a stale or
+  // invented value must not be able to widen what a run may do.
+  assert.deepEqual(workbench.PERMISSION_MODES, [
+    'acceptEdits',
+    'auto',
+    'bypassPermissions',
+    'manual',
+    'dontAsk',
+    'plan',
+  ]);
+  assert.deepEqual(workbench.EFFORT_LEVELS, ['low', 'medium', 'high', 'xhigh', 'max']);
+  assert.equal(workbench.DEFAULT_PERMISSION_MODE, 'acceptEdits');
+
+  const src = fs.readFileSync(path.join(__dirname, 'workbench.cjs'), 'utf8');
+  assert.ok(
+    src.includes('PERMISSION_MODES.includes(permissionMode) ? permissionMode : DEFAULT_PERMISSION_MODE'),
+    'an unknown mode must fall back to the default, never be passed through',
+  );
+  assert.ok(
+    src.includes("EFFORT_LEVELS.includes(effort) && args.push") ||
+      src.includes('if (EFFORT_LEVELS.includes(effort)) args.push'),
+    'effort must be omitted unless it is an accepted level',
+  );
+});
+
 test('normalize maps an init line', () => {
   const evt = workbench.normalize({
     type: 'system',

@@ -22,6 +22,16 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const claudeCli = require('./claude-cli.cjs');
 
+/**
+ * What `claude --permission-mode` accepts, verbatim. The renderer names one but
+ * never decides — an unknown value falls back to the safe default rather than
+ * reaching the CLI, so a stale window cannot widen its own permissions.
+ */
+const PERMISSION_MODES = ['acceptEdits', 'auto', 'bypassPermissions', 'manual', 'dontAsk', 'plan'];
+const DEFAULT_PERMISSION_MODE = 'acceptEdits';
+/** What `claude --effort` accepts. Omitted entirely unless asked for. */
+const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
 /** A single NDJSON line past this is treated as unparseable rather than buffered. */
 const MAX_LINE_BYTES = 8 * 1024 * 1024;
 /** Grace between SIGINT and SIGKILL when a run is stopped. */
@@ -142,7 +152,7 @@ function textOf(message) {
  * Start a run. `onEvent(evt)` receives normalized events; it is never called
  * after the `end` event. Returns `{ runId }` or `{ error }` — never throws.
  */
-function start({ prompt, cwd, model, resume } = {}, onEvent = () => {}) {
+function start({ prompt, cwd, model, resume, permissionMode, effort } = {}, onEvent = () => {}) {
   if (!prompt || !String(prompt).trim()) return { error: 'Nothing to send.' };
   // No default and no scratch fallback: a Workbench session must be attributable
   // to a real project or it should not run at all.
@@ -156,8 +166,10 @@ function start({ prompt, cwd, model, resume } = {}, onEvent = () => {}) {
   const bin = claudeCli.locateBinary();
   if (!bin) return { error: 'Claude Code is not installed on this machine.' };
 
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits'];
+  const mode = PERMISSION_MODES.includes(permissionMode) ? permissionMode : DEFAULT_PERMISSION_MODE;
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', mode];
   if (model) args.push('--model', model);
+  if (EFFORT_LEVELS.includes(effort)) args.push('--effort', effort);
   if (resume) args.push('--resume', resume);
 
   let child;
@@ -287,4 +299,16 @@ function activeRun() {
   return runId ? { runId, cwd: entry.cwd } : null;
 }
 
-module.exports = { start, stop, stopAll, activeCount, activeRun, normalize, MAX_LINE_BYTES, KILL_GRACE_MS };
+module.exports = {
+  start,
+  stop,
+  stopAll,
+  activeCount,
+  activeRun,
+  normalize,
+  PERMISSION_MODES,
+  DEFAULT_PERMISSION_MODE,
+  EFFORT_LEVELS,
+  MAX_LINE_BYTES,
+  KILL_GRACE_MS,
+};

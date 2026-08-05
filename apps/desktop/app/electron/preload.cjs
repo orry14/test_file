@@ -77,6 +77,7 @@ contextBridge.exposeInMainWorld('tokenAPI', {
   workbenchTranscript: (args) => ipcRenderer.invoke('workbench:transcript', args),
   workbenchPickPaths: (args) => ipcRenderer.invoke('workbench:pickPaths', args),
   workbenchRename: (args) => ipcRenderer.invoke('workbench:rename', args),
+  workbenchOptions: () => ipcRenderer.invoke('workbench:options'),
   workbenchStart: (args) => ipcRenderer.invoke('workbench:start', args),
   workbenchStop: (runId) => ipcRenderer.invoke('workbench:stop', runId),
   workbenchActive: () => ipcRenderer.invoke('workbench:active'),

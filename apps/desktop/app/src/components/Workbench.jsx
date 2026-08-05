@@ -38,6 +38,35 @@ import Md from '../lib/md.jsx';
 
 /** Sessions shown per project group; the search filters BEFORE this cap. */
 const SESSION_LIMIT = 40;
+
+/**
+ * How the CLI's own option values read to a person. Main serves the ACCEPTED
+ * values (straight from the runner's allowlist) and these only supply wording —
+ * an unknown value still renders, so a CLI that grows a mode is not hidden.
+ */
+const MODE_LABEL = {
+  acceptEdits: 'Accepts edits',
+  auto: 'Auto',
+  bypassPermissions: 'Bypass permissions',
+  manual: 'Ask every time',
+  dontAsk: "Don't ask",
+  plan: 'Plan only',
+};
+const MODE_HELP = {
+  acceptEdits: 'Edits files in this project without asking. Other tools still follow your rules.',
+  auto: 'Claude decides what it can run on its own.',
+  bypassPermissions: 'Every permission check is skipped, including commands that change your machine.',
+  manual: 'Asks before each tool. A run here has no way to answer, so it will stall.',
+  dontAsk: 'Never asks — anything it may not do is refused instead.',
+  plan: 'Writes a plan and changes nothing.',
+};
+const EFFORT_LABEL = {
+  low: 'Low effort',
+  medium: 'Medium effort',
+  high: 'High effort',
+  xhigh: 'Extra high effort',
+  max: 'Max effort',
+};
 /** A live turn's text stops growing here — same order as history's cap. */
 const MAX_LIVE_TEXT = 40000;
 
@@ -108,10 +137,13 @@ function ToolLine({ tool }) {
 function Turn({ turn }) {
   const [showThinking, setShowThinking] = useState(false);
   if (turn.role === 'user') {
+    // The member's own words get a card of their own. A bare caret was too
+    // quiet next to pages of assistant prose — you could not tell at a glance
+    // who was speaking, which is the one thing a transcript has to make obvious.
     return (
       <div className="wb-turn user">
-        <span className="wb-caret">&gt;</span>
-        <span className="wb-turn-text">{turn.text}</span>
+        <div className="wb-you">You</div>
+        <div className="wb-userbox">{turn.text}</div>
       </div>
     );
   }
@@ -158,6 +190,9 @@ export default function Workbench({ initialArg }) {
   const [live, setLive] = useState([]);
   const [prompt, setPrompt] = useState('');
   const [model, setModel] = useState('');
+  const [permissionMode, setPermissionMode] = useState('acceptEdits');
+  const [effort, setEffort] = useState('');
+  const [options, setOptions] = useState({ permissionModes: [], effortLevels: [] });
   const [runId, setRunId] = useState(null);
   const [status, setStatus] = useState('idle'); // idle | loading | running | error
   const [error, setError] = useState('');
@@ -185,6 +220,23 @@ export default function Workbench({ initialArg }) {
         if (!alive) return;
         setProjects(list || []);
         setCwd((prev) => prev || (list && list[0] ? list[0].path : ''));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // ── what this machine's CLI actually accepts ─────────────────────────────
+  useEffect(() => {
+    if (!window.tokenAPI?.workbenchOptions) return undefined;
+    let alive = true;
+    window.tokenAPI
+      .workbenchOptions()
+      .then((o) => {
+        if (!alive || !o) return;
+        setOptions(o);
+        if (o.defaultPermissionMode) setPermissionMode(o.defaultPermissionMode);
       })
       .catch(() => {});
     return () => {
@@ -397,6 +449,8 @@ export default function Workbench({ initialArg }) {
       prompt: text,
       cwd: (sessionId && sessionCwd) || cwd,
       ...(model ? { model } : {}),
+      ...(effort ? { effort } : {}),
+      permissionMode,
       ...(sessionId ? { resume: sessionId } : {}),
     });
     if (!res || res.error) {
@@ -406,7 +460,7 @@ export default function Workbench({ initialArg }) {
     }
     runIdRef.current = res.runId;
     setRunId(res.runId);
-  }, [prompt, cwd, sessionId, sessionCwd, model, status]);
+  }, [prompt, cwd, sessionId, sessionCwd, model, effort, permissionMode, status]);
 
   const stop = useCallback(() => {
     if (runId) window.tokenAPI?.workbenchStop?.(runId);
@@ -662,15 +716,34 @@ export default function Workbench({ initialArg }) {
               <button type="button" className="wb-clip" onClick={attach} title="Add files or folders">
                 <Paperclip size={14} strokeWidth={2} />
               </button>
-              <span
-                className="wb-mode"
-                title="Claude can edit files in this project without asking. Commit or stash anything you are not ready to lose."
+              <select
+                className={`wb-mode wb-modesel${permissionMode === 'bypassPermissions' ? ' warn' : ''}`}
+                value={permissionMode}
+                onChange={(e) => setPermissionMode(e.target.value)}
+                title={MODE_HELP[permissionMode] || 'Permission mode for the next run'}
               >
-                Accepts edits
-              </span>
+                {(options.permissionModes || []).map((m) => (
+                  <option key={m} value={m}>
+                    {MODE_LABEL[m] || m}
+                  </option>
+                ))}
+              </select>
               {openSess?.branch ? <span className="wb-mode dim">{openSess.branch}</span> : null}
             </div>
             <div className="wb-composer-side">
+              <select
+                className="wb-model"
+                value={effort}
+                onChange={(e) => setEffort(e.target.value)}
+                title="How hard Claude works the problem"
+              >
+                <option value="">Default effort</option>
+                {(options.effortLevels || []).map((l) => (
+                  <option key={l} value={l}>
+                    {EFFORT_LABEL[l] || l}
+                  </option>
+                ))}
+              </select>
               <select
                 className="wb-model"
                 value={model}

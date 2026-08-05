@@ -617,7 +617,7 @@ ipcMain.handle('workbench:pickPaths', async (_e, { cwd } = {}) => {
   }
 });
 
-ipcMain.handle('workbench:start', async (_e, { prompt, cwd, model, resume } = {}) => {
+ipcMain.handle('workbench:start', async (_e, { prompt, cwd, model, resume, permissionMode, effort } = {}) => {
   // The renderer names the project, but main decides whether it is one. A nav
   // arg or a stale value must not be able to point an auto-editing run at an
   // arbitrary directory.
@@ -625,12 +625,20 @@ ipcMain.handle('workbench:start', async (_e, { prompt, cwd, model, resume } = {}
   if (!allowed.some((p) => p.path === cwd) && !allowed.some((p) => p.path === projectRootOf(cwd))) {
     return { error: 'Pick a project from the list.' };
   }
-  return workbench.start({ prompt, cwd, model, resume }, (evt) =>
+  return workbench.start({ prompt, cwd, model, resume, permissionMode, effort }, (evt) =>
     broadcast('workbench:event', evt),
   );
 });
 
 ipcMain.handle('workbench:active', async () => workbench.activeRun());
+
+// The option sets the installed CLI actually accepts, so the composer offers
+// exactly what `claude` supports rather than a list that drifts from it.
+ipcMain.handle('workbench:options', async () => ({
+  permissionModes: workbench.PERMISSION_MODES,
+  defaultPermissionMode: workbench.DEFAULT_PERMISSION_MODE,
+  effortLevels: workbench.EFFORT_LEVELS,
+}));
 
 ipcMain.handle('workbench:stop', async (_e, runId) => workbench.stop(runId));
 
