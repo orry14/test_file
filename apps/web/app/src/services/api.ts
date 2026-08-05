@@ -799,6 +799,32 @@ export interface ApiChatThread {
 /** Which kind of thread a key names — mirrors the server's ThreadKind. */
 export type ApiThreadKind = 'dm' | 'channel' | 'session';
 
+/** One openable channel. */
+export interface ApiChatChannelRow {
+  threadKey: string;
+  name: string;
+  unread: boolean;
+  preview: string;
+  lastMessageAt: string | null;
+}
+
+/** One person I may DM. */
+export interface ApiChatPersonRow {
+  userId: string;
+  name: string;
+  threadKey: string;
+  unread: boolean;
+  preview: string;
+  lastMessageAt: string | null;
+}
+
+/** Everything the chat sidebar needs in one read. */
+export interface ApiChatDirectory {
+  channels: ApiChatChannelRow[];
+  people: ApiChatPersonRow[];
+  sessions: ApiThreadInboxRow[];
+}
+
 /** One row of the unified inbox: DMs, channels and shared session threads. */
 export interface ApiThreadInboxRow {
   threadKey: string;
@@ -834,6 +860,13 @@ export const chatApi = {
 
   /** Every thread I belong to, newest first. */
   inbox: () => request<ApiThreadInboxRow[]>('/api/chat/inbox'),
+
+  /**
+   * Everything I can OPEN — channels from my teams, people I may DM, shared
+   * sessions. Distinct from the inbox, which only knows threads that already
+   * have messages; without this a new member sees an empty app.
+   */
+  directory: () => request<ApiChatDirectory>('/api/chat/directory'),
 
   /**
    * Messages in one thread by key. `after` is a composite `<createdAt>|<id>`

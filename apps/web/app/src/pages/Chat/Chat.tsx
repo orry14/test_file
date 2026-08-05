@@ -14,26 +14,24 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
-import { Hash, Send, Users2, Terminal } from 'lucide-react';
+import { Hash, Send, Terminal, Search } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@store/store';
 import { fetchRoster, selectRoster } from '@store/slices/teamsSlice';
 import { selectCurrentUser } from '@store/slices/userSlice';
-import {
-  chatApi,
-  chatCursorOf,
-  type ApiChatMessage,
-  type ApiThreadInboxRow,
-  type ApiThreadKind,
-} from '@services/api';
+import { chatApi, chatCursorOf, type ApiChatDirectory, type ApiChatMessage } from '@services/api';
 
 const THREAD_POLL_MS = 8_000;
 const INBOX_POLL_MS = 30_000;
 
-const KIND_ICON: Record<ApiThreadKind, typeof Hash> = {
-  channel: Hash,
-  dm: Users2,
-  session: Terminal,
-};
+const EMPTY_DIRECTORY: ApiChatDirectory = { channels: [], people: [], sessions: [] };
+
+const initialsOf = (name: string): string =>
+  name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase();
 
 /** Channel keys the server provisions for every org. */
 const ORG_CHANNEL = 'channel:org';
@@ -52,7 +50,8 @@ export function Chat(): React.ReactElement {
   const roster = useAppSelector(selectRoster);
   const me = useAppSelector(selectCurrentUser);
 
-  const [inbox, setInbox] = useState<ApiThreadInboxRow[]>([]);
+  const [dir, setDir] = useState<ApiChatDirectory>(EMPTY_DIRECTORY);
+  const [filter, setFilter] = useState('');
   const [messages, setMessages] = useState<ApiChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -73,28 +72,18 @@ export function Chat(): React.ReactElement {
     [roster, me],
   );
 
-  const labelOf = useCallback(
-    (row: ApiThreadInboxRow): string => {
-      if (row.threadKind === 'dm') return row.peerId ? nameOf(row.peerId) : 'Direct message';
-      if (row.threadKey === ORG_CHANNEL) return 'General';
-      if (row.threadKind === 'session') return 'Shared session';
-      return row.threadKey.replace(/^channel:/, '');
-    },
-    [nameOf],
-  );
-
   useEffect(() => {
     dispatch(fetchRoster());
   }, [dispatch]);
 
-  // Inbox — slow poll, runs regardless of which thread is open.
+  // Directory — what I can OPEN, not just what already has messages.
   useEffect(() => {
     let alive = true;
     const load = () => {
       chatApi
-        .inbox()
-        .then((rows) => {
-          if (alive) setInbox(rows);
+        .directory()
+        .then((d) => {
+          if (alive && d) setDir(d);
         })
         .catch(() => {});
     };
@@ -188,11 +177,24 @@ export function Chat(): React.ReactElement {
     }
   }, [draft, active, sending]);
 
-  const activeRow = useMemo(
-    () => inbox.find((r) => r.threadKey === active),
-    [inbox, active],
+  const q = filter.trim().toLowerCase();
+  const channels = useMemo(
+    () => dir.channels.filter((c) => !q || c.name.toLowerCase().includes(q)),
+    [dir.channels, q],
   );
-  const activeLabel = activeRow ? labelOf(activeRow) : active === ORG_CHANNEL ? 'General' : active;
+  const people = useMemo(
+    () => dir.people.filter((p) => !q || p.name.toLowerCase().includes(q)),
+    [dir.people, q],
+  );
+
+  const activeLabel = useMemo(() => {
+    const ch = dir.channels.find((c) => c.threadKey === active);
+    if (ch) return `# ${ch.name}`;
+    const person = dir.people.find((p) => p.threadKey === active);
+    if (person) return person.name;
+    if (active.startsWith('session:')) return 'Shared session';
+    return 'Chat';
+  }, [dir, active]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -206,34 +208,110 @@ export function Chat(): React.ReactElement {
 
       <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
         <aside className="glass flex max-h-[70vh] flex-col gap-1 overflow-y-auto rounded-2xl p-3">
-          {inbox.length === 0 ? (
-            <p className="n-p2 p-2 text-text-secondary">No conversations yet.</p>
+          <label className="mb-2 flex items-center gap-2 rounded-lg border border-white/10 px-2 py-1.5">
+            <Search size={13} className="opacity-60" />
+            <input
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Find a channel or person"
+              className="min-w-0 flex-1 bg-transparent text-xs text-text-primary outline-none"
+            />
+          </label>
+
+          <p className="px-2 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+            Channels
+          </p>
+          {channels.length === 0 ? (
+            <p className="px-2 text-xs text-text-muted">No channels</p>
           ) : null}
-          {inbox.map((row) => {
-            const Icon = KIND_ICON[row.threadKind] ?? Hash;
-            return (
-              <button
-                key={row.threadKey}
-                type="button"
-                onClick={() => navigate(`/chat/${encodeURIComponent(row.threadKey)}`)}
-                className={clsx(
-                  'flex w-full items-start gap-2 rounded-xl px-3 py-2 text-left transition',
-                  row.threadKey === active ? 'bg-white/10' : 'hover:bg-white/5',
-                )}
-              >
-                <Icon size={15} className="mt-0.5 shrink-0 opacity-70" />
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-2">
-                    <span className="truncate text-sm text-text-primary">{labelOf(row)}</span>
-                    {row.unread ? (
-                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-80" />
-                    ) : null}
-                  </span>
-                  <span className="block truncate text-xs text-text-secondary">{row.preview}</span>
+          {channels.map((c) => (
+            <button
+              key={c.threadKey}
+              type="button"
+              onClick={() => navigate(`/chat/${encodeURIComponent(c.threadKey)}`)}
+              className={clsx(
+                'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition',
+                c.threadKey === active ? 'bg-white/10' : 'hover:bg-white/5',
+              )}
+            >
+              <Hash size={14} className="shrink-0 opacity-60" />
+              <span className="min-w-0 flex-1">
+                <span
+                  className={clsx(
+                    'block truncate text-sm text-text-primary',
+                    c.unread && 'font-semibold',
+                  )}
+                >
+                  {c.name}
                 </span>
-              </button>
-            );
-          })}
+                {c.preview ? (
+                  <span className="block truncate text-[11px] text-text-muted">{c.preview}</span>
+                ) : null}
+              </span>
+              {c.unread ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" /> : null}
+            </button>
+          ))}
+
+          <p className="px-2 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+            Direct messages
+          </p>
+          {people.length === 0 ? (
+            <p className="px-2 text-xs text-text-muted">No teammates yet</p>
+          ) : null}
+          {people.map((p) => (
+            <button
+              key={p.threadKey}
+              type="button"
+              onClick={() => navigate(`/chat/${encodeURIComponent(p.threadKey)}`)}
+              className={clsx(
+                'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition',
+                p.threadKey === active ? 'bg-white/10' : 'hover:bg-white/5',
+              )}
+            >
+              <span className="grid h-5 w-5 shrink-0 place-items-center rounded bg-white/10 text-[9px] font-semibold">
+                {initialsOf(p.name)}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span
+                  className={clsx(
+                    'block truncate text-sm text-text-primary',
+                    p.unread && 'font-semibold',
+                  )}
+                >
+                  {p.name}
+                </span>
+                {p.preview ? (
+                  <span className="block truncate text-[11px] text-text-muted">{p.preview}</span>
+                ) : null}
+              </span>
+              {p.unread ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" /> : null}
+            </button>
+          ))}
+
+          {dir.sessions.length > 0 ? (
+            <>
+              <p className="px-2 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+                Shared sessions
+              </p>
+              {dir.sessions.map((sn) => (
+                <button
+                  key={sn.threadKey}
+                  type="button"
+                  onClick={() => navigate(`/chat/${encodeURIComponent(sn.threadKey)}`)}
+                  className={clsx(
+                    'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition',
+                    sn.threadKey === active ? 'bg-white/10' : 'hover:bg-white/5',
+                  )}
+                >
+                  <Terminal size={14} className="shrink-0 opacity-60" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm text-text-primary">Shared session</span>
+                    <span className="block truncate text-[11px] text-text-muted">{sn.preview}</span>
+                  </span>
+                </button>
+              ))}
+            </>
+          ) : null}
         </aside>
 
         <section className="glass flex max-h-[70vh] min-h-[420px] flex-col rounded-2xl">
