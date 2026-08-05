@@ -20,6 +20,7 @@ import { useAppDispatch, useAppSelector } from '@store/store';
 import { fetchRoster, selectRoster } from '@store/slices/teamsSlice';
 import { selectCurrentUser } from '@store/slices/userSlice';
 import { openChatSocket, type ChatSocket } from '@services/chatSocket';
+import { activeMentionQuery, applyMention, splitMentions } from '@services/mentions';
 import { chatApi, chatCursorOf, type ApiChatDirectory, type ApiChatMessage } from '@services/api';
 
 /** Safety net only — the stream is the delivery path. */
@@ -55,6 +56,9 @@ export function Chat(): React.ReactElement {
   const [typists, setTypists] = useState<Record<string, number>>({});
   const [online, setOnline] = useState<Set<string>>(new Set());
   const lastTypingPing = useRef(0);
+  // The `@partial` being typed, or null when the picker should be closed.
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const socketRef = useRef<ChatSocket | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   // Mirrors `active` for async callbacks that must not act on a stale thread.
@@ -228,6 +232,27 @@ export function Chat(): React.ReactElement {
     [dir.people, q],
   );
 
+  const mentionable = useMemo(() => {
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.toLowerCase();
+    return dir.people.filter((p) => !q || p.name.toLowerCase().includes(q)).slice(0, 6);
+  }, [dir.people, mentionQuery]);
+
+  const pickMention = useCallback(
+    (name: string, userId: string) => {
+      const el = composerRef.current;
+      const caret = el?.selectionStart ?? draft.length;
+      const next = applyMention(draft, caret, name, userId);
+      setDraft(next.text);
+      setMentionQuery(null);
+      requestAnimationFrame(() => {
+        el?.focus();
+        el?.setSelectionRange(next.caret, next.caret);
+      });
+    },
+    [draft],
+  );
+
   const activeLabel = useMemo(() => {
     const ch = dir.channels.find((c) => c.threadKey === active);
     if (ch) return `# ${ch.name}`;
@@ -372,12 +397,57 @@ export function Chat(): React.ReactElement {
                   ) : null}
                   <span className="text-xs text-text-secondary">{timeOf(m.createdAt)}</span>
                 </span>
-                <span className="whitespace-pre-wrap text-sm text-text-secondary">{m.text}</span>
+                <span className="whitespace-pre-wrap text-sm text-text-secondary">
+                  {splitMentions(m.text).map((part, i) =>
+                    part.kind === 'mention' ? (
+                      <span
+                        key={i}
+                        className={clsx(
+                          'rounded px-1 font-medium',
+                          part.userId === me?.id
+                            ? 'bg-primary/20 text-primary'
+                            : 'bg-white/10 text-text-primary',
+                        )}
+                      >
+                        {part.text}
+                      </span>
+                    ) : (
+                      <React.Fragment key={i}>{part.text}</React.Fragment>
+                    ),
+                  )}
+                </span>
               </div>
             ))}
           </div>
 
           {error ? <p className="px-5 pb-2 text-xs text-text-secondary">{error}</p> : null}
+
+          {mentionable.length > 0 ? (
+            <div className="mx-3 mb-1 overflow-hidden rounded-xl border border-white/10 bg-bg-elev">
+              {mentionable.map((p, i) => (
+                <button
+                  key={p.userId}
+                  type="button"
+                  onMouseDown={(e) => {
+                    // mousedown, not click: the textarea blurs on click and the
+                    // caret position we need would already be gone.
+                    e.preventDefault();
+                    pickMention(p.name, p.userId);
+                  }}
+                  className={clsx(
+                    'flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm',
+                    i === 0 ? 'bg-white/5' : 'hover:bg-white/5',
+                  )}
+                >
+                  <UserAvatar name={p.name} avatarUrl={p.avatarUrl} size={18} />
+                  <span className="text-text-primary">{p.name}</span>
+                  {i === 0 ? (
+                    <span className="ml-auto text-[10px] text-text-muted">enter</span>
+                  ) : null}
+                </button>
+              ))}
+            </div>
+          ) : null}
 
           {Object.keys(typists).length > 0 ? (
             <p className="px-5 pb-1 text-xs italic text-text-muted">
@@ -391,8 +461,10 @@ export function Chat(): React.ReactElement {
           <div className="flex items-end gap-2 border-t border-white/10 p-3">
             <textarea
               value={draft}
+              ref={composerRef}
               onChange={(e) => {
                 setDraft(e.target.value);
+                setMentionQuery(activeMentionQuery(e.target.value, e.target.selectionStart ?? 0));
                 // Throttled: a keystroke is not an event worth a round trip.
                 const now = Date.now();
                 if (e.target.value && now - lastTypingPing.current > TYPING_PING_MS) {
@@ -401,6 +473,17 @@ export function Chat(): React.ReactElement {
                 }
               }}
               onKeyDown={(e) => {
+                if (mentionable.length > 0 && (e.key === 'Enter' || e.key === 'Tab')) {
+                  // The picker owns Enter while it is open — otherwise the
+                  // first @ would send a half-typed name instead of choosing.
+                  e.preventDefault();
+                  pickMention(mentionable[0].name, mentionable[0].userId);
+                  return;
+                }
+                if (e.key === 'Escape') {
+                  setMentionQuery(null);
+                  return;
+                }
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   void send();
