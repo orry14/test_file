@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   ListChecks,
   MessageSquare,
+  Hash,
   BarChart3,
   Users,
   ShieldCheck,
@@ -36,6 +37,7 @@ interface RailItem {
  * drives both bars: to re-show a page, add its route here — one line.
  */
 const VISIBLE_ROUTES = [
+  '/chat',
   '/overview',
   '/feed',
   '/team-analytics',
@@ -75,6 +77,8 @@ export const Sidebar: React.FC = () => {
     // Work = Inbox + Tasks as tabs — two stages of one pipeline, one destination.
     { icon: ListChecks, label: 'Work', to: '/work' },
     { icon: MessageSquare, label: 'Twin', to: '/twin' },
+    // Chat is everyone's — channels, DMs and the sessions teammates have shared.
+    { icon: Hash, label: 'Chat', to: '/chat' },
     ...(isAdmin || isManager
       ? [
           { icon: BarChart3, label: 'Analytics', to: '/analytics' },
