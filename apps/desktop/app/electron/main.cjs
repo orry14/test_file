@@ -15,6 +15,7 @@ const syncClient = require('./sync.cjs');
 const storyGen = require('./story-gen.cjs');
 const reportGen = require('./report-gen.cjs');
 const claudeCli = require('./claude-cli.cjs');
+const workbench = require('./workbench.cjs');
 const napster = require('./napster.cjs');
 app.setName('Ropeteam');
 // Start file logging as early as possible so startup issues are captured too.
@@ -243,7 +244,7 @@ const tok = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6)
 // way regardless of whether the request came from the tray menu or from a
 // button inside the app itself.
 
-const VALID_MODES = ['activity', 'dashboard', 'feed', 'settings', 'home', 'team', 'teams2', 'roles', 'mywork', 'checkin'];
+const VALID_MODES = ['activity', 'dashboard', 'feed', 'settings', 'home', 'team', 'teams2', 'roles', 'mywork', 'checkin', 'workbench', 'chat'];
 const MAIN_WINDOW_SPEC = { w: 1360, h: 900, minW: 960, title: 'Ropeteam' };
 
 // Fan an event out to the window (used to stream live summaries). Kept as a
@@ -462,6 +463,33 @@ ipcMain.handle('checkin:finalizeCall', async (_e, data) => {
   }
   return { saved, via: 'parsed' };
 });
+// ── Workbench ────────────────────────────────────────────────────────────────
+// Projects come from what the scanner already knows, so the picker offers real
+// repos rather than a free-text path box.
+ipcMain.handle('workbench:projects', async () => {
+  try {
+    const { sessions } = await readAllAsync();
+    const byPath = new Map();
+    for (const s of sessions) {
+      if (!s.projectPath) continue;
+      const seen = byPath.get(s.projectPath);
+      const endedAt = s.endedAt || s.startedAt || null;
+      if (!seen) byPath.set(s.projectPath, { path: s.projectPath, name: s.project || null, lastAt: endedAt });
+      else if (endedAt && (!seen.lastAt || endedAt > seen.lastAt)) seen.lastAt = endedAt;
+    }
+    return [...byPath.values()].sort((a, b) => String(b.lastAt || '').localeCompare(String(a.lastAt || '')));
+  } catch (e) {
+    console.warn('[main] workbench projects failed:', e?.message || e);
+    return [];
+  }
+});
+
+ipcMain.handle('workbench:start', async (_e, { prompt, cwd, model, resume } = {}) =>
+  workbench.start({ prompt, cwd, model, resume }, (evt) => broadcast('workbench:event', evt)),
+);
+
+ipcMain.handle('workbench:stop', async (_e, runId) => workbench.stop(runId));
+
 ipcMain.handle('narrate:session', async (_e, sessionId) => {
   const { sessions } = await readAllAsync();
   titler.applyTitles(sessions);
@@ -847,7 +875,7 @@ app.whenReady().then(() => {
   app.on('activate', () => { const w = openMain(); w.show(); w.focus(); });
 });
 
-app.on('before-quit', () => { isQuitting = true; });
+app.on('before-quit', () => { isQuitting = true; workbench.stopAll(); });
 
 app.on('window-all-closed', () => {
   // Keep running in the tray on macOS; quit elsewhere.

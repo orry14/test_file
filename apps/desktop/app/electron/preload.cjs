@@ -63,6 +63,16 @@ contextBridge.exposeInMainWorld('tokenAPI', {
     ipcRenderer.on('live:done', handler);
     return () => ipcRenderer.removeListener('live:done', handler);
   },
+
+  // Workbench — run a Claude session in a real project and stream it back.
+  workbenchProjects: () => ipcRenderer.invoke('workbench:projects'),
+  workbenchStart: (args) => ipcRenderer.invoke('workbench:start', args),
+  workbenchStop: (runId) => ipcRenderer.invoke('workbench:stop', runId),
+  onWorkbenchEvent: (cb) => {
+    const handler = (_e, data) => cb(data);
+    ipcRenderer.on('workbench:event', handler);
+    return () => ipcRenderer.removeListener('workbench:event', handler);
+  },
 });
 
 // Practice call bridge. The companion-napp's Sami embed calls

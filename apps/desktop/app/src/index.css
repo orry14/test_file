@@ -2362,3 +2362,41 @@ img.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0
 
 .tb-orglogo { width: 18px; height: 18px; border-radius: 5px; display: block; flex: none; }
 .tb-brand { display: inline-flex; align-items: center; gap: 8px; }
+
+/* ── Workbench ─────────────────────────────────────────────────────────── */
+.workbench { display: flex; flex-direction: column; gap: 12px; }
+.wb-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.wb-project { display: inline-flex; align-items: center; gap: 6px; opacity: 0.9; }
+.wb-project select {
+  background: transparent; color: inherit; border: 1px solid var(--border);
+  border-radius: 8px; padding: 4px 8px; font: inherit; max-width: 340px;
+}
+.wb-resume { font-size: 12px; opacity: 0.65; }
+.wb-stream {
+  min-height: 220px; max-height: 46vh; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 10px; padding-right: 4px;
+}
+.wb-empty { max-width: 60ch; }
+.wb-text { white-space: pre-wrap; line-height: 1.55; }
+.wb-tool {
+  display: flex; align-items: center; gap: 8px; font-size: 13px;
+  border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; opacity: 0.92;
+}
+.wb-tool-name { font-weight: 600; }
+.wb-tool-target { opacity: 0.7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-auth { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.wb-working { font-size: 13px; opacity: 0.7; }
+.wb-result { display: flex; gap: 14px; font-size: 12px; opacity: 0.7; }
+.wb-error { margin: 0; }
+.wb-compose { display: flex; gap: 10px; align-items: flex-end; }
+.wb-compose textarea {
+  flex: 1; resize: vertical; font: inherit; line-height: 1.5;
+  background: transparent; color: inherit;
+  border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+}
+.wb-run, .wb-stop {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 14px; font: inherit; cursor: pointer; background: transparent; color: inherit;
+}
+.wb-run:disabled { opacity: 0.45; cursor: default; }

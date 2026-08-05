@@ -22,6 +22,7 @@ import TeamStory from './components/TeamStory.jsx';
 import WorkReport from './components/WorkReport.jsx';
 import OneOnOne from './components/OneOnOne.jsx';
 import MemberAnalytics from './components/MemberAnalytics.jsx';
+import Workbench from './components/Workbench.jsx';
 import { WinHeader, KPICard, MODEL_COLORS, TOKEN_COLORS } from './components/WinChrome.jsx';
 import { setTheme } from './lib/theme.js';
 import useTheme from './lib/use-theme.js';
@@ -29,7 +30,7 @@ import { chartTheme, CappedBarCursor } from './lib/chart-theme.js';
 import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
   Settings as SettingsIcon, Info, LayoutDashboard, ChevronRight, UserMinus,
-  Mountain, Sun, Moon, LogOut, Lock, FileText, Users2, ShieldCheck,
+  Mountain, Sun, Moon, LogOut, Lock, FileText, Users2, ShieldCheck, Terminal,
 } from 'lucide-react';
 
 // Accounts that own/operate the check-in companion — the floating check-in bot
@@ -2233,6 +2234,7 @@ const NAV_ITEMS = [
   // door to your own report. Managers keep Team analytics and reach their own
   // page the same way they reach anyone's.
   { key: 'mywork', label: 'My work', Icon: FileText },
+  { key: 'workbench', label: 'Workbench', Icon: Terminal },
   { key: 'overview', label: 'Overview', Icon: LayoutDashboard },
   // The org as a wall of team ropes — Overview's data, spatial.
   { key: 'brain', label: 'The Climb', Icon: Mountain },
@@ -2249,8 +2251,8 @@ const NAV_ITEMS = [
 // Managers keep Activity and Feed too: they write code on this machine like
 // anyone else, and leaving them off meant that opening Overview stranded them —
 // the bar dropped the tab they arrived on and offered no way back.
-const MANAGER_NAV = ['overview', 'team', 'feed', 'brain', 'teams2', 'roles', 'activity', 'dashboard', 'settings', 'home'];
-const MEMBER_NAV = ['activity', 'dashboard', 'feed', 'mywork', 'team', 'settings', 'home'];
+const MANAGER_NAV = ['overview', 'team', 'feed', 'brain', 'teams2', 'roles', 'workbench', 'activity', 'dashboard', 'settings', 'home'];
+const MEMBER_NAV = ['activity', 'dashboard', 'feed', 'mywork', 'workbench', 'team', 'settings', 'home'];
 // Pages only a manager/admin may see at all — the render gates below refuse to
 // draw them otherwise, and no bar ever shows them to a plain member.
 //
@@ -2585,6 +2587,7 @@ export default function App() {
         )}
         {nav.mode === 'feed' && <FeedWindow payload={payload} reload={reload} initialSession={nav.arg} isManager={isManager} goto={goto} />}
         {nav.mode === 'settings' && <SettingsWindow onLoggedOut={markLoggedOut} aiAvailable={!!payload?.aiAvailable} />}
+        {nav.mode === 'workbench' && <Workbench initialArg={nav.arg} />}
         {nav.mode === 'home' && <HomeWindow payload={payload} />}
         {nav.mode === 'mywork' && (
           <MemberAnalytics
