@@ -2430,13 +2430,35 @@ img.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0
 .wb-caret { opacity: 0.45; font-weight: 650; line-height: 1.5; flex: none; }
 .wb-turn-text { white-space: pre-wrap; line-height: 1.55; font-size: 13.5px; }
 .wb-turn.assistant .wb-turn-text { margin-bottom: 6px; }
+.wb-toolwrap { margin: 3px 0; }
 .wb-tool {
-  display: flex; align-items: center; gap: 7px; font-size: 12px; margin: 3px 0;
+  display: flex; align-items: center; gap: 7px; width: 100%; text-align: left;
+  font: inherit; font-size: 12px; background: transparent; color: inherit;
   padding: 4px 9px; border: 1px solid var(--border); border-radius: 7px; opacity: 0.85;
 }
+.wb-tool.can { cursor: pointer; }
+.wb-tool.can:hover { background: color-mix(in oklab, currentColor 6%, transparent); }
+.wb-tool.bad { border-color: color-mix(in oklab, var(--coral, #e06c75) 45%, var(--border)); }
 .wb-tool svg { opacity: 0.6; flex: none; }
-.wb-tool-name { font-weight: 600; }
-.wb-tool-target { opacity: 0.6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-tool-name { font-weight: 600; flex: none; }
+.wb-tool-target {
+  opacity: 0.6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1;
+}
+.wb-tool-badge {
+  flex: none; font-size: 10.5px; opacity: 0.65; padding: 1px 6px; border-radius: 999px;
+  background: color-mix(in oklab, currentColor 10%, transparent);
+}
+.wb-tool-badge.bad { color: var(--coral, #e06c75); opacity: 0.9; }
+.wb-toolresult {
+  margin: 4px 0 0; padding: 8px 10px; max-height: 260px; overflow: auto;
+  font-size: 11.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word;
+  border: 1px solid var(--border); border-radius: 7px; opacity: 0.75;
+}
+.wb-subagent {
+  margin: 4px 0 0 10px; padding-left: 10px;
+  border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 6px;
+}
+.wb-subturn { font-size: 12px; line-height: 1.5; opacity: 0.8; white-space: pre-wrap; }
 .wb-auth { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 12px; }
 .wb-working { font-size: 12.5px; opacity: 0.55; }
 .wb-result { display: flex; gap: 14px; font-size: 11.5px; opacity: 0.55; padding: 0 18px 6px; }

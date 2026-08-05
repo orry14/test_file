@@ -1,91 +1,38 @@
 /**
- * Reading a member's own Claude Code history — the sessions list and one
- * session's transcript.
+ * A member's own Claude Code history — sessions and one session's conversation.
  *
- * This is the member's own machine and their own transcripts, which is exactly
- * what "My feed" already shows them. Nothing here syncs; the server never sees
- * a prompt from this file.
+ * This reads through the OFFICIAL Agent SDK (`listSessions` / `getSessionMessages`),
+ * which the docs point at for exactly this job: "Use them to build custom session
+ * pickers, cleanup logic, or transcript viewers." That beats parsing the JSONL
+ * ourselves on every count — the vendor owns the on-disk format, so a format
+ * change is their problem rather than a silent breakage here, and we get titles,
+ * git branch and `parent_tool_use_id` (which is what lets subagent work nest
+ * under the Task that spawned it) without inventing any of it.
  *
- * NEVER READ A TRANSCRIPT WHOLE. One member's tree is ~200GB because Claude Code
- * stores images as base64 inside the JSONL, and a single line can exceed Node's
- * ~512MB string limit. Both readers stream, cap the line, and keep a bounded
- * window — the same discipline dataReader learned the hard way.
+ * NOTE ON AUTH: these are local file readers. They make no model calls and need
+ * no credentials, so using them says nothing about how a RUN is authenticated —
+ * that still goes through the member's own `claude` binary on their own
+ * subscription (see workbench.cjs).
+ *
+ * Bounded by paging: a session can be enormous (Claude Code stores images as
+ * base64 inside the transcript), so we walk forward a page at a time and keep
+ * only the tail. Memory is capped regardless of session size.
  */
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+const sdk = require('@anthropic-ai/claude-agent-sdk');
 
-/** Keep the tail of a conversation; older turns are a scroll-back we don't need. */
-const MAX_TURNS = 300;
-/** A single line past this is truncated, not buffered — images live here. */
-const MAX_LINE_BYTES = 2 * 1024 * 1024;
-const CHUNK_BYTES = 1024 * 1024;
-/** Assistant text longer than this is trimmed for display. */
+/** One page of messages requested at a time. */
+const PAGE = 500;
+/** Messages retained after paging — the tail is what a reader wants. */
+const MAX_MESSAGES = 1200;
+/** Hard stop so a pathological session cannot page forever. */
+const MAX_PAGES = 200;
+/** Assistant/user text longer than this is trimmed for display. */
 const MAX_TEXT = 20000;
+/** A tool result is a preview until the reader expands it. */
+const MAX_RESULT = 4000;
 
-/** Every Claude Code project root we know about, including CLAUDE_CONFIG_DIR. */
-function projectRoots() {
-  const roots = [path.join(os.homedir(), '.claude', 'projects')];
-  if (process.env.CLAUDE_CONFIG_DIR) {
-    roots.push(path.join(process.env.CLAUDE_CONFIG_DIR, 'projects'));
-  }
-  return roots.filter((r) => {
-    try {
-      return fs.statSync(r).isDirectory();
-    } catch {
-      return false;
-    }
-  });
-}
-
-/** Locate `<sessionId>.jsonl` across the project roots. */
-function transcriptPath(sessionId) {
-  if (!sessionId || !/^[\w-]+$/.test(sessionId)) return null;
-  for (const root of projectRoots()) {
-    let dirs = [];
-    try {
-      dirs = fs.readdirSync(root);
-    } catch {
-      continue;
-    }
-    for (const d of dirs) {
-      const p = path.join(root, d, `${sessionId}.jsonl`);
-      try {
-        if (fs.statSync(p).isFile()) return p;
-      } catch {
-        /* keep looking */
-      }
-    }
-  }
-  return null;
-}
-
-/** Stream a file line by line with a hard per-line cap. */
-function forEachLine(file, onLine) {
-  const fd = fs.openSync(file, 'r');
-  try {
-    const buf = Buffer.allocUnsafe(CHUNK_BYTES);
-    let carry = '';
-    let read;
-    while ((read = fs.readSync(fd, buf, 0, CHUNK_BYTES, null)) > 0) {
-      carry += buf.toString('utf8', 0, read);
-      let nl;
-      while ((nl = carry.indexOf('\n')) >= 0) {
-        const line = carry.slice(0, nl);
-        carry = carry.slice(nl + 1);
-        if (line.length && line.length <= MAX_LINE_BYTES) onLine(line);
-      }
-      // An oversized line (a base64 image) is dropped rather than grown.
-      if (carry.length > MAX_LINE_BYTES) carry = '';
-    }
-    if (carry.trim() && carry.length <= MAX_LINE_BYTES) onLine(carry);
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
-function textOfContent(content) {
+function textOf(content) {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
   return content
@@ -95,61 +42,178 @@ function textOfContent(content) {
     .trim();
 }
 
-function toolsOfContent(content) {
-  if (!Array.isArray(content)) return [];
+function thinkingOf(content) {
+  if (!Array.isArray(content)) return '';
   return content
-    .filter((b) => b && b.type === 'tool_use')
-    .map((b) => ({
-      name: b.name || 'tool',
-      target:
-        (b.input && (b.input.file_path || b.input.command || b.input.pattern || b.input.path)) ||
-        '',
-    }));
+    .filter((b) => b && b.type === 'thinking' && typeof b.thinking === 'string')
+    .map((b) => b.thinking)
+    .join('')
+    .trim();
+}
+
+function resultTextOf(block) {
+  const c = block.content;
+  if (typeof c === 'string') return c;
+  if (!Array.isArray(c)) return '';
+  return c
+    .map((b) => (b && b.type === 'text' ? b.text : ''))
+    .join('')
+    .trim();
+}
+
+/** Sessions for one project directory — the app's own `/resume` picker. */
+async function sessions(dir, limit = 40) {
+  if (!dir) return [];
+  const rows = await sdk.listSessions({ dir, limit });
+  return rows.map((s) => ({
+    id: s.sessionId,
+    // `summary` is already "custom title, else auto-summary, else first prompt",
+    // which is exactly what /resume shows.
+    title: s.summary || s.firstPrompt || 'Untitled session',
+    renamed: Boolean(s.customTitle),
+    lastTs: s.lastModified ? new Date(s.lastModified).toISOString() : null,
+    createdAt: s.createdAt ? new Date(s.createdAt).toISOString() : null,
+    branch: s.gitBranch || null,
+    tag: s.tag || null,
+    cwd: s.cwd || null,
+  }));
+}
+
+/** Walk to the end of a session, keeping only the last MAX_MESSAGES. */
+async function tailMessages(sessionId, dir) {
+  const kept = [];
+  let offset = 0;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const batch = await sdk.getSessionMessages(sessionId, {
+      ...(dir ? { dir } : {}),
+      limit: PAGE,
+      offset,
+    });
+    if (!batch || batch.length === 0) break;
+    kept.push(...batch);
+    if (kept.length > MAX_MESSAGES) kept.splice(0, kept.length - MAX_MESSAGES);
+    if (batch.length < PAGE) break;
+    offset += batch.length;
+  }
+  return kept;
 }
 
 /**
- * One session's conversation, oldest → newest, capped at the last MAX_TURNS.
- * Returns `{ turns }` or `{ error }` — never throws.
+ * One session as renderable turns.
+ *
+ * Everything is SHOWN, not filtered: a tool result is attached to the call that
+ * produced it, and a subagent's conversation nests under the Task that spawned
+ * it (via `parent_tool_use_id`). Nothing is dropped for being machine output —
+ * it is placed where it belongs so the reader can collapse it, which is the
+ * difference between hiding information and organising it.
  */
-function transcript(sessionId) {
-  const file = transcriptPath(sessionId);
-  if (!file) return { error: 'That session is not on this machine.' };
-  const turns = [];
-  const push = (t) => {
-    turns.push(t);
-    if (turns.length > MAX_TURNS) turns.shift();
-  };
+async function transcript(sessionId, dir) {
+  if (!sessionId) return { error: 'No session selected.' };
+  let msgs;
   try {
-    forEachLine(file, (line) => {
-      let d;
-      try {
-        d = JSON.parse(line);
-      } catch {
-        return;
-      }
-      if (!d || (d.type !== 'user' && d.type !== 'assistant')) return;
-      // Sidechain entries are subagent chatter, not the member's conversation.
-      if (d.isSidechain) return;
-      const msg = d.message || {};
-      const text = textOfContent(msg.content);
-      const tools = d.type === 'assistant' ? toolsOfContent(msg.content) : [];
-      if (!text && tools.length === 0) return;
-      // A tool RESULT arrives as a user turn; it is machine output, not typing.
-      if (d.type === 'user' && Array.isArray(msg.content)) {
-        const onlyResults = msg.content.every((b) => b && b.type === 'tool_result');
-        if (onlyResults) return;
-      }
-      push({
-        role: d.type,
-        text: text.slice(0, MAX_TEXT),
-        tools,
-        ts: d.timestamp || null,
-      });
-    });
+    msgs = await tailMessages(sessionId, dir);
   } catch (e) {
-    return { error: `Could not read that session (${e?.message || e}).` };
+    return { error: `Could not open that session (${e?.message || e}).` };
   }
-  return { turns };
+  return { turns: buildTurns(msgs) };
 }
 
-module.exports = { transcript, transcriptPath, MAX_TURNS };
+/**
+ * The pure half: SessionMessage[] -> renderable turns. Separated from the fetch
+ * so the placement rules (results onto their call, subagents under their Task)
+ * are testable without the SDK or a real transcript on disk.
+ */
+function buildTurns(msgs) {
+  if (!msgs || !msgs.length) return [];
+
+  const turns = [];
+  const toolById = new Map(); // tool_use_id -> tool entry (for results + subagents)
+
+  for (const m of msgs) {
+    const payload = m.message || {};
+    const content = payload.content;
+
+    // A subagent message: nest it under the Task tool call that spawned it,
+    // instead of interleaving it with the member's own conversation.
+    if (m.parent_tool_use_id) {
+      const parent = toolById.get(m.parent_tool_use_id);
+      if (parent) {
+        const text = textOf(content);
+        if (text) {
+          parent.subTurns.push({ role: m.type, text: text.slice(0, MAX_TEXT) });
+        }
+      }
+      continue;
+    }
+
+    if (m.type === 'user') {
+      // Tool results arrive as user messages. They belong to their tool call,
+      // not to the member — attaching them keeps the transcript honest AND
+      // keeps the member's voice their own.
+      const results = Array.isArray(content) ? content.filter((b) => b?.type === 'tool_result') : [];
+      if (results.length) {
+        for (const r of results) {
+          const tool = toolById.get(r.tool_use_id);
+          if (!tool) continue;
+          tool.result = {
+            text: resultTextOf(r).slice(0, MAX_RESULT),
+            isError: Boolean(r.is_error),
+          };
+        }
+        // A message that is only tool results has nothing else to show.
+        const rest = textOf(content);
+        if (!rest) continue;
+      }
+      const text = textOf(content);
+      if (!text) continue;
+      turns.push({ role: 'user', text: text.slice(0, MAX_TEXT), ts: null });
+      continue;
+    }
+
+    if (m.type === 'assistant') {
+      const text = textOf(content);
+      const thinking = thinkingOf(content);
+      const tools = [];
+      if (Array.isArray(content)) {
+        for (const b of content) {
+          if (!b || b.type !== 'tool_use') continue;
+          const entry = {
+            id: b.id,
+            name: b.name || 'tool',
+            target:
+              (b.input && (b.input.file_path || b.input.command || b.input.pattern || b.input.path)) ||
+              '',
+            input: b.input && typeof b.input === 'object' ? b.input : {},
+            result: null,
+            subTurns: [],
+          };
+          tools.push(entry);
+          if (b.id) toolById.set(b.id, entry);
+        }
+      }
+      if (!text && !thinking && tools.length === 0) continue;
+      turns.push({
+        role: 'assistant',
+        text: text.slice(0, MAX_TEXT),
+        thinking: thinking ? thinking.slice(0, MAX_TEXT) : '',
+        tools,
+        ts: null,
+      });
+    }
+  }
+
+  return turns;
+}
+
+/** Give a session a human title — the SDK's own `/rename`. */
+async function rename(sessionId, title) {
+  if (!sessionId || !title || !title.trim()) return { ok: false };
+  try {
+    await sdk.renameSession(sessionId, title.trim());
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e) };
+  }
+}
+
+module.exports = { sessions, transcript, buildTurns, rename, MAX_MESSAGES, PAGE };

@@ -542,29 +542,11 @@ async function workbenchProjects() {
 
 ipcMain.handle('workbench:projects', async () => workbenchProjects());
 
-// A project's Claude Code sessions — the app already scans and TITLES these, so
-// the Workbench shows the same history `claude --resume` would offer.
+// A project's Claude Code sessions, straight from the Agent SDK — the same
+// list and the same titles `/resume` shows, including any /rename.
 ipcMain.handle('workbench:sessions', async (_e, { cwd } = {}) => {
   try {
-    if (!cwd) return [];
-    const { sessions } = await readAllAsync();
-    titler.applyTitles(sessions);
-    return sessions
-      .filter((s) => s.agentKind !== 'subagent')
-      .filter((s) => {
-        const root = repoRootOf(s.projectPath || '') || s.projectPath;
-        return root === cwd;
-      })
-      .map((s) => ({
-        id: s.id,
-        title: s.title || 'Untitled session',
-        lastTs: s.lastTs || s.firstTs || null,
-        firstTs: s.firstTs || null,
-        prompts: s.prompts || 0,
-        cost: s.cost || 0,
-      }))
-      .sort((a, b) => String(b.lastTs || '').localeCompare(String(a.lastTs || '')))
-      .slice(0, 60);
+    return await workbenchHistory.sessions(cwd, 40);
   } catch (e) {
     console.warn('[main] workbench sessions failed:', e?.message || e);
     return [];
@@ -573,9 +555,9 @@ ipcMain.handle('workbench:sessions', async (_e, { cwd } = {}) => {
 
 // One session's conversation, so opening it shows history rather than a blank
 // pane. Read locally; nothing here is ever synced.
-ipcMain.handle('workbench:transcript', async (_e, { sessionId } = {}) => {
+ipcMain.handle('workbench:transcript', async (_e, { sessionId, cwd } = {}) => {
   try {
-    return workbenchHistory.transcript(sessionId);
+    return await workbenchHistory.transcript(sessionId, cwd);
   } catch (e) {
     console.warn('[main] workbench transcript failed:', e?.message || e);
     return { error: 'Could not read that session.' };
@@ -583,6 +565,15 @@ ipcMain.handle('workbench:transcript', async (_e, { sessionId } = {}) => {
 });
 
 // Attach files or folders the way Claude Code does — as @paths in the prompt.
+ipcMain.handle('workbench:rename', async (_e, { sessionId, title } = {}) => {
+  try {
+    return await workbenchHistory.rename(sessionId, title);
+  } catch (e) {
+    console.warn('[main] workbench rename failed:', e?.message || e);
+    return { ok: false };
+  }
+});
+
 ipcMain.handle('workbench:pickPaths', async (_e, { cwd } = {}) => {
   try {
     const res = await dialog.showOpenDialog(mainWindow, {

@@ -1,145 +1,139 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
-const history = require('./workbench-history.cjs');
+const { buildTurns } = require('./workbench-history.cjs');
 
 const SRC = fs.readFileSync(path.join(__dirname, 'workbench-history.cjs'), 'utf8');
 
-test('never reads a transcript whole', () => {
-  // A member wrote a book with Claude; images are stored as base64 INSIDE the
-  // jsonl, so one tree is ~200GB and a single line can exceed Node's string
-  // limit. readFileSync here would resurrect that crash.
-  assert.ok(!/readFileSync\s*\([^)]*file/.test(SRC), 'must stream, not slurp the transcript');
-  assert.ok(SRC.includes('MAX_LINE_BYTES'), 'must cap a single line');
-  assert.ok(SRC.includes('turns.shift()'), 'must bound how many turns are kept');
+// SessionMessage shapes as documented for the Agent SDK's getSessionMessages().
+const user = (content) => ({ type: 'user', uuid: 'u', session_id: 's', message: { content } });
+const assistant = (content) => ({
+  type: 'assistant',
+  uuid: 'a',
+  session_id: 's',
+  message: { content },
+});
+const sub = (type, text, parentToolUseId) => ({
+  type,
+  uuid: 'x',
+  session_id: 's',
+  parent_tool_use_id: parentToolUseId,
+  message: { content: [{ type: 'text', text }] },
 });
 
-test('a bad session id never becomes a path', () => {
-  assert.equal(history.transcriptPath('../../etc/passwd'), null);
-  assert.equal(history.transcriptPath('a/b'), null);
-  assert.equal(history.transcriptPath(''), null);
-  assert.equal(history.transcriptPath(null), null);
+test('reads history through the official SDK, not a hand-rolled parser', () => {
+  // The vendor owns the on-disk format and points at these functions for
+  // exactly this job, so a format change is theirs to absorb, not ours to
+  // discover in production.
+  assert.ok(SRC.includes("require('@anthropic-ai/claude-agent-sdk')"));
+  assert.ok(SRC.includes('listSessions'));
+  assert.ok(SRC.includes('getSessionMessages'));
 });
 
-test('an unknown session reports plainly rather than throwing', () => {
-  const res = history.transcript('00000000-0000-4000-8000-000000000000');
-  assert.equal(res.turns, undefined);
-  assert.match(res.error, /not on this machine/);
+test('paging is bounded regardless of session size', () => {
+  // Claude Code stores images as base64 inside the transcript; one member's
+  // tree is ~200GB. Reading a whole session must never be possible.
+  assert.ok(SRC.includes('MAX_MESSAGES'), 'must cap retained messages');
+  assert.ok(SRC.includes('MAX_PAGES'), 'must cap how far it pages');
+  assert.ok(SRC.includes('kept.splice('), 'must drop the head as it pages');
 });
 
-// ── parsing, against a transcript in the real on-disk shape ─────────────────
-
-function withFixture(lines, fn) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-hist-'));
-  const prev = process.env.CLAUDE_CONFIG_DIR;
-  try {
-    const dir = path.join(root, 'projects', '-tmp-proj');
-    fs.mkdirSync(dir, { recursive: true });
-    const id = '11111111-2222-4333-8444-555555555555';
-    fs.writeFileSync(
-      path.join(dir, `${id}.jsonl`),
-      lines.map((l) => JSON.stringify(l)).join('\n') + '\n',
-    );
-    process.env.CLAUDE_CONFIG_DIR = root;
-    return fn(id);
-  } finally {
-    if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-    else process.env.CLAUDE_CONFIG_DIR = prev;
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-}
-
-test('reads user prompts and assistant replies in order', () => {
-  withFixture(
+test('a prompt and a reply become two turns', () => {
+  const turns = buildTurns([
+    user('fix the build'),
+    assistant([{ type: 'text', text: 'on it' }]),
+  ]);
+  assert.deepEqual(
+    turns.map((t) => [t.role, t.text]),
     [
-      { type: 'user', message: { role: 'user', content: 'fix the build' } },
+      ['user', 'fix the build'],
+      ['assistant', 'on it'],
+    ],
+  );
+});
+
+test('a tool result attaches to the call that produced it', () => {
+  // It is SHOWN, not dropped — but on its own tool call, so machine output
+  // never appears in the member's voice.
+  const turns = buildTurns([
+    assistant([
+      { type: 'text', text: 'checking' },
+      { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'pnpm test' } },
+    ]),
+    user([{ type: 'tool_result', tool_use_id: 't1', content: '615 passing' }]),
+  ]);
+  assert.equal(turns.length, 1, 'the result is not a separate user turn');
+  const tool = turns[0].tools[0];
+  assert.equal(tool.name, 'Bash');
+  assert.equal(tool.target, 'pnpm test');
+  assert.equal(tool.result.text, '615 passing');
+  assert.equal(tool.result.isError, false);
+});
+
+test('a failed tool result is marked as an error', () => {
+  const turns = buildTurns([
+    assistant([{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }]),
+    user([{ type: 'tool_result', tool_use_id: 't1', content: 'boom', is_error: true }]),
+  ]);
+  assert.equal(turns[0].tools[0].result.isError, true);
+});
+
+test('a tool result carried as content blocks is flattened', () => {
+  const turns = buildTurns([
+    assistant([{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/a.ts' } }]),
+    user([
       {
-        type: 'assistant',
-        message: { role: 'assistant', content: [{ type: 'text', text: 'on it' }] },
+        type: 'tool_result',
+        tool_use_id: 't1',
+        content: [{ type: 'text', text: 'file body' }],
       },
-    ],
-    (id) => {
-      const { turns } = history.transcript(id);
-      assert.equal(turns.length, 2);
-      assert.deepEqual(
-        turns.map((t) => [t.role, t.text]),
-        [
-          ['user', 'fix the build'],
-          ['assistant', 'on it'],
-        ],
-      );
-    },
-  );
+    ]),
+  ]);
+  assert.equal(turns[0].tools[0].result.text, 'file body');
 });
 
-test('surfaces tool calls on the assistant turn', () => {
-  withFixture(
-    [
-      {
-        type: 'assistant',
-        message: {
-          role: 'assistant',
-          content: [
-            { type: 'text', text: 'editing' },
-            { type: 'tool_use', name: 'Edit', input: { file_path: '/repo/a.ts' } },
-          ],
-        },
-      },
-    ],
-    (id) => {
-      const { turns } = history.transcript(id);
-      assert.equal(turns[0].tools.length, 1);
-      assert.equal(turns[0].tools[0].name, 'Edit');
-      assert.equal(turns[0].tools[0].target, '/repo/a.ts');
-    },
-  );
+test('subagent turns nest under the Task that spawned them', () => {
+  // parent_tool_use_id is what makes this possible; without it subagent work
+  // would either interleave with the member's conversation or be dropped.
+  const turns = buildTurns([
+    assistant([{ type: 'tool_use', id: 'task1', name: 'Task', input: {} }]),
+    sub('assistant', 'searched 40 files', 'task1'),
+    sub('assistant', 'found the cause', 'task1'),
+    user([{ type: 'tool_result', tool_use_id: 'task1', content: 'done' }]),
+  ]);
+  assert.equal(turns.length, 1, 'subagent turns are not top-level');
+  const task = turns[0].tools[0];
+  assert.equal(task.name, 'Task');
+  assert.deepEqual(task.subTurns.map((s) => s.text), ['searched 40 files', 'found the cause']);
+  assert.equal(task.result.text, 'done');
 });
 
-test('tool RESULTS are not shown as things the member typed', () => {
-  // A tool result comes back as a `user` line; rendering it as a prompt would
-  // put machine output in the member's own voice.
-  withFixture(
-    [
-      {
-        type: 'user',
-        message: { role: 'user', content: [{ type: 'tool_result', content: 'ok' }] },
-      },
-      { type: 'user', message: { role: 'user', content: 'and now the tests' } },
-    ],
-    (id) => {
-      const { turns } = history.transcript(id);
-      assert.equal(turns.length, 1);
-      assert.equal(turns[0].text, 'and now the tests');
-    },
-  );
+test('a real prompt in the same message as tool results is still shown', () => {
+  const turns = buildTurns([
+    assistant([{ type: 'tool_use', id: 't1', name: 'Read', input: {} }]),
+    user([
+      { type: 'tool_result', tool_use_id: 't1', content: 'ok' },
+      { type: 'text', text: 'now also check the tests' },
+    ]),
+  ]);
+  const userTurn = turns.find((t) => t.role === 'user');
+  assert.equal(userTurn.text, 'now also check the tests');
+  assert.equal(turns[0].tools[0].result.text, 'ok');
 });
 
-test('subagent sidechains stay out of the conversation', () => {
-  withFixture(
-    [
-      { type: 'user', isSidechain: true, message: { role: 'user', content: 'internal' } },
-      { type: 'user', message: { role: 'user', content: 'mine' } },
-    ],
-    (id) => {
-      const { turns } = history.transcript(id);
-      assert.deepEqual(turns.map((t) => t.text), ['mine']);
-    },
-  );
+test('thinking is captured separately from the reply', () => {
+  const turns = buildTurns([
+    assistant([
+      { type: 'thinking', thinking: 'weighing options' },
+      { type: 'text', text: 'here is the plan' },
+    ]),
+  ]);
+  assert.equal(turns[0].thinking, 'weighing options');
+  assert.equal(turns[0].text, 'here is the plan');
 });
 
-test('non-conversation line types are ignored', () => {
-  withFixture(
-    [
-      { type: 'queue-operation', operation: 'x' },
-      { type: 'attachment', attachment: {} },
-      { type: 'system', content: 'hook fired' },
-      { type: 'user', message: { role: 'user', content: 'hello' } },
-    ],
-    (id) => {
-      const { turns } = history.transcript(id);
-      assert.equal(turns.length, 1);
-    },
-  );
+test('an empty session yields no turns rather than throwing', () => {
+  assert.deepEqual(buildTurns([]), []);
+  assert.deepEqual(buildTurns(null), []);
 });

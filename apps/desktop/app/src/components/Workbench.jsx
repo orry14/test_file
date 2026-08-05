@@ -21,7 +21,18 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Square, FolderGit2, Wrench, KeyRound, Plus, Paperclip, ArrowUp, MessageSquare } from 'lucide-react';
+import {
+  Square,
+  FolderGit2,
+  Wrench,
+  KeyRound,
+  Plus,
+  Paperclip,
+  ArrowUp,
+  MessageSquare,
+  ChevronRight,
+  ChevronDown,
+} from 'lucide-react';
 
 /** Newest-first session list is capped in main; this is the display cap. */
 const SESSION_LIMIT = 40;
@@ -41,13 +52,45 @@ function when(iso) {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
-/** A tool call, rendered the way Claude Code shows one: verb then target. */
-function ToolLine({ name, target }) {
+/**
+ * A tool call: verb, target, and — when we have them — its result and any
+ * subagent conversation, collapsed. Nothing is hidden, it is folded, which is
+ * the difference between losing information and keeping it readable.
+ */
+function ToolLine({ tool }) {
+  const [open, setOpen] = useState(false);
+  const hasResult = Boolean(tool.result && tool.result.text);
+  const subTurns = tool.subTurns || [];
+  const expandable = hasResult || subTurns.length > 0;
+  const Chevron = open ? ChevronDown : ChevronRight;
+
   return (
-    <div className="wb-tool">
-      <Wrench size={12} strokeWidth={2} />
-      <span className="wb-tool-name">{name}</span>
-      {target ? <span className="wb-tool-target">{String(target).slice(0, 140)}</span> : null}
+    <div className="wb-toolwrap">
+      <button
+        type="button"
+        className={`wb-tool${expandable ? ' can' : ''}${tool.result?.isError ? ' bad' : ''}`}
+        onClick={() => expandable && setOpen((v) => !v)}
+        disabled={!expandable}
+      >
+        {expandable ? <Chevron size={12} strokeWidth={2} /> : <Wrench size={12} strokeWidth={2} />}
+        <span className="wb-tool-name">{tool.name}</span>
+        {tool.target ? (
+          <span className="wb-tool-target">{String(tool.target).slice(0, 140)}</span>
+        ) : null}
+        {subTurns.length ? <span className="wb-tool-badge">{subTurns.length} agent turns</span> : null}
+        {tool.result?.isError ? <span className="wb-tool-badge bad">error</span> : null}
+      </button>
+
+      {open && subTurns.length ? (
+        <div className="wb-subagent">
+          {subTurns.map((t, i) => (
+            <div key={i} className="wb-subturn">
+              {t.text}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {open && hasResult ? <pre className="wb-toolresult">{tool.result.text}</pre> : null}
     </div>
   );
 }
@@ -66,7 +109,7 @@ function Turn({ turn }) {
     <div className="wb-turn assistant">
       {turn.text ? <div className="wb-turn-text">{turn.text}</div> : null}
       {(turn.tools || []).map((t, i) => (
-        <ToolLine key={i} name={t.name} target={t.target} />
+        <ToolLine key={t.id || i} tool={t} />
       ))}
     </div>
   );
@@ -129,7 +172,7 @@ export default function Workbench({ initialArg }) {
     let alive = true;
     setStatus('loading');
     window.tokenAPI
-      .workbenchTranscript({ sessionId })
+      .workbenchTranscript({ sessionId, cwd })
       .then((res) => {
         if (!alive) return;
         setStatus('idle');
@@ -147,7 +190,7 @@ export default function Workbench({ initialArg }) {
     return () => {
       alive = false;
     };
-  }, [sessionId]);
+  }, [sessionId, cwd]);
 
   // ── the live run ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -202,7 +245,12 @@ export default function Workbench({ initialArg }) {
         }
         if (evt.type === 'tool') {
           const last = prev[prev.length - 1];
-          const tool = { name: evt.name, target: evt.input?.file_path || evt.input?.command || '' };
+          const tool = {
+            name: evt.name,
+            target: evt.input?.file_path || evt.input?.command || '',
+            result: null,
+            subTurns: [],
+          };
           if (last && last.role === 'assistant') {
             const next = [...prev];
             next[next.length - 1] = { ...last, tools: [...(last.tools || []), tool] };
@@ -327,7 +375,7 @@ export default function Workbench({ initialArg }) {
               <span className="wb-sess-title">{s.title}</span>
               <span className="wb-sess-meta">
                 {when(s.lastTs)}
-                {s.prompts ? ` · ${s.prompts} prompts` : ''}
+                {s.branch ? ` · ${s.branch}` : ''}
               </span>
             </span>
           </button>
