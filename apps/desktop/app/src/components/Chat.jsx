@@ -44,8 +44,28 @@ export default function Chat({ initialArg }) {
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  const [names, setNames] = useState({});
   const cursorRef = useRef(undefined);
   const bottomRef = useRef(null);
+
+  // Names for message authors. Ids are unreadable, and the members list is
+  // already a device read every other screen makes.
+  useEffect(() => {
+    if (!window.tokenAPI || !window.tokenAPI.syncMembersList) return undefined;
+    let alive = true;
+    window.tokenAPI
+      .syncMembersList()
+      .then((res) => {
+        if (!alive || !res || !Array.isArray(res.members)) return;
+        const map = {};
+        for (const m of res.members) if (m && m.id) map[m.id] = m.name || m.email || 'Someone';
+        setNames(map);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!window.tokenAPI || !window.tokenAPI.chatInbox) return undefined;
@@ -152,6 +172,7 @@ export default function Chat({ initialArg }) {
             ) : null}
             {messages.map((m) => (
               <div key={m.id} className="ch-msg">
+                <span className="ch-msg-who">{names[m.fromId] || 'Someone'}</span>
                 <span className="ch-msg-text">{m.text}</span>
               </div>
             ))}

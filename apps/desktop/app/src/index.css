@@ -2418,6 +2418,8 @@ img.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0
 .ch-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.8; }
 .ch-thread { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .ch-messages { flex: 1; overflow-y: auto; max-height: 52vh; display: flex; flex-direction: column; gap: 8px; }
+.ch-msg { display: flex; flex-direction: column; gap: 2px; }
+.ch-msg-who { font-size: 12px; opacity: 0.65; }
 .ch-msg-text { white-space: pre-wrap; line-height: 1.5; font-size: 14px; }
 .ch-error { margin: 0; }
 .ch-compose { display: flex; gap: 10px; align-items: flex-end; }
