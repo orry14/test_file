@@ -234,8 +234,8 @@ export function Chat(): React.ReactElement {
   }, [dir, active]);
 
   return (
-    <div className="glass grid min-h-0 flex-1 overflow-hidden rounded-2xl lg:grid-cols-[232px_1fr]">
-      <aside className="flex min-h-0 flex-col gap-1 overflow-y-auto border-r border-white/10 p-3">
+    <div className="grid min-h-0 flex-1 overflow-hidden max-lg:grid-rows-[minmax(160px,34vh)_minmax(0,1fr)] lg:grid-cols-[232px_1fr]">
+      <aside className="flex min-h-0 flex-col gap-1 overflow-y-auto border-b border-white/10 bg-white/[0.03] p-3 lg:border-b-0 lg:border-r">
           <label className="mb-2 flex items-center gap-2 rounded-lg border border-white/10 px-2 py-1.5">
             <Search size={13} className="opacity-60" />
             <input

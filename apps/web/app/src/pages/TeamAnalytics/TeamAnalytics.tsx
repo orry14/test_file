@@ -520,7 +520,7 @@ export const TeamAnalytics: React.FC = () => {
   }, [allMembers, statusFilter, effectiveSort, query]);
 
   return (
-    <div className="flex flex-col gap-6 px-6 py-6 lg:px-10">
+    <div className="flex flex-col gap-6">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
