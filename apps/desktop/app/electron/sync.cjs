@@ -1311,6 +1311,31 @@ async function chatMarkRead({ settings, threadKey } = {}) {
   return res && res.data !== undefined ? res.data : res;
 }
 
+/**
+ * Trade one signed POST for a short-lived ticket that opens the chat socket.
+ *
+ * The device proves itself by signing request BODIES, and a socket handshake
+ * has none — so identity is established here, once, and the ticket carries it.
+ * Also returns the endpoint origin, because the socket connects to the host
+ * rather than the API path.
+ */
+async function chatStreamTicket({ settings } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const { envelope, header } = makeEnvelope('query', {});
+  const res = await postSigned(cfg.endpoint, '/chat-stream-ticket', envelope, header);
+  const data = res && res.data !== undefined ? res.data : res;
+  if (!data || !data.ticket) return null;
+  // '…/api/ropeteam' → 'https://host' — socket.io wants the origin.
+  let origin = cfg.endpoint;
+  try {
+    origin = new URL(cfg.endpoint).origin;
+  } catch {
+    /* keep the configured value if it is not a full URL */
+  }
+  return { ticket: data.ticket, origin };
+}
+
 async function fetchOneOnOnePrep({ settings, memberId, from, to, window } = {}) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
@@ -1489,7 +1514,7 @@ module.exports = {
   adminOpForDevice, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
   fetchTeamDigest, fetchWorkReport, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
-  chatInbox, chatDirectory, chatThread, chatPost, chatMarkRead,
+  chatInbox, chatDirectory, chatThread, chatPost, chatMarkRead, chatStreamTicket,
   readAudit, contentHash, canonical,
   buildWindows, historyFromMs, privateIdsFrom, withoutPrivate,
 };

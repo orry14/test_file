@@ -19,8 +19,13 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Hash, Send, Terminal, Search } from 'lucide-react';
+import { openChatSocket } from '../lib/chatSocket.js';
 
-const THREAD_POLL_MS = 8000;
+/** Safety net only — the socket is the delivery path. */
+const STREAM_FALLBACK_MS = 60000;
+/** A typing bubble fades on its own; no 'stopped' signal is trusted. */
+const TYPING_TTL_MS = 4000;
+const TYPING_PING_MS = 2500;
 const DIRECTORY_POLL_MS = 30000;
 /** Consecutive messages from one person within this window share a header. */
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
@@ -76,6 +81,10 @@ export default function Chat({ initialArg }) {
   const [active, setActive] = useState(initialArg || '');
   // loading -> ready | off. 'off' means the directory could not be read at all.
   const [dirState, setDirState] = useState('loading');
+  const [typists, setTypists] = useState({});
+  const [online, setOnline] = useState(new Set());
+  const socketRef = useRef(null);
+  const lastTypingPing = useRef(0);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
@@ -177,12 +186,43 @@ export default function Chat({ initialArg }) {
 
     tail(true);
     window.tokenAPI.chatMarkRead?.({ threadKey: active });
-    timer = setInterval(() => tail(false), THREAD_POLL_MS);
+
+    // Live, not polled. The socket says WHEN to read; the cursor read above is
+    // still what fetches, so a dropped frame costs nothing. The slow interval
+    // is a safety net for a socket that dies quietly, not the delivery path.
+    const socket = openChatSocket({
+      onReady: () => tail(false),
+      onMessage: (threadKey) => {
+        if (threadKey === activeRef.current) tail(false);
+      },
+      onTyping: (threadKey, userId) => {
+        if (threadKey !== activeRef.current) return;
+        setTypists((prev) => ({ ...prev, [userId]: Date.now() }));
+      },
+      onPresence: (ids) => setOnline(new Set(ids)),
+    });
+    socketRef.current = socket;
+    timer = setInterval(() => tail(false), STREAM_FALLBACK_MS);
     return () => {
       alive = false;
       clearInterval(timer);
+      socketRef.current = null;
+      socket.close();
     };
   }, [active]);
+
+  // A typing bubble is only true for a moment; expire it rather than trust a
+  // 'stopped typing' signal that may never arrive from a closed window.
+  useEffect(() => {
+    const id = setInterval(() => {
+      setTypists((prev) => {
+        const cutoff = Date.now() - TYPING_TTL_MS;
+        const next = Object.fromEntries(Object.entries(prev).filter(([, at]) => at > cutoff));
+        return Object.keys(next).length === Object.keys(prev).length ? prev : next;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => {
     const el = listRef.current;
@@ -290,7 +330,12 @@ export default function Chat({ initialArg }) {
         {people.map((p) => (
           <Row
             key={p.threadKey}
-            icon={<span className="ch-avatar sm">{initialsOf(p.name)}</span>}
+            icon={
+              <span className="ch-avatar-wrap">
+                <span className="ch-avatar sm">{initialsOf(p.name)}</span>
+                {online.has(p.userId) ? <span className="ch-online" title="Online now" /> : null}
+              </span>
+            }
             label={p.name}
             preview={p.preview}
             unread={p.unread}
@@ -369,10 +414,25 @@ export default function Chat({ initialArg }) {
 
         {error ? <div className="ps-error ch-error">{error}</div> : null}
 
+        {Object.keys(typists).length > 0 ? (
+          <p className="ch-typing">
+            {Object.keys(typists).map((id) => nameOf(id)).join(', ')}{' '}
+            {Object.keys(typists).length === 1 ? 'is' : 'are'} typing…
+          </p>
+        ) : null}
+
         <div className="ch-compose">
           <textarea
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              // Throttled: a keystroke is not worth a frame each.
+              const now = Date.now();
+              if (e.target.value && now - lastTypingPing.current > TYPING_PING_MS) {
+                lastTypingPing.current = now;
+                socketRef.current?.typing(active);
+              }
+            }}
             rows={1}
             placeholder={dirState === 'off' ? 'Chat is not switched on yet' : `Message ${activeTitle}`}
             disabled={dirState === 'off'}

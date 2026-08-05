@@ -476,6 +476,15 @@ ipcMain.handle('chat:inbox', async () => {
   }
 });
 
+ipcMain.handle('chat:streamTicket', async () => {
+  try {
+    return await syncClient.chatStreamTicket({ settings: store.getSettings() });
+  } catch (e) {
+    console.warn('[main] chat stream ticket failed:', e?.message || e);
+    return null;
+  }
+});
+
 ipcMain.handle('chat:directory', async () => {
   try {
     return await syncClient.chatDirectory({ settings: store.getSettings() });
