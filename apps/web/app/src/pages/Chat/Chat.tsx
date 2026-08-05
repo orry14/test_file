@@ -190,7 +190,7 @@ export function Chat(): React.ReactElement {
   }, [dir, active]);
 
   return (
-    <div className="glass grid h-[calc(100vh-116px)] min-h-[460px] overflow-hidden rounded-2xl lg:grid-cols-[232px_1fr]">
+    <div className="glass grid min-h-0 flex-1 overflow-hidden rounded-2xl lg:grid-cols-[232px_1fr]">
       <aside className="flex min-h-0 flex-col gap-1 overflow-y-auto border-r border-white/10 p-3">
           <label className="mb-2 flex items-center gap-2 rounded-lg border border-white/10 px-2 py-1.5">
             <Search size={13} className="opacity-60" />

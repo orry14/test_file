@@ -17,10 +17,12 @@ export const MainLayout: React.FC = () => {
       <Sidebar />
       {/* No left offset below `sm` — the rail is hidden there in favor of the
           bottom tab bar, so reserving its 76px would just leave a dead gap.
-          `pb-20` on mobile clears that fixed bottom bar instead. */}
-      <div className="sm:pl-[76px]">
+          `pb-20` on mobile clears that fixed bottom bar instead.
+          Content fills the column (no max-width center): same idea as the
+          desktop app and Slack — the rail + top bar frame a full workspace. */}
+      <div className="flex min-h-screen flex-col sm:pl-[76px]">
         <TopBar />
-        <main className="mx-auto max-w-[1240px] px-4 pb-20 pt-6 sm:px-5 sm:pb-16 md:px-8">
+        <main className="flex min-h-0 flex-1 flex-col px-4 pb-20 pt-6 sm:px-5 sm:pb-16 md:px-8">
           <Outlet />
         </main>
       </div>
