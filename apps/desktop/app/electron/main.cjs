@@ -463,6 +463,45 @@ ipcMain.handle('checkin:finalizeCall', async (_e, data) => {
   }
   return { saved, via: 'parsed' };
 });
+// ── Chat ─────────────────────────────────────────────────────────────────────
+// Same read/write contract as every other device call: signed envelope in, data
+// out, and a failure returns null rather than throwing into the renderer.
+ipcMain.handle('chat:inbox', async () => {
+  try {
+    return await syncClient.chatInbox({ settings: store.getSettings() });
+  } catch (e) {
+    console.warn('[main] chat inbox failed:', e?.message || e);
+    return null;
+  }
+});
+
+ipcMain.handle('chat:thread', async (_e, { threadKey, after } = {}) => {
+  try {
+    return await syncClient.chatThread({ settings: store.getSettings(), threadKey, after });
+  } catch (e) {
+    console.warn('[main] chat thread failed:', e?.message || e);
+    return null;
+  }
+});
+
+ipcMain.handle('chat:post', async (_e, { threadKey, text } = {}) => {
+  try {
+    return await syncClient.chatPost({ settings: store.getSettings(), threadKey, text });
+  } catch (e) {
+    console.warn('[main] chat post failed:', e?.message || e);
+    return { error: 'That message did not send.' };
+  }
+});
+
+ipcMain.handle('chat:markRead', async (_e, { threadKey } = {}) => {
+  try {
+    return await syncClient.chatMarkRead({ settings: store.getSettings(), threadKey });
+  } catch (e) {
+    console.warn('[main] chat markRead failed:', e?.message || e);
+    return null;
+  }
+});
+
 // ── Workbench ────────────────────────────────────────────────────────────────
 // Projects come from what the scanner already knows, so the picker offers real
 // repos rather than a free-text path box.

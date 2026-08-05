@@ -2400,3 +2400,34 @@ img.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0
   padding: 10px 14px; font: inherit; cursor: pointer; background: transparent; color: inherit;
 }
 .wb-run:disabled { opacity: 0.45; cursor: default; }
+
+/* ── Chat ──────────────────────────────────────────────────────────────── */
+.chat-win { display: flex; flex-direction: column; gap: 12px; }
+.ch-body { display: grid; grid-template-columns: 240px 1fr; gap: 14px; min-height: 420px; }
+.ch-list { display: flex; flex-direction: column; gap: 4px; max-height: 60vh; overflow-y: auto; }
+.ch-item {
+  display: flex; gap: 8px; align-items: flex-start; text-align: left;
+  background: transparent; color: inherit; border: 1px solid transparent;
+  border-radius: 10px; padding: 8px 10px; cursor: pointer; font: inherit;
+}
+.ch-item:hover { border-color: var(--border); }
+.ch-item.on { border-color: var(--border); background: color-mix(in oklab, currentColor 6%, transparent); }
+.ch-item-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ch-item-title { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.ch-item-preview { font-size: 12px; opacity: 0.6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.8; }
+.ch-thread { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ch-messages { flex: 1; overflow-y: auto; max-height: 52vh; display: flex; flex-direction: column; gap: 8px; }
+.ch-msg-text { white-space: pre-wrap; line-height: 1.5; font-size: 14px; }
+.ch-error { margin: 0; }
+.ch-compose { display: flex; gap: 10px; align-items: flex-end; }
+.ch-compose textarea {
+  flex: 1; resize: vertical; font: inherit; line-height: 1.5;
+  background: transparent; color: inherit;
+  border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+}
+.ch-send {
+  display: inline-flex; align-items: center; gap: 6px; background: transparent; color: inherit;
+  border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; font: inherit; cursor: pointer;
+}
+.ch-send:disabled { opacity: 0.45; cursor: default; }
