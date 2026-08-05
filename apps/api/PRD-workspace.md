@@ -567,6 +567,24 @@ and a security-auditor pass runs against them before each phase merges.
 Merged-from-the-start means the architecture is merged — one substrate, one
 message model, one credential seam — not that everything ships at once.
 
+**Build log — what is on `feature/workspace` today (2026-08-05).** All three
+repos carry a `feature/workspace` branch; nothing is merged or deployed.
+
+| Landed | Where | Verified by |
+|---|---|---|
+| Kind-dispatched `ThreadAccess` door (S1/S2); DM rule preserved and now routed through it; session threads refused until sharing exists | api | 16 specs |
+| Three thread kinds on one message model; composite `(createdAt,id)` cursors; server-stamped `createdAt`; `send` delegates to `postToThread` | api | 6 specs |
+| Thread headers + per-user membership docs; bounded single-partition inbox; read cursors; unread by inequality | api | 8 specs |
+| Chat reads hit the partition key + a partial index; chat index in the boot DDL | api | typecheck + suite |
+| Device-signed chat routes (`chat-inbox`/`-thread`/`-post`/`-read`) — actor always from the signature | api | suite (604) |
+| **Workbench**: streaming `claude` runner in the REAL project cwd, normalized events, SIGINT→SIGKILL stop, project picker from known repos, rail tab | app | 12 specs incl. the cwd invariant |
+| Chat on the desktop over the device door | app | build + hooks + undef |
+| Chat page (channels, DMs, shared sessions), API client, route, rail entry | web | `pnpm build` (tsc) |
+
+Verification at time of writing: api `pnpm check:all` clean and **604/604**
+tests; app builds, `check:hooks` and `check:undef` clean, **111** desktop tests
+across 10 suites; web `pnpm build` clean.
+
 | Phase | Scope | Verify (specs written in-phase; none exist yet) |
 |---|---|---|
 | 0 ✅ | Spike: stream-json mechanics, auth-failure shape, SDK auth policy (appendix C) | Done — results baked into this doc |
