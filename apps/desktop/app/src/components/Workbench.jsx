@@ -136,6 +136,27 @@ function ToolLine({ tool }) {
 /** One turn — the member's prompt, or Claude's reply with its tool calls. */
 function Turn({ turn }) {
   const [showThinking, setShowThinking] = useState(false);
+
+  // A slash command is something the member RAN, not something they said. It
+  // reads as a terminal line, with its own output folded underneath.
+  if (turn.role === 'command') {
+    return (
+      <div className="wb-cmd">
+        <span className="wb-cmd-name">{turn.name}</span>
+        {turn.args ? <span className="wb-cmd-args">{turn.args}</span> : null}
+        {turn.output ? (
+          <span className={`wb-cmd-out${turn.isError ? ' bad' : ''}`}>{turn.output}</span>
+        ) : null}
+      </div>
+    );
+  }
+  if (turn.role === 'commandOutput') {
+    return <div className={`wb-cmd-solo${turn.isError ? ' bad' : ''}`}>{turn.text}</div>;
+  }
+  if (turn.role === 'note') {
+    return <div className="wb-cmd-solo">{turn.text}</div>;
+  }
+
   if (turn.role === 'user') {
     // The member's own words get a card of their own. A bare caret was too
     // quiet next to pages of assistant prose — you could not tell at a glance

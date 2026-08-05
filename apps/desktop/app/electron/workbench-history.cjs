@@ -51,6 +51,64 @@ function thinkingOf(content) {
     .trim();
 }
 
+/**
+ * Claude Code records its own machinery as USER lines: a slash command, that
+ * command's stdout, the caveat it prepends, injected reminders, background-task
+ * notices. Rendered naively they read as things the member typed — a member
+ * "saying" `<command-name>/compact</command-name>` is nonsense, and it buries
+ * the words they actually wrote. So each is recognised and given its own shape.
+ *
+ * Measured across 60 recent transcripts: 32 slash commands, 30 stdout blocks,
+ * 30 caveats, 38 task notifications.
+ */
+const CMD_NAME_RE = /<command-name>([\s\S]*?)<\/command-name>/;
+const CMD_ARGS_RE = /<command-args>([\s\S]*?)<\/command-args>/;
+const CMD_MSG_RE = /<command-message>([\s\S]*?)<\/command-message>/;
+const STDOUT_RE = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/;
+const STDERR_RE = /<local-command-stderr>([\s\S]*?)<\/local-command-stderr>/;
+const TASK_NOTE_RE = /<task-notification>[\s\S]*?<\/task-notification>/;
+/** Noise the member never wrote and cannot act on — removed outright. */
+const STRIP_RE =
+  /<local-command-caveat>[\s\S]*?<\/local-command-caveat>|<system-reminder>[\s\S]*?<\/system-reminder>/g;
+
+/**
+ * Classify one user line. Returns a turn, or null when it carries nothing a
+ * reader needs. Exported for tests: this is where a transcript stops leaking
+ * the tool's own bookkeeping into the member's voice.
+ */
+function classifyUserText(raw) {
+  const text = String(raw || '').replace(STRIP_RE, '').trim();
+  if (!text) return null;
+
+  const name = text.match(CMD_NAME_RE);
+  if (name) {
+    const args = (text.match(CMD_ARGS_RE) || [])[1] || '';
+    const msg = (text.match(CMD_MSG_RE) || [])[1] || '';
+    return {
+      role: 'command',
+      name: name[1].trim(),
+      args: args.trim(),
+      label: msg.trim(),
+      output: '',
+      isError: false,
+    };
+  }
+
+  const out = text.match(STDOUT_RE);
+  const err = text.match(STDERR_RE);
+  if (out || err) {
+    return {
+      role: 'commandOutput',
+      text: ((out || err)[1] || '').trim().slice(0, MAX_RESULT),
+      isError: Boolean(err),
+    };
+  }
+
+  if (TASK_NOTE_RE.test(text)) return { role: 'note', text: 'Background task finished' };
+
+  return { role: 'user', text: text.slice(0, MAX_TEXT), ts: null };
+}
+
 function resultTextOf(block) {
   const c = block.content;
   if (typeof c === 'string') return c;
@@ -182,9 +240,19 @@ function buildTurns(msgs) {
         const rest = textOf(content);
         if (!rest) continue;
       }
-      const text = textOf(content);
-      if (!text) continue;
-      turns.push({ role: 'user', text: text.slice(0, MAX_TEXT), ts: null });
+      const turn = classifyUserText(textOf(content));
+      if (!turn) continue;
+      // A command's own stdout belongs to the command above it, not to a line
+      // of its own — that is how it reads in the terminal.
+      if (turn.role === 'commandOutput') {
+        const prev = turns[turns.length - 1];
+        if (prev && prev.role === 'command' && !prev.output) {
+          prev.output = turn.text;
+          prev.isError = turn.isError;
+          continue;
+        }
+      }
+      turns.push(turn);
       continue;
     }
 
@@ -234,4 +302,13 @@ async function rename(sessionId, title) {
   }
 }
 
-module.exports = { sessions, allSessions, transcript, buildTurns, rename, MAX_MESSAGES, PAGE };
+module.exports = {
+  sessions,
+  allSessions,
+  transcript,
+  buildTurns,
+  classifyUserText,
+  rename,
+  MAX_MESSAGES,
+  PAGE,
+};
