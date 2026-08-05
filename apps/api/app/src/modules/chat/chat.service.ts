@@ -14,7 +14,6 @@ import {
   threadKindOf,
   type ChatDirectory,
   type ChatMessage,
-  type ChatThreadSummary,
   type ThreadInboxRow,
 } from './chat.types.js';
 import { ThreadAccess } from './thread-access.js';
@@ -55,37 +54,6 @@ export class ChatService {
   }
 
   // ── reads ───────────────────────────────────────────────────────────────
-
-  /** Conversation list for the widget: one row per peer, newest first. */
-  async listThreads(actorId: string): Promise<ChatThreadSummary[]> {
-    const recent = await this.repo.listInvolving(actorId);
-    const byThread = new Map<string, ChatThreadSummary>();
-    for (const msg of recent) {
-      // listInvolving is DM-only, so toId is always present here; the guard both
-      // proves it to the type checker and skips any stray non-DM row.
-      if (msg.toId == null) continue;
-      let summary = byThread.get(msg.threadKey);
-      if (!summary) {
-        summary = {
-          threadKey: msg.threadKey,
-          peerId: msg.fromId === actorId ? msg.toId : msg.fromId,
-          lastMessage: msg, // recent is newest-first, so the first hit is the latest
-          unread: 0,
-        };
-        byThread.set(msg.threadKey, summary);
-      }
-      if (msg.toId === actorId && !msg.readAt) summary.unread++;
-    }
-    return [...byThread.values()].sort((a, b) =>
-      b.lastMessage.createdAt.localeCompare(a.lastMessage.createdAt),
-    );
-  }
-
-  /** One thread with a peer, oldest → newest. `after` enables cheap polling. */
-  async listMessages(actorId: string, peerId: string, after?: string): Promise<ChatMessage[]> {
-    await this.assertCanChat(actorId, peerId);
-    return this.repo.listThread(threadKeyFor(actorId, peerId), after);
-  }
 
   /** Any thread by key — DM, channel, or (once shared) session — through the door. */
   async readThread(
@@ -307,15 +275,6 @@ export class ChatService {
       joinedAt: existing?.joinedAt ?? new Date().toISOString(),
     });
     return { readCursor };
-  }
-
-  /** Mark everything the peer sent me in this thread as read. */
-  async markRead(actorId: string, peerId: string): Promise<{ marked: number }> {
-    await this.assertCanChat(actorId, peerId);
-    const unread = await this.repo.listUnread(threadKeyFor(actorId, peerId), actorId);
-    const now = new Date().toISOString();
-    await Promise.all(unread.map((m) => this.repo.update(m.id, { readAt: now })));
-    return { marked: unread.length };
   }
 
   /**

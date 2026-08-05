@@ -27,44 +27,6 @@ import { SendMessageDto } from './dto/send-message.dto.js';
 export class ChatController {
   constructor(private readonly chat: ChatService) {}
 
-  @Get('threads')
-  @ApiOperation({ summary: 'My conversations — one row per peer, unread counts included.' })
-  threads(@CurrentUser() user: AuthenticatedUser) {
-    return this.chat.listThreads(user.id);
-  }
-
-  @Get('with/:userId')
-  @ApiOperation({
-    summary:
-      'Messages with one person, oldest → newest. Pass ?after=<ISO> to poll ' +
-      'for just the new ones.',
-  })
-  messages(
-    @CurrentUser() user: AuthenticatedUser,
-    // No ParseUUIDPipe — legacy user rows can carry non-UUID ids.
-    @Param('userId') peerId: string,
-    @Query('after') after?: string,
-  ) {
-    return this.chat.listMessages(user.id, peerId, after);
-  }
-
-  @Post('with/:userId')
-  @ApiOperation({ summary: 'Send a message (must share a team, or either party is admin).' })
-  send(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('userId') peerId: string,
-    @Body() dto: SendMessageDto,
-  ) {
-    return this.chat.send(user.id, peerId, dto.text);
-  }
-
-  @Post('with/:userId/read')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Mark everything they sent me as read.' })
-  markRead(@CurrentUser() user: AuthenticatedUser, @Param('userId') peerId: string) {
-    return this.chat.markRead(user.id, peerId);
-  }
-
   @Get('inbox')
   @ApiOperation({
     summary: 'Every thread I belong to — DMs, channels and shared sessions, newest first.',
