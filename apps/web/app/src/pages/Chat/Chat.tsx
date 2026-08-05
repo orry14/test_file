@@ -68,8 +68,12 @@ export function Chat(): React.ReactElement {
   // in the client would be a different tenant's channel — or nobody's.
   const active = routeKey || dir.channels[0]?.threadKey || '';
 
+  // An agent is not on the roster and must never be looked up there — a miss
+  // would render its id, or worse, a stranger's name if ids ever collided.
+  const AGENT_PREFIX = 'agent:';
   const nameOf = useCallback(
     (userId: string): string => {
+      if (userId.startsWith(AGENT_PREFIX)) return 'Ropeteam';
       if (me && userId === me.id) return 'You';
       return roster.find((m) => m.id === userId)?.name ?? 'Someone';
     },
@@ -361,6 +365,11 @@ export function Chat(): React.ReactElement {
               <div key={m.id} className="mb-3 flex flex-col">
                 <span className="flex items-baseline gap-2">
                   <span className="text-sm text-text-primary">{nameOf(m.fromId)}</span>
+                  {m.fromId.startsWith(AGENT_PREFIX) ? (
+                    <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                      agent
+                    </span>
+                  ) : null}
                   <span className="text-xs text-text-secondary">{timeOf(m.createdAt)}</span>
                 </span>
                 <span className="whitespace-pre-wrap text-sm text-text-secondary">{m.text}</span>
