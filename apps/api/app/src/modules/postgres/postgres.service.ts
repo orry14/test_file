@@ -237,10 +237,21 @@ export function buildSchemaSql(table: string, view: string): string {
     CREATE INDEX IF NOT EXISTS ${table}_org_type_pk_idx ON ${table} (org_id, type, pk);
     CREATE INDEX IF NOT EXISTS ${table}_org_type_id_idx ON ${table} (org_id, type, id);
     CREATE INDEX IF NOT EXISTS ${table}_expires_idx ON ${table} (expires_at) WHERE expires_at IS NOT NULL;
-    -- Chat hot path: a thread read is (org_id, pk) ordered by (createdAt, id).
-    -- Partial on the one doc type so heavy snapshot writes never pay for it.
-    CREATE INDEX IF NOT EXISTS ${table}_chat_thread_idx
-      ON ${table} (org_id, pk, (doc->>'createdAt'), id) WHERE type = 'chat_message';
+    -- NO EXPRESSION INDEX OVER THE doc COLUMN. Such an index puts doc into
+    -- the HOT-blocking attribute set, and because EVERY write in this store
+    -- updates doc, it turns every update of every doc type into a non-HOT
+    -- update — new entries in all indexes, more bloat, more vacuum. Measured
+    -- on production: adding one such index took the table from 98.4% HOT
+    -- (338,463 of 343,854 lifetime) to 0% (0 of 53 in a 90s sample), for a
+    -- chat index serving 0 rows. A partial predicate does NOT save you; HOT
+    -- ignores it.
+    --
+    -- Thread reads are already served by the org_type_pk index: chat rows
+    -- key pk = threadKey, so (org_id, type, pk) resolves a thread directly and
+    -- only the in-thread ORDER BY is left, which is trivial at thread size.
+    -- When chat volume makes that ordering matter, promote createdAt to a REAL
+    -- column written once at insert (never updated, so it cannot block HOT),
+    -- or give chat its own table.
     CREATE OR REPLACE VIEW ${view} WITH (security_invoker = true) AS
       SELECT * FROM ${table} WHERE expires_at IS NULL OR expires_at > now();
   `;
