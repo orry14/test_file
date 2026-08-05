@@ -206,10 +206,7 @@ export class UsersController {
       "Hide or unhide someone's work from their TEAMMATES — admin only. Their own " +
       'manager and org admins still see them; nothing about what syncs changes.',
   })
-  setPeerVisibility(
-    @Param('id') id: string,
-    @Body() body: { hidden?: boolean },
-  ) {
+  setPeerVisibility(@Param('id') id: string, @Body() body: { hidden?: boolean }) {
     return this.users.setHiddenFromPeers(id, body?.hidden === true);
   }
 

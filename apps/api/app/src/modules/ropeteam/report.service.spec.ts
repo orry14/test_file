@@ -52,8 +52,6 @@ const orgsStub = {
   findBranding: async () => null,
 } as unknown as OrgsRepository;
 
-
-
 function user(id: string, over: Partial<User> = {}): User {
   return {
     id,
@@ -133,11 +131,10 @@ const REPORT_PAYLOAD = {
   ],
 };
 
-
 describe('digest — one org artifact, scoped on the way out', () => {
   // The digest is built org-wide and cached once, so its items cover everyone.
   // A manager who cannot see a member must not read prose about them either.
-  it('drops items about members outside the reader\'s scope', async () => {
+  it("drops items about members outside the reader's scope", async () => {
     const digest = {
       windowFrom: '2026-08-02T18:30:00.000Z',
       items: [
@@ -402,15 +399,13 @@ describe('ReportService — structured work reports and the team digest', () => 
       expect(prep.prompt).toContain('wordambush');
     });
 
-    it('builds the FULL org digest, never the triggering caller\'s slice', async () => {
+    it("builds the FULL org digest, never the triggering caller's slice", async () => {
       // Cached per (org, week) and served to everyone, so it must never be built
       // from the caller's visibility — that let one manager's read quietly
       // shrink the org digest to their own teams.
       await saveFor('abhi');
       await saveFor('rajeesh');
-      const prep = await inOrg('edo', 'admin', () =>
-        service.prepareDigest('edo', WINDOW, 'admin'),
-      );
+      const prep = await inOrg('edo', 'admin', () => service.prepareDigest('edo', WINDOW, 'admin'));
       expect(prep.status).toBe('ok');
       if (prep.status !== 'ok') return;
       expect(prep.coveredMemberIds.sort()).toEqual(['abhi', 'rajeesh']);

@@ -48,11 +48,11 @@ describe('adminOpForDevice — roster admin', () => {
       },
     } as unknown as InvitesService;
 
-/** Org identity is decoration on these paths; branding is never under test. */
-const orgsStub = {
-  findById: async () => ({ name: 'Test Org' }),
-  findBranding: async () => null,
-} as unknown as OrgsRepository;
+    /** Org identity is decoration on these paths; branding is never under test. */
+    const orgsStub = {
+      findById: async () => ({ name: 'Test Org' }),
+      findBranding: async () => null,
+    } as unknown as OrgsRepository;
 
     service = new RopeteamService(
       new RopeteamRepository(),

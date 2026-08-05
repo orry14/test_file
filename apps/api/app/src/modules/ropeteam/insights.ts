@@ -231,7 +231,7 @@ export function detectModelFit(items: TeamDigestItem[]): TeamInsight[] {
       severity: 'medium',
       title: `${Math.round((spend / total) * 100)}% of the effort went on complexity-1/2 work`,
       detail:
-        'Simple work is absorbing a large share of the team\'s effort. A cheaper, faster ' +
+        "Simple work is absorbing a large share of the team's effort. A cheaper, faster " +
         'default model for routine changes usually costs nothing in quality.',
       action: 'Set a model default for routine work',
       memberIds: [...new Set(trivial.map((i) => i.memberId).filter(Boolean))],

@@ -1760,7 +1760,8 @@ export class RopeteamService {
       case 'roster-import': {
         if (!staff) throw new ForbiddenException('Only an admin can import a roster');
         const csv = str('csv');
-        if (csv.length > MAX_IMPORT_CHARS) throw new BadRequestException('CSV too large (max 1 MB)');
+        if (csv.length > MAX_IMPORT_CHARS)
+          throw new BadRequestException('CSV too large (max 1 MB)');
         const parsed = parseRosterCsv(csv);
         if (!parsed.rows.length) {
           throw new BadRequestException(
@@ -1847,9 +1848,7 @@ export class RopeteamService {
         teamsOf.set(m.userId, [...(teamsOf.get(m.userId) ?? []), t.name]);
       }
     }
-    const visible = staff
-      ? rows
-      : rows.filter((r: { userId: string }) => scope!.has(r.userId));
+    const visible = staff ? rows : rows.filter((r: { userId: string }) => scope!.has(r.userId));
     const members: {
       id: string;
       name: string;

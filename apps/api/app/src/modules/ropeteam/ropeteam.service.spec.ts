@@ -38,8 +38,6 @@ const orgsStub = {
   findBranding: async () => null,
 } as unknown as OrgsRepository;
 
-
-
 import {
   MAX_FORGET_SESSION_IDS,
   type OneOnOnePrep,
