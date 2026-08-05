@@ -20,6 +20,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Hash, Send, Terminal, Search } from 'lucide-react';
 import { openChatSocket } from '../lib/chatSocket.js';
+import { activeMentionQuery, applyMention, splitMentions } from '../lib/mentions.js';
 
 /** Safety net only — the socket is the delivery path. */
 const STREAM_FALLBACK_MS = 60000;
@@ -85,6 +86,8 @@ export default function Chat({ initialArg }) {
   const [online, setOnline] = useState(new Set());
   const socketRef = useRef(null);
   const lastTypingPing = useRef(0);
+  const [mentionQuery, setMentionQuery] = useState(null);
+  const composerRef = useRef(null);
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
@@ -254,6 +257,32 @@ export default function Chat({ initialArg }) {
 
   // An agent is not on the roster; looking it up there would render its id.
   const AGENT_PREFIX = 'agent:';
+  const mentionable = useMemo(() => {
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.toLowerCase();
+    return dir.people.filter((p) => !q || p.name.toLowerCase().includes(q)).slice(0, 6);
+  }, [dir.people, mentionQuery]);
+
+  const pickMention = useCallback(
+    (name, userId) => {
+      const el = composerRef.current;
+      const caret = el?.selectionStart ?? draft.length;
+      const next = applyMention(draft, caret, name, userId);
+      setDraft(next.text);
+      setMentionQuery(null);
+      requestAnimationFrame(() => {
+        el?.focus();
+        el?.setSelectionRange(next.caret, next.caret);
+      });
+    },
+    [draft],
+  );
+
+  const avatarOf = useCallback(
+    (userId) => dir.people.find((p) => p.userId === userId)?.avatarUrl || '',
+    [dir.people],
+  );
+
   const nameOf = useCallback(
     (userId) => {
       if (userId.startsWith(AGENT_PREFIX)) return 'Ropeteam';
@@ -341,7 +370,7 @@ export default function Chat({ initialArg }) {
             key={p.threadKey}
             icon={
               <span className="ch-avatar-wrap">
-                <span className="ch-avatar sm">{initialsOf(p.name)}</span>
+                <Avatar name={p.name} avatarUrl={p.avatarUrl} small />
                 {online.has(p.userId) ? <span className="ch-online" title="Online now" /> : null}
               </span>
             }
@@ -403,7 +432,10 @@ export default function Chat({ initialArg }) {
             ) : (
               <div key={row.id} className={`ch-msg${row.head ? ' head' : ''}`}>
                 {row.head ? (
-                  <span className="ch-avatar">{initialsOf(nameOf(row.msg.fromId))}</span>
+                  <Avatar
+                    name={nameOf(row.msg.fromId)}
+                    avatarUrl={avatarOf(row.msg.fromId)}
+                  />
                 ) : (
                   <span className="ch-avatar ghost" />
                 )}
@@ -417,7 +449,20 @@ export default function Chat({ initialArg }) {
                       <span className="ch-msg-time">{timeOf(row.msg.createdAt)}</span>
                     </span>
                   ) : null}
-                  <span className="ch-msg-text">{row.msg.text}</span>
+                  <span className="ch-msg-text">
+                    {splitMentions(row.msg.text).map((part, i) =>
+                      part.kind === 'mention' ? (
+                        <span
+                          key={i}
+                          className={`ch-mention${part.userId === me ? ' me' : ''}`}
+                        >
+                          {part.text}
+                        </span>
+                      ) : (
+                        <React.Fragment key={i}>{part.text}</React.Fragment>
+                      ),
+                    )}
+                  </span>
                 </span>
               </div>
             ),
@@ -425,6 +470,28 @@ export default function Chat({ initialArg }) {
         </div>
 
         {error ? <div className="ps-error ch-error">{error}</div> : null}
+
+        {mentionable.length > 0 ? (
+          <div className="ch-mentionbox">
+            {mentionable.map((p, i) => (
+              <button
+                key={p.userId}
+                type="button"
+                className={`ch-mentionrow${i === 0 ? ' on' : ''}`}
+                onMouseDown={(e) => {
+                  // mousedown, not click: the textarea blurs first on click and
+                  // the caret we need is already gone by then.
+                  e.preventDefault();
+                  pickMention(p.name, p.userId);
+                }}
+              >
+                <Avatar name={p.name} avatarUrl={p.avatarUrl} small />
+                <span>{p.name}</span>
+                {i === 0 ? <span className="ch-mentionhint">enter</span> : null}
+              </button>
+            ))}
+          </div>
+        ) : null}
 
         {Object.keys(typists).length > 0 ? (
           <p className="ch-typing">
@@ -436,8 +503,10 @@ export default function Chat({ initialArg }) {
         <div className="ch-compose">
           <textarea
             value={draft}
+            ref={composerRef}
             onChange={(e) => {
               setDraft(e.target.value);
+              setMentionQuery(activeMentionQuery(e.target.value, e.target.selectionStart ?? 0));
               // Throttled: a keystroke is not worth a frame each.
               const now = Date.now();
               if (e.target.value && now - lastTypingPing.current > TYPING_PING_MS) {
@@ -449,6 +518,17 @@ export default function Chat({ initialArg }) {
             placeholder={dirState === 'off' ? 'Chat is not switched on yet' : `Message ${activeTitle}`}
             disabled={dirState === 'off'}
             onKeyDown={(e) => {
+              if (mentionable.length > 0 && (e.key === 'Enter' || e.key === 'Tab')) {
+                // The picker owns Enter while open, or the first @ would send
+                // a half-typed name instead of choosing someone.
+                e.preventDefault();
+                pickMention(mentionable[0].name, mentionable[0].userId);
+                return;
+              }
+              if (e.key === 'Escape') {
+                setMentionQuery(null);
+                return;
+              }
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 send();
