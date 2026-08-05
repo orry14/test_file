@@ -1,5 +1,4 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
-import type { Response } from 'express';
 import { runInOrg } from '../../common/context/org-context.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { ChatStreamBus, type ChatStreamEvent } from './chat-stream.bus.js';
@@ -8,11 +7,22 @@ import { ThreadAccess } from './thread-access.js';
 /** A comment frame every 25s: proxies drop an idle connection long before this. */
 const HEARTBEAT_MS = 25_000;
 
+/**
+ * One connected client, independent of HOW it is connected.
+ *
+ * The transport is a pair of callbacks rather than a socket or a Response, so
+ * the access rules below are written once and hold for every transport. That is
+ * what made swapping SSE for socket.io a change of two files instead of a
+ * rewrite of the gating.
+ */
 export interface StreamSubscriber {
   userId: string;
   orgId: string;
   role?: OrgRole;
-  res: Response;
+  /** Deliver one event. Throwing means the connection is gone. */
+  emit: (event: string, data: unknown) => void;
+  /** Close the connection (shutdown). Best-effort. */
+  close?: () => void;
 }
 
 /**
@@ -57,7 +67,7 @@ export class ChatStreamRegistry implements OnModuleInit, OnModuleDestroy {
     for (const sub of this.subs) {
       this.write(sub, 'bye', {});
       try {
-        sub.res.end();
+        sub.close?.();
       } catch {
         /* already gone */
       }
@@ -67,7 +77,37 @@ export class ChatStreamRegistry implements OnModuleInit, OnModuleDestroy {
 
   add(sub: StreamSubscriber): () => void {
     this.subs.add(sub);
-    return () => this.subs.delete(sub);
+    // Presence is derived from connections, never stored and never inferred
+    // from "the app is open". Someone is active because a live stream exists
+    // for them right now — the same standard the Team card holds itself to.
+    // This reaches the newcomer too — they are already in `subs` — so there is
+    // no separate "here is who is online" send. It also goes through write(),
+    // which drops a subscriber whose connection is already gone rather than
+    // letting the throw escape add().
+    this.broadcastPresence(sub.orgId);
+    return () => {
+      this.subs.delete(sub);
+      this.broadcastPresence(sub.orgId);
+    };
+  }
+
+  /** Distinct people with at least one live connection in this org. */
+  onlineIn(orgId: string): string[] {
+    const ids = new Set<string>();
+    for (const s of this.subs) if (s.orgId === orgId) ids.add(s.userId);
+    return [...ids];
+  }
+
+  /**
+   * Presence needs no door check: it is the roster of who is online, and the
+   * directory already tells every member who their teammates ARE. Sending it
+   * only to subscribers of the same org keeps it inside the tenant.
+   */
+  private broadcastPresence(orgId: string): void {
+    const online = this.onlineIn(orgId);
+    for (const sub of this.subs) {
+      if (sub.orgId === orgId) this.write(sub, 'presence', { online });
+    }
   }
 
   get size(): number {
@@ -109,7 +149,7 @@ export class ChatStreamRegistry implements OnModuleInit, OnModuleDestroy {
 
   private write(sub: StreamSubscriber, event: string, data: unknown): void {
     try {
-      sub.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      sub.emit(event, data);
     } catch {
       this.subs.delete(sub);
     }
@@ -117,7 +157,7 @@ export class ChatStreamRegistry implements OnModuleInit, OnModuleDestroy {
 
   private comment(sub: StreamSubscriber, text: string): void {
     try {
-      sub.res.write(`: ${text}\n\n`);
+      sub.emit('ping', { text });
     } catch {
       this.subs.delete(sub);
     }

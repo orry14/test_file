@@ -4,7 +4,7 @@
   "type": "module",
   "private": true,
   "packageManager": "pnpm@10.15.1",
-  "description": "Ropeteam API \u2014 NestJS backend with email + OTP authentication",
+  "description": "Ropeteam API — NestJS backend with email + OTP authentication",
   "engines": {
     "node": ">= 20.0.0"
   },

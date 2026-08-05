@@ -55,7 +55,8 @@ export class ChatStreamController {
       userId: user.id,
       orgId: user.orgId as string,
       role: user.role,
-      res,
+      emit: (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+      close: () => res.end(),
     });
     res.write(': open\n\n');
 

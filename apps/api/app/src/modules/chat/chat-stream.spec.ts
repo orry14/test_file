@@ -1,6 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { ForbiddenException } from '@nestjs/common';
-import type { Response } from 'express';
 import { InProcessChatStreamBus } from './chat-stream.bus.js';
 import { ChatStreamRegistry } from './chat-stream.registry.js';
 import type { ThreadAccess } from './thread-access.js';
@@ -8,14 +7,18 @@ import type { ThreadAccess } from './thread-access.js';
 const ORG = 'org-a';
 const OTHER = 'org-b';
 
-/** A response that records the frames written to it. */
-const fakeRes = (): Response & { frames: string[] } => {
-  const frames: string[] = [];
-  return { frames, write: (c: string) => frames.push(c), end: () => {} } as never;
+/** A client that records the events delivered to it. */
+const fakeClient = () => {
+  const got: string[] = [];
+  return {
+    got,
+    emit: (event: string) => got.push(event),
+    close: () => {},
+  };
 };
 
-const eventsIn = (res: { frames: string[] }): string[] =>
-  res.frames.filter((f) => f.startsWith('event:')).map((f) => f.split('\n')[0].slice(7).trim());
+/** Presence is broadcast on every connect/disconnect; the tests assert content. */
+const eventsIn = (c: { got: string[] }): string[] => c.got.filter((e) => e !== 'presence');
 
 const setup = (verdict: (userId: string, threadKey: string) => boolean) => {
   const bus = new InProcessChatStreamBus();
@@ -34,8 +37,8 @@ const flush = (): Promise<void> => new Promise((r) => setImmediate(r));
 describe('chat stream — delivery is gated, not merely routed', () => {
   it('delivers a message to a subscriber the door still admits', async () => {
     const { bus, registry } = setup(() => true);
-    const res = fakeRes();
-    registry.add({ userId: 'u-1', orgId: ORG, res });
+    const res = fakeClient();
+    registry.add({ userId: 'u-1', orgId: ORG, emit: res.emit, close: res.close });
 
     bus.publish({ orgId: ORG, threadKey: 't-1', kind: 'message', message: { id: 'm1' } as never });
     await flush();
@@ -49,10 +52,10 @@ describe('chat stream — delivery is gated, not merely routed', () => {
     // door even runs — two independent barriers, because this is the failure
     // that would put one customer's messages on another customer's screen.
     const { bus, registry } = setup(() => true);
-    const mine = fakeRes();
-    const theirs = fakeRes();
-    registry.add({ userId: 'u-1', orgId: ORG, res: mine });
-    registry.add({ userId: 'u-2', orgId: OTHER, res: theirs });
+    const mine = fakeClient();
+    const theirs = fakeClient();
+    registry.add({ userId: 'u-1', orgId: ORG, emit: mine.emit, close: mine.close });
+    registry.add({ userId: 'u-2', orgId: OTHER, emit: theirs.emit, close: theirs.close });
 
     bus.publish({ orgId: ORG, threadKey: 'channel:x', kind: 'message', message: {} as never });
     await flush();
@@ -67,8 +70,8 @@ describe('chat stream — delivery is gated, not merely routed', () => {
     // receiving it immediately, not at their next reconnect.
     let admitted = true;
     const { bus, registry, access } = setup(() => admitted);
-    const res = fakeRes();
-    registry.add({ userId: 'u-1', orgId: ORG, res });
+    const res = fakeClient();
+    registry.add({ userId: 'u-1', orgId: ORG, emit: res.emit, close: res.close });
 
     bus.publish({ orgId: ORG, threadKey: 'channel:x', kind: 'message', message: {} as never });
     await flush();
@@ -84,10 +87,10 @@ describe('chat stream — delivery is gated, not merely routed', () => {
 
   it('does not echo a typing signal back to the person typing', async () => {
     const { bus, registry } = setup(() => true);
-    const mine = fakeRes();
-    const peer = fakeRes();
-    registry.add({ userId: 'u-1', orgId: ORG, res: mine });
-    registry.add({ userId: 'u-2', orgId: ORG, res: peer });
+    const mine = fakeClient();
+    const peer = fakeClient();
+    registry.add({ userId: 'u-1', orgId: ORG, emit: mine.emit, close: mine.close });
+    registry.add({ userId: 'u-2', orgId: ORG, emit: peer.emit, close: peer.close });
 
     bus.publish({ orgId: ORG, threadKey: 't-1', kind: 'typing', userId: 'u-1' });
     await flush();
@@ -98,8 +101,8 @@ describe('chat stream — delivery is gated, not merely routed', () => {
 
   it('gates typing through the door too — it reveals who is in a thread', async () => {
     const { bus, registry } = setup(() => false);
-    const res = fakeRes();
-    registry.add({ userId: 'u-2', orgId: ORG, res });
+    const res = fakeClient();
+    registry.add({ userId: 'u-2', orgId: ORG, emit: res.emit, close: res.close });
 
     bus.publish({ orgId: ORG, threadKey: 'channel:secret', kind: 'typing', userId: 'u-1' });
     await flush();
@@ -111,8 +114,8 @@ describe('chat stream — delivery is gated, not merely routed', () => {
     // A silent drop makes every client discover the loss at the same instant
     // and reconnect together.
     const { registry } = setup(() => true);
-    const res = fakeRes();
-    registry.add({ userId: 'u-1', orgId: ORG, res });
+    const res = fakeClient();
+    registry.add({ userId: 'u-1', orgId: ORG, emit: res.emit, close: res.close });
 
     registry.onModuleDestroy();
 
@@ -120,15 +123,60 @@ describe('chat stream — delivery is gated, not merely routed', () => {
     expect(registry.size).toBe(0);
   });
 
+  it('reports who is online, per org, from live connections only', async () => {
+    // Presence is derived from connections — not from "the app is running",
+    // which is how a laptop left open all weekend reads as active forever.
+    const { registry } = setup(() => true);
+    const a = fakeClient();
+    const b = fakeClient();
+    const other = fakeClient();
+    registry.add({ userId: 'u-1', orgId: ORG, emit: a.emit });
+    const leave = registry.add({ userId: 'u-2', orgId: ORG, emit: b.emit });
+    registry.add({ userId: 'x-1', orgId: OTHER, emit: other.emit });
+
+    expect(registry.onlineIn(ORG).sort()).toEqual(['u-1', 'u-2']);
+    expect(registry.onlineIn(OTHER)).toEqual(['x-1']);
+
+    leave();
+    expect(registry.onlineIn(ORG)).toEqual(['u-1']);
+  });
+
+  it('counts a person once even with two windows open', async () => {
+    const { registry } = setup(() => true);
+    const one = fakeClient();
+    const two = fakeClient();
+    registry.add({ userId: 'u-1', orgId: ORG, emit: one.emit });
+    const closeSecond = registry.add({ userId: 'u-1', orgId: ORG, emit: two.emit });
+
+    expect(registry.onlineIn(ORG)).toEqual(['u-1']);
+    // Closing one window must not report them offline while the other is open.
+    closeSecond();
+    expect(registry.onlineIn(ORG)).toEqual(['u-1']);
+  });
+
+  it('tells everyone in the org when presence changes, and nobody outside it', async () => {
+    const { registry } = setup(() => true);
+    const mine = fakeClient();
+    const theirs = fakeClient();
+    registry.add({ userId: 'u-1', orgId: ORG, emit: mine.emit });
+    registry.add({ userId: 'x-1', orgId: OTHER, emit: theirs.emit });
+    const before = theirs.got.length;
+
+    registry.add({ userId: 'u-2', orgId: ORG, emit: fakeClient().emit });
+
+    expect(mine.got.filter((e) => e === 'presence').length).toBeGreaterThan(1);
+    expect(theirs.got.length).toBe(before);
+  });
+
   it('forgets a subscriber whose socket has gone', async () => {
     const { bus, registry } = setup(() => true);
-    const dead = {
-      write: () => {
+    registry.add({
+      userId: 'u-1',
+      orgId: ORG,
+      emit: () => {
         throw new Error('EPIPE');
       },
-      end: () => {},
-    } as never as Response;
-    registry.add({ userId: 'u-1', orgId: ORG, res: dead });
+    });
 
     bus.publish({ orgId: ORG, threadKey: 't-1', kind: 'message', message: {} as never });
     await flush();
