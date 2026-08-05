@@ -5,6 +5,7 @@ import { MailModule } from '../mail/mail.module.js';
 import { OrgsModule } from '../orgs/orgs.module.js';
 import { InvitesModule } from '../invites/invites.module.js';
 import { TeamsModule } from '../teams/teams.module.js';
+import { ChatModule } from '../chat/chat.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { DeviceSignatureGuard } from './device-signature.guard.js';
 import { NapsterClient } from './napster-client.js';
@@ -29,7 +30,7 @@ import { ToolSessionStore } from './tool-session.store.js';
   // its org, the membership says what the member may do there.
   // InvitesModule: the desktop's "Add members" emails links through the same
   // service the web's does, so seat limits and the owner guard are one check.
-  imports: [UsersModule, TeamsModule, MailModule, OrgsModule, InvitesModule],
+  imports: [UsersModule, TeamsModule, MailModule, OrgsModule, InvitesModule, ChatModule],
   controllers: [RopeteamController],
   providers: [
     RopeteamService,
