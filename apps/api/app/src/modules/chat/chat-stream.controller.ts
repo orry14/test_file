@@ -1,7 +1,9 @@
-import { Controller, Get, Req, Res, Sse } from '@nestjs/common';
+import { Controller, Get, Req, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
+import { Public } from '../../common/decorators/public.decorator.js';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
+import { ChatStreamGuard } from './chat-stream.guard.js';
 import type { AuthenticatedUser } from '../../common/types/auth.types.js';
 import { ChatStreamRegistry } from './chat-stream.registry.js';
 
@@ -31,8 +33,13 @@ import { ChatStreamRegistry } from './chat-stream.registry.js';
 export class ChatStreamController {
   constructor(private readonly registry: ChatStreamRegistry) {}
 
+  // @Public + its own guard, not the global one: the desktop's credential is a
+  // stream ticket rather than an org JWT, and ChatStreamGuard verifies both.
+  // No @Sse() — that decorator expects an Observable return; this writes frames
+  // to the raw response so the registry can push at any time.
   @Get('stream')
-  @Sse()
+  @Public()
+  @UseGuards(ChatStreamGuard)
   stream(@CurrentUser() user: AuthenticatedUser, @Req() req: Request, @Res() res: Response): void {
     res.set({
       'Content-Type': 'text/event-stream',

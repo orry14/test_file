@@ -27,6 +27,8 @@ import { RotateKeyDto } from './dto/rotate-key.dto.js';
 import { StoryRequestDto } from './dto/story-request.dto.js';
 import { AdjustItemDto, ReportRequestDto, TeamDigestRequestDto } from './dto/report-request.dto.js';
 import { SyncEnvelopeDto } from './dto/sync-envelope.dto.js';
+import { JwtService } from '@nestjs/jwt';
+import { STREAM_TICKET_TTL_SECONDS, STREAM_TOKEN_TYPE } from '../chat/chat-stream.guard.js';
 import { RopeSync } from './rope-sync.decorator.js';
 import type { RopeSyncContext } from './device-signature.guard.js';
 import { NapsterKbSyncService } from './napster-kb-sync.service.js';
@@ -54,6 +56,7 @@ export class RopeteamController {
     private readonly report: ReportService,
     private readonly digestMail: DigestMailService,
     private readonly chat: ChatService,
+    private readonly jwt: JwtService,
   ) {}
 
   // ── enrollment ──────────────────────────────────────────────────────────
@@ -449,6 +452,31 @@ export class RopeteamController {
   @ApiOperation({ summary: 'Device twin of GET /chat/directory.' })
   chatDirectoryForDevice(@RopeSync() ctx: RopeSyncContext) {
     return this.chat.directory(ctx.device.memberId);
+  }
+
+  @Post('chat-stream-ticket')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Exchange one signed POST for a short-lived ticket that opens the chat stream. ' +
+      'A device signs request BODIES, which a long-lived GET has none of.',
+  })
+  async chatStreamTicket(
+    @RopeSync() ctx: RopeSyncContext,
+  ): Promise<{ ticket: string; expiresIn: number }> {
+    // Identity comes from the SERVER-SIDE device record, never the payload —
+    // same rule as every other device route.
+    const ticket = await this.jwt.signAsync(
+      {
+        typ: STREAM_TOKEN_TYPE,
+        sub: ctx.device.memberId,
+        org: ctx.orgId,
+        role: ctx.role,
+      },
+      { expiresIn: STREAM_TICKET_TTL_SECONDS },
+    );
+    return { ticket, expiresIn: STREAM_TICKET_TTL_SECONDS };
   }
 
   @Post('chat-thread')
