@@ -52,6 +52,24 @@ export const MIGRATIONS: Migration[] = [
         ON ${table} (org_id, manager_id) WHERE manager_id IS NOT NULL;
     `,
   },
+  {
+    // Reserved channels are namespaced per org now (`channel:<orgId>:org`).
+    // The old global keys carried NO tenant, so the door could not enforce one
+    // — the repository's org filter was the only thing separating customers.
+    //
+    // These rows are memberships pointing at the old keys. They are dropped
+    // rather than rewritten because a membership is not a grant: the directory
+    // derives channels from TEAMS at read time, and posting recreates the
+    // membership. Verified before writing this: 0 chat_message rows exist, so
+    // nothing is orphaned. Delete is also the safe direction — a rewrite that
+    // guessed the org wrong would move someone into another tenant's thread.
+    id: '002-drop-global-channel-memberships',
+    sql: (table) => `
+      DELETE FROM ${table}
+        WHERE type IN ('chat_thread', 'chat_thread_member')
+          AND (doc->>'threadKey' = 'channel:org' OR doc->>'threadKey' = 'channel:managers');
+    `,
+  },
 ];
 
 /** DDL for the ledger itself — idempotent, and applied before any migration. */
