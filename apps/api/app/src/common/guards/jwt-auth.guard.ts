@@ -83,13 +83,21 @@ export class JwtAuthGuard implements CanActivate {
       }
     }
 
-    req.user =
-      payload.typ === 'org'
-        ? await this.resolveOrgCaller(payload)
-        : // An identity token resolves to identity and nothing else. No orgId
-          // means the OrgScopeInterceptor establishes no scope, which means any
-          // tenant-scoped read downstream throws rather than guessing an org.
-          { id: payload.sub, email: payload.email };
+    // TOTAL on purpose. This used to be `typ === 'org' ? … : identity`, so ANY
+    // unrecognised type fell through and became a working identity token — a
+    // narrow-purpose token (a stream ticket, say) would silently be accepted as
+    // a general credential everywhere else. New token types must opt in here.
+    if (payload.typ === 'org') {
+      req.user = await this.resolveOrgCaller(payload);
+    } else if (payload.typ === 'idn') {
+      // An identity token resolves to identity and nothing else. No orgId means
+      // the OrgScopeInterceptor establishes no scope, which means any
+      // tenant-scoped read downstream throws rather than guessing an org.
+      req.user = { id: payload.sub, email: payload.email };
+    } else {
+      this.logger.debug(`Rejecting token with unsupported typ="${String(payload.typ)}"`);
+      throw new UnauthorizedException('That sign-in is not valid here.');
+    }
 
     return true;
   }

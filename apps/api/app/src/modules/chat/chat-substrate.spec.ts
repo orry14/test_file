@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { ForbiddenException } from '@nestjs/common';
 import type { TasksService } from '../tasks/tasks.service.js';
+import { runInOrg } from '../../common/context/org-context.js';
+import type { OrgRole } from '../orgs/orgs.types.js';
+import { InProcessChatStreamBus } from './chat-stream.bus.js';
 import { ChatRepository } from './chat.repository.js';
 import { ChatService } from './chat.service.js';
 import { cursorOf, type ChatMessage } from './chat.types.js';
@@ -11,6 +14,10 @@ const KEY = 'channel:org';
 // The directory read needs teams + users; the substrate tests don't exercise it,
 // so these stand in rather than dragging two real services into every case.
 const stubTeams = { listTeammateIds: async () => new Set<string>() } as never;
+// A real in-process bus: these specs can then assert what the stream WOULD
+// deliver, not merely that a post succeeded.
+const bus = new InProcessChatStreamBus();
+
 const stubUsers = {
   findByIdOrNull: async () => null,
   findManyByIds: async () => new Map(),
@@ -26,6 +33,15 @@ const msg = (over: Partial<ChatMessage>): ChatMessage => ({
   ...over,
 });
 
+/**
+ * Chat writes now publish to the stream bus, and the publish carries the org so
+ * fan-out can gate on it — so every one of these runs inside a tenant, exactly
+ * as a real request does.
+ */
+const TEST_ORG = 'org-test';
+const itInOrg = (name: string, fn: () => Promise<void>): void =>
+  it(name, () => runInOrg({ orgId: TEST_ORG, userId: 'u-1', role: 'member' as OrgRole }, fn));
+
 describe('chat substrate', () => {
   describe('composite cursor', () => {
     let repo: ChatRepository;
@@ -38,19 +54,19 @@ describe('chat substrate', () => {
       await repo.create(msg({ id: 'c', createdAt: '2026-08-05T04:00:01.000Z' }));
     });
 
-    it('does not drop a same-millisecond message past the cursor', async () => {
+    itInOrg('does not drop a same-millisecond message past the cursor', async () => {
       const afterB = cursorOf({ createdAt: '2026-08-05T04:00:01.000Z', id: 'b' });
       const rows = await repo.listThread(KEY, afterB);
       expect(rows.map((m) => m.id)).toEqual(['c']);
     });
 
-    it('does not re-deliver the message the cursor points at', async () => {
+    itInOrg('does not re-deliver the message the cursor points at', async () => {
       const afterA = cursorOf({ createdAt: '2026-08-05T04:00:00.000Z', id: 'a' });
       const rows = await repo.listThread(KEY, afterA);
       expect(rows.map((m) => m.id)).toEqual(['b', 'c']);
     });
 
-    it('keeps legacy bare-ISO cursors strictly exclusive of the instant', async () => {
+    itInOrg('keeps legacy bare-ISO cursors strictly exclusive of the instant', async () => {
       const rows = await repo.listThread(KEY, '2026-08-05T04:00:01.000Z');
       expect(rows).toEqual([]);
     });
@@ -64,10 +80,10 @@ describe('chat substrate', () => {
     beforeEach(() => {
       repo = new ChatRepository();
       access = { assertCanAccess: jest.fn(async () => undefined) } as never;
-      svc = new ChatService(repo, {} as TasksService, access as never, stubTeams, stubUsers);
+      svc = new ChatService(repo, {} as TasksService, access as never, stubTeams, stubUsers, bus);
     });
 
-    it('stores a channel post with no recipient and the channel kind', async () => {
+    itInOrg('stores a channel post with no recipient and the channel kind', async () => {
       const posted = await svc.postToThread('u-1', KEY, '  hello  ');
       expect(access.assertCanAccess).toHaveBeenCalledWith('u-1', KEY, undefined);
       expect(posted.toId).toBeNull();
@@ -77,13 +93,13 @@ describe('chat substrate', () => {
       expect(back.map((m) => m.id)).toEqual([posted.id]);
     });
 
-    it('never writes when the door refuses', async () => {
+    itInOrg('never writes when the door refuses', async () => {
       access.assertCanAccess.mockRejectedValueOnce(new ForbiddenException());
       await expect(svc.postToThread('u-1', KEY, 'hi')).rejects.toBeInstanceOf(ForbiddenException);
       expect(await repo.listThread(KEY)).toEqual([]);
     });
 
-    it('keeps channel posts out of the DM inbox', async () => {
+    itInOrg('keeps channel posts out of the DM inbox', async () => {
       await svc.postToThread('u-1', KEY, 'hi');
       expect(await repo.listInvolving('u-1')).toEqual([]);
     });
@@ -96,35 +112,35 @@ describe('chat substrate', () => {
     beforeEach(() => {
       repo = new ChatRepository();
       const access = { assertCanAccess: jest.fn(async () => undefined) };
-      svc = new ChatService(repo, {} as TasksService, access as never, stubTeams, stubUsers);
+      svc = new ChatService(repo, {} as TasksService, access as never, stubTeams, stubUsers, bus);
     });
 
-    it('a DM lands in BOTH participants inboxes from one send', async () => {
+    itInOrg('a DM lands in BOTH participants inboxes from one send', async () => {
       await svc.send('a', 'b', 'hello');
       expect((await svc.inbox('a')).map((r) => r.threadKey)).toEqual(['a|b']);
       expect((await svc.inbox('b')).map((r) => r.threadKey)).toEqual(['a|b']);
     });
 
-    it('marks the recipient unread and the sender read', async () => {
+    itInOrg('marks the recipient unread and the sender read', async () => {
       await svc.send('a', 'b', 'hello');
       expect((await svc.inbox('b'))[0].unread).toBe(true);
       expect((await svc.inbox('a'))[0].unread).toBe(false);
     });
 
-    it('clears unread once the reader moves their cursor', async () => {
+    itInOrg('clears unread once the reader moves their cursor', async () => {
       await svc.send('a', 'b', 'hello');
       await svc.markThreadRead('b', 'a|b');
       expect((await svc.inbox('b'))[0].unread).toBe(false);
     });
 
-    it('goes unread again when a newer message arrives after the cursor', async () => {
+    itInOrg('goes unread again when a newer message arrives after the cursor', async () => {
       await svc.send('a', 'b', 'one');
       await svc.markThreadRead('b', 'a|b');
       await svc.send('a', 'b', 'two');
       expect((await svc.inbox('b'))[0].unread).toBe(true);
     });
 
-    it('carries kind, preview and the DM peer on each row', async () => {
+    itInOrg('carries kind, preview and the DM peer on each row', async () => {
       await svc.send('a', 'b', 'older');
       await svc.postToThread('a', KEY, 'newest');
       const rows = await svc.inbox('a');
@@ -135,7 +151,7 @@ describe('chat substrate', () => {
       expect(dm?.peerId).toBe('b');
     });
 
-    it('sorts newest first', async () => {
+    itInOrg('sorts newest first', async () => {
       await svc.send('a', 'b', 'older');
       await svc.postToThread('a', KEY, 'newer');
       // Push the channel thread clearly ahead so the assertion tests time, not
@@ -146,7 +162,7 @@ describe('chat substrate', () => {
       expect(rows.map((r) => r.threadKey)).toEqual([KEY, 'a|b']);
     });
 
-    it('orders deterministically when two threads share a millisecond', async () => {
+    itInOrg('orders deterministically when two threads share a millisecond', async () => {
       await svc.send('a', 'b', 'one');
       await svc.postToThread('a', KEY, 'two');
       const [dm] = await repo.getThreads(['a|b']);
@@ -159,7 +175,7 @@ describe('chat substrate', () => {
       expect(first).toEqual(second);
     });
 
-    it('reads the inbox from memberships only — never a message scan', async () => {
+    itInOrg('reads the inbox from memberships only — never a message scan', async () => {
       await svc.send('a', 'b', 'hello');
       const scan = jest.spyOn(repo, 'listInvolving');
       await svc.inbox('a');
@@ -175,20 +191,23 @@ describe('chat substrate', () => {
     beforeEach(() => {
       repo = new ChatRepository();
       access = { assertCanAccess: jest.fn(async () => undefined) } as never;
-      svc = new ChatService(repo, {} as TasksService, access as never, stubTeams, stubUsers);
+      svc = new ChatService(repo, {} as TasksService, access as never, stubTeams, stubUsers, bus);
     });
 
-    it('a membership is not a grant — the inbox drops threads the door now refuses', async () => {
-      // Someone demoted out of a channel keeps their membership row; without a
-      // live re-check they would keep receiving previews of it forever.
-      await svc.postToThread('u-1', 'channel:managers', 'roster changes');
-      expect((await svc.inbox('u-1')).map((r) => r.threadKey)).toEqual(['channel:managers']);
+    itInOrg(
+      'a membership is not a grant — the inbox drops threads the door now refuses',
+      async () => {
+        // Someone demoted out of a channel keeps their membership row; without a
+        // live re-check they would keep receiving previews of it forever.
+        await svc.postToThread('u-1', 'channel:managers', 'roster changes');
+        expect((await svc.inbox('u-1')).map((r) => r.threadKey)).toEqual(['channel:managers']);
 
-      access.assertCanAccess.mockRejectedValue(new ForbiddenException());
-      expect(await svc.inbox('u-1')).toEqual([]);
-    });
+        access.assertCanAccess.mockRejectedValue(new ForbiddenException());
+        expect(await svc.inbox('u-1')).toEqual([]);
+      },
+    );
 
-    it('an unsorted DM key cannot open a shadow thread', async () => {
+    itInOrg('an unsorted DM key cannot open a shadow thread', async () => {
       await svc.send('a', 'b', 'first');
       await svc.postToThread('b', 'b|a', 'second');
       const rows = await svc.inbox('a');
@@ -199,7 +218,7 @@ describe('chat substrate', () => {
       expect(await repo.listThread('b|a')).toEqual([]);
     });
 
-    it('a burst larger than the page is delivered oldest-first, never skipped', async () => {
+    itInOrg('a burst larger than the page is delivered oldest-first, never skipped', async () => {
       // The bug: DESC+LIMIT past a cursor returns the NEWEST page and strands
       // everything between the cursor and it — silent, permanent loss.
       const base = Date.parse('2026-08-05T00:00:00.000Z');
@@ -220,9 +239,9 @@ describe('chat substrate', () => {
       expect(page[99].id).toBe('m100');
     });
 
-    it('a channel message can be promoted to a task by anyone in the thread', async () => {
+    itInOrg('a channel message can be promoted to a task by anyone in the thread', async () => {
       const tasks = { createTask: jest.fn(async () => ({ id: 't-1' })) };
-      const s = new ChatService(repo, tasks as never, access as never, stubTeams, stubUsers);
+      const s = new ChatService(repo, tasks as never, access as never, stubTeams, stubUsers, bus);
       const posted = await s.postToThread('author', KEY, 'I will fix the build');
       const res = await s.convertToTask('a-manager', posted.id);
       expect(res.taskId).toBe('t-1');

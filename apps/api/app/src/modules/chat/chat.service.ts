@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
+import { currentOrgId } from '../../common/context/org-context.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { TeamsService } from '../teams/teams.service.js';
@@ -16,6 +17,7 @@ import {
   type ChatMessage,
   type ThreadInboxRow,
 } from './chat.types.js';
+import { ChatStreamBus } from './chat-stream.bus.js';
 import { ThreadAccess } from './thread-access.js';
 
 const MAX_TEXT = 4000;
@@ -44,6 +46,7 @@ export class ChatService {
     private readonly access: ThreadAccess,
     private readonly teams: TeamsService,
     private readonly users: UsersService,
+    private readonly bus: ChatStreamBus,
   ) {}
 
   // ── permissions ─────────────────────────────────────────────────────────
@@ -125,8 +128,25 @@ export class ChatService {
     // in their inbox without them having touched it.
     await this.ensureMembership(actorId, threadKey, kind, now);
     if (toId) await this.ensureMembership(toId, threadKey, kind, now);
+    // Published AFTER both writes: a subscriber that reacts by re-reading the
+    // thread must find the message already there. The org is captured here,
+    // inside the request's scope — fan-out runs outside it and cannot ask.
+    this.bus.publish({ orgId: currentOrgId(), threadKey, kind: 'message', message });
     return message;
   }
+  /**
+   * Someone is typing. Fanned out and forgotten — never written anywhere.
+   *
+   * It goes through the same door as a post, because "who is in this thread"
+   * is exactly what a typing signal reveals: without the check it would be an
+   * oracle telling you a channel exists and someone is active in it.
+   */
+  async typing(actorId: string, rawThreadKey: string, actorRole?: OrgRole): Promise<void> {
+    const threadKey = canonicalThreadKey(rawThreadKey);
+    await this.access.assertCanAccess(actorId, threadKey, actorRole);
+    this.bus.publish({ orgId: currentOrgId(), threadKey, kind: 'typing', userId: actorId });
+  }
+
   private async ensureMembership(
     userId: string,
     threadKey: string,

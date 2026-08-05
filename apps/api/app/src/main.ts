@@ -44,6 +44,12 @@ async function bootstrap(): Promise<void> {
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     logger: ['error', 'warn', 'log', 'debug', 'verbose'],
+    // Long-lived connections (the chat stream) never end on their own, so
+    // without this `httpServer.close()` waits for them forever and the platform
+    // SIGKILLs the process instead. That kills every stream mid-frame with no
+    // goodbye, and the whole fleet reconnects in the same instant — a herd that
+    // exhausts the Postgres pool for EVERY request, not just the streams.
+    forceCloseConnections: true,
     // Keep the raw request body so signed webhooks (the Resend/Svix endpoint)
     // can verify signatures over the exact bytes received.
     rawBody: true,

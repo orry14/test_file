@@ -6,6 +6,9 @@ import { TasksModule } from '../tasks/tasks.module.js';
 import { TeamsModule } from '../teams/teams.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { ChatController } from './chat.controller.js';
+import { ChatStreamBus, InProcessChatStreamBus } from './chat-stream.bus.js';
+import { ChatStreamController } from './chat-stream.controller.js';
+import { ChatStreamRegistry } from './chat-stream.registry.js';
 import { ChatRepository } from './chat.repository.js';
 import { PostgresChatRepository } from './chat.repository.postgres.js';
 import { ChatService } from './chat.service.js';
@@ -13,10 +16,14 @@ import { ThreadAccess } from './thread-access.js';
 
 @Module({
   imports: [UsersModule, TeamsModule, TasksModule, OrgsModule],
-  controllers: [ChatController],
+  controllers: [ChatController, ChatStreamController],
   providers: [
     ChatService,
     ThreadAccess,
+    ChatStreamRegistry,
+    // One instance today, so delivery is in-process. Swapping this provider for
+    // a Redis-backed bus is the ONLY change a second instance needs.
+    { provide: ChatStreamBus, useClass: InProcessChatStreamBus },
     // Backend chosen by dbDriver() — house pattern.
     {
       provide: ChatRepository,
