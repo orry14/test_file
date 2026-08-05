@@ -2389,10 +2389,11 @@ img.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0
 .tb-brand { display: inline-flex; align-items: center; gap: 8px; }
 
 /* ── Workbench ────────────────────────────────────────────────────────── */
+/* Same full-column fill as Chat — no floating bordered card. */
 .wb {
   display: grid; grid-template-columns: 244px 1fr;
-  height: calc(100vh - 92px); min-height: 440px;
-  border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+  height: 100%; min-height: 0;
+  overflow: hidden;
 }
 .wb-side {
   display: flex; flex-direction: column; gap: 2px; padding: 10px 8px;
@@ -2654,10 +2655,12 @@ img.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0
 }
 
 /* ── Chat ──────────────────────────────────────────────────────────────── */
+/* Fills `.app-content` edge-to-edge (Slack-shaped). No outer glass / radius —
+ * the rail + topbar already frame the workspace; inner borders do the split. */
 .chat-page {
   display: grid; grid-template-columns: 232px 1fr; gap: 0;
-  height: calc(100vh - 120px); min-height: 460px;
-  border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+  height: 100%; min-height: 0;
+  overflow: hidden;
 }
 .ch-side {
   display: flex; flex-direction: column; gap: 1px; padding: 10px 8px;
