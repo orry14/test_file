@@ -52,3 +52,4 @@ Thumbs.db
 # Local scratch notes — never committed
 *.local.md
 .claude/launch.json
+.claude/*.tmp
