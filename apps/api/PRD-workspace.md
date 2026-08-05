@@ -111,14 +111,35 @@ auth failure (`error:"authentication_failed"`, `terminal_reason:"api_error"`)
 that must render as "sign in to Claude", never as a dead session; a final
 `result` event carrying `total_cost_usd` and per-model usage.
 
-Reference worth reading before phase 1: `vicmaster/coide` — MIT-licensed
-Electron+React GUI over the Claude Code CLI (personal project, single
-maintainer, ~9 stars — a proof of shape and a pattern source, not a
-foundation). Its permission dialogs, Monaco diff viewer and session search
-are worth studying, and unlike Buzz or grok-build its license and stack
-permit lifting patterns outright. It drives the CLI through a PTY where we
+**Pattern source, decided (verified 2026-08-05): `vicmaster/coide`, and only
+that one.** The workbench is a tab inside our existing Electron shell, so no
+external app can be a *foundation* — but coide's renderer is liftable. It is
+MIT (safe to copy into a commercial product), Electron+React over the Claude
+Code CLI, runs on the member's own subscription (matches no-shared-key), and
+ships the exact four patterns we need behind a clean `claude:*` IPC boundary:
+permission dialog, streaming render, **Monaco diff with accept/reject/revert**,
+and a searchable session list. Caveat: immature (9 stars, ~6 weeks quiet) —
+vet and harden, don't depend on it. It drives the CLI through a PTY where we
 chose structured stream-json; if the headless permission spike disappoints,
 the PTY route is the recorded fallback.
+
+Three other GUIs were surveyed and rejected so nobody re-checks them:
+`DonutsDelivery/simple-code-gui` is actively maintained with good multi-session
+patterns but is **PolyForm Noncommercial — copying its code into a commercial
+product is barred**; study only. `icebear0828/clio` is MIT but terminal-only
+(no renderer to lift) and API-key-based (wrong auth model). `aaddrick/
+claude-desktop-debian` is not a Claude Code GUI at all — a Linux repackage of
+the official chat app. Only coide changes the plan.
+
+**Which client does what.** Chat — channels, DMs, mentions, reactions, files,
+search — is identical on web and desktop; it is server-stored messages behind
+the one door, so both clients are front-ends over the same API. *Running* an
+agent session is desktop-only (a browser cannot spawn the CLI, read the
+filesystem, or run tools on the machine). But a *shared* session thread is
+ordinary chat: a teammate on the web reads it and posts into it exactly like a
+channel. Only the driver of a session must be on desktop; everyone
+collaborating around it can be on either. The web is not missing session
+threads, only the act of driving one.
 
 ### Permissions
 
