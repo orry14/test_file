@@ -79,6 +79,21 @@ async function sessions(dir, limit = 40) {
   }));
 }
 
+/** Recent sessions across every project — the grouped sidebar reads this. */
+async function allSessions(limit = 200) {
+  const rows = await sdk.listSessions({ limit });
+  return rows
+    .filter((s) => s.cwd)
+    .map((s) => ({
+      id: s.sessionId,
+      title: s.summary || s.firstPrompt || 'Untitled session',
+      renamed: Boolean(s.customTitle),
+      lastTs: s.lastModified ? new Date(s.lastModified).toISOString() : null,
+      branch: s.gitBranch || null,
+      cwd: s.cwd,
+    }));
+}
+
 /** Walk to the end of a session, keeping only the last MAX_MESSAGES. */
 async function tailMessages(sessionId, dir) {
   const kept = [];
@@ -216,4 +231,4 @@ async function rename(sessionId, title) {
   }
 }
 
-module.exports = { sessions, transcript, buildTurns, rename, MAX_MESSAGES, PAGE };
+module.exports = { sessions, allSessions, transcript, buildTurns, rename, MAX_MESSAGES, PAGE };

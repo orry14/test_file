@@ -542,11 +542,22 @@ async function workbenchProjects() {
 
 ipcMain.handle('workbench:projects', async () => workbenchProjects());
 
-// A project's Claude Code sessions, straight from the Agent SDK — the same
-// list and the same titles `/resume` shows, including any /rename.
-ipcMain.handle('workbench:sessions', async (_e, { cwd } = {}) => {
+// Every project's Claude Code sessions, straight from the Agent SDK — the same
+// lists and titles `/resume` shows, including any /rename. Each row carries the
+// repo root it belongs to, so the sidebar can group without re-deriving it.
+ipcMain.handle('workbench:sessions', async () => {
   try {
-    return await workbenchHistory.sessions(cwd, 40);
+    const rows = await workbenchHistory.allSessions(200);
+    const projects = await workbenchProjects();
+    const nameOf = new Map(projects.map((p) => [p.path, p.name || p.path]));
+    return rows
+      .map((s) => {
+        const projectPath = repoRootOf(s.cwd) || s.cwd;
+        return nameOf.has(projectPath)
+          ? { ...s, projectPath, projectName: nameOf.get(projectPath) }
+          : null;
+      })
+      .filter(Boolean);
   } catch (e) {
     console.warn('[main] workbench sessions failed:', e?.message || e);
     return [];

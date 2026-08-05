@@ -66,6 +66,43 @@ test('normalize splits assistant text and tool use', () => {
   assert.equal(evts[1].name, 'Edit');
 });
 
+test('normalize keeps the tool id so a result can find its call', () => {
+  const evts = workbench.normalize({
+    type: 'assistant',
+    message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'ls' } }] },
+  });
+  assert.equal(evts[0].id, 'toolu_1');
+});
+
+test('normalize carries thinking as its own event', () => {
+  const evts = workbench.normalize({
+    type: 'assistant',
+    message: { content: [{ type: 'thinking', thinking: 'weighing it' }, { type: 'text', text: 'plan' }] },
+  });
+  assert.deepEqual(evts.map((e) => e.type), ['thinking', 'text']);
+  assert.equal(evts[0].text, 'weighing it');
+});
+
+test('normalize maps tool results from user lines onto their call id', () => {
+  const evts = workbench.normalize({
+    type: 'user',
+    message: {
+      content: [
+        { type: 'tool_result', tool_use_id: 'toolu_1', content: '615 passing' },
+        { type: 'tool_result', tool_use_id: 'toolu_2', content: [{ type: 'text', text: 'boom' }], is_error: true },
+      ],
+    },
+  });
+  assert.deepEqual(evts, [
+    { type: 'toolResult', id: 'toolu_1', text: '615 passing', isError: false },
+    { type: 'toolResult', id: 'toolu_2', text: 'boom', isError: true },
+  ]);
+});
+
+test('normalize drops user lines that carry no tool result', () => {
+  assert.equal(workbench.normalize({ type: 'user', message: { content: [{ type: 'text', text: 'hi' }] } }), null);
+});
+
 test('normalize surfaces an auth failure as its own event, not as text', () => {
   // Measured on a real run: the stream COMPLETES on stale credentials, carrying
   // the failure in-band. Without this branch it would render as a chat message.

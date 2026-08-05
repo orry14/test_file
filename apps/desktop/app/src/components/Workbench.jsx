@@ -31,7 +31,10 @@ import {
   ArrowUp,
   ChevronRight,
   ChevronDown,
+  Search,
+  Pencil,
 } from 'lucide-react';
+import Md from '../lib/md.jsx';
 
 /** Newest-first session list is capped in main; this is the display cap. */
 const SESSION_LIMIT = 40;
@@ -77,7 +80,11 @@ function ToolLine({ tool }) {
         {tool.target ? (
           <span className="wb-tool-target">{String(tool.target).slice(0, 140)}</span>
         ) : null}
-        {subTurns.length ? <span className="wb-tool-badge">{subTurns.length} agent turns</span> : null}
+        {subTurns.length ? (
+          <span className="wb-tool-badge">
+            {subTurns.length} agent {subTurns.length === 1 ? 'turn' : 'turns'}
+          </span>
+        ) : null}
         {tool.result?.isError ? <span className="wb-tool-badge bad">error</span> : null}
       </button>
 
@@ -85,7 +92,7 @@ function ToolLine({ tool }) {
         <div className="wb-subagent">
           {subTurns.map((t, i) => (
             <div key={i} className="wb-subturn">
-              {t.text}
+              <Md text={t.text} />
             </div>
           ))}
         </div>
@@ -97,6 +104,7 @@ function ToolLine({ tool }) {
 
 /** One turn — the member's prompt, or Claude's reply with its tool calls. */
 function Turn({ turn }) {
+  const [showThinking, setShowThinking] = useState(false);
   if (turn.role === 'user') {
     return (
       <div className="wb-turn user">
@@ -107,7 +115,26 @@ function Turn({ turn }) {
   }
   return (
     <div className="wb-turn assistant">
-      {turn.text ? <div className="wb-turn-text">{turn.text}</div> : null}
+      {turn.thinking ? (
+        <button
+          type="button"
+          className="wb-think-toggle"
+          onClick={() => setShowThinking((v) => !v)}
+        >
+          {showThinking ? <ChevronDown size={11} strokeWidth={2} /> : <ChevronRight size={11} strokeWidth={2} />}
+          Thinking
+        </button>
+      ) : null}
+      {turn.thinking && showThinking ? (
+        <div className="wb-think">
+          <Md text={turn.thinking} />
+        </div>
+      ) : null}
+      {turn.text ? (
+        <div className="wb-turn-text">
+          <Md text={turn.text} />
+        </div>
+      ) : null}
       {(turn.tools || []).map((t, i) => (
         <ToolLine key={t.id || i} tool={t} />
       ))}
@@ -128,6 +155,9 @@ export default function Workbench({ initialArg }) {
   const [status, setStatus] = useState('idle'); // idle | loading | running | error
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
+  const [q, setQ] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const [renameVal, setRenameVal] = useState('');
   const scrollRef = useRef(null);
   const runIdRef = useRef(null);
   const taRef = useRef(null);
@@ -149,20 +179,18 @@ export default function Workbench({ initialArg }) {
     };
   }, []);
 
-  // ── this project's sessions (titles come from the app's own scan) ────────
-  useEffect(() => {
-    if (!cwd || !window.tokenAPI?.workbenchSessions) return undefined;
-    let alive = true;
+  // ── every project's sessions, grouped in the sidebar ─────────────────────
+  const loadSessions = useCallback(() => {
+    if (!window.tokenAPI?.workbenchSessions) return;
     window.tokenAPI
-      .workbenchSessions({ cwd })
-      .then((list) => {
-        if (alive) setSessions((list || []).slice(0, SESSION_LIMIT));
-      })
+      .workbenchSessions()
+      .then((list) => setSessions(list || []))
       .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [cwd, runId]);
+  }, []);
+
+  useEffect(() => {
+    loadSessions();
+  }, [loadSessions, runId]);
 
   // ── the open session's history ──────────────────────────────────────────
   useEffect(() => {
@@ -235,18 +263,20 @@ export default function Workbench({ initialArg }) {
       }
       // Fold the stream into assistant turns so live output reads like history.
       setLive((prev) => {
-        if (evt.type === 'text') {
+        if (evt.type === 'text' || evt.type === 'thinking') {
+          const field = evt.type === 'text' ? 'text' : 'thinking';
           const last = prev[prev.length - 1];
           if (last && last.role === 'assistant') {
             const next = [...prev];
-            next[next.length - 1] = { ...last, text: (last.text || '') + evt.text };
+            next[next.length - 1] = { ...last, [field]: (last[field] || '') + evt.text };
             return next;
           }
-          return [...prev, { role: 'assistant', text: evt.text, tools: [] }];
+          return [...prev, { role: 'assistant', text: '', thinking: '', tools: [], [field]: evt.text }];
         }
         if (evt.type === 'tool') {
           const last = prev[prev.length - 1];
           const tool = {
+            id: evt.id || null,
             name: evt.name,
             target: evt.input?.file_path || evt.input?.command || '',
             result: null,
@@ -258,6 +288,18 @@ export default function Workbench({ initialArg }) {
             return next;
           }
           return [...prev, { role: 'assistant', text: '', tools: [tool] }];
+        }
+        if (evt.type === 'toolResult') {
+          // The result lands on the call that produced it, same as history.
+          return prev.map((t) => {
+            if (t.role !== 'assistant' || !(t.tools || []).some((x) => x.id && x.id === evt.id)) return t;
+            return {
+              ...t,
+              tools: t.tools.map((x) =>
+                x.id === evt.id ? { ...x, result: { text: evt.text, isError: evt.isError } } : x,
+              ),
+            };
+          });
         }
         if (evt.type === 'auth') return [...prev, { role: 'auth' }];
         return prev;
@@ -311,12 +353,22 @@ export default function Workbench({ initialArg }) {
     taRef.current?.focus();
   }, [cwd]);
 
-  const openSession = useCallback((id) => {
-    setSessionId(id);
+  const openSession = useCallback((s) => {
+    setCwd(s.projectPath);
+    setSessionId(s.id);
     setLive([]);
     setResult(null);
     setError('');
+    setRenaming(false);
   }, []);
+
+  const saveRename = useCallback(async () => {
+    const title = renameVal.trim();
+    setRenaming(false);
+    if (!title || !sessionId || !window.tokenAPI?.workbenchRename) return;
+    const res = await window.tokenAPI.workbenchRename({ sessionId, title });
+    if (res?.ok) loadSessions();
+  }, [renameVal, sessionId, loadSessions]);
 
   const newSession = useCallback(() => {
     setSessionId(null);
@@ -334,6 +386,7 @@ export default function Workbench({ initialArg }) {
     setLive([]);
     setResult(null);
     setError('');
+    setRenaming(false);
   }, []);
 
   const busy = status === 'running';
@@ -346,51 +399,119 @@ export default function Workbench({ initialArg }) {
     [sessions, sessionId],
   );
 
+  // Projects with their sessions nested — the sidebar's whole data model. A
+  // search matches project names and session titles; a project stays visible
+  // when either side hits, showing only the sessions that matched.
+  const groups = useMemo(() => {
+    const byPath = new Map();
+    for (const s of sessions) {
+      if (!byPath.has(s.projectPath)) byPath.set(s.projectPath, []);
+      byPath.get(s.projectPath).push(s);
+    }
+    const needle = q.trim().toLowerCase();
+    const out = [];
+    for (const p of projects) {
+      const rows = (byPath.get(p.path) || []).slice(0, SESSION_LIMIT);
+      if (!needle) {
+        out.push({ ...p, sessions: rows, open: p.path === cwd });
+        continue;
+      }
+      const nameHit = (p.name || p.path).toLowerCase().includes(needle);
+      const hits = rows.filter((s) => s.title.toLowerCase().includes(needle));
+      if (!nameHit && !hits.length) continue;
+      out.push({ ...p, sessions: nameHit ? rows : hits, open: true });
+    }
+    return out;
+  }, [projects, sessions, cwd, q]);
+
   return (
     <section className="wb">
       <aside className="wb-side">
-        <label className="wb-picker">
-          <FolderGit2 size={13} strokeWidth={2} />
-          <select value={cwd} onChange={(e) => pickProject(e.target.value)} disabled={busy}>
-            {projects.length === 0 ? <option value="">No projects yet</option> : null}
-            {projects.map((p) => (
-              <option key={p.path} value={p.path} title={p.path}>
-                {p.name || p.path}
-              </option>
-            ))}
-          </select>
+        <label className="wb-search">
+          <Search size={13} strokeWidth={2} />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search projects and sessions"
+          />
         </label>
 
         <button type="button" className="wb-new" onClick={newSession} disabled={busy}>
           <Plus size={13} strokeWidth={2} /> New session
         </button>
 
-        <p className="wb-group">History</p>
-        {sessions.length === 0 ? (
-          <p className="wb-note">No sessions in this project yet.</p>
-        ) : null}
-        {sessions.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            className={`wb-sess${s.id === sessionId ? ' on' : ''}`}
-            onClick={() => openSession(s.id)}
-            title={s.title}
-          >
-            <span className="wb-sess-body">
-              <span className="wb-sess-title">{s.title}</span>
-              <span className="wb-sess-meta">
-                {when(s.lastTs)}
-                {s.branch ? ` · ${s.branch}` : ''}
-              </span>
-            </span>
-          </button>
+        <p className="wb-group">Projects</p>
+        {projects.length === 0 ? <p className="wb-note">No projects yet.</p> : null}
+        {q && groups.length === 0 ? <p className="wb-note">Nothing matches.</p> : null}
+        {groups.map((g) => (
+          <div key={g.path}>
+            <button
+              type="button"
+              className={`wb-proj${g.path === cwd ? ' on' : ''}`}
+              onClick={() => pickProject(g.path)}
+              title={g.path}
+              disabled={busy}
+            >
+              <FolderGit2 size={13} strokeWidth={2} />
+              <span className="wb-proj-name">{g.name || g.path}</span>
+              {g.sessions.length ? <span className="wb-proj-count">{g.sessions.length}</span> : null}
+            </button>
+            {g.open
+              ? g.sessions.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className={`wb-sess${s.id === sessionId ? ' on' : ''}`}
+                    onClick={() => openSession(s)}
+                    title={s.title}
+                  >
+                    <span className="wb-sess-title">{s.title}</span>
+                    <span className="wb-sess-meta">
+                      {when(s.lastTs)}
+                      {s.branch ? ` · ${s.branch}` : ''}
+                    </span>
+                  </button>
+                ))
+              : null}
+            {g.open && !g.sessions.length && !q ? (
+              <p className="wb-note">No sessions here yet.</p>
+            ) : null}
+          </div>
         ))}
       </aside>
 
       <div className="wb-main">
         <header className="wb-head">
-          <span className="wb-head-title">{openSess?.title || projectName || 'Workbench'}</span>
+          {renaming ? (
+            <input
+              className="wb-rename-input"
+              value={renameVal}
+              autoFocus
+              onChange={(e) => setRenameVal(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') saveRename();
+                if (e.key === 'Escape') setRenaming(false);
+              }}
+              onBlur={saveRename}
+            />
+          ) : (
+            <span className="wb-head-titlerow">
+              <span className="wb-head-title">{openSess?.title || projectName || 'Workbench'}</span>
+              {openSess ? (
+                <button
+                  type="button"
+                  className="wb-rename"
+                  title="Rename session"
+                  onClick={() => {
+                    setRenameVal(openSess.title);
+                    setRenaming(true);
+                  }}
+                >
+                  <Pencil size={12} strokeWidth={2} />
+                </button>
+              ) : null}
+            </span>
+          )}
           <span className="wb-head-sub">
             {openSess ? `${projectName} · ` : ''}
             {sessionId ? 'continuing this session' : 'new session'} · your Claude, on this machine
@@ -477,6 +598,7 @@ export default function Workbench({ initialArg }) {
                 title="Model for the next run"
               >
                 <option value="">Default model</option>
+                <option value="fable">Fable</option>
                 <option value="opus">Opus</option>
                 <option value="sonnet">Sonnet</option>
                 <option value="haiku">Haiku</option>

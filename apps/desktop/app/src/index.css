@@ -2375,15 +2375,25 @@ img.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0
   border-right: 1px solid var(--border);
   background: color-mix(in oklab, currentColor 3%, transparent);
 }
-.wb-picker {
-  display: flex; align-items: center; gap: 6px; padding: 6px 8px; margin-bottom: 8px;
+.wb-search {
+  display: flex; align-items: center; gap: 7px; padding: 7px 9px; margin-bottom: 2px;
   border: 1px solid var(--border); border-radius: 8px;
 }
-.wb-picker svg { opacity: 0.6; flex: none; }
-.wb-picker select {
-  flex: 1; min-width: 0; background: transparent; color: inherit;
-  border: none; outline: none; font: inherit; font-size: 12.5px;
+.wb-search svg { opacity: 0.5; flex: none; }
+.wb-search input {
+  flex: 1; min-width: 0; font: inherit; font-size: 12px; background: transparent;
+  color: inherit; border: 0; outline: none;
 }
+.wb-proj {
+  display: flex; align-items: center; gap: 7px; width: 100%; text-align: left;
+  padding: 7px 9px; margin-top: 2px; background: transparent; color: inherit;
+  border: 0; border-radius: 8px; cursor: pointer; font: inherit; font-size: 12.5px;
+}
+.wb-proj:hover { background: color-mix(in oklab, currentColor 7%, transparent); }
+.wb-proj.on { background: color-mix(in oklab, currentColor 12%, transparent); font-weight: 600; }
+.wb-proj svg { opacity: 0.55; flex: none; }
+.wb-proj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-proj-count { flex: none; font-size: 10.5px; opacity: 0.4; }
 .wb-new {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   background: transparent; color: inherit; border: 1px solid var(--border);
@@ -2396,7 +2406,7 @@ img.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0
 }
 .wb-note { margin: 4px 8px; font-size: 12px; opacity: 0.5; line-height: 1.45; }
 .wb-sess {
-  display: block; width: 100%; text-align: left; padding: 7px 9px;
+  display: block; width: 100%; text-align: left; padding: 6px 9px 6px 24px;
   background: transparent; color: inherit; border: 0; border-radius: 8px; cursor: pointer;
 }
 .wb-sess:hover { background: color-mix(in oklab, currentColor 7%, transparent); }
@@ -2457,7 +2467,70 @@ img.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0
   margin: 4px 0 0 10px; padding-left: 10px;
   border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 6px;
 }
-.wb-subturn { font-size: 12px; line-height: 1.5; opacity: 0.8; white-space: pre-wrap; }
+.wb-subturn { font-size: 12px; line-height: 1.5; opacity: 0.8; }
+.wb-think-toggle {
+  display: inline-flex; align-items: center; gap: 4px; margin-bottom: 6px;
+  font: inherit; font-size: 11.5px; opacity: 0.5; background: transparent;
+  color: inherit; border: 0; padding: 0; cursor: pointer;
+}
+.wb-think-toggle:hover { opacity: 0.8; }
+.wb-think {
+  margin: 0 0 10px; padding: 2px 0 2px 12px; font-size: 12.5px; opacity: 0.6;
+  font-style: italic; border-left: 2px solid var(--border);
+}
+.wb-head-titlerow { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.wb-rename {
+  display: grid; place-items: center; padding: 3px; background: transparent;
+  color: inherit; border: 0; border-radius: 5px; cursor: pointer; opacity: 0;
+}
+.wb-head:hover .wb-rename { opacity: 0.5; }
+.wb-rename:hover { opacity: 1 !important; }
+.wb-rename-input {
+  font: inherit; font-size: 14px; font-weight: 650; background: transparent;
+  color: inherit; border: 0; border-bottom: 1px solid var(--border); outline: none;
+  padding: 0 0 1px; min-width: 40ch;
+}
+
+/* markdown inside transcript turns */
+.md { line-height: 1.55; font-size: 13.5px; }
+.md p { margin: 0 0 10px; white-space: pre-wrap; }
+.md p:last-child { margin-bottom: 0; }
+.md h3, .md h4, .md h5, .md h6 { margin: 14px 0 6px; line-height: 1.3; }
+.md h3 { font-size: 15px; }
+.md h4 { font-size: 14px; }
+.md h5, .md h6 { font-size: 13px; }
+.md ul, .md ol { margin: 0 0 10px; padding-left: 22px; }
+.md li { margin: 3px 0; }
+.md li > ul, .md li > ol { margin: 3px 0 0; }
+.md code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em;
+  padding: 1px 5px; border-radius: 5px;
+  background: color-mix(in oklab, currentColor 9%, transparent);
+}
+.md-fence {
+  position: relative; margin: 0 0 10px; padding: 10px 12px; overflow-x: auto;
+  border: 1px solid var(--border); border-radius: 9px;
+  background: color-mix(in oklab, currentColor 4%, transparent);
+}
+.md-fence code {
+  display: block; padding: 0; background: transparent; font-size: 12px; line-height: 1.5;
+  white-space: pre;
+}
+.md-lang {
+  position: absolute; top: 6px; right: 10px; font-size: 10px; opacity: 0.4;
+  text-transform: lowercase;
+}
+.md blockquote {
+  margin: 0 0 10px; padding: 2px 0 2px 12px; opacity: 0.75;
+  border-left: 3px solid var(--border); white-space: pre-wrap;
+}
+.md hr { margin: 12px 0; border: 0; border-top: 1px solid var(--border); }
+.md a { color: inherit; text-decoration: underline; text-underline-offset: 2px; opacity: 0.9; }
+.md a:hover { opacity: 1; }
+.md-tablewrap { margin: 0 0 10px; overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: 12.5px; }
+.md th, .md td { padding: 5px 10px; border: 1px solid var(--border); text-align: left; }
+.md th { font-weight: 600; background: color-mix(in oklab, currentColor 5%, transparent); }
 .wb-auth { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 12px; }
 .wb-working { font-size: 12.5px; opacity: 0.55; }
 .wb-result { display: flex; gap: 14px; font-size: 11.5px; opacity: 0.55; padding: 0 18px 6px; }

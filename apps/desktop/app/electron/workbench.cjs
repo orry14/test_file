@@ -63,9 +63,38 @@ function normalize(obj) {
     const events = [];
     for (const block of obj.message.content || []) {
       if (block.type === 'text' && block.text) events.push({ type: 'text', text: block.text });
-      else if (block.type === 'tool_use') {
-        events.push({ type: 'tool', name: block.name || 'tool', input: block.input || {} });
+      else if (block.type === 'thinking' && block.thinking) {
+        events.push({ type: 'thinking', text: block.thinking });
+      } else if (block.type === 'tool_use') {
+        events.push({
+          type: 'tool',
+          id: block.id || null,
+          name: block.name || 'tool',
+          input: block.input || {},
+        });
       }
+    }
+    return events.length ? events : null;
+  }
+
+  // Tool results come back as user-typed lines. Carrying them through is what
+  // lets a live run read like its own history — result attached to the call.
+  if (obj.type === 'user' && obj.message) {
+    const events = [];
+    for (const block of obj.message.content || []) {
+      if (block.type !== 'tool_result' || !block.tool_use_id) continue;
+      const text =
+        typeof block.content === 'string'
+          ? block.content
+          : Array.isArray(block.content)
+            ? block.content.map((b) => (b && b.type === 'text' ? b.text : '')).join('')
+            : '';
+      events.push({
+        type: 'toolResult',
+        id: block.tool_use_id,
+        text: text.slice(0, 4000),
+        isError: Boolean(block.is_error),
+      });
     }
     return events.length ? events : null;
   }
