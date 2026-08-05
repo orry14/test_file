@@ -46,20 +46,6 @@ export class ChatController {
   @Post('thread/:threadKey/read')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Move my read cursor to this thread’s newest message.' })
-  typing(@CurrentUser() user: AuthenticatedUser, @Param('threadKey') threadKey: string) {
-    return this.chat.typing(user.id, threadKey, user.role);
-  }
-
-  @Post('thread/:threadKey/typing')
-  @HttpCode(204)
-  @ApiOperation({ summary: 'Signal that I am typing in this thread (never stored)' })
-  typingSignal(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('threadKey') threadKey: string,
-  ): Promise<void> {
-    return this.chat.typing(user.id, threadKey, user.role);
-  }
-
   markThreadRead(@CurrentUser() user: AuthenticatedUser, @Param('threadKey') threadKey: string) {
     return this.chat.markThreadRead(user.id, threadKey, user.role);
   }

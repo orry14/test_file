@@ -28,7 +28,7 @@ import { StoryRequestDto } from './dto/story-request.dto.js';
 import { AdjustItemDto, ReportRequestDto, TeamDigestRequestDto } from './dto/report-request.dto.js';
 import { SyncEnvelopeDto } from './dto/sync-envelope.dto.js';
 import { JwtService } from '@nestjs/jwt';
-import { STREAM_TICKET_TTL_SECONDS, STREAM_TOKEN_TYPE } from '../chat/chat-stream.guard.js';
+import { STREAM_TICKET_TTL_SECONDS, STREAM_TOKEN_TYPE } from '../chat/chat-stream.tokens.js';
 import { RopeSync } from './rope-sync.decorator.js';
 import type { RopeSyncContext } from './device-signature.guard.js';
 import { NapsterKbSyncService } from './napster-kb-sync.service.js';

@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
-import { currentOrgId } from '../../common/context/org-context.js';
+import { currentOrgId, runInOrg } from '../../common/context/org-context.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { TeamsService } from '../teams/teams.service.js';
@@ -145,6 +145,24 @@ export class ChatService {
     const threadKey = canonicalThreadKey(rawThreadKey);
     await this.access.assertCanAccess(actorId, threadKey, actorRole);
     this.bus.publish({ orgId: currentOrgId(), threadKey, kind: 'typing', userId: actorId });
+  }
+
+  /**
+   * Typing, entered from a socket rather than an HTTP request.
+   *
+   * A socket handler runs outside any request, so there is no ambient tenant to
+   * read — the org comes from the handshake credential and is established here
+   * explicitly. Everything past that point is the ordinary path, door included.
+   */
+  typingInOrg(
+    orgId: string,
+    actorId: string,
+    threadKey: string,
+    actorRole?: OrgRole,
+  ): Promise<void> {
+    return runInOrg({ orgId, userId: actorId, role: actorRole ?? ('member' as OrgRole) }, () =>
+      this.typing(actorId, threadKey, actorRole),
+    );
   }
 
   private async ensureMembership(
