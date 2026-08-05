@@ -121,8 +121,13 @@ export class UsersService {
 
   /** Ids that have opted out of peer visibility — one read, not one per member. */
   async listHiddenFromPeers(): Promise<Set<string>> {
-    const all = await this.repo.listForAdmin();
-    return new Set(all.filter((u) => u.hideFromPeers === true).map((u) => u.id));
+    return this.repo.listHiddenFromPeerIds();
+  }
+
+  /** Many users at once — one round trip instead of one per id. */
+  async findManyByIds(ids: string[]): Promise<Map<string, User>> {
+    const rows = await this.repo.findByIds(ids);
+    return new Map(rows.map((u) => [u.id, u]));
   }
 
   /** Admin-only: hide or unhide someone from their teammates. */

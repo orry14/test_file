@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DOC_TYPE } from '../storage/doc-types.js';
-import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
+import { DEFAULT_PAGE_SIZE, PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { UsersRepository } from './users.repository.js';
 import type { User } from './users.types.js';
 
@@ -70,6 +70,42 @@ export class PostgresUsersRepository extends UsersRepository {
       [DOC_TYPE.USER],
       { orderBy: `doc->>'email'` },
     );
+  }
+
+  override async listHiddenFromPeerIds(): Promise<Set<string>> {
+    // Filtered in SQL so the page cap can never truncate the answer.
+    const rows = await this.base.queryDocs<User>(
+      `type = $1 AND doc->>'status' <> 'pending' AND doc->>'hideFromPeers' = 'true'`,
+      [DOC_TYPE.USER],
+    );
+    return new Set(rows.map((u) => u.id));
+  }
+
+  override async findByIds(ids: string[]): Promise<User[]> {
+    if (!ids.length) return [];
+    // One ANY() read replaces N point reads. It matches on id as well as pk for
+    // the same reason findById keeps a fallback: a row written by a seed script
+    // or an earlier partition scheme can carry pk <> id, and matching pk alone
+    // would drop those people from the directory without a trace. (Measured 0
+    // such rows in production today — this is insurance, not a live fix.)
+    // The OR is safe here because queryDocs wraps whereSql in its own parens,
+    // so the org filter cannot be escaped.
+    //
+    // Chunked, because queryDocs is hard-capped at DEFAULT_PAGE_SIZE: asking
+    // for a 5,000-person org in one call would silently return the first 1,000
+    // and drop the rest — the same truncation-that-looks-like-an-answer bug
+    // this change exists to remove.
+    const out: User[] = [];
+    for (let i = 0; i < ids.length; i += DEFAULT_PAGE_SIZE) {
+      const chunk = ids.slice(i, i + DEFAULT_PAGE_SIZE);
+      const rows = await this.base.queryDocs<User>(
+        `type = $1 AND (pk = ANY($2::text[]) OR id = ANY($2::text[]))`,
+        [DOC_TYPE.USER, chunk],
+        { limit: chunk.length },
+      );
+      out.push(...rows);
+    }
+    return out;
   }
 
   override async listForAdmin(): Promise<User[]> {

@@ -22,6 +22,11 @@ export class UsersRepository {
     return this.byId.get(id) ?? null;
   }
 
+  /** Many users in one round trip — the directory needs a whole team at once. */
+  async findByIds(ids: string[]): Promise<User[]> {
+    return ids.map((id) => this.byId.get(id)).filter((u): u is User => Boolean(u));
+  }
+
   async create(user: User): Promise<User> {
     const stored: User = { ...user, email: user.email.toLowerCase() };
     this.byEmail.set(stored.email, stored);
@@ -72,6 +77,21 @@ export class UsersRepository {
    * `pending` auth state (signed-up-but-never-verified), matching what the page
    * has always shown.
    */
+  /**
+   * Only the people hidden from their teammates.
+   *
+   * A privacy control cannot be computed by listing everyone and filtering in
+   * JS: `queryDocs` is hard-capped at DEFAULT_PAGE_SIZE, so past that many
+   * users the tail is simply absent and anyone in it silently becomes VISIBLE
+   * again — the control fails OPEN, in the wrong direction. Asking the database
+   * for the hidden rows keeps the answer complete (the set is tiny) and drops
+   * a full roster scan off the chat directory's hot path.
+   */
+  async listHiddenFromPeerIds(): Promise<Set<string>> {
+    const all = await this.listForAdmin();
+    return new Set(all.filter((u) => u.hideFromPeers === true).map((u) => u.id));
+  }
+
   async listForAdmin(): Promise<User[]> {
     return Array.from(this.byId.values())
       .filter((u) => u.status !== 'pending')

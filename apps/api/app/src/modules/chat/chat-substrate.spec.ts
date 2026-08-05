@@ -11,7 +11,10 @@ const KEY = 'channel:org';
 // The directory read needs teams + users; the substrate tests don't exercise it,
 // so these stand in rather than dragging two real services into every case.
 const stubTeams = { listTeammateIds: async () => new Set<string>() } as never;
-const stubUsers = { findByIdOrNull: async () => null } as never;
+const stubUsers = {
+  findByIdOrNull: async () => null,
+  findManyByIds: async () => new Map(),
+} as never;
 
 const msg = (over: Partial<ChatMessage>): ChatMessage => ({
   id: 'x',

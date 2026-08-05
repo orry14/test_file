@@ -157,15 +157,20 @@ export class ChatService {
     // re-checked per row against the live door, because nothing deletes a
     // membership when someone leaves a team or loses a role — without this, a
     // demoted manager would keep receiving previews of the managers channel.
-    const threads: typeof all = [];
-    for (const t of all) {
-      try {
-        await this.access.assertCanAccess(actorId, t.threadKey, actorRole);
-        threads.push(t);
-      } catch {
-        /* no longer visible to this member — drop the row silently */
-      }
-    }
+    //
+    // Checked CONCURRENTLY, not one after another: the checks are independent
+    // reads of the same actor's teams and roles, and running them in series
+    // made the inbox cost (threads x door-queries) of round-trip latency —
+    // the dominant term in the poll that every open client repeats.
+    const verdicts = await Promise.all(
+      all.map((t) =>
+        this.access.assertCanAccess(actorId, t.threadKey, actorRole).then(
+          () => true,
+          () => false, // no longer visible to this member — drop the row silently
+        ),
+      ),
+    );
+    const threads = all.filter((_, i) => verdicts[i]);
     return (
       threads
         .map((t) => {
@@ -224,9 +229,13 @@ export class ChatService {
 
     // People I may message: my teammates, minus anyone hidden, minus me.
     const peerIds = [...(await this.teams.listTeammateIds(actorId))].filter((id) => id !== actorId);
+    // ONE read for the whole roster. A point read per teammate made this the
+    // single most expensive endpoint in the product — the directory poll ran
+    // O(teammates) round trips every 30s, per member.
+    const usersById = await this.users.findManyByIds(peerIds);
     const people = await Promise.all(
       peerIds.map(async (id) => {
-        const user = await this.users.findByIdOrNull(id);
+        const user = usersById.get(id);
         if (!user) return null;
         const key = threadKeyFor(actorId, id);
         const row = byKey.get(key);

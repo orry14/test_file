@@ -99,3 +99,42 @@ describe('UsersService — reporting hierarchy', () => {
     expect((await service.listDirectReports('edo')).map((u) => u.id)).toEqual(['rj']);
   });
 });
+
+describe('UsersService — hideFromPeers must not fail open', () => {
+  it('asks the store for hidden users instead of scanning the roster', async () => {
+    // The old shape listed every user and filtered in JS. queryDocs is capped
+    // at DEFAULT_PAGE_SIZE, so past that many users the tail was absent and
+    // anyone in it silently became VISIBLE to their teammates again — a
+    // privacy control failing in the unsafe direction. It must be a filtered
+    // read, so the page cap can never truncate the answer.
+    const repo = new UsersRepository();
+    const service = new UsersService(repo, {} as AppConfigService);
+    let scannedWholeRoster = false;
+    repo.listForAdmin = async () => {
+      scannedWholeRoster = true;
+      return [];
+    };
+    repo.listHiddenFromPeerIds = async () => new Set(['hidden-1', 'hidden-2']);
+
+    const hidden = await service.listHiddenFromPeers();
+
+    expect([...hidden].sort()).toEqual(['hidden-1', 'hidden-2']);
+    expect(scannedWholeRoster).toBe(false);
+  });
+
+  it('reads many users in one call rather than one at a time', async () => {
+    const repo = new UsersRepository();
+    const service = new UsersService(repo, {} as AppConfigService);
+    let calls = 0;
+    repo.findByIds = async (ids: string[]) => {
+      calls++;
+      return ids.map((id) => ({ id, email: `${id}@x.com` }) as never);
+    };
+
+    const found = await service.findManyByIds(['a', 'b', 'c']);
+
+    expect(calls).toBe(1);
+    expect(found.size).toBe(3);
+    expect(found.get('b')?.email).toBe('b@x.com');
+  });
+});
