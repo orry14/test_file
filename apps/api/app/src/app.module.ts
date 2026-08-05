@@ -2,12 +2,13 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { EventEmitterModule } from '@nestjs/event-emitter';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import {
   THROTTLE_DEFAULT_LIMIT,
   THROTTLE_DEFAULT_TTL_MS,
 } from './common/constants/throttler.constants.js';
 import { CommonModule } from './common/common.module.js';
+import { UserThrottlerGuard } from './common/guards/user-throttler.guard.js';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor.js';
 import { OrgScopeInterceptor } from './common/interceptors/org-scope.interceptor.js';
 import { ResponseWrapperInterceptor } from './common/interceptors/response-wrapper.interceptor.js';
@@ -49,7 +50,9 @@ import { MetaController } from './meta.controller.js';
     PostgresModule,
     StorageModule,
     // In-memory rate-limit storage. Single-instance for now; swap to a shared
-    // (Redis) storage adapter here if we scale horizontally.
+    // (Redis) storage adapter here if we scale horizontally — until then a
+    // second instance silently doubles every limit, because each process keeps
+    // its own counters.
     ThrottlerModule.forRoot([
       { name: 'default', ttl: THROTTLE_DEFAULT_TTL_MS, limit: THROTTLE_DEFAULT_LIMIT },
     ]),
@@ -76,7 +79,8 @@ import { MetaController } from './meta.controller.js';
   ],
   controllers: [AppController, MetaController],
   providers: [
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    // Buckets per user, falling back to IP when nobody is signed in yet.
+    { provide: APP_GUARD, useClass: UserThrottlerGuard },
     { provide: APP_INTERCEPTOR, useClass: LoggingInterceptor },
     { provide: APP_INTERCEPTOR, useClass: ResponseWrapperInterceptor },
     // LAST on purpose: global interceptors nest in registration order, so this
