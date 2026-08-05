@@ -43,8 +43,10 @@ export class PostgresChatRepository extends ChatRepository {
     limit = 100,
   ): Promise<ChatMessage[]> {
     // DESC + limit picks the newest N, then flip to oldest→newest for the UI.
+    // Filter on pk (== threadKey) so the (org_id, type, pk) index serves the
+    // read instead of a JSON scan.
     const params: unknown[] = [DOC_TYPE.CHAT_MESSAGE, threadKey];
-    let where = `type = $1 AND doc->>'threadKey' = $2`;
+    let where = `type = $1 AND pk = $2`;
     if (after) {
       const pipe = after.indexOf('|');
       if (pipe >= 0) {
@@ -75,7 +77,7 @@ export class PostgresChatRepository extends ChatRepository {
 
   override async listUnread(threadKey: string, userId: string): Promise<ChatMessage[]> {
     return this.base.queryDocs<ChatMessage>(
-      `type = $1 AND doc->>'threadKey' = $2 AND doc->>'toId' = $3 AND (doc->>'readAt') IS NULL`,
+      `type = $1 AND pk = $2 AND doc->>'toId' = $3 AND (doc->>'readAt') IS NULL`,
       [DOC_TYPE.CHAT_MESSAGE, threadKey, userId],
     );
   }

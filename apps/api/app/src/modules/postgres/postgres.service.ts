@@ -237,6 +237,10 @@ export function buildSchemaSql(table: string, view: string): string {
     CREATE INDEX IF NOT EXISTS ${table}_org_type_pk_idx ON ${table} (org_id, type, pk);
     CREATE INDEX IF NOT EXISTS ${table}_org_type_id_idx ON ${table} (org_id, type, id);
     CREATE INDEX IF NOT EXISTS ${table}_expires_idx ON ${table} (expires_at) WHERE expires_at IS NOT NULL;
+    -- Chat hot path: a thread read is (org_id, pk) ordered by (createdAt, id).
+    -- Partial on the one doc type so heavy snapshot writes never pay for it.
+    CREATE INDEX IF NOT EXISTS ${table}_chat_thread_idx
+      ON ${table} (org_id, pk, (doc->>'createdAt'), id) WHERE type = 'chat_message';
     CREATE OR REPLACE VIEW ${view} WITH (security_invoker = true) AS
       SELECT * FROM ${table} WHERE expires_at IS NULL OR expires_at > now();
   `;
