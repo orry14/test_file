@@ -15,6 +15,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import { Hash, Send, Terminal, Search } from 'lucide-react';
+import { UserAvatar } from '@components/UserAvatar';
 import { useAppDispatch, useAppSelector } from '@store/store';
 import { fetchRoster, selectRoster } from '@store/slices/teamsSlice';
 import { selectCurrentUser } from '@store/slices/userSlice';
@@ -24,14 +25,6 @@ const THREAD_POLL_MS = 8_000;
 const INBOX_POLL_MS = 30_000;
 
 const EMPTY_DIRECTORY: ApiChatDirectory = { channels: [], people: [], sessions: [] };
-
-const initialsOf = (name: string): string =>
-  name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0])
-    .join('')
-    .toUpperCase();
 
 /** Channel keys the server provisions for every org. */
 const ORG_CHANNEL = 'channel:org';
@@ -197,15 +190,8 @@ export function Chat(): React.ReactElement {
   }, [dir, active]);
 
   return (
-    <div className="flex h-[calc(100vh-124px)] min-h-[440px] flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <p className="n-p2 mt-1 text-text-secondary">
-          Channels, direct messages, and the sessions your teammates have shared.
-        </p>
-      </div>
-
-      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[260px_1fr]">
-        <aside className="glass flex min-h-0 flex-col gap-1 overflow-y-auto rounded-2xl p-3">
+    <div className="glass grid h-[calc(100vh-116px)] min-h-[460px] overflow-hidden rounded-2xl lg:grid-cols-[232px_1fr]">
+      <aside className="flex min-h-0 flex-col gap-1 overflow-y-auto border-r border-white/10 p-3">
           <label className="mb-2 flex items-center gap-2 rounded-lg border border-white/10 px-2 py-1.5">
             <Search size={13} className="opacity-60" />
             <input
@@ -266,9 +252,7 @@ export function Chat(): React.ReactElement {
                 p.threadKey === active ? 'bg-white/10' : 'hover:bg-white/5',
               )}
             >
-              <span className="grid h-5 w-5 shrink-0 place-items-center rounded bg-white/10 text-[9px] font-semibold">
-                {initialsOf(p.name)}
-              </span>
+              <UserAvatar name={p.name} avatarUrl={p.avatarUrl} size={20} />
               <span className="min-w-0 flex-1">
                 <span
                   className={clsx(
@@ -312,7 +296,7 @@ export function Chat(): React.ReactElement {
           ) : null}
         </aside>
 
-        <section className="glass flex min-h-0 flex-col rounded-2xl">
+      <section className="flex min-h-0 flex-col">
           <header className="border-b border-white/10 px-5 py-3">
             <p className="text-sm text-text-primary">{activeLabel}</p>
           </header>
@@ -357,8 +341,7 @@ export function Chat(): React.ReactElement {
               <Send size={14} /> Send
             </button>
           </div>
-        </section>
-      </div>
+      </section>
     </div>
   );
 }

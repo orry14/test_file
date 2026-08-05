@@ -816,6 +816,8 @@ export interface ApiChatPersonRow {
   unread: boolean;
   preview: string;
   lastMessageAt: string | null;
+  /** Their photo when they have one; UserAvatar falls back to initials. */
+  avatarUrl?: string;
 }
 
 /** Everything the chat sidebar needs in one read. */
