@@ -134,6 +134,12 @@ function resultTextOf(block) {
  * preferred; everything else is a first prompt tidied into one line, which is
  * honest about being the opening words rather than a summary.
  */
+// The opening text, untruncated — `titleOf` cuts at 60 chars for display, and
+// a namer given only the cut version writes a name for half a sentence.
+function seedOf(s) {
+  return String(s.summary || s.firstPrompt || '').replace(/\s+/g, ' ').trim().slice(0, 350);
+}
+
 function titleOf(s) {
   if (s.customTitle) return s.customTitle;
   const raw = String(s.summary || s.firstPrompt || '').replace(/\s+/g, ' ').trim();
@@ -156,6 +162,7 @@ async function sessions(dir, limit = 40) {
     id: s.sessionId,
     title: titleOf(s),
     renamed: Boolean(s.customTitle),
+    seed: seedOf(s),
     lastTs: s.lastModified ? new Date(s.lastModified).toISOString() : null,
     createdAt: s.createdAt ? new Date(s.createdAt).toISOString() : null,
     branch: s.gitBranch || null,
@@ -173,6 +180,7 @@ async function allSessions(limit = 400) {
       id: s.sessionId,
       title: titleOf(s),
       renamed: Boolean(s.customTitle),
+      seed: seedOf(s),
       lastTs: s.lastModified ? new Date(s.lastModified).toISOString() : null,
       branch: s.gitBranch || null,
       cwd: s.cwd,

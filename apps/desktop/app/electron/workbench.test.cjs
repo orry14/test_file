@@ -227,3 +227,30 @@ test('a deliberate stop is not reported as a crash', () => {
   assert.ok(SRC.includes('entry.stopped'), 'a stopped run must be tracked');
   assert.ok(SRC.includes('stopped: true'), 'end must say the run was stopped');
 });
+
+// ── a session whose worktree has been removed ──────────────────────────────
+const REPO = '/w/napster-music-mobile';
+const TREE = `${REPO}/.claude/worktrees/affectionate-matsumoto-e92ea8`;
+const rootOf = (d) => (d.startsWith(`${REPO}/`) ? REPO : d);
+
+test('a removed worktree falls back to the repo it belonged to', () => {
+  // Measured on one machine: 8 of 64 sessions record a worktree that has since
+  // been cleaned up. Resuming one refused to run at all, naming the PROJECT as
+  // missing when only one throwaway checkout of it was.
+  assert.equal(workbench.runnableCwd(TREE, rootOf, (d) => d === REPO), REPO);
+});
+
+test('a live worktree is left alone', () => {
+  assert.equal(workbench.runnableCwd(TREE, rootOf, () => true), TREE);
+});
+
+test('nothing on disk means no run, not a guess', () => {
+  assert.equal(workbench.runnableCwd(TREE, rootOf, () => false), null);
+  assert.equal(workbench.runnableCwd('', rootOf, () => true), null);
+});
+
+test('a missing folder outside any repo invents no fallback', () => {
+  // rootOf returns the path unchanged when it is in no repo — that must not
+  // read as a different, usable directory.
+  assert.equal(workbench.runnableCwd('/w/gone', rootOf, () => false), null);
+});

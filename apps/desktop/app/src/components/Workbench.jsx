@@ -13,6 +13,7 @@
  *   workbenchPickPaths({ cwd })          -> ['src/foo.ts', …]
  *   workbenchStart({ prompt, cwd, resume }) -> { runId } | { error }
  *   workbenchStop(runId) · workbenchActive() · onWorkbenchEvent(cb)
+ *   onWorkbenchSessionsUpdated(cb)
  *
  * Sessions and their titles come from the scan the app already runs — the same
  * history `claude --resume` offers, which is why nothing needed inventing here.
@@ -283,6 +284,13 @@ export default function Workbench({ initialArg }) {
   useEffect(() => {
     loadSessions();
   }, [loadSessions, runId]);
+
+  // Sessions Claude Code never named are named on this machine, in the
+  // background — re-read once a batch lands rather than making the list wait.
+  useEffect(() => {
+    if (!window.tokenAPI?.onWorkbenchSessionsUpdated) return undefined;
+    return window.tokenAPI.onWorkbenchSessionsUpdated(() => loadSessions());
+  }, [loadSessions]);
 
   // ── the open session's history ──────────────────────────────────────────
   useEffect(() => {

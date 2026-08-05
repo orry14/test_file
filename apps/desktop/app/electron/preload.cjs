@@ -88,6 +88,13 @@ contextBridge.exposeInMainWorld('tokenAPI', {
     ipcRenderer.on('workbench:event', handler);
     return () => ipcRenderer.removeListener('workbench:event', handler);
   },
+  // Names arrive after the list does — the batch runs on this machine and the
+  // list must not wait on it.
+  onWorkbenchSessionsUpdated: (cb) => {
+    const handler = (_e, data) => cb(data);
+    ipcRenderer.on('workbench:sessions-updated', handler);
+    return () => ipcRenderer.removeListener('workbench:sessions-updated', handler);
+  },
 });
 
 // Practice call bridge. The companion-napp's Sami embed calls

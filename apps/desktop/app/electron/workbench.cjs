@@ -152,6 +152,19 @@ function textOf(message) {
  * Start a run. `onEvent(evt)` receives normalized events; it is never called
  * after the `end` event. Returns `{ runId }` or `{ error }` — never throws.
  */
+// A session records the directory it ran in, and for a git worktree that
+// directory is temporary — measured on one machine, 8 of 64 sessions point at a
+// worktree that has since been removed. Resuming one failed the run outright
+// with "that project folder is missing", which reads as though the PROJECT were
+// gone rather than one throwaway checkout of it. Fall back to the repo the
+// worktree belonged to: the same code, and still on disk.
+function runnableCwd(cwd, rootOf, exists = fs.existsSync) {
+  if (!cwd) return null;
+  if (exists(cwd)) return cwd;
+  const root = typeof rootOf === 'function' ? rootOf(cwd) : null;
+  return root && root !== cwd && exists(root) ? root : null;
+}
+
 function start({ prompt, cwd, model, resume, permissionMode, effort } = {}, onEvent = () => {}) {
   if (!prompt || !String(prompt).trim()) return { error: 'Nothing to send.' };
   // No default and no scratch fallback: a Workbench session must be attributable
@@ -300,6 +313,7 @@ function activeRun() {
 }
 
 module.exports = {
+  runnableCwd,
   start,
   stop,
   stopAll,

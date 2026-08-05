@@ -581,12 +581,28 @@ ipcMain.handle('workbench:projects', async () => workbenchProjects());
 // Every project's Claude Code sessions, straight from the Agent SDK — the same
 // lists and titles `/resume` shows, including any /rename. Each row carries the
 // repo root it belongs to, so the sidebar can group without re-deriving it.
+// Name the sessions Claude Code has not named, on this machine, in one batched
+// call — the same path and the same cache the Feed uses. Fire-and-forget: the
+// list must not wait on a model, so the names land in the cache and the
+// renderer is told to re-read once they do.
+async function nameUntitledSessions(rows) {
+  try {
+    const pending = titler.workbenchCandidates(rows);
+    if (!pending.length) return;
+    const r = await titler.refreshTitles(pending, store.getSettings());
+    if (r && r.titled) broadcast('workbench:sessions-updated', { titled: r.titled });
+  } catch {
+    /* a missing name is never worth surfacing — the opening words still show */
+  }
+}
+
 ipcMain.handle('workbench:sessions', async () => {
   try {
     const rows = await workbenchHistory.allSessions();
     const projects = await workbenchProjects();
     const nameOf = new Map(projects.map((p) => [p.path, p.name || p.path]));
-    return rows
+
+    const out = rows
       // The app's own generation runs live in a marked scratch dir the scanner
       // excludes for the same reason: they are not the member's work.
       .filter((s) => !s.cwd.includes(STORY_SCRATCH_MARKER))
@@ -598,6 +614,10 @@ ipcMain.handle('workbench:sessions', async () => {
           projectName: nameOf.get(projectPath) || path.basename(projectPath),
         };
       });
+
+    titler.applyWorkbenchTitles(out);
+    void nameUntitledSessions(out);
+    return out;
   } catch (e) {
     console.warn('[main] workbench sessions failed:', e?.message || e);
     return [];
@@ -652,10 +672,14 @@ ipcMain.handle('workbench:start', async (_e, { prompt, cwd, model, resume, permi
   // arg or a stale value must not be able to point an auto-editing run at an
   // arbitrary directory.
   const allowed = await workbenchProjects();
-  if (!allowed.some((p) => p.path === cwd) && !allowed.some((p) => p.path === projectRootOf(cwd))) {
+  const root = projectRootOf(cwd);
+  if (!allowed.some((p) => p.path === cwd) && !allowed.some((p) => p.path === root)) {
     return { error: 'Pick a project from the list.' };
   }
-  return workbench.start({ prompt, cwd, model, resume, permissionMode, effort }, (evt) =>
+  const runIn = workbench.runnableCwd(cwd, projectRootOf);
+  if (!runIn) return { error: 'That project folder has been moved or deleted.' };
+  if (runIn !== cwd) console.log(`[main] workbench cwd gone (${cwd}); running in ${runIn}`);
+  return workbench.start({ prompt, cwd: runIn, model, resume, permissionMode, effort }, (evt) =>
     broadcast('workbench:event', evt),
   );
 });

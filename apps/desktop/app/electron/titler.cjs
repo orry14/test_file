@@ -173,6 +173,50 @@ function applyTitles(sessions) {
   return sessions;
 }
 
+// ---------------------------------------------------------------------------
+// Workbench session titles.
+//
+// Claude Code names a session only once its own async titling has run —
+// measured here, 38 of 67, and NOT simply by size (there are unnamed sessions
+// of 150 and 400 messages). Its phrasing is not written to disk anywhere we can
+// read, so the gap cannot be borrowed; the rest fall back to their opening
+// words, which is why a list of them reads nothing like /resume.
+//
+// They are the same sessions the Feed already names, so they use the same cache
+// and the same batched call. The cache is keyed by session id, which both
+// surfaces share — note it currently holds almost only `agent-*` sub-runs
+// (714 of 715 measured), because until now nothing asked it for a top-level
+// name. A session Claude Code HAS named is left alone: matching /resume matters
+// more than titling it ourselves.
+// ---------------------------------------------------------------------------
+
+function applyWorkbenchTitles(rows) {
+  const e = normalizeCache(readCache()).entries;
+  for (const r of rows) {
+    if (!r.renamed && e[r.id] && e[r.id].title) {
+      r.title = e[r.id].title;
+      r.titleSource = 'haiku';
+    }
+  }
+  return rows;
+}
+
+/** Shape untitled rows as sessions so `candidates()` accepts them unchanged. */
+function workbenchCandidates(rows) {
+  return rows
+    .filter((r) => !r.renamed && !r.titleSource && r.seed)
+    .map((r) => ({
+      id: r.id,
+      needsTitle: true,
+      agentKind: 'main',
+      project: r.projectName || '',
+      prompts: 0,
+      seedText: r.seed,
+      subtasks: [],
+      agentRuns: [],
+    }));
+}
+
 function getOverhead() {
   return normalizeCache(readCache()).overhead;
 }
@@ -404,4 +448,4 @@ async function refreshLiveSummaries(sessions, settings, broadcast) {
   }
 }
 
-module.exports = { init, applyTitles, applyNarratives, narrateSession, refreshTitles, applyLiveSummaries, refreshLiveSummaries, getOverhead, apiKey };
+module.exports = { init, applyTitles, applyWorkbenchTitles, workbenchCandidates, applyNarratives, narrateSession, refreshTitles, applyLiveSummaries, refreshLiveSummaries, getOverhead, apiKey };
