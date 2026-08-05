@@ -16,6 +16,7 @@ const TeamFeed = React.lazy(() => import('@pages/TeamFeed'));
 const Climb = React.lazy(() => import('@pages/Climb'));
 const MyDay = React.lazy(() => import('@pages/MyDay'));
 const Work = React.lazy(() => import('@pages/Work'));
+const Chat = React.lazy(() => import('@pages/Chat'));
 const Twin = React.lazy(() => import('@pages/Twin'));
 const Settings = React.lazy(() => import('@pages/Settings'));
 const Analytics = React.lazy(() => import('@pages/Analytics'));
@@ -199,6 +200,15 @@ export const AppRouter: React.FC = () => (
           element={
             <ProtectedRoute>
               <Work />
+            </ProtectedRoute>
+          }
+        />
+        {/* Chat — channels, DMs and shared session threads. Everyone, not staff-gated. */}
+        <Route
+          path="/chat/:threadKey?"
+          element={
+            <ProtectedRoute>
+              <Chat />
             </ProtectedRoute>
           }
         />

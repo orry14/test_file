@@ -777,9 +777,13 @@ export interface ApiChatMessage {
   id: string;
   threadKey: string;
   fromId: string;
-  toId: string;
+  /** The DM recipient. Absent on channel and session-thread messages. */
+  toId?: string | null;
   text: string;
   createdAt: string;
+  /** The message this replies to (Slack-style reply threads). */
+  replyTo?: string | null;
+  threadKind?: 'dm' | 'channel' | 'session';
   readAt?: string | null;
   /** Set once the message has been promoted to a task. */
   taskId?: string | null;
@@ -790,6 +794,47 @@ export interface ApiChatThread {
   peerId: string;
   lastMessage: ApiChatMessage;
   unread: number;
+}
+
+/** Which kind of thread a key names — mirrors the server's ThreadKind. */
+export type ApiThreadKind = 'dm' | 'channel' | 'session';
+
+/** One openable channel. */
+export interface ApiChatChannelRow {
+  threadKey: string;
+  name: string;
+  unread: boolean;
+  preview: string;
+  lastMessageAt: string | null;
+}
+
+/** One person I may DM. */
+export interface ApiChatPersonRow {
+  userId: string;
+  name: string;
+  threadKey: string;
+  unread: boolean;
+  preview: string;
+  lastMessageAt: string | null;
+}
+
+/** Everything the chat sidebar needs in one read. */
+export interface ApiChatDirectory {
+  channels: ApiChatChannelRow[];
+  people: ApiChatPersonRow[];
+  sessions: ApiThreadInboxRow[];
+}
+
+/** One row of the unified inbox: DMs, channels and shared session threads. */
+export interface ApiThreadInboxRow {
+  threadKey: string;
+  threadKind: ApiThreadKind;
+  lastMessageAt: string;
+  lastMessageFrom: string;
+  preview: string;
+  unread: boolean;
+  /** The other participant, on DM rows only. */
+  peerId?: string;
 }
 
 export const chatApi = {
@@ -810,7 +855,46 @@ export const chatApi = {
       `/api/chat/messages/${messageId}/task`,
       { body },
     ),
+
+  // ── threads: channels, DMs and shared sessions on one substrate ──────────
+
+  /** Every thread I belong to, newest first. */
+  inbox: () => request<ApiThreadInboxRow[]>('/api/chat/inbox'),
+
+  /**
+   * Everything I can OPEN — channels from my teams, people I may DM, shared
+   * sessions. Distinct from the inbox, which only knows threads that already
+   * have messages; without this a new member sees an empty app.
+   */
+  directory: () => request<ApiChatDirectory>('/api/chat/directory'),
+
+  /**
+   * Messages in one thread by key. `after` is a composite `<createdAt>|<id>`
+   * cursor — never a bare timestamp, so two messages sharing a millisecond can
+   * neither be skipped nor delivered twice.
+   */
+  threadMessages: (threadKey: string, after?: string) =>
+    request<ApiChatMessage[]>(
+      `/api/chat/thread/${encodeURIComponent(threadKey)}${
+        after ? `?after=${encodeURIComponent(after)}` : ''
+      }`,
+    ),
+
+  postToThread: (threadKey: string, text: string, replyTo?: string) =>
+    request<ApiChatMessage>(`/api/chat/thread/${encodeURIComponent(threadKey)}`, {
+      body: replyTo ? { text, replyTo } : { text },
+    }),
+
+  markThreadRead: (threadKey: string) =>
+    request<{ readCursor: string | null }>(
+      `/api/chat/thread/${encodeURIComponent(threadKey)}/read`,
+      { method: 'POST' },
+    ),
 };
+
+/** Cursor for `threadMessages` — mirrors the server's `cursorOf`. */
+export const chatCursorOf = (m: Pick<ApiChatMessage, 'createdAt' | 'id'>): string =>
+  `${m.createdAt}|${m.id}`;
 
 /** Per-user integration connection flags (see integrations-status.controller.ts). */
 export interface ApiUserIntegrationStatus {
