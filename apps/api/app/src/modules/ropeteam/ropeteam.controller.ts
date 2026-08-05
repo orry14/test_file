@@ -454,6 +454,24 @@ export class RopeteamController {
     return this.chat.directory(ctx.device.memberId);
   }
 
+  @Post('chat-agent-reply')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Post an agent answer the member's own machine produced. The device did the " +
+      "model call on that member's subscription; the server only checks the door.",
+  })
+  chatAgentReplyForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const body = (dto.body ?? {}) as { threadKey?: string; text?: string };
+    return this.chat.replyAsAgentFor(
+      ctx.device.memberId,
+      String(body.threadKey ?? ''),
+      String(body.text ?? ''),
+      ctx.role,
+    );
+  }
+
   @Post('chat-stream-ticket')
   @Public()
   @UseGuards(DeviceSignatureGuard)

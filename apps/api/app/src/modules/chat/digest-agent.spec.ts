@@ -94,3 +94,23 @@ describe('the digest agent — an agent in the room, not a person', () => {
     }
   });
 });
+
+describe('agent replies produced on a member machine', () => {
+  it('refuses to speak in a thread the asking member cannot see', async () => {
+    // Without this a signed device could aim the agent at any channel in its
+    // org and read the reply — the agent as a periscope into a refused channel.
+    const { ChatService: Svc } = await import('./chat.service.js');
+    const denied = {
+      assertCanAccess: jest.fn(async () => {
+        throw new Error('forbidden');
+      }),
+    };
+    const svc = Object.create(Svc.prototype) as InstanceType<typeof Svc>;
+    Object.assign(svc, { access: denied, postAsAgent: jest.fn() });
+
+    await expect(
+      svc.replyAsAgentFor('u-1', 'channel:org-a:managers', 'the answer'),
+    ).rejects.toThrow('forbidden');
+    expect((svc as unknown as { postAsAgent: jest.Mock }).postAsAgent).not.toHaveBeenCalled();
+  });
+});

@@ -226,6 +226,29 @@ export class ChatService {
     });
   }
 
+  /**
+   * An agent answer produced on a MEMBER's machine, posted back to the thread.
+   *
+   * The member's device did the model call — on their own subscription, in a
+   * scratch directory, because there is no shared key and no server-side model
+   * access. This method is only the door and the write.
+   *
+   * The door check is on the PERSON, not the agent: a device may only make the
+   * agent speak in a thread that device's member can already see. Without it, a
+   * signed device could aim the agent at any channel in its org and read the
+   * reply — using the agent as a periscope into a channel it was refused.
+   */
+  async replyAsAgentFor(
+    actorId: string,
+    rawThreadKey: string,
+    text: string,
+    actorRole?: OrgRole,
+  ): Promise<ChatMessage | null> {
+    const threadKey = canonicalThreadKey(rawThreadKey);
+    await this.access.assertCanAccess(actorId, threadKey, actorRole);
+    return this.postAsAgent(currentOrgId(), threadKey, text);
+  }
+
   private async ensureMembership(
     userId: string,
     threadKey: string,
