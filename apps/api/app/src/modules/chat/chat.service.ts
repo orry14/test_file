@@ -1,10 +1,4 @@
-import {
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { TasksService } from '../tasks/tasks.service.js';
@@ -37,6 +31,7 @@ const MAX_TEXT = 4000;
  * task) with source `chat` and a note linking back. Conversion is idempotent —
  * a message converts once.
  */
+
 @Injectable()
 export class ChatService {
   private readonly logger = new Logger(ChatService.name);
@@ -127,7 +122,6 @@ export class ChatService {
     await this.access.assertCanAccess(actorId, threadKey, opts.actorRole);
     const trimmed = text.trim();
     if (!trimmed) throw new ConflictException('Message is empty');
-
     const kind = threadKindOf(threadKey);
     const toId = kind === 'dm' ? dmPeerOf(threadKey, actorId) : null;
     const message = await this.repo.create({
@@ -142,7 +136,6 @@ export class ChatService {
       readAt: null,
       taskId: null,
     });
-
     // One thread-header write per post — never one per member, which is what
     // makes a 500-person channel affordable.
     const now = message.createdAt;
@@ -161,7 +154,6 @@ export class ChatService {
     if (toId) await this.ensureMembership(toId, threadKey, kind, now);
     return message;
   }
-
   private async ensureMembership(
     userId: string,
     threadKey: string,
@@ -188,7 +180,6 @@ export class ChatService {
     if (!memberships.length) return [];
     const all = await this.repo.getThreads(memberships.map((m) => m.threadKey));
     const cursorByThread = new Map(memberships.map((m) => [m.threadKey, m.readCursor ?? null]));
-
     // A membership is a record of having been here, NOT a grant. Access is
     // re-checked per row against the live door, because nothing deletes a
     // membership when someone leaves a team or loses a role — without this, a
@@ -202,7 +193,6 @@ export class ChatService {
         /* no longer visible to this member — drop the row silently */
       }
     }
-
     return (
       threads
         .map((t) => {
@@ -285,10 +275,8 @@ export class ChatService {
     // "add as task" unreachable for exactly the messages a manager reads most.
     await this.access.assertCanAccess(actorId, message.threadKey);
     if (message.taskId) return { message, taskId: message.taskId };
-
     const title = (opts.title ?? message.text).slice(0, 160);
     const ownerId = opts.ownerId ?? message.fromId;
-
     // The tasks service enforces WHO may assign to WHOM. One carve-out is
     // handled here: promoting the PEER's own words into THEIR task is the
     // widget's whole point (member says "I'll fix the build" → manager clicks
@@ -302,7 +290,6 @@ export class ChatService {
       ownerId,
       ...(opts.teamId ? { teamId: opts.teamId } : {}),
     });
-
     const updated = await this.repo.update(messageId, { taskId: task.id });
     this.logger.log(`Chat message ${messageId} → task ${task.id} by ${actorId}`);
     return { message: updated ?? message, taskId: task.id };

@@ -626,7 +626,19 @@ merge and deploy only when finished.
    manager machine).
 6. Whether any peer-safe digest subset should ever post to team channels
    (v1 answer: no — managers channel only).
-7. **Mention validation cannot reuse the door as-is** (found during build): the
+7. **The device `chat-post` route is not idempotent** (found in review). Only
+   `/sync` advances the per-device `seq` high-water mark, so the guard's
+   replay/duplicate-suppression cannot fire for chat writes: a retried envelope
+   after a lost response posts the message twice, and a captured envelope can be
+   resubmitted for the 5-minute skew window. The fix is to record the seq for
+   device WRITE routes the way `/sync` does — deliberately not half-done here,
+   because doing it wrong would break the sync loop's own sequencing.
+8. **Two read-state models coexist.** The widget's per-message `readAt` and the
+   inbox's per-membership `readCursor` never update each other, so reading on
+   one surface does not clear the badge on the other. Resolve when the web
+   widget is retired in favour of the Chat page (its own phase-3 item) rather
+   than syncing two models that should be one.
+9. **Mention validation cannot reuse the door as-is** (found during build): the
    door's staff short-circuit reads the *ambient caller's* role, so
    `assertCanAccess(mentionedUser, thread)` would pass whenever the *poster* is
    staff, regardless of whether the mentioned user is in the thread. Valid
