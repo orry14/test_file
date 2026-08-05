@@ -22,7 +22,6 @@ import { Hash, Send, Terminal, Search } from 'lucide-react';
 
 const THREAD_POLL_MS = 8000;
 const DIRECTORY_POLL_MS = 30000;
-const ORG_CHANNEL = 'channel:org';
 /** Consecutive messages from one person within this window share a header. */
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
 
@@ -71,7 +70,10 @@ function Row({ icon, label, preview, unread, active, onClick }) {
 
 export default function Chat({ initialArg }) {
   const [dir, setDir] = useState({ channels: [], people: [], sessions: [] });
-  const [active, setActive] = useState(initialArg || ORG_CHANNEL);
+  // No hardcoded channel key: reserved channels are namespaced per org
+  // (`channel:<orgId>:org`), so a constant here would name another tenant's
+  // channel or none at all. The directory supplies the default.
+  const [active, setActive] = useState(initialArg || '');
   // loading -> ready | off. 'off' means the directory could not be read at all.
   const [dirState, setDirState] = useState('loading');
   const [messages, setMessages] = useState([]);
@@ -122,6 +124,7 @@ export default function Chat({ initialArg }) {
             return;
           }
           setDirState('ready');
+          setActive((cur) => cur || d.channels[0]?.threadKey || '');
           setDir({
             channels: d.channels,
             people: Array.isArray(d.people) ? d.people : [],
@@ -141,6 +144,7 @@ export default function Chat({ initialArg }) {
   }, []);
 
   useEffect(() => {
+    if (!active) return undefined;
     if (!window.tokenAPI || !window.tokenAPI.chatThread) return undefined;
     let alive = true;
     let timer = 0;
