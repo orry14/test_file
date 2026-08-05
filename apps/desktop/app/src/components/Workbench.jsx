@@ -36,6 +36,7 @@ import {
   Pencil,
   FileText,
   X,
+  ShieldQuestion,
 } from 'lucide-react';
 import Md from '../lib/md.jsx';
 
@@ -216,6 +217,7 @@ export default function Workbench({ initialArg }) {
   const [live, setLive] = useState([]);
   const [prompt, setPrompt] = useState('');
   const [attachments, setAttachments] = useState([]);
+  const [permission, setPermission] = useState(null);
   const [model, setModel] = useState('');
   const [permissionMode, setPermissionMode] = useState('acceptEdits');
   const [effort, setEffort] = useState('');
@@ -374,6 +376,13 @@ export default function Workbench({ initialArg }) {
         if (evt.sessionId) pendingSessionRef.current = evt.sessionId;
         return;
       }
+      // The run is blocked until this is answered, so it takes the floor rather
+      // than scrolling past in the transcript.
+      if (evt.type === 'permission') {
+        setPermission(evt);
+        return;
+      }
+      if (evt.type === 'end') setPermission(null);
       if (evt.type === 'result') {
         setResult(evt);
         if (evt.sessionId) pendingSessionRef.current = evt.sessionId;
@@ -527,6 +536,13 @@ export default function Workbench({ initialArg }) {
     });
     taRef.current?.focus();
   }, [cwd]);
+
+  const answerPermission = useCallback((decision) => {
+    setPermission((cur) => {
+      if (cur) window.tokenAPI?.workbenchPermission?.({ runId: cur.runId, id: cur.id, decision });
+      return null;
+    });
+  }, []);
 
   const unattach = useCallback((p) => {
     setAttachments((prev) => prev.filter((a) => a.path !== p));
@@ -752,6 +768,42 @@ export default function Workbench({ initialArg }) {
           </div>
         ) : null}
         {error ? <div className="ps-error wb-error">{error}</div> : null}
+
+        {permission ? (
+          <div className="wb-perm">
+            <div className="wb-perm-head">
+              <ShieldQuestion size={14} strokeWidth={2} />
+              <strong>{permission.tool}</strong>
+              <span>needs your permission</span>
+            </div>
+            {permission.blockedPath ? (
+              <p className="wb-perm-path" title={permission.blockedPath}>
+                {permission.blockedPath}
+              </p>
+            ) : null}
+            {permission.reason ? <p className="wb-perm-why">{permission.reason}</p> : null}
+            {Object.keys(permission.input || {}).length ? (
+              <pre className="wb-perm-input">
+                {Object.entries(permission.input)
+                  .map(([k, v]) => `${k}: ${v}`)
+                  .join('\n')}
+              </pre>
+            ) : null}
+            <div className="wb-perm-actions">
+              <button type="button" className="wb-perm-allow" onClick={() => answerPermission('allow')}>
+                Allow once
+              </button>
+              {permission.canAlways ? (
+                <button type="button" className="wb-perm-always" onClick={() => answerPermission('always')}>
+                  Always allow
+                </button>
+              ) : null}
+              <button type="button" className="wb-perm-deny" onClick={() => answerPermission('deny')}>
+                Don&rsquo;t allow
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         <div className="wb-composer">
           {attachments.length ? (

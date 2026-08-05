@@ -2806,3 +2806,33 @@ img.ch-avatar { object-fit: cover; }
   border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer;
 }
 .wb-chip-x:hover { background: rgba(var(--tint-rgb),0.16); color: var(--text); }
+
+/* A run is STALLED while this is on screen, so it sits above the composer and
+ * states the tool and the path — the two things a decision turns on. */
+.wb-perm {
+  margin: 0 0 8px; padding: 12px 14px; border-radius: 10px;
+  background: color-mix(in oklab, var(--warn, #b45309) 9%, var(--bg-elev2));
+  border: 1px solid color-mix(in oklab, var(--warn, #b45309) 34%, transparent);
+}
+.wb-perm-head { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text); }
+.wb-perm-head > svg { color: var(--warn, #b45309); flex: 0 0 auto; }
+.wb-perm-head span { color: var(--text-dim); }
+.wb-perm-path {
+  margin: 7px 0 0; font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px;
+  color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.wb-perm-why { margin: 6px 0 0; font-size: 11.5px; color: var(--text-dim); }
+.wb-perm-input {
+  margin: 8px 0 0; padding: 8px 10px; max-height: 132px; overflow: auto;
+  border-radius: 6px; background: var(--bg); border: 1px solid var(--border);
+  font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
+}
+.wb-perm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 11px; }
+.wb-perm-actions button {
+  height: 28px; padding: 0 12px; border-radius: 7px; cursor: pointer;
+  font-size: 12px; font-weight: 600; border: 1px solid var(--border);
+  background: var(--bg-elev2); color: var(--text);
+}
+.wb-perm-allow { background: var(--text); color: var(--bg); border-color: var(--text); }
+.wb-perm-deny { color: var(--text-dim); }
+.wb-perm-actions button:hover { filter: brightness(1.08); }

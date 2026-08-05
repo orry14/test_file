@@ -753,6 +753,13 @@ ipcMain.handle('workbench:options', async () => ({
   effortLevels: workbench.EFFORT_LEVELS,
 }));
 
+// The answer to a permission prompt. Main validates the run and the request id;
+// an answer for a run that has ended is dropped rather than resurrecting it.
+ipcMain.handle('workbench:permission', (_e, { runId, id, decision } = {}) => {
+  if (!['allow', 'always', 'deny'].includes(decision)) return { ok: false };
+  return workbench.answerPermission(String(runId), String(id), decision);
+});
+
 ipcMain.handle('workbench:stop', async (_e, runId) => workbench.stop(runId));
 
 ipcMain.handle('narrate:session', async (_e, sessionId) => {

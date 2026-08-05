@@ -14,13 +14,17 @@
  * the pipeline that already exists. `cwd` is therefore REQUIRED here; there is no
  * default and no scratch fallback. A test pins that.
  *
- * Output is `--output-format stream-json --verbose`: newline-delimited JSON,
- * normalized here into a small event vocabulary the renderer understands.
+ * The run is driven through the Agent SDK rather than by spawning `claude -p`
+ * ourselves, for one reason: `-p` has nobody to ask, so anything needing
+ * approval is auto-denied and `manual` mode could never work. `canUseTool` hands
+ * the decision back here, so a permission prompt becomes a real question in the
+ * Workbench. Messages arrive in the same stream-json shape either way, so
+ * `normalize()` is unchanged.
  */
 
-const { spawn } = require('child_process');
 const fs = require('fs');
 const claudeCli = require('./claude-cli.cjs');
+const sdk = require('@anthropic-ai/claude-agent-sdk');
 
 /**
  * What `claude --permission-mode` accepts, verbatim. The renderer names one but
@@ -32,8 +36,6 @@ const DEFAULT_PERMISSION_MODE = 'acceptEdits';
 /** What `claude --effort` accepts. Omitted entirely unless asked for. */
 const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
-/** A single NDJSON line past this is treated as unparseable rather than buffered. */
-const MAX_LINE_BYTES = 8 * 1024 * 1024;
 /** Grace between SIGINT and SIGKILL when a run is stopped. */
 const KILL_GRACE_MS = 3000;
 
@@ -165,6 +167,95 @@ function runnableCwd(cwd, rootOf, exists = fs.existsSync) {
   return root && root !== cwd && exists(root) ? root : null;
 }
 
+// ---------------------------------------------------------------------------
+// Permission prompts.
+//
+// `claude -p` has nobody to ask, so anything needing approval is auto-denied —
+// the SDK names this case "headless-agent auto-deny". The member saw "Edit tool
+// permission isn't granted for that path" and then a Bash fallback blocked
+// "pending approval that isn't coming through in this session", with no way to
+// approve anything. `manual` mode could therefore never work here at all.
+//
+// The SDK's canUseTool hands the decision back to us, so the prompt becomes a
+// real question in the Workbench. Answers travel by runId + request id; main
+// validates both, and a run nobody is watching denies rather than hanging for
+// ever holding an editing subprocess open.
+// ---------------------------------------------------------------------------
+
+const PERMISSION_TIMEOUT_MS = 10 * 60 * 1000;
+const MAX_INPUT_PREVIEW = 2000;
+let nextPermId = 1;
+
+// Tool input carries whole file bodies. The renderer needs enough to decide,
+// never the payload.
+function previewInput(input) {
+  const out = {};
+  for (const [k, v] of Object.entries(input || {})) {
+    if (v == null) continue;
+    const str = typeof v === 'string' ? v : JSON.stringify(v);
+    if (typeof str !== 'string') continue;
+    out[k] = str.length > MAX_INPUT_PREVIEW ? `${str.slice(0, MAX_INPUT_PREVIEW)}…` : str;
+  }
+  return out;
+}
+
+function askPermission(entry, emit, toolName, input, opts = {}) {
+  return new Promise((resolve) => {
+    const id = String(nextPermId++);
+    let settled = false;
+    const settle = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      entry.pending.delete(id);
+      resolve(result);
+    };
+    const timer = setTimeout(
+      () => settle({ behavior: 'deny', message: 'Nobody answered, so this was not allowed.' }),
+      PERMISSION_TIMEOUT_MS,
+    );
+    if (typeof timer.unref === 'function') timer.unref();
+
+    entry.pending.set(id, { settle, suggestions: opts.suggestions });
+    // Stopping a run must not leave the model waiting on a question.
+    try {
+      opts.signal?.addEventListener(
+        'abort',
+        () => settle({ behavior: 'deny', message: 'The run was stopped.' }),
+        { once: true },
+      );
+    } catch { /* no signal on older SDKs */ }
+
+    emit({
+      type: 'permission',
+      id,
+      tool: String(toolName || 'tool'),
+      input: previewInput(input),
+      blockedPath: opts.blockedPath || null,
+      reason: opts.decisionReason || null,
+      canAlways: Array.isArray(opts.suggestions) && opts.suggestions.length > 0,
+    });
+  });
+}
+
+/** Answer a prompt. `decision` is 'allow' | 'always' | 'deny'. */
+function answerPermission(runId, id, decision) {
+  const entry = runs.get(runId);
+  const pending = entry && entry.pending.get(String(id));
+  if (!pending) return { ok: false };
+  if (decision === 'allow') pending.settle({ behavior: 'allow' });
+  else if (decision === 'always') {
+    // The SDK's own suggestions are what "always" has to carry, or the next
+    // identical call asks again.
+    pending.settle(
+      pending.suggestions?.length
+        ? { behavior: 'allow', updatedPermissions: pending.suggestions }
+        : { behavior: 'allow' },
+    );
+  } else pending.settle({ behavior: 'deny', message: 'You did not allow this.' });
+  return { ok: true };
+}
+
 function start({ prompt, cwd, model, resume, permissionMode, effort, addDirs } = {}, onEvent = () => {}) {
   if (!prompt || !String(prompt).trim()) return { error: 'Nothing to send.' };
   // No default and no scratch fallback: a Workbench session must be attributable
@@ -180,31 +271,13 @@ function start({ prompt, cwd, model, resume, permissionMode, effort, addDirs } =
   if (!bin) return { error: 'Claude Code is not installed on this machine.' };
 
   const mode = PERMISSION_MODES.includes(permissionMode) ? permissionMode : DEFAULT_PERMISSION_MODE;
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', mode];
-  if (model) args.push('--model', model);
-  if (EFFORT_LEVELS.includes(effort)) args.push('--effort', effort);
-  if (resume) args.push('--resume', resume);
-  // Attached paths outside the project. Main decides this list; a run can only
-  // ever reach a directory the member picked in the native dialog.
-  for (const d of Array.isArray(addDirs) ? addDirs : []) args.push('--add-dir', d);
-
-  let child;
-  try {
-    // detached: its own process group, so a stop signals the tool
-    // subprocesses claude spawned too — not just claude itself.
-    child = spawn(bin, args, { cwd, env: claudeCli.childEnv(), detached: true });
-  } catch (e) {
-    return { error: `Could not start Claude: ${e?.message || e}` };
-  }
-
   const runId = String(nextRunId++);
-  const entry = { child, cwd, stopped: false };
+  const abort = new AbortController();
+  const entry = { cwd, stopped: false, abort, pending: new Map(), query: null };
   runs.set(runId, entry);
 
-  child.stdout.setEncoding('utf8');
-  child.stderr.setEncoding('utf8');
-  let buf = '';
   let ended = false;
+  let stderr = '';
   const emit = (evt) => {
     if (ended) return;
     if (Array.isArray(evt)) evt.forEach((e) => onEvent({ runId, ...e }));
@@ -213,94 +286,92 @@ function start({ prompt, cwd, model, resume, permissionMode, effort, addDirs } =
   const finish = (payload) => {
     if (ended) return;
     ended = true;
+    for (const p of entry.pending.values()) p.settle({ behavior: 'deny', message: 'The run ended.' });
+    entry.pending.clear();
     runs.delete(runId);
     onEvent({ runId, type: 'end', ...payload });
   };
 
-  child.stdout.on('data', (chunk) => {
-    buf += chunk;
-    let nl;
-    while ((nl = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, nl);
-      buf = buf.slice(nl + 1);
-      if (!line.trim()) continue;
-      if (line.length > MAX_LINE_BYTES) continue;
-      try {
-        emit(normalize(JSON.parse(line)));
-      } catch {
-        /* a partial or non-JSON line is not worth surfacing */
-      }
-    }
-    // A single unterminated line must not grow without bound.
-    if (buf.length > MAX_LINE_BYTES) buf = '';
-  });
-
-  // stderr is diagnostic only. It never reaches the renderer as copy — raw
-  // upstream text is not something a person should be shown.
-  let stderr = '';
-  child.stderr.on('data', (c) => {
-    stderr = (stderr + c).slice(-4000);
-  });
-
-  child.on('error', (e) => finish({ ok: false, error: `Could not start Claude: ${e?.message || e}` }));
-  child.on('close', (code) => {
-    // A final line can arrive without its newline — and that line is the
-    // terminal result, carrying cost and the session id.
-    const tail = buf.trim();
-    if (tail && tail.length <= MAX_LINE_BYTES) {
-      try {
-        emit(normalize(JSON.parse(tail)));
-      } catch {
-        /* partial JSON at exit is expected when a run is stopped */
-      }
-    }
-    if (entry.stopped) finish({ ok: true, stopped: true });
-    else if (code === 0) finish({ ok: true });
-    else finish({ ok: false, error: 'The session ended unexpectedly.', detail: stderr.slice(-500) });
-  });
-
-  try {
-    child.stdin.write(String(prompt));
-    child.stdin.end();
-  } catch (e) {
-    finish({ ok: false, error: `Could not send the prompt: ${e?.message || e}` });
+  // Streaming input, not a plain string: interrupt() and the permission control
+  // requests are only available in streaming mode.
+  async function* input() {
+    yield {
+      type: 'user',
+      parent_tool_use_id: null,
+      session_id: resume || '',
+      message: { role: 'user', content: String(prompt) },
+    };
   }
+
+  let q;
+  try {
+    q = sdk.query({
+      prompt: input(),
+      options: {
+        cwd,
+        permissionMode: mode,
+        abortController: abort,
+        pathToClaudeCodeExecutable: bin,
+        env: claudeCli.childEnv(),
+        canUseTool: (tool, toolInput, opts) => askPermission(entry, emit, tool, toolInput, opts),
+        stderr: (d) => { stderr = (stderr + d).slice(-4000); },
+        ...(model ? { model } : {}),
+        ...(resume ? { resume } : {}),
+        // Attached paths outside the project. Main decides this list; a run can
+        // only ever reach a directory the member picked in the native dialog.
+        ...(Array.isArray(addDirs) && addDirs.length ? { additionalDirectories: addDirs } : {}),
+        ...(EFFORT_LEVELS.includes(effort) ? { extraArgs: { effort } } : {}),
+      },
+    });
+  } catch (e) {
+    runs.delete(runId);
+    return { error: `Could not start Claude: ${e?.message || e}` };
+  }
+  entry.query = q;
+
+  void (async () => {
+    try {
+      for await (const msg of q) emit(normalize(msg));
+      finish(entry.stopped ? { ok: true, stopped: true } : { ok: true });
+    } catch (e) {
+      if (entry.stopped || abort.signal.aborted) finish({ ok: true, stopped: true });
+      // stderr is diagnostic only. It never reaches the renderer as copy — raw
+      // upstream text is not something a person should be shown.
+      else finish({ ok: false, error: 'The session ended unexpectedly.', detail: stderr.slice(-500) });
+    }
+  })();
 
   return { runId };
 }
 
-/** Stop a run: SIGINT, escalating to SIGKILL if it does not exit. */
-function signalGroup(child, sig) {
-  // Negative pid = the whole group, so tool subprocesses die with the run.
-  try {
-    process.kill(-child.pid, sig);
-  } catch {
-    try {
-      child.kill(sig);
-    } catch {
-      /* already gone */
-    }
-  }
-}
-
+/** Stop a run. interrupt() first so the CLI unwinds; abort is the hard stop. */
 function stop(runId) {
   const entry = runs.get(runId);
   if (!entry) return { stopped: false };
   entry.stopped = true;
-  signalGroup(entry.child, 'SIGINT');
-  const timer = setTimeout(() => signalGroup(entry.child, 'SIGKILL'), KILL_GRACE_MS);
+  for (const p of entry.pending.values()) p.settle({ behavior: 'deny', message: 'The run was stopped.' });
+  entry.pending.clear();
+  try {
+    const r = entry.query?.interrupt?.();
+    if (r && typeof r.catch === 'function') r.catch(() => entry.abort.abort());
+  } catch {
+    entry.abort.abort();
+  }
+  const timer = setTimeout(() => entry.abort.abort(), KILL_GRACE_MS);
   if (typeof timer.unref === 'function') timer.unref();
   return { stopped: true };
 }
 
-/** Kill everything still running — called on app quit so no child outlives us. */
+/** Kill everything still running — called on app quit so no run outlives us. */
 function stopAll() {
-  // Quit path: there is no later. SIGKILL the group immediately rather than
-  // scheduling an escalation the exiting process will never run — otherwise a
-  // run keeps editing the member's files with no window and no way to stop it.
+  // Quit path: there is no later. Abort immediately rather than waiting on an
+  // interrupt this process will not be alive to see through — otherwise a run
+  // keeps editing the member's files with no window and no way to stop it.
   for (const [runId, entry] of [...runs.entries()]) {
     entry.stopped = true;
-    signalGroup(entry.child, 'SIGKILL');
+    for (const p of entry.pending.values()) p.settle({ behavior: 'deny', message: 'Quitting.' });
+    entry.pending.clear();
+    entry.abort.abort();
     runs.delete(runId);
   }
 }
@@ -317,6 +388,7 @@ function activeRun() {
 
 module.exports = {
   runnableCwd,
+  answerPermission,
   start,
   stop,
   stopAll,
@@ -326,6 +398,5 @@ module.exports = {
   PERMISSION_MODES,
   DEFAULT_PERMISSION_MODE,
   EFFORT_LEVELS,
-  MAX_LINE_BYTES,
   KILL_GRACE_MS,
 };

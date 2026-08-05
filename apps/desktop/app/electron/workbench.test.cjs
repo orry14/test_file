@@ -53,8 +53,7 @@ test('permission mode and effort reach the CLI only from the accepted sets', () 
     'an unknown mode must fall back to the default, never be passed through',
   );
   assert.ok(
-    src.includes("EFFORT_LEVELS.includes(effort) && args.push") ||
-      src.includes('if (EFFORT_LEVELS.includes(effort)) args.push'),
+    src.includes('EFFORT_LEVELS.includes(effort) ? { extraArgs: { effort } } : {}'),
     'effort must be omitted unless it is an accepted level',
   );
 });
@@ -194,33 +193,38 @@ test('no runs are active at rest', () => {
 
 // ── regressions found in review ──────────────────────────────────────────────
 
-test('the child is spawned detached so a stop reaches its tool subprocesses', () => {
-  // Without its own process group, SIGINT hits claude only; a test run or dev
-  // server it started is reparented and keeps going after the app quits.
-  assert.match(SRC, /detached:\s*true/);
-  assert.ok(SRC.includes('process.kill(-child.pid'), 'must signal the process group');
+test('a stop unwinds the run rather than only detaching from it', () => {
+  // The runner drives the SDK now, so there is no process group of our own to
+  // signal: interrupt() asks the CLI to stop, and the abort signal is the hard
+  // stop behind it. Losing BOTH would leave a run editing files after Stop.
+  const stop = SRC.slice(SRC.indexOf('function stop('), SRC.indexOf('function stopAll'));
+  assert.ok(stop.includes('interrupt'), 'stop must interrupt the query');
+  assert.ok(stop.includes('abort.abort()'), 'stop must have a hard stop behind the interrupt');
 });
 
-test('quitting kills immediately rather than scheduling an escalation', () => {
+test('quitting aborts immediately rather than scheduling an escalation', () => {
   // An unref'd timer never fires once the app exits, so stopAll cannot rely on
   // one — otherwise a run keeps editing files with no window and no way to stop.
-  const stopAll = SRC.slice(SRC.indexOf('function stopAll'));
-  assert.ok(stopAll.includes("'SIGKILL'"), 'stopAll must SIGKILL, not schedule one');
+  const stopAll = SRC.slice(SRC.indexOf('function stopAll'), SRC.indexOf('function activeCount'));
+  assert.ok(stopAll.includes('entry.abort.abort()'), 'stopAll must abort, not schedule one');
+  assert.ok(!stopAll.includes('setTimeout'), 'stopAll must not defer the kill to a timer');
 });
 
-test('stdout is decoded as utf8 across chunk boundaries', () => {
-  // Buffers split on arbitrary byte offsets; decoding per chunk replaces any
-  // multi-byte character that straddles the boundary with U+FFFD, and the line
-  // still parses as JSON so the corruption is silent.
-  assert.ok(SRC.includes("child.stdout.setEncoding('utf8')"));
-  assert.ok(SRC.includes("child.stderr.setEncoding('utf8')"));
-  assert.ok(!SRC.includes("chunk.toString('utf8')"), 'must not decode per chunk');
+test('the stream is parsed by the SDK, not by hand', () => {
+  // Hand-rolled NDJSON buffering is where the utf8-across-chunk-boundaries bug
+  // lived: decoding per chunk replaced any multi-byte character straddling the
+  // boundary with U+FFFD, and the line still parsed as JSON so it was silent.
+  assert.ok(SRC.includes('sdk.query('), 'the runner must drive the SDK');
+  assert.ok(!SRC.includes('child.stdout'), 'no hand-rolled stdout parsing');
 });
 
-test('a trailing line without a newline is still parsed on close', () => {
-  // That last line is the terminal result — cost, turns and the session id.
-  const close = SRC.slice(SRC.indexOf("child.on('close'"));
-  assert.ok(close.includes('buf.trim()'), 'close handler must flush the tail buffer');
+test('the terminal result survives to the end of the stream', () => {
+  // The last message carries cost, turns and the session id. Hand-rolled
+  // parsing used to drop it when it arrived without a trailing newline; the
+  // generator cannot, but the run must still not be finished before it drains.
+  const run = SRC.slice(SRC.indexOf('void (async () =>'));
+  assert.ok(run.includes('for await (const msg of q) emit(normalize(msg));'), 'must drain the stream');
+  assert.ok(run.indexOf('finish(') > run.indexOf('for await'), 'must not finish before draining');
 });
 
 test('a deliberate stop is not reported as a crash', () => {
@@ -256,15 +260,15 @@ test('a missing folder outside any repo invents no fallback', () => {
 });
 
 // ── attached paths outside the project ─────────────────────────────────────
-test('--add-dir is passed for each granted directory', () => {
+test('attached directories outside the project are granted to the run', () => {
   // A file attached from outside the project is a mention pointing at a path
   // the run has no permission to open; it fails as a refused tool call, which
   // reads like nothing to do with attaching it.
-  const seen = [];
-  const fake = { spawn: (bin, args) => seen.push(args) };
-  assert.ok(SRC.includes("'--add-dir'"), 'runner must pass --add-dir');
-  assert.ok(SRC.includes('addDirs'), 'runner must accept the granted list');
-  void fake;
+  assert.ok(SRC.includes('additionalDirectories: addDirs'), 'runner must grant the dirs');
+  assert.ok(
+    SRC.includes('Array.isArray(addDirs) && addDirs.length'),
+    'an empty list must not be sent at all',
+  );
 });
 
 test('the granted list comes from main, never the renderer', () => {
@@ -272,4 +276,40 @@ test('the granted list comes from main, never the renderer', () => {
   const MAIN = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
   assert.ok(MAIN.includes('pickedPaths.has(abs)'), 'must check the path was actually picked');
   assert.ok(MAIN.includes('rememberPicked('), 'must record what the dialog handed out');
+});
+
+// ── permission prompts ─────────────────────────────────────────────────────
+test('an answer for a run that is gone is refused, not crashed', () => {
+  // A window that answers late, or after the run ended, must not resurrect it.
+  assert.deepEqual(workbench.answerPermission('nope', '1', 'allow'), { ok: false });
+  assert.deepEqual(workbench.answerPermission('nope', '1', 'deny'), { ok: false });
+});
+
+test('every path out of a run settles its pending prompts', () => {
+  // The model is blocked on the answer. A prompt left unsettled holds an
+  // editing subprocess open with nothing on screen to release it.
+  for (const fn of ['function stop(', 'function stopAll(']) {
+    const body = SRC.slice(SRC.indexOf(fn));
+    assert.ok(body.includes('p.settle('), `${fn} must settle pending prompts`);
+  }
+  const finish = SRC.slice(SRC.indexOf('const finish = (payload)'));
+  assert.ok(finish.includes('p.settle('), 'finishing a run must settle pending prompts');
+});
+
+test('an unanswered prompt denies rather than waiting for ever', () => {
+  // Nobody is necessarily watching: the app can be closed mid-run.
+  assert.ok(SRC.includes('PERMISSION_TIMEOUT_MS'), 'a prompt must time out');
+  const ask = SRC.slice(SRC.indexOf('function askPermission'), SRC.indexOf('function answerPermission'));
+  assert.ok(ask.includes("behavior: 'deny'"), 'the timeout must deny, never allow');
+});
+
+test('tool input is previewed, never forwarded whole', () => {
+  // Write carries the entire file body; the renderer needs enough to decide.
+  assert.ok(SRC.includes('MAX_INPUT_PREVIEW'), 'input must be capped');
+  assert.ok(SRC.includes('previewInput(input)'), 'the prompt must send the preview');
+});
+
+test('"always" carries the SDK\'s own suggestions or it asks again', () => {
+  const fn = SRC.slice(SRC.indexOf('function answerPermission'), SRC.indexOf('function start('));
+  assert.ok(fn.includes('updatedPermissions: pending.suggestions'), 'always must persist the grant');
 });
