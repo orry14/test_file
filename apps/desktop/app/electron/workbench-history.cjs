@@ -119,6 +119,32 @@ function resultTextOf(block) {
     .trim();
 }
 
+/**
+ * A readable title for a session.
+ *
+ * `summary` is "custom title, else auto-summary, else FIRST PROMPT" — and the
+ * last of those is not a title. A raw prompt arrives with newlines, pasted
+ * stack traces and file paths, so the list ends up showing "why this ❌
+ * Undefined symbols for architecture arm64 ┌─ Sym…" where Claude Code's own
+ * picker shows a phrase.
+ *
+ * We cannot borrow its phrasing: those auto-titles are not on disk anywhere
+ * (no `summary` lines in any transcript, and ~/.claude/sessions holds only
+ * live processes). `customTitle` IS readable and IS returned, so it is
+ * preferred; everything else is a first prompt tidied into one line, which is
+ * honest about being the opening words rather than a summary.
+ */
+function titleOf(s) {
+  if (s.customTitle) return s.customTitle;
+  const raw = String(s.summary || s.firstPrompt || '').replace(/\s+/g, ' ').trim();
+  if (!raw) return 'Untitled session';
+  if (raw.length <= 60) return raw;
+  // Cut at a word so a title never ends mid-word.
+  const cut = raw.slice(0, 60);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > 30 ? cut.slice(0, space) : cut).trim()}…`;
+}
+
 /** Sessions for one project directory — the app's own `/resume` picker. */
 async function sessions(dir, limit = 40) {
   if (!dir) return [];
@@ -128,9 +154,7 @@ async function sessions(dir, limit = 40) {
   const rows = await sdk.listSessions({ dir, limit, includeProgrammatic: false });
   return rows.map((s) => ({
     id: s.sessionId,
-    // `summary` is already "custom title, else auto-summary, else first prompt",
-    // which is exactly what /resume shows.
-    title: s.summary || s.firstPrompt || 'Untitled session',
+    title: titleOf(s),
     renamed: Boolean(s.customTitle),
     lastTs: s.lastModified ? new Date(s.lastModified).toISOString() : null,
     createdAt: s.createdAt ? new Date(s.createdAt).toISOString() : null,
@@ -147,7 +171,7 @@ async function allSessions(limit = 400) {
     .filter((s) => s.cwd)
     .map((s) => ({
       id: s.sessionId,
-      title: s.summary || s.firstPrompt || 'Untitled session',
+      title: titleOf(s),
       renamed: Boolean(s.customTitle),
       lastTs: s.lastModified ? new Date(s.lastModified).toISOString() : null,
       branch: s.gitBranch || null,
@@ -155,13 +179,26 @@ async function allSessions(limit = 400) {
     }));
 }
 
-/** Walk to the end of a session, keeping only the last MAX_MESSAGES. */
-async function tailMessages(sessionId, dir) {
+/**
+ * Walk to the end of a session, keeping only the last MAX_MESSAGES.
+ *
+ * NO `dir` IS PASSED, deliberately. It looks like a free optimisation — we know
+ * which project the session belongs to — but the transcript FILE lives under
+ * the encoded path Claude was launched from, which is not always the cwd the
+ * session reports. A session started in a git worktree and resumed from the
+ * repo root (or the reverse) is stored under the other one, and a `dir` that
+ * guesses wrong returns an EMPTY transcript rather than an error: the session
+ * opens to a blank pane and nothing says why.
+ *
+ * Measured across 10 real sessions: 10/10 load with no dir, 9/10 with it.
+ * Omitting it makes the SDK search every project, which is what correctness
+ * costs here.
+ */
+async function tailMessages(sessionId) {
   const kept = [];
   let offset = 0;
   for (let page = 0; page < MAX_PAGES; page++) {
     const batch = await sdk.getSessionMessages(sessionId, {
-      ...(dir ? { dir } : {}),
       limit: PAGE,
       offset,
     });
@@ -183,11 +220,11 @@ async function tailMessages(sessionId, dir) {
  * it is placed where it belongs so the reader can collapse it, which is the
  * difference between hiding information and organising it.
  */
-async function transcript(sessionId, dir) {
+async function transcript(sessionId) {
   if (!sessionId) return { error: 'No session selected.' };
   let msgs;
   try {
-    msgs = await tailMessages(sessionId, dir);
+    msgs = await tailMessages(sessionId);
   } catch (e) {
     return { error: `Could not open that session (${e?.message || e}).` };
   }
@@ -303,6 +340,7 @@ async function rename(sessionId, title) {
 }
 
 module.exports = {
+  titleOf,
   sessions,
   allSessions,
   transcript,

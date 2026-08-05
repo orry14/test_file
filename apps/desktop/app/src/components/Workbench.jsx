@@ -294,7 +294,7 @@ export default function Workbench({ initialArg }) {
     let alive = true;
     setStatus('loading');
     window.tokenAPI
-      .workbenchTranscript({ sessionId, cwd: sessionCwd || cwd })
+      .workbenchTranscript({ sessionId })
       .then((res) => {
         if (!alive) return;
         setStatus('idle');

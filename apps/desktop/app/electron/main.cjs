@@ -606,9 +606,11 @@ ipcMain.handle('workbench:sessions', async () => {
 
 // One session's conversation, so opening it shows history rather than a blank
 // pane. Read locally; nothing here is ever synced.
-ipcMain.handle('workbench:transcript', async (_e, { sessionId, cwd } = {}) => {
+ipcMain.handle('workbench:transcript', async (_e, { sessionId } = {}) => {
   try {
-    return await workbenchHistory.transcript(sessionId, cwd);
+    // No cwd: the transcript file is not always under the session's reported
+    // cwd, and a wrong dir returns an empty transcript rather than an error.
+    return await workbenchHistory.transcript(sessionId);
   } catch (e) {
     console.warn('[main] workbench transcript failed:', e?.message || e);
     return { error: 'Could not read that session.' };

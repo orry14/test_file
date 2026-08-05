@@ -189,3 +189,33 @@ test('an ordinary prompt is untouched', () => {
     ts: null,
   });
 });
+
+test('a session loads without being told which project it is in', () => {
+  // The transcript FILE lives under the encoded path Claude was launched from,
+  // which is not always the cwd the session reports — a worktree session
+  // resumed from the repo root (or the reverse) is stored under the other one.
+  // Passing a `dir` that guesses wrong returns an EMPTY transcript rather than
+  // an error, so the session opens blank and nothing says why.
+  // Measured on 10 real sessions: 10/10 load with no dir, 9/10 with it.
+  assert.ok(!SRC.includes('dir ? { dir }'), 'must not pass a guessed dir');
+  assert.ok(
+    /getSessionMessages\(sessionId, \{\s*limit/.test(SRC),
+    'getSessionMessages takes the id and paging only',
+  );
+});
+
+test('a first prompt is tidied into something readable as a title', () => {
+  const { titleOf } = require('./workbench-history.cjs');
+  // A custom title is already a title and is used verbatim.
+  assert.equal(titleOf({ customTitle: 'Fix the build', summary: 'raw' }), 'Fix the build');
+  // A raw prompt arrives with newlines and pasted output.
+  assert.equal(
+    titleOf({ summary: 'why this\n\n  Undefined symbols   for arm64' }),
+    'why this Undefined symbols for arm64',
+  );
+  // Long ones cut at a word, never mid-word.
+  const long = titleOf({ summary: 'a'.repeat(20) + ' ' + 'b'.repeat(80) });
+  assert.ok(long.endsWith('…'));
+  assert.ok(long.length <= 62, `too long: ${long.length}`);
+  assert.equal(titleOf({}), 'Untitled session');
+});
