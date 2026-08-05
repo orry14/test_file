@@ -876,10 +876,6 @@ export const chatApi = {
       body: replyTo ? { text, replyTo } : { text },
     }),
 
-  /** Tell the thread I am typing. Fire-and-forget; never stored server-side. */
-  signalTyping: (threadKey: string) =>
-    request<void>(`/api/chat/thread/${encodeURIComponent(threadKey)}/typing`, { method: 'POST' }),
-
   markThreadRead: (threadKey: string) =>
     request<{ readCursor: string | null }>(
       `/api/chat/thread/${encodeURIComponent(threadKey)}/read`,

@@ -19,7 +19,7 @@ import { UserAvatar } from '@components/UserAvatar';
 import { useAppDispatch, useAppSelector } from '@store/store';
 import { fetchRoster, selectRoster } from '@store/slices/teamsSlice';
 import { selectCurrentUser } from '@store/slices/userSlice';
-import { openChatStream } from '@services/chatStream';
+import { openChatSocket, type ChatSocket } from '@services/chatSocket';
 import { chatApi, chatCursorOf, type ApiChatDirectory, type ApiChatMessage } from '@services/api';
 
 /** Safety net only — the stream is the delivery path. */
@@ -55,6 +55,7 @@ export function Chat(): React.ReactElement {
   const [typists, setTypists] = useState<Record<string, number>>({});
   const [online, setOnline] = useState<Set<string>>(new Set());
   const lastTypingPing = useRef(0);
+  const socketRef = useRef<ChatSocket | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   // Mirrors `active` for async callbacks that must not act on a stale thread.
   const activeRef = useRef<string>('');
@@ -152,8 +153,8 @@ export function Chat(): React.ReactElement {
     // still what actually fetches, so a dropped frame costs nothing — the next
     // event or reconnect picks it up. The slow interval underneath is a safety
     // net for a stream that dies without telling us, not the delivery path.
-    const stopStream = openChatStream({
-      onOpen: () => tail(false),
+    const socket = openChatSocket({
+      onReady: () => tail(false),
       onMessage: (threadKey) => {
         if (threadKey === activeRef.current) tail(false);
       },
@@ -163,11 +164,13 @@ export function Chat(): React.ReactElement {
       },
       onPresence: (ids) => setOnline(new Set(ids)),
     });
+    socketRef.current = socket;
     timer = window.setInterval(() => tail(false), STREAM_FALLBACK_MS);
     return () => {
       alive = false;
       window.clearInterval(timer);
-      stopStream();
+      socketRef.current = null;
+      socket.close();
     };
   }, [active]);
 
@@ -385,7 +388,7 @@ export function Chat(): React.ReactElement {
                 const now = Date.now();
                 if (e.target.value && now - lastTypingPing.current > TYPING_PING_MS) {
                   lastTypingPing.current = now;
-                  chatApi.signalTyping(active).catch(() => {});
+                  socketRef.current?.typing(active);
                 }
               }}
               onKeyDown={(e) => {
