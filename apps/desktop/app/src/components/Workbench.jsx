@@ -5,6 +5,7 @@
  *   window.tokenAPI.workbenchProjects() -> [{ path, name, lastAt }]
  *   window.tokenAPI.workbenchStart({ prompt, cwd, model, resume }) -> { runId } | { error }
  *   window.tokenAPI.workbenchStop(runId)
+ *   window.tokenAPI.workbenchActive() -> { runId, cwd } | null
  *   window.tokenAPI.onWorkbenchEvent(cb) -> unsubscribe
  *
  * The run happens in the REAL project directory, so its transcript lands in
@@ -52,6 +53,9 @@ export default function Workbench({ initialArg }) {
   const [result, setResult] = useState(null);
   const [sessionId, setSessionId] = useState(null);
   const scrollRef = useRef(null);
+  // Mirrors runId for the event handler, which is registered once and would
+  // otherwise close over a stale value.
+  const runIdRef = useRef(null);
 
   useEffect(() => {
     let alive = true;
@@ -69,10 +73,34 @@ export default function Workbench({ initialArg }) {
     };
   }, []);
 
+  // A run lives in the main process, not in this component. Re-adopt it on
+  // mount, or navigating away and back would strand it: no Stop button, and a
+  // second claude launchable into the same repo.
+  useEffect(() => {
+    if (!window.tokenAPI || !window.tokenAPI.workbenchActive) return undefined;
+    let alive = true;
+    window.tokenAPI
+      .workbenchActive()
+      .then((run) => {
+        if (!alive || !run) return;
+        runIdRef.current = run.runId;
+        setRunId(run.runId);
+        setStatus('running');
+        if (run.cwd) setCwd(run.cwd);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   useEffect(() => {
     if (!window.tokenAPI || !window.tokenAPI.onWorkbenchEvent) return undefined;
     return window.tokenAPI.onWorkbenchEvent((evt) => {
       if (!evt) return;
+      // Events carry their runId; drop anything from a run this view is not
+      // showing, so a stale run cannot write into a fresh transcript.
+      if (runIdRef.current && evt.runId && evt.runId !== runIdRef.current) return;
       if (evt.type === 'init') {
         setSessionId(evt.sessionId);
         return;
@@ -83,8 +111,9 @@ export default function Workbench({ initialArg }) {
         return;
       }
       if (evt.type === 'end') {
+        runIdRef.current = null;
         setRunId(null);
-        setStatus(evt.ok ? 'done' : 'error');
+        setStatus(evt.stopped ? 'idle' : evt.ok ? 'done' : 'error');
         if (!evt.ok && evt.error) setError(evt.error);
         return;
       }
@@ -118,6 +147,7 @@ export default function Workbench({ initialArg }) {
       setError((res && res.error) || 'Could not start.');
       return;
     }
+    runIdRef.current = res.runId;
     setRunId(res.runId);
     setPrompt('');
   }, [prompt, cwd, sessionId]);
@@ -125,6 +155,17 @@ export default function Workbench({ initialArg }) {
   const stop = useCallback(() => {
     if (runId && window.tokenAPI?.workbenchStop) window.tokenAPI.workbenchStop(runId);
   }, [runId]);
+
+  // A session id belongs to ONE project directory. Carrying it across a project
+  // change would make every later run fail with --resume against a session
+  // Claude Code cannot find there.
+  const pickProject = useCallback((next) => {
+    setCwd(next);
+    setSessionId(null);
+    setItems([]);
+    setResult(null);
+    setError('');
+  }, []);
 
   const projectLabel = useMemo(() => {
     const hit = projects.find((p) => p.path === cwd);
@@ -144,7 +185,7 @@ export default function Workbench({ initialArg }) {
       <div className="wb-bar">
         <label className="wb-project">
           <FolderGit2 size={14} strokeWidth={2} />
-          <select value={cwd} onChange={(e) => setCwd(e.target.value)} disabled={busy}>
+          <select value={cwd} onChange={(e) => pickProject(e.target.value)} disabled={busy}>
             {projects.length === 0 ? <option value="">No projects found yet</option> : null}
             {projects.map((p) => (
               <option key={p.path} value={p.path}>
@@ -161,6 +202,9 @@ export default function Workbench({ initialArg }) {
           <p className="panel-sub wb-empty">
             Describe what you want done in this project. It runs here on your machine, on your own
             Claude subscription — nothing is shared unless you choose to share it.
+            <br />
+            <strong>It edits files in the project you pick.</strong> Commit or stash anything you
+            are not ready to lose first.
           </p>
         ) : null}
         {items.map((item, i) => (

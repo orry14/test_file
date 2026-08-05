@@ -118,14 +118,19 @@ function start({ prompt, cwd, model, resume } = {}, onEvent = () => {}) {
 
   let child;
   try {
-    child = spawn(bin, args, { cwd, env: claudeCli.childEnv() });
+    // detached: its own process group, so a stop signals the tool
+    // subprocesses claude spawned too — not just claude itself.
+    child = spawn(bin, args, { cwd, env: claudeCli.childEnv(), detached: true });
   } catch (e) {
     return { error: `Could not start Claude: ${e?.message || e}` };
   }
 
   const runId = String(nextRunId++);
-  runs.set(runId, { child, cwd });
+  const entry = { child, cwd, stopped: false };
+  runs.set(runId, entry);
 
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
   let buf = '';
   let ended = false;
   const emit = (evt) => {
@@ -141,7 +146,7 @@ function start({ prompt, cwd, model, resume } = {}, onEvent = () => {}) {
   };
 
   child.stdout.on('data', (chunk) => {
-    buf += chunk.toString('utf8');
+    buf += chunk;
     let nl;
     while ((nl = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, nl);
@@ -162,12 +167,23 @@ function start({ prompt, cwd, model, resume } = {}, onEvent = () => {}) {
   // upstream text is not something a person should be shown.
   let stderr = '';
   child.stderr.on('data', (c) => {
-    stderr = (stderr + c.toString('utf8')).slice(-4000);
+    stderr = (stderr + c).slice(-4000);
   });
 
   child.on('error', (e) => finish({ ok: false, error: `Could not start Claude: ${e?.message || e}` }));
   child.on('close', (code) => {
-    if (code === 0) finish({ ok: true });
+    // A final line can arrive without its newline — and that line is the
+    // terminal result, carrying cost and the session id.
+    const tail = buf.trim();
+    if (tail && tail.length <= MAX_LINE_BYTES) {
+      try {
+        emit(normalize(JSON.parse(tail)));
+      } catch {
+        /* partial JSON at exit is expected when a run is stopped */
+      }
+    }
+    if (entry.stopped) finish({ ok: true, stopped: true });
+    else if (code === 0) finish({ ok: true });
     else finish({ ok: false, error: 'The session ended unexpectedly.', detail: stderr.slice(-500) });
   });
 
@@ -182,32 +198,49 @@ function start({ prompt, cwd, model, resume } = {}, onEvent = () => {}) {
 }
 
 /** Stop a run: SIGINT, escalating to SIGKILL if it does not exit. */
-function stop(runId) {
-  const entry = runs.get(runId);
-  if (!entry) return { stopped: false };
+function signalGroup(child, sig) {
+  // Negative pid = the whole group, so tool subprocesses die with the run.
   try {
-    entry.child.kill('SIGINT');
+    process.kill(-child.pid, sig);
   } catch {
-    /* already gone */
-  }
-  const timer = setTimeout(() => {
     try {
-      entry.child.kill('SIGKILL');
+      child.kill(sig);
     } catch {
       /* already gone */
     }
-  }, KILL_GRACE_MS);
+  }
+}
+
+function stop(runId) {
+  const entry = runs.get(runId);
+  if (!entry) return { stopped: false };
+  entry.stopped = true;
+  signalGroup(entry.child, 'SIGINT');
+  const timer = setTimeout(() => signalGroup(entry.child, 'SIGKILL'), KILL_GRACE_MS);
   if (typeof timer.unref === 'function') timer.unref();
   return { stopped: true };
 }
 
 /** Kill everything still running — called on app quit so no child outlives us. */
 function stopAll() {
-  for (const runId of [...runs.keys()]) stop(runId);
+  // Quit path: there is no later. SIGKILL the group immediately rather than
+  // scheduling an escalation the exiting process will never run — otherwise a
+  // run keeps editing the member's files with no window and no way to stop it.
+  for (const [runId, entry] of [...runs.entries()]) {
+    entry.stopped = true;
+    signalGroup(entry.child, 'SIGKILL');
+    runs.delete(runId);
+  }
 }
 
 function activeCount() {
   return runs.size;
 }
 
-module.exports = { start, stop, stopAll, activeCount, normalize, MAX_LINE_BYTES, KILL_GRACE_MS };
+/** The run in flight, so a renderer that remounts mid-run can re-adopt it. */
+function activeRun() {
+  const [runId, entry] = [...runs.entries()][0] || [];
+  return runId ? { runId, cwd: entry.cwd } : null;
+}
+
+module.exports = { start, stop, stopAll, activeCount, activeRun, normalize, MAX_LINE_BYTES, KILL_GRACE_MS };

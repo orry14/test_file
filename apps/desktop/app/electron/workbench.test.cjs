@@ -111,4 +111,41 @@ test('stop on an unknown run is a no-op', () => {
 
 test('no runs are active at rest', () => {
   assert.equal(workbench.activeCount(), 0);
+  assert.equal(workbench.activeRun(), null);
+});
+
+// ── regressions found in review ──────────────────────────────────────────────
+
+test('the child is spawned detached so a stop reaches its tool subprocesses', () => {
+  // Without its own process group, SIGINT hits claude only; a test run or dev
+  // server it started is reparented and keeps going after the app quits.
+  assert.match(SRC, /detached:\s*true/);
+  assert.ok(SRC.includes('process.kill(-child.pid'), 'must signal the process group');
+});
+
+test('quitting kills immediately rather than scheduling an escalation', () => {
+  // An unref'd timer never fires once the app exits, so stopAll cannot rely on
+  // one — otherwise a run keeps editing files with no window and no way to stop.
+  const stopAll = SRC.slice(SRC.indexOf('function stopAll'));
+  assert.ok(stopAll.includes("'SIGKILL'"), 'stopAll must SIGKILL, not schedule one');
+});
+
+test('stdout is decoded as utf8 across chunk boundaries', () => {
+  // Buffers split on arbitrary byte offsets; decoding per chunk replaces any
+  // multi-byte character that straddles the boundary with U+FFFD, and the line
+  // still parses as JSON so the corruption is silent.
+  assert.ok(SRC.includes("child.stdout.setEncoding('utf8')"));
+  assert.ok(SRC.includes("child.stderr.setEncoding('utf8')"));
+  assert.ok(!SRC.includes("chunk.toString('utf8')"), 'must not decode per chunk');
+});
+
+test('a trailing line without a newline is still parsed on close', () => {
+  // That last line is the terminal result — cost, turns and the session id.
+  const close = SRC.slice(SRC.indexOf("child.on('close'"));
+  assert.ok(close.includes('buf.trim()'), 'close handler must flush the tail buffer');
+});
+
+test('a deliberate stop is not reported as a crash', () => {
+  assert.ok(SRC.includes('entry.stopped'), 'a stopped run must be tracked');
+  assert.ok(SRC.includes('stopped: true'), 'end must say the run was stopped');
 });

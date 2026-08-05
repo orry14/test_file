@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const { Worker } = require('worker_threads');
 const logger = require('./logger.cjs');
-const { hasClaudeCodeData, PROJECTS_DIR } = require('./dataReader.cjs');
+const { hasClaudeCodeData, PROJECTS_DIR, repoRootOf } = require('./dataReader.cjs');
 const store = require('./store.cjs');
 const autostart = require('./autostart.cjs');
 const titler = require('./titler.cjs');
@@ -505,27 +505,45 @@ ipcMain.handle('chat:markRead', async (_e, { threadKey } = {}) => {
 // ── Workbench ────────────────────────────────────────────────────────────────
 // Projects come from what the scanner already knows, so the picker offers real
 // repos rather than a free-text path box.
-ipcMain.handle('workbench:projects', async () => {
+// Projects come from what the scanner already knows, collapsed to the REPO root
+// — members routinely run claude from a subdirectory, and offering three
+// identically-named options pointing at different depths is how you end up
+// running a whole session scoped to `app/`.
+async function workbenchProjects() {
   try {
     const { sessions } = await readAllAsync();
     const byPath = new Map();
     for (const s of sessions) {
       if (!s.projectPath) continue;
-      const seen = byPath.get(s.projectPath);
+      const root = repoRootOf(s.projectPath) || s.projectPath;
       const endedAt = s.endedAt || s.startedAt || null;
-      if (!seen) byPath.set(s.projectPath, { path: s.projectPath, name: s.project || null, lastAt: endedAt });
+      const seen = byPath.get(root);
+      if (!seen) byPath.set(root, { path: root, name: s.project || null, lastAt: endedAt });
       else if (endedAt && (!seen.lastAt || endedAt > seen.lastAt)) seen.lastAt = endedAt;
     }
-    return [...byPath.values()].sort((a, b) => String(b.lastAt || '').localeCompare(String(a.lastAt || '')));
+    return [...byPath.values()].sort((a, b) =>
+      String(b.lastAt || '').localeCompare(String(a.lastAt || '')),
+    );
   } catch (e) {
     console.warn('[main] workbench projects failed:', e?.message || e);
     return [];
   }
+}
+
+ipcMain.handle('workbench:projects', async () => workbenchProjects());
+
+ipcMain.handle('workbench:start', async (_e, { prompt, cwd, model, resume } = {}) => {
+  // The renderer names the project, but main decides whether it is one. A nav
+  // arg or a stale value must not be able to point an auto-editing run at an
+  // arbitrary directory.
+  const allowed = await workbenchProjects();
+  if (!allowed.some((p) => p.path === cwd)) return { error: 'Pick a project from the list.' };
+  return workbench.start({ prompt, cwd, model, resume }, (evt) =>
+    broadcast('workbench:event', evt),
+  );
 });
 
-ipcMain.handle('workbench:start', async (_e, { prompt, cwd, model, resume } = {}) =>
-  workbench.start({ prompt, cwd, model, resume }, (evt) => broadcast('workbench:event', evt)),
-);
+ipcMain.handle('workbench:active', async () => workbench.activeRun());
 
 ipcMain.handle('workbench:stop', async (_e, runId) => workbench.stop(runId));
 

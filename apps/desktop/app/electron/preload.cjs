@@ -74,6 +74,7 @@ contextBridge.exposeInMainWorld('tokenAPI', {
   workbenchProjects: () => ipcRenderer.invoke('workbench:projects'),
   workbenchStart: (args) => ipcRenderer.invoke('workbench:start', args),
   workbenchStop: (runId) => ipcRenderer.invoke('workbench:stop', runId),
+  workbenchActive: () => ipcRenderer.invoke('workbench:active'),
   onWorkbenchEvent: (cb) => {
     const handler = (_e, data) => cb(data);
     ipcRenderer.on('workbench:event', handler);
