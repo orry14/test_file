@@ -32,6 +32,7 @@ import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
   Settings as SettingsIcon, Info, LayoutDashboard, ChevronRight, UserMinus,
   Mountain, Sun, Moon, LogOut, Lock, FileText, Users2, ShieldCheck, Terminal, MessageSquare,
+  MoreHorizontal,
 } from 'lucide-react';
 
 // Accounts that own/operate the check-in companion — the floating check-in bot
@@ -2329,25 +2330,124 @@ function useMyRole() {
 // buttons opt out so they stay clickable. It scrolls once the list outgrows a
 // short screen, rather than clipping the last items with nothing to hint at
 // them.
+// A primary nav rail must never scroll — a tab you have to find by scrolling is
+// a tab nobody clicks, and on a short window the last items were simply gone.
+// Slack and VS Code both answer this the same way: show what fits, fold the
+// rest behind one "More" control. We measure rather than hard-code a count,
+// because the number that fits depends on the window height.
 function SideNav({ active, onSelect, items }) {
   const appIcon = useAppIcon();
+  const navRef = useRef(null);
+  const moreRef = useRef(null);
+  const [fits, setFits] = useState(items.length);
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const measure = () => {
+      // Before first layout the box is 0 tall; measuring then would collapse
+      // the rail to one item and nothing would ask it to grow back.
+      if (!el.clientHeight) return;
+      const row = el.querySelector('.side-nav-item');
+      if (!row) return;
+      const style = window.getComputedStyle(el);
+      const gap = parseFloat(style.rowGap || style.gap) || 0;
+      const unit = row.getBoundingClientRect().height + gap;
+      if (unit <= 0) return;
+      const room = Math.max(1, Math.floor((el.clientHeight + gap) / unit));
+      // Room for everything, or room for (room - 1) plus the More button.
+      setFits(room >= items.length ? items.length : Math.max(1, room - 1));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [items.length]);
+
+  // The page you are ON is always on the rail. Without this, deep-linking to an
+  // overflowed page highlights nothing and the rail looks broken.
+  const { shown, hidden } = useMemo(() => {
+    if (fits >= items.length) return { shown: items, hidden: [] };
+    const head = items.slice(0, fits);
+    const tail = items.slice(fits);
+    const activeIdx = tail.findIndex((n) => n.key === active);
+    if (activeIdx < 0) return { shown: head, hidden: tail };
+    const promoted = tail[activeIdx];
+    return {
+      shown: [...head.slice(0, fits - 1), promoted],
+      hidden: [head[fits - 1], ...tail.filter((_, i) => i !== activeIdx)],
+    };
+  }, [items, fits, active]);
+
+  useEffect(() => {
+    if (!moreOpen) return undefined;
+    const onDown = (e) => {
+      if (!moreRef.current?.contains(e.target)) setMoreOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setMoreOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [moreOpen]);
+
+  const item = ({ key, label, Icon }) => (
+    <button
+      key={key}
+      type="button"
+      title={label}
+      aria-label={label}
+      className={'side-nav-item' + (key === active ? ' active' : '')}
+      onClick={() => onSelect(key)}
+    >
+      <span className="side-nav-icon"><Icon size={19} strokeWidth={1.9} /></span>
+      <span className="side-nav-label">{label}</span>
+    </button>
+  );
+
   return (
     <aside className="side-rail">
       <img className="side-rail-mark" src={appIcon} alt="Ropeteam" />
-      <nav className="side-nav">
-        {items.map(({ key, label, Icon }) => (
-          <button
-            key={key}
-            type="button"
-            title={label}
-            aria-label={label}
-            className={'side-nav-item' + (key === active ? ' active' : '')}
-            onClick={() => onSelect(key)}
-          >
-            <span className="side-nav-icon"><Icon size={19} strokeWidth={1.9} /></span>
-            <span className="side-nav-label">{label}</span>
-          </button>
-        ))}
+      <nav className="side-nav" ref={navRef}>
+        {shown.map(item)}
+        {hidden.length ? (
+          <div className="side-nav-more" ref={moreRef}>
+            <button
+              type="button"
+              title={`More — ${hidden.map((n) => n.label).join(', ')}`}
+              aria-label="More"
+              aria-expanded={moreOpen}
+              className={'side-nav-item' + (moreOpen ? ' active' : '')}
+              onClick={() => setMoreOpen((v) => !v)}
+            >
+              <span className="side-nav-icon"><MoreHorizontal size={19} strokeWidth={1.9} /></span>
+              <span className="side-nav-label">More</span>
+            </button>
+            {moreOpen ? (
+              <div className="side-nav-pop glass-overlay">
+                {hidden.map(({ key, label, Icon }) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={'side-nav-poprow' + (key === active ? ' active' : '')}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onSelect(key);
+                    }}
+                  >
+                    <Icon size={15} strokeWidth={1.9} />
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </nav>
     </aside>
   );

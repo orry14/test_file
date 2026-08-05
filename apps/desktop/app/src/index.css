@@ -717,15 +717,15 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
   width: 38px; height: 38px; border-radius: 10px; flex-shrink: 0; margin-bottom: 18px;
   box-shadow: 0 0 0 1px rgba(var(--tint-rgb),0.08);
 }
-/* Scrolls once the item list outgrows the viewport — min-height:0 is what
- * lets a flex child actually shrink instead of overflowing, which is the
- * difference between the last tabs being reachable and being clipped. */
+/* A primary rail never scrolls: SideNav measures what fits and folds the rest
+ * into a More flyout. Overflow stays VISIBLE — the flyout is a child of this
+ * box, and a clip here would swallow it (it did). Labels are bounded on their
+ * own, so nothing can bleed sideways. */
 .side-nav {
   display: flex; flex-direction: column; align-items: center; gap: 14px;
-  width: 100%; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  width: 100%; flex: 1 1 0; min-height: 0; overflow: visible;
   -webkit-app-region: no-drag;
 }
-.side-nav::-webkit-scrollbar { width: 0; }
 .side-nav-item {
   display: flex; flex-direction: column; align-items: center; gap: 5px;
   width: 100%; padding: 0; background: none; border: none; cursor: pointer;
@@ -740,9 +740,34 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .side-nav-item.active { color: var(--accent); }
 .side-nav-item.active .side-nav-icon { background: var(--accent-soft); }
 .side-nav-label {
-  font-size: 10px; font-weight: 600; letter-spacing: 0.03em; line-height: 1.1;
-  text-transform: uppercase; text-align: center; max-width: 72px;
+  font-size: 10px; font-weight: 600; letter-spacing: 0.02em; line-height: 1.1;
+  text-transform: uppercase; text-align: center;
+  /* Labels used to overflow the 76px rail and get sliced by its edge. Bounded
+   * to two lines: multi-word labels wrap at the space as before, and a long
+   * single word breaks rather than bleeding out of the rail. The tooltip and
+   * the icon carry the full name either way. */
+  max-width: 72px; overflow-wrap: break-word;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
+
+/* More — the overflow flyout, anchored beside the rail. */
+.side-nav-more { position: relative; width: 100%; }
+.side-nav-pop {
+  position: absolute; left: calc(100% + 6px); bottom: 0; z-index: 40;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px; min-width: 172px;
+  border-radius: 12px;
+  /* On a short window the hidden list can be long — bound it to the viewport
+   * so the flyout scrolls instead of running off the top of the screen. */
+  max-height: calc(100vh - 96px); overflow-y: auto;
+}
+.side-nav-poprow {
+  display: flex; align-items: center; gap: 9px; width: 100%; text-align: left;
+  padding: 8px 10px; font: inherit; font-size: 13px; background: transparent;
+  color: var(--text); border: 0; border-radius: 8px; cursor: pointer; white-space: nowrap;
+}
+.side-nav-poprow:hover { background: var(--bg-elev2); }
+.side-nav-poprow.active { color: var(--accent); background: var(--accent-soft); }
+.side-nav-poprow svg { flex: none; opacity: 0.75; }
 /* Rail on the left, this column beside it — the web's `sm:pl-[76px]` wrapper
  * holding TopBar over the routed content. */
 .app-main { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
