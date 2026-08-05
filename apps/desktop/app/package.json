@@ -22,6 +22,7 @@
     "test:capture": "node --test electron/capture-match.test.cjs",
     "test:usage": "node --test electron/usage-memory.test.cjs",
     "test:scan": "node --test electron/incremental-scan.test.cjs",
+    "test:workbench": "node --test electron/workbench.test.cjs electron/workbench-history.test.cjs",
     "check:undef": "eslint --no-inline-config src electron"
   },
   "build": {

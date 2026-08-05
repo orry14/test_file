@@ -1,65 +1,97 @@
 /**
- * Workbench — run a Claude session in one of your own projects and watch it work.
+ * Workbench — Claude Code, in the app.
  *
- * IPC contract (electron/workbench.cjs via preload):
- *   window.tokenAPI.workbenchProjects() -> [{ path, name, lastAt }]
- *   window.tokenAPI.workbenchStart({ prompt, cwd, model, resume }) -> { runId } | { error }
- *   window.tokenAPI.workbenchStop(runId)
- *   window.tokenAPI.workbenchActive() -> { runId, cwd } | null
- *   window.tokenAPI.onWorkbenchEvent(cb) -> unsubscribe
+ * It is the member's own `claude` binary on their own subscription, running in
+ * a real project directory, so a session here is indistinguishable from one
+ * started in a terminal: the transcript lands in ~/.claude/projects and the
+ * work reports itself through the pipeline that already exists.
  *
- * The run happens in the REAL project directory, so its transcript lands in
- * ~/.claude/projects like any terminal session and the work reports itself
- * through the pipeline that already exists. Nothing here syncs on its own.
+ * IPC contract (electron/workbench*.cjs via preload):
+ *   workbenchProjects()                  -> [{ path, name, lastAt }]
+ *   workbenchSessions({ cwd })           -> [{ id, title, lastTs, prompts, cost }]
+ *   workbenchTranscript({ sessionId })   -> { turns } | { error }
+ *   workbenchPickPaths({ cwd })          -> ['src/foo.ts', …]
+ *   workbenchStart({ prompt, cwd, resume }) -> { runId } | { error }
+ *   workbenchStop(runId) · workbenchActive() · onWorkbenchEvent(cb)
+ *
+ * Sessions and their titles come from the scan the app already runs — the same
+ * history `claude --resume` offers, which is why nothing needed inventing here.
  *
  * Usage: <Workbench initialArg={nav.arg} />
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Square, Play, FolderGit2, Wrench, KeyRound, Plus } from 'lucide-react';
-import { WinHeader } from './WinChrome.jsx';
+import { Square, FolderGit2, Wrench, KeyRound, Plus, Paperclip, ArrowUp, MessageSquare } from 'lucide-react';
 
-/** One streamed item. Tool calls render as a compact card, text as prose. */
-function StreamItem({ item }) {
-  if (item.type === 'tool') {
-    const target = item.input?.file_path || item.input?.command || item.input?.pattern || '';
+/** Newest-first session list is capped in main; this is the display cap. */
+const SESSION_LIMIT = 40;
+
+function when(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const mins = Math.round((now - d) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  if (d.toDateString() === yest.toDateString()) return 'yesterday';
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+/** A tool call, rendered the way Claude Code shows one: verb then target. */
+function ToolLine({ name, target }) {
+  return (
+    <div className="wb-tool">
+      <Wrench size={12} strokeWidth={2} />
+      <span className="wb-tool-name">{name}</span>
+      {target ? <span className="wb-tool-target">{String(target).slice(0, 140)}</span> : null}
+    </div>
+  );
+}
+
+/** One turn — the member's prompt, or Claude's reply with its tool calls. */
+function Turn({ turn }) {
+  if (turn.role === 'user') {
     return (
-      <div className="wb-tool">
-        <Wrench size={13} strokeWidth={2} />
-        <span className="wb-tool-name">{item.name}</span>
-        {target ? <span className="wb-tool-target">{String(target).slice(0, 120)}</span> : null}
+      <div className="wb-turn user">
+        <span className="wb-caret">&gt;</span>
+        <span className="wb-turn-text">{turn.text}</span>
       </div>
     );
   }
-  if (item.type === 'auth') {
-    return (
-      <div className="wb-auth">
-        <KeyRound size={14} strokeWidth={2} />
-        <span>Sign in to Claude on this machine, then run this again.</span>
-      </div>
-    );
-  }
-  return <div className="wb-text">{item.text}</div>;
+  return (
+    <div className="wb-turn assistant">
+      {turn.text ? <div className="wb-turn-text">{turn.text}</div> : null}
+      {(turn.tools || []).map((t, i) => (
+        <ToolLine key={i} name={t.name} target={t.target} />
+      ))}
+    </div>
+  );
 }
 
 export default function Workbench({ initialArg }) {
   const [projects, setProjects] = useState([]);
   const [cwd, setCwd] = useState(initialArg || '');
+  const [sessions, setSessions] = useState([]);
+  const [sessionId, setSessionId] = useState(null);
+  const [turns, setTurns] = useState([]);
+  const [live, setLive] = useState([]);
   const [prompt, setPrompt] = useState('');
-  const [items, setItems] = useState([]);
   const [runId, setRunId] = useState(null);
-  const [status, setStatus] = useState('idle'); // idle | running | done | error
+  const [status, setStatus] = useState('idle'); // idle | loading | running | error
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
-  const [sessionId, setSessionId] = useState(null);
   const scrollRef = useRef(null);
-  // Mirrors runId for the event handler, which is registered once and would
-  // otherwise close over a stale value.
   const runIdRef = useRef(null);
+  const taRef = useRef(null);
 
+  // ── projects ────────────────────────────────────────────────────────────
   useEffect(() => {
+    if (!window.tokenAPI?.workbenchProjects) return undefined;
     let alive = true;
-    if (!window.tokenAPI || !window.tokenAPI.workbenchProjects) return undefined;
     window.tokenAPI
       .workbenchProjects()
       .then((list) => {
@@ -73,11 +105,53 @@ export default function Workbench({ initialArg }) {
     };
   }, []);
 
-  // A run lives in the main process, not in this component. Re-adopt it on
-  // mount, or navigating away and back would strand it: no Stop button, and a
-  // second claude launchable into the same repo.
+  // ── this project's sessions (titles come from the app's own scan) ────────
   useEffect(() => {
-    if (!window.tokenAPI || !window.tokenAPI.workbenchActive) return undefined;
+    if (!cwd || !window.tokenAPI?.workbenchSessions) return undefined;
+    let alive = true;
+    window.tokenAPI
+      .workbenchSessions({ cwd })
+      .then((list) => {
+        if (alive) setSessions((list || []).slice(0, SESSION_LIMIT));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [cwd, runId]);
+
+  // ── the open session's history ──────────────────────────────────────────
+  useEffect(() => {
+    if (!sessionId || !window.tokenAPI?.workbenchTranscript) {
+      setTurns([]);
+      return undefined;
+    }
+    let alive = true;
+    setStatus('loading');
+    window.tokenAPI
+      .workbenchTranscript({ sessionId })
+      .then((res) => {
+        if (!alive) return;
+        setStatus('idle');
+        if (!res || res.error) {
+          setTurns([]);
+          setError((res && res.error) || 'Could not open that session.');
+          return;
+        }
+        setTurns(res.turns || []);
+        setError('');
+      })
+      .catch(() => {
+        if (alive) setStatus('idle');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [sessionId]);
+
+  // ── the live run ────────────────────────────────────────────────────────
+  useEffect(() => {
+    if (!window.tokenAPI?.workbenchActive) return undefined;
     let alive = true;
     window.tokenAPI
       .workbenchActive()
@@ -95,11 +169,9 @@ export default function Workbench({ initialArg }) {
   }, []);
 
   useEffect(() => {
-    if (!window.tokenAPI || !window.tokenAPI.onWorkbenchEvent) return undefined;
+    if (!window.tokenAPI?.onWorkbenchEvent) return undefined;
     return window.tokenAPI.onWorkbenchEvent((evt) => {
       if (!evt) return;
-      // Events carry their runId; drop anything from a run this view is not
-      // showing, so a stale run cannot write into a fresh transcript.
       if (runIdRef.current && evt.runId && evt.runId !== runIdRef.current) return;
       if (evt.type === 'init') {
         setSessionId(evt.sessionId);
@@ -113,32 +185,55 @@ export default function Workbench({ initialArg }) {
       if (evt.type === 'end') {
         runIdRef.current = null;
         setRunId(null);
-        setStatus(evt.stopped ? 'idle' : evt.ok ? 'done' : 'error');
+        setStatus(evt.stopped ? 'idle' : evt.ok ? 'idle' : 'error');
         if (!evt.ok && evt.error) setError(evt.error);
         return;
       }
-      setItems((prev) => [...prev, evt]);
+      // Fold the stream into assistant turns so live output reads like history.
+      setLive((prev) => {
+        if (evt.type === 'text') {
+          const last = prev[prev.length - 1];
+          if (last && last.role === 'assistant') {
+            const next = [...prev];
+            next[next.length - 1] = { ...last, text: (last.text || '') + evt.text };
+            return next;
+          }
+          return [...prev, { role: 'assistant', text: evt.text, tools: [] }];
+        }
+        if (evt.type === 'tool') {
+          const last = prev[prev.length - 1];
+          const tool = { name: evt.name, target: evt.input?.file_path || evt.input?.command || '' };
+          if (last && last.role === 'assistant') {
+            const next = [...prev];
+            next[next.length - 1] = { ...last, tools: [...(last.tools || []), tool] };
+            return next;
+          }
+          return [...prev, { role: 'assistant', text: '', tools: [tool] }];
+        }
+        if (evt.type === 'auth') return [...prev, { role: 'auth' }];
+        return prev;
+      });
     });
   }, []);
 
-  // Follow the stream as it grows.
+  const all = useMemo(() => [...turns, ...live], [turns, live]);
+
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [items.length]);
+  }, [all.length, live]);
 
-  const run = useCallback(async () => {
-    if (!window.tokenAPI || !window.tokenAPI.workbenchStart) {
-      setStatus('error');
-      setError('The workbench is unavailable in this window.');
-      return;
-    }
-    setItems([]);
+  // ── actions ─────────────────────────────────────────────────────────────
+  const send = useCallback(async () => {
+    const text = prompt.trim();
+    if (!text || !cwd || !window.tokenAPI?.workbenchStart) return;
+    setLive((prev) => [...prev, { role: 'user', text }]);
     setResult(null);
     setError('');
     setStatus('running');
+    setPrompt('');
     const res = await window.tokenAPI.workbenchStart({
-      prompt,
+      prompt: text,
       cwd,
       ...(sessionId ? { resume: sessionId } : {}),
     });
@@ -149,126 +244,174 @@ export default function Workbench({ initialArg }) {
     }
     runIdRef.current = res.runId;
     setRunId(res.runId);
-    setPrompt('');
   }, [prompt, cwd, sessionId]);
 
   const stop = useCallback(() => {
-    if (runId && window.tokenAPI?.workbenchStop) window.tokenAPI.workbenchStop(runId);
+    if (runId) window.tokenAPI?.workbenchStop?.(runId);
   }, [runId]);
 
-  // A session id belongs to ONE project directory. Carrying it across a project
-  // change would make every later run fail with --resume against a session
-  // Claude Code cannot find there.
-  const pickProject = useCallback((next) => {
-    setCwd(next);
-    setSessionId(null);
-    setItems([]);
+  const attach = useCallback(async () => {
+    if (!window.tokenAPI?.workbenchPickPaths) return;
+    const picked = await window.tokenAPI.workbenchPickPaths({ cwd });
+    if (!picked?.length) return;
+    // Claude Code references files as @path; match that so the prompt is the
+    // same thing the member would have typed in a terminal.
+    setPrompt((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${picked.map((p) => `@${p}`).join(' ')} `);
+    taRef.current?.focus();
+  }, [cwd]);
+
+  const openSession = useCallback((id) => {
+    setSessionId(id);
+    setLive([]);
     setResult(null);
     setError('');
   }, []);
 
   const newSession = useCallback(() => {
     setSessionId(null);
-    setItems([]);
+    setTurns([]);
+    setLive([]);
+    setResult(null);
+    setError('');
+    taRef.current?.focus();
+  }, []);
+
+  const pickProject = useCallback((next) => {
+    setCwd(next);
+    setSessionId(null);
+    setTurns([]);
+    setLive([]);
     setResult(null);
     setError('');
   }, []);
 
-  const projectLabel = useMemo(() => {
+  const busy = status === 'running';
+  const projectName = useMemo(() => {
     const hit = projects.find((p) => p.path === cwd);
     return hit ? hit.name || hit.path : cwd;
   }, [projects, cwd]);
 
-  const busy = status === 'running';
-
   return (
-    <section className="card workbench">
-      <WinHeader
-        title="Workbench"
-        subtitle={projectLabel ? `Claude, in ${projectLabel}` : 'Powered by Claude'}
-        eyebrow="On this machine"
-      />
+    <section className="wb">
+      <aside className="wb-side">
+        <label className="wb-picker">
+          <FolderGit2 size={13} strokeWidth={2} />
+          <select value={cwd} onChange={(e) => pickProject(e.target.value)} disabled={busy}>
+            {projects.length === 0 ? <option value="">No projects yet</option> : null}
+            {projects.map((p) => (
+              <option key={p.path} value={p.path} title={p.path}>
+                {p.name || p.path}
+              </option>
+            ))}
+          </select>
+        </label>
 
-      <div className="wb-body">
-        <aside className="wb-side">
-          <p className="wb-group">Projects</p>
-          {projects.length === 0 ? (
-            <p className="wb-empty-note">No projects yet — run Claude Code once in a repo.</p>
-          ) : null}
-          {projects.map((p) => (
-            <button
-              key={p.path}
-              type="button"
-              className={`wb-proj${p.path === cwd ? ' on' : ''}`}
-              onClick={() => pickProject(p.path)}
-              disabled={busy}
-              title={p.path}
-            >
-              <FolderGit2 size={14} strokeWidth={2} />
-              <span className="wb-proj-body">
-                <span className="wb-proj-name">{p.name || p.path}</span>
-                <span className="wb-proj-path">{p.path}</span>
-              </span>
-            </button>
-          ))}
+        <button type="button" className="wb-new" onClick={newSession} disabled={busy}>
+          <Plus size={13} strokeWidth={2} /> New session
+        </button>
 
-          <p className="wb-group">Session</p>
-          <button type="button" className="wb-new" onClick={newSession} disabled={busy}>
-            <Plus size={13} strokeWidth={2} /> New session
-          </button>
-          <p className="wb-session-state">
-            {sessionId ? 'Continuing this session' : 'A fresh session starts on your next run'}
-          </p>
-        </aside>
-
-        <div className="wb-main">
-      <div className="wb-stream" ref={scrollRef}>
-        {items.length === 0 && !busy ? (
-          <p className="panel-sub wb-empty">
-            Describe what you want done in this project. It runs here on your machine, on your own
-            Claude subscription — nothing is shared unless you choose to share it.
-            <br />
-            <strong>It edits files in the project you pick.</strong> Commit or stash anything you
-            are not ready to lose first.
-          </p>
+        <p className="wb-group">History</p>
+        {sessions.length === 0 ? (
+          <p className="wb-note">No sessions in this project yet.</p>
         ) : null}
-        {items.map((item, i) => (
-          <StreamItem key={i} item={item} />
+        {sessions.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            className={`wb-sess${s.id === sessionId ? ' on' : ''}`}
+            onClick={() => openSession(s.id)}
+            title={s.title}
+          >
+            <MessageSquare size={12} strokeWidth={2} />
+            <span className="wb-sess-body">
+              <span className="wb-sess-title">{s.title}</span>
+              <span className="wb-sess-meta">
+                {when(s.lastTs)}
+                {s.prompts ? ` · ${s.prompts} prompts` : ''}
+              </span>
+            </span>
+          </button>
         ))}
-        {busy ? <div className="ps-loading wb-working">Working…</div> : null}
-      </div>
+      </aside>
 
-      {result ? (
-        <div className="wb-result">
-          {result.turns != null ? <span>{result.turns} turns</span> : null}
-          {result.costUsd != null ? <span>${result.costUsd.toFixed(3)}</span> : null}
-          {result.durationMs != null ? <span>{Math.round(result.durationMs / 1000)}s</span> : null}
+      <div className="wb-main">
+        <header className="wb-head">
+          <span className="wb-head-title">{projectName || 'Workbench'}</span>
+          <span className="wb-head-sub">
+            {sessionId ? 'Continuing this session' : 'New session'} · your Claude, on this machine
+          </span>
+        </header>
+
+        <div className="wb-stream" ref={scrollRef}>
+          {all.length === 0 && status !== 'loading' ? (
+            <div className="wb-welcome">
+              <p className="wb-welcome-title">What are we working on?</p>
+              <p className="wb-welcome-sub">
+                Claude runs here, in {projectName || 'this project'}, on your own subscription.
+                It reads and <strong>edits files</strong> in that folder — commit or stash anything
+                you are not ready to lose.
+              </p>
+              <p className="wb-welcome-hint">
+                Attach files with the clip, or type <code>@</code> paths yourself.
+              </p>
+            </div>
+          ) : null}
+          {status === 'loading' ? <p className="wb-note">Opening session…</p> : null}
+          {all.map((t, i) =>
+            t.role === 'auth' ? (
+              <div key={i} className="wb-auth">
+                <KeyRound size={14} strokeWidth={2} />
+                <span>Sign in to Claude on this machine, then send this again.</span>
+              </div>
+            ) : (
+              <Turn key={i} turn={t} />
+            ),
+          )}
+          {busy ? <div className="wb-working">Working…</div> : null}
         </div>
-      ) : null}
 
-      {status === 'error' && error ? <div className="ps-error wb-error">{error}</div> : null}
+        {result ? (
+          <div className="wb-result">
+            {result.turns != null ? <span>{result.turns} turns</span> : null}
+            {result.costUsd != null ? <span>${result.costUsd.toFixed(3)}</span> : null}
+            {result.durationMs != null ? <span>{Math.round(result.durationMs / 1000)}s</span> : null}
+          </div>
+        ) : null}
+        {error ? <div className="ps-error wb-error">{error}</div> : null}
 
-      <div className="wb-compose">
-        <textarea
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          placeholder="What should Claude do in this project?"
-          rows={3}
-          disabled={busy}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && prompt.trim() && cwd) run();
-          }}
-        />
-        {busy ? (
-          <button type="button" className="wb-stop" onClick={stop}>
-            <Square size={14} strokeWidth={2} /> Stop
+        <div className="wb-compose">
+          <button type="button" className="wb-clip" onClick={attach} disabled={busy} title="Add files or folders">
+            <Paperclip size={15} strokeWidth={2} />
           </button>
-        ) : (
-          <button type="button" className="wb-run" onClick={run} disabled={!prompt.trim() || !cwd}>
-            <Play size={14} strokeWidth={2} /> Run
-          </button>
-        )}
-      </div>
+          <textarea
+            ref={taRef}
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            rows={1}
+            disabled={busy}
+            placeholder={busy ? 'Claude is working…' : 'Ask Claude to build, fix or explain something'}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                send();
+              }
+            }}
+          />
+          {busy ? (
+            <button type="button" className="wb-stopbtn" onClick={stop} title="Stop">
+              <Square size={14} strokeWidth={2} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="wb-sendbtn"
+              onClick={send}
+              disabled={!prompt.trim() || !cwd}
+              title="Send"
+            >
+              <ArrowUp size={15} strokeWidth={2.2} />
+            </button>
+          )}
         </div>
       </div>
     </section>

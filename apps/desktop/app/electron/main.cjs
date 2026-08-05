@@ -16,6 +16,7 @@ const storyGen = require('./story-gen.cjs');
 const reportGen = require('./report-gen.cjs');
 const claudeCli = require('./claude-cli.cjs');
 const workbench = require('./workbench.cjs');
+const workbenchHistory = require('./workbench-history.cjs');
 const napster = require('./napster.cjs');
 app.setName('Ropeteam');
 // Start file logging as early as possible so startup issues are captured too.
@@ -540,6 +541,67 @@ async function workbenchProjects() {
 }
 
 ipcMain.handle('workbench:projects', async () => workbenchProjects());
+
+// A project's Claude Code sessions — the app already scans and TITLES these, so
+// the Workbench shows the same history `claude --resume` would offer.
+ipcMain.handle('workbench:sessions', async (_e, { cwd } = {}) => {
+  try {
+    if (!cwd) return [];
+    const { sessions } = await readAllAsync();
+    titler.applyTitles(sessions);
+    return sessions
+      .filter((s) => s.agentKind !== 'subagent')
+      .filter((s) => {
+        const root = repoRootOf(s.projectPath || '') || s.projectPath;
+        return root === cwd;
+      })
+      .map((s) => ({
+        id: s.id,
+        title: s.title || 'Untitled session',
+        lastTs: s.lastTs || s.firstTs || null,
+        firstTs: s.firstTs || null,
+        prompts: s.prompts || 0,
+        cost: s.cost || 0,
+      }))
+      .sort((a, b) => String(b.lastTs || '').localeCompare(String(a.lastTs || '')))
+      .slice(0, 60);
+  } catch (e) {
+    console.warn('[main] workbench sessions failed:', e?.message || e);
+    return [];
+  }
+});
+
+// One session's conversation, so opening it shows history rather than a blank
+// pane. Read locally; nothing here is ever synced.
+ipcMain.handle('workbench:transcript', async (_e, { sessionId } = {}) => {
+  try {
+    return workbenchHistory.transcript(sessionId);
+  } catch (e) {
+    console.warn('[main] workbench transcript failed:', e?.message || e);
+    return { error: 'Could not read that session.' };
+  }
+});
+
+// Attach files or folders the way Claude Code does — as @paths in the prompt.
+ipcMain.handle('workbench:pickPaths', async (_e, { cwd } = {}) => {
+  try {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Add files or folders',
+      defaultPath: cwd || undefined,
+      properties: ['openFile', 'openDirectory', 'multiSelections'],
+    });
+    if (res.canceled || !res.filePaths?.length) return [];
+    // Relative to the project when inside it — that is what Claude Code expects
+    // and it keeps the prompt readable.
+    return res.filePaths.map((p) => {
+      const rel = cwd ? path.relative(cwd, p) : p;
+      return !rel || rel.startsWith('..') || path.isAbsolute(rel) ? p : rel;
+    });
+  } catch (e) {
+    console.warn('[main] workbench pickPaths failed:', e?.message || e);
+    return [];
+  }
+});
 
 ipcMain.handle('workbench:start', async (_e, { prompt, cwd, model, resume } = {}) => {
   // The renderer names the project, but main decides whether it is one. A nav
