@@ -72,6 +72,8 @@ function Row({ icon, label, preview, unread, active, onClick }) {
 export default function Chat({ initialArg }) {
   const [dir, setDir] = useState({ channels: [], people: [], sessions: [] });
   const [active, setActive] = useState(initialArg || ORG_CHANNEL);
+  // loading -> ready | off. 'off' means the directory could not be read at all.
+  const [dirState, setDirState] = useState('loading');
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
@@ -102,20 +104,33 @@ export default function Chat({ initialArg }) {
   }, []);
 
   useEffect(() => {
-    if (!window.tokenAPI || !window.tokenAPI.chatDirectory) return undefined;
+    if (!window.tokenAPI || !window.tokenAPI.chatDirectory) {
+      setDirState('off');
+      return undefined;
+    }
     let alive = true;
     const load = () => {
       window.tokenAPI
         .chatDirectory()
         .then((d) => {
-          if (!alive || !d) return;
+          if (!alive) return;
+          // A directory we could actually read always carries the arrays. Null
+          // or a shapeless answer means we could not reach it — which must not
+          // render as "you have no channels", the one reading that is false.
+          if (!d || !Array.isArray(d.channels)) {
+            setDirState('off');
+            return;
+          }
+          setDirState('ready');
           setDir({
-            channels: Array.isArray(d.channels) ? d.channels : [],
+            channels: d.channels,
             people: Array.isArray(d.people) ? d.people : [],
             sessions: Array.isArray(d.sessions) ? d.sessions : [],
           });
         })
-        .catch(() => {});
+        .catch(() => {
+          if (alive) setDirState('off');
+        });
     };
     load();
     const id = setInterval(load, DIRECTORY_POLL_MS);
@@ -247,7 +262,11 @@ export default function Chat({ initialArg }) {
         </div>
 
         <p className="ch-group">Channels</p>
-        {channels.length === 0 ? <p className="ch-empty-note">No channels</p> : null}
+        {dirState === 'loading' ? <p className="ch-empty-note">Loading…</p> : null}
+        {dirState === 'off' ? <p className="ch-empty-note">Chat is not switched on yet.</p> : null}
+        {dirState === 'ready' && channels.length === 0 ? (
+          <p className="ch-empty-note">No channels</p>
+        ) : null}
         {channels.map((c) => (
           <Row
             key={c.threadKey}
@@ -261,7 +280,9 @@ export default function Chat({ initialArg }) {
         ))}
 
         <p className="ch-group">Direct messages</p>
-        {people.length === 0 ? <p className="ch-empty-note">No teammates yet</p> : null}
+        {dirState === 'ready' && people.length === 0 ? (
+          <p className="ch-empty-note">No teammates yet</p>
+        ) : null}
         {people.map((p) => (
           <Row
             key={p.threadKey}
@@ -298,7 +319,16 @@ export default function Chat({ initialArg }) {
         </header>
 
         <div className="ch-messages" ref={listRef}>
-          {grouped.length === 0 && !error ? (
+          {dirState === 'off' ? (
+            <div className="ch-empty">
+              <p className="ch-empty-title">Chat is not switched on yet</p>
+              <p className="ch-empty-sub">
+                Your channels and teammates will appear here once it is. Nothing you type now
+                would reach anyone.
+              </p>
+            </div>
+          ) : null}
+          {dirState === 'ready' && grouped.length === 0 && !error ? (
             <div className="ch-empty">
               <p className="ch-empty-title">{activeTitle}</p>
               <p className="ch-empty-sub">
@@ -340,7 +370,8 @@ export default function Chat({ initialArg }) {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             rows={1}
-            placeholder={`Message ${activeTitle}`}
+            placeholder={dirState === 'off' ? 'Chat is not switched on yet' : `Message ${activeTitle}`}
+            disabled={dirState === 'off'}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
@@ -348,7 +379,12 @@ export default function Chat({ initialArg }) {
               }
             }}
           />
-          <button type="button" className="ch-send" onClick={send} disabled={!draft.trim() || sending}>
+          <button
+            type="button"
+            className="ch-send"
+            onClick={send}
+            disabled={!draft.trim() || sending || dirState === 'off'}
+          >
             <Send size={14} strokeWidth={2} />
           </button>
         </div>

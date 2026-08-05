@@ -193,6 +193,9 @@ export default function Workbench({ initialArg }) {
   const [permissionMode, setPermissionMode] = useState('acceptEdits');
   const [effort, setEffort] = useState('');
   const [options, setOptions] = useState({ permissionModes: [], effortLevels: [] });
+  // The project scan walks every transcript on the machine — on a big tree that
+  // is seconds, and an empty rail in the meantime reads as "no projects".
+  const [projectsState, setProjectsState] = useState('loading');
   const [runId, setRunId] = useState(null);
   const [status, setStatus] = useState('idle'); // idle | loading | running | error
   const [error, setError] = useState('');
@@ -219,9 +222,12 @@ export default function Workbench({ initialArg }) {
       .then((list) => {
         if (!alive) return;
         setProjects(list || []);
+        setProjectsState('ready');
         setCwd((prev) => prev || (list && list[0] ? list[0].path : ''));
       })
-      .catch(() => {});
+      .catch(() => {
+        if (alive) setProjectsState('ready');
+      });
     return () => {
       alive = false;
     };
@@ -574,7 +580,15 @@ export default function Workbench({ initialArg }) {
         </button>
 
         <p className="wb-group">Projects</p>
-        {projects.length === 0 ? <p className="wb-note">No projects yet.</p> : null}
+        {projectsState === 'loading' ? (
+          <p className="wb-note wb-loading">
+            <span className="wb-spin" aria-hidden="true" />
+            Reading your projects…
+          </p>
+        ) : null}
+        {projectsState === 'ready' && projects.length === 0 ? (
+          <p className="wb-note">No projects yet.</p>
+        ) : null}
         {q && groups.length === 0 ? <p className="wb-note">Nothing matches.</p> : null}
         {groups.map((g) => (
           <div key={g.path}>

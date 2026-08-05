@@ -2430,6 +2430,14 @@ img.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0
   text-transform: uppercase; opacity: 0.5;
 }
 .wb-note { margin: 4px 8px; font-size: 12px; opacity: 0.5; line-height: 1.45; }
+.wb-loading { display: flex; align-items: center; gap: 7px; }
+.wb-spin {
+  width: 11px; height: 11px; flex: none; border-radius: 50%;
+  border: 1.5px solid color-mix(in oklab, currentColor 25%, transparent);
+  border-top-color: currentColor; animation: wb-spin 0.7s linear infinite;
+}
+@keyframes wb-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .wb-spin { animation-duration: 2.4s; } }
 .wb-sess {
   display: block; width: 100%; text-align: left; padding: 6px 9px 6px 24px;
   background: transparent; color: inherit; border: 0; border-radius: 8px; cursor: pointer;
