@@ -1277,6 +1277,14 @@ async function chatInbox({ settings } = {}) {
   return res && res.data !== undefined ? res.data : res;
 }
 
+async function chatDirectory({ settings } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const { envelope, header } = makeEnvelope('query', {});
+  const res = await postSigned(cfg.endpoint, '/chat-directory', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
 async function chatThread({ settings, threadKey, after } = {}) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || !threadKey) return null;
@@ -1481,7 +1489,7 @@ module.exports = {
   adminOpForDevice, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
   fetchTeamDigest, fetchWorkReport, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
-  chatInbox, chatThread, chatPost, chatMarkRead,
+  chatInbox, chatDirectory, chatThread, chatPost, chatMarkRead,
   readAudit, contentHash, canonical,
   buildWindows, historyFromMs, privateIdsFrom, withoutPrivate,
 };

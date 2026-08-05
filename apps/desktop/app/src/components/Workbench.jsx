@@ -16,7 +16,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Square, Play, FolderGit2, Wrench, KeyRound } from 'lucide-react';
+import { Square, Play, FolderGit2, Wrench, KeyRound, Plus } from 'lucide-react';
 import { WinHeader } from './WinChrome.jsx';
 
 /** One streamed item. Tool calls render as a compact card, text as prose. */
@@ -167,6 +167,13 @@ export default function Workbench({ initialArg }) {
     setError('');
   }, []);
 
+  const newSession = useCallback(() => {
+    setSessionId(null);
+    setItems([]);
+    setResult(null);
+    setError('');
+  }, []);
+
   const projectLabel = useMemo(() => {
     const hit = projects.find((p) => p.path === cwd);
     return hit ? hit.name || hit.path : cwd;
@@ -182,21 +189,39 @@ export default function Workbench({ initialArg }) {
         eyebrow="On this machine"
       />
 
-      <div className="wb-bar">
-        <label className="wb-project">
-          <FolderGit2 size={14} strokeWidth={2} />
-          <select value={cwd} onChange={(e) => pickProject(e.target.value)} disabled={busy}>
-            {projects.length === 0 ? <option value="">No projects found yet</option> : null}
-            {projects.map((p) => (
-              <option key={p.path} value={p.path}>
-                {p.name || p.path}
-              </option>
-            ))}
-          </select>
-        </label>
-        {sessionId ? <span className="wb-resume">continuing this session</span> : null}
-      </div>
+      <div className="wb-body">
+        <aside className="wb-side">
+          <p className="wb-group">Projects</p>
+          {projects.length === 0 ? (
+            <p className="wb-empty-note">No projects yet — run Claude Code once in a repo.</p>
+          ) : null}
+          {projects.map((p) => (
+            <button
+              key={p.path}
+              type="button"
+              className={`wb-proj${p.path === cwd ? ' on' : ''}`}
+              onClick={() => pickProject(p.path)}
+              disabled={busy}
+              title={p.path}
+            >
+              <FolderGit2 size={14} strokeWidth={2} />
+              <span className="wb-proj-body">
+                <span className="wb-proj-name">{p.name || p.path}</span>
+                <span className="wb-proj-path">{p.path}</span>
+              </span>
+            </button>
+          ))}
 
+          <p className="wb-group">Session</p>
+          <button type="button" className="wb-new" onClick={newSession} disabled={busy}>
+            <Plus size={13} strokeWidth={2} /> New session
+          </button>
+          <p className="wb-session-state">
+            {sessionId ? 'Continuing this session' : 'A fresh session starts on your next run'}
+          </p>
+        </aside>
+
+        <div className="wb-main">
       <div className="wb-stream" ref={scrollRef}>
         {items.length === 0 && !busy ? (
           <p className="panel-sub wb-empty">
@@ -243,6 +268,8 @@ export default function Workbench({ initialArg }) {
             <Play size={14} strokeWidth={2} /> Run
           </button>
         )}
+      </div>
+        </div>
       </div>
     </section>
   );

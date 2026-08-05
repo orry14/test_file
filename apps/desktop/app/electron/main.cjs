@@ -475,6 +475,15 @@ ipcMain.handle('chat:inbox', async () => {
   }
 });
 
+ipcMain.handle('chat:directory', async () => {
+  try {
+    return await syncClient.chatDirectory({ settings: store.getSettings() });
+  } catch (e) {
+    console.warn('[main] chat directory failed:', e?.message || e);
+    return null;
+  }
+});
+
 ipcMain.handle('chat:thread', async (_e, { threadKey, after } = {}) => {
   try {
     return await syncClient.chatThread({ settings: store.getSettings(), threadKey, after });
