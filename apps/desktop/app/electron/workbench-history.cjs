@@ -64,7 +64,10 @@ function resultTextOf(block) {
 /** Sessions for one project directory — the app's own `/resume` picker. */
 async function sessions(dir, limit = 40) {
   if (!dir) return [];
-  const rows = await sdk.listSessions({ dir, limit });
+  // includeProgrammatic: false is what /resume itself shows — without it the
+  // list drowns in this app's own story/title generation runs (measured: 194
+  // of 196 rows were our scratch sdk-cli sessions).
+  const rows = await sdk.listSessions({ dir, limit, includeProgrammatic: false });
   return rows.map((s) => ({
     id: s.sessionId,
     // `summary` is already "custom title, else auto-summary, else first prompt",
@@ -80,8 +83,8 @@ async function sessions(dir, limit = 40) {
 }
 
 /** Recent sessions across every project — the grouped sidebar reads this. */
-async function allSessions(limit = 200) {
-  const rows = await sdk.listSessions({ limit });
+async function allSessions(limit = 400) {
+  const rows = await sdk.listSessions({ limit, includeProgrammatic: false });
   return rows
     .filter((s) => s.cwd)
     .map((s) => ({

@@ -61,9 +61,24 @@ test('normalize splits assistant text and tool use', () => {
     },
   });
   assert.equal(evts.length, 2);
-  assert.deepEqual(evts[0], { type: 'text', text: 'working on it' });
+  assert.deepEqual(evts[0], { type: 'text', text: 'working on it', first: true });
   assert.equal(evts[1].type, 'tool');
   assert.equal(evts[1].name, 'Edit');
+  assert.ok(!evts[1].first, 'only the first event of a message marks the boundary');
+});
+
+test('normalize stamps subagent events with their parent tool call', () => {
+  const evts = workbench.normalize({
+    type: 'assistant',
+    parent_tool_use_id: 'task9',
+    message: { content: [{ type: 'text', text: 'sub says' }] },
+  });
+  assert.equal(evts[0].parentToolUseId, 'task9');
+});
+
+test('normalize survives string message content without emitting garbage', () => {
+  assert.equal(workbench.normalize({ type: 'assistant', message: { content: 'plain' } }), null);
+  assert.equal(workbench.normalize({ type: 'user', message: { content: 'plain' } }), null);
 });
 
 test('normalize keeps the tool id so a result can find its call', () => {

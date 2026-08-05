@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const { Worker } = require('worker_threads');
 const logger = require('./logger.cjs');
-const { hasClaudeCodeData, PROJECTS_DIR, repoRootOf } = require('./dataReader.cjs');
+const { hasClaudeCodeData, PROJECTS_DIR, repoRootOf, collapseWorktree, STORY_SCRATCH_MARKER } = require('./dataReader.cjs');
 const store = require('./store.cjs');
 const autostart = require('./autostart.cjs');
 const titler = require('./titler.cjs');
@@ -519,13 +519,21 @@ ipcMain.handle('chat:markRead', async (_e, { threadKey } = {}) => {
 // — members routinely run claude from a subdirectory, and offering three
 // identically-named options pointing at different depths is how you end up
 // running a whole session scoped to `app/`.
+// One derivation for "which project is this cwd": collapse a
+// <repo>/.claude/worktrees/<slug> path to the repo first, then walk up to the
+// nearest .git — otherwise every live worktree shows up as its own project.
+function projectRootOf(dir) {
+  const collapsed = collapseWorktree(dir);
+  return repoRootOf(collapsed) || collapsed;
+}
+
 async function workbenchProjects() {
   try {
     const { sessions } = await readAllAsync();
     const byPath = new Map();
     for (const s of sessions) {
       if (!s.projectPath) continue;
-      const root = repoRootOf(s.projectPath) || s.projectPath;
+      const root = projectRootOf(s.projectPath);
       const endedAt = s.endedAt || s.startedAt || null;
       const seen = byPath.get(root);
       if (!seen) byPath.set(root, { path: root, name: s.project || null, lastAt: endedAt });
@@ -547,17 +555,21 @@ ipcMain.handle('workbench:projects', async () => workbenchProjects());
 // repo root it belongs to, so the sidebar can group without re-deriving it.
 ipcMain.handle('workbench:sessions', async () => {
   try {
-    const rows = await workbenchHistory.allSessions(200);
+    const rows = await workbenchHistory.allSessions();
     const projects = await workbenchProjects();
     const nameOf = new Map(projects.map((p) => [p.path, p.name || p.path]));
     return rows
+      // The app's own generation runs live in a marked scratch dir the scanner
+      // excludes for the same reason: they are not the member's work.
+      .filter((s) => !s.cwd.includes(STORY_SCRATCH_MARKER))
       .map((s) => {
-        const projectPath = repoRootOf(s.cwd) || s.cwd;
-        return nameOf.has(projectPath)
-          ? { ...s, projectPath, projectName: nameOf.get(projectPath) }
-          : null;
-      })
-      .filter(Boolean);
+        const projectPath = projectRootOf(s.cwd);
+        return {
+          ...s,
+          projectPath,
+          projectName: nameOf.get(projectPath) || path.basename(projectPath),
+        };
+      });
   } catch (e) {
     console.warn('[main] workbench sessions failed:', e?.message || e);
     return [];
@@ -610,7 +622,9 @@ ipcMain.handle('workbench:start', async (_e, { prompt, cwd, model, resume } = {}
   // arg or a stale value must not be able to point an auto-editing run at an
   // arbitrary directory.
   const allowed = await workbenchProjects();
-  if (!allowed.some((p) => p.path === cwd)) return { error: 'Pick a project from the list.' };
+  if (!allowed.some((p) => p.path === cwd) && !allowed.some((p) => p.path === projectRootOf(cwd))) {
+    return { error: 'Pick a project from the list.' };
+  }
   return workbench.start({ prompt, cwd, model, resume }, (evt) =>
     broadcast('workbench:event', evt),
   );

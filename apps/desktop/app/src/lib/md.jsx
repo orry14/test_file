@@ -15,15 +15,24 @@ import React from 'react';
 
 const openLink = (url) => (e) => {
   e.preventDefault();
+  e.stopPropagation();
   window.tokenAPI?.openExternal?.(url);
 };
 
-const INLINE_RE =
-  /(`[^`\n]+`)|(\*\*[^*]+\*\*)|(\*[^*\n]+\*)|(_[^_\n]+_)|(~~[^~]+~~)|(\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))|(https?:\/\/[^\s<>)]+)/;
+/**
+ * A single inline segment past this renders as plain text. The regex scan is
+ * quadratic on degenerate input (a 20k-char run of `[` measured >1s, 40k ~4s,
+ * on the renderer main thread) — real prose lines never get near this.
+ */
+const INLINE_MAX = 4000;
 
-function inline(text, keyBase = 'i') {
+const INLINE_RE =
+  /(`[^`\n]+`)|(\*\*[^*]+\*\*)|(\*[^*\n]+\*)|((?<![\w])_[^_\n]+_(?![\w]))|(~~[^~]+~~)|(\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))|(https?:\/\/[^\s<>)]+)/;
+
+function inline(text, keyBase = 'i', noLinks = false) {
   const out = [];
   let rest = String(text);
+  if (rest.length > INLINE_MAX) return [rest];
   let k = 0;
   while (rest) {
     const m = rest.match(INLINE_RE);
@@ -35,23 +44,29 @@ function inline(text, keyBase = 'i') {
     const tok = m[0];
     const key = `${keyBase}-${k++}`;
     if (m[1]) out.push(<code key={key}>{tok.slice(1, -1)}</code>);
-    else if (m[2]) out.push(<strong key={key}>{inline(tok.slice(2, -2), key)}</strong>);
-    else if (m[3] || m[4]) out.push(<em key={key}>{inline(tok.slice(1, -1), key)}</em>);
-    else if (m[5]) out.push(<s key={key}>{inline(tok.slice(2, -2), key)}</s>);
+    else if (m[2]) out.push(<strong key={key}>{inline(tok.slice(2, -2), key, noLinks)}</strong>);
+    else if (m[3] || m[4]) out.push(<em key={key}>{inline(tok.slice(1, -1), key, noLinks)}</em>);
+    else if (m[5]) out.push(<s key={key}>{inline(tok.slice(2, -2), key, noLinks)}</s>);
     else if (m[6]) {
       const label = tok.slice(1, tok.indexOf(']'));
       const url = tok.slice(tok.indexOf('](') + 2, -1);
-      out.push(
-        <a key={key} href={url} title={url} onClick={openLink(url)}>
-          {inline(label, key)}
-        </a>,
-      );
+      if (noLinks) out.push(label);
+      else {
+        out.push(
+          <a key={key} href={url} title={url} onClick={openLink(url)}>
+            {inline(label, key, true)}
+          </a>,
+        );
+      }
     } else if (m[7]) {
-      out.push(
-        <a key={key} href={tok} title={tok} onClick={openLink(tok)}>
-          {tok}
-        </a>,
-      );
+      if (noLinks) out.push(tok);
+      else {
+        out.push(
+          <a key={key} href={tok} title={tok} onClick={openLink(tok)}>
+            {tok}
+          </a>,
+        );
+      }
     }
     rest = rest.slice(m.index + tok.length);
   }
@@ -121,8 +136,8 @@ function tableBlock(lines, keyBase) {
   );
 }
 
-export default function Md({ text }) {
-  const lines = String(text || '').split('\n');
+function Md({ text }) {
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
   const out = [];
   let k = 0;
 
@@ -193,3 +208,8 @@ export default function Md({ text }) {
 
   return <div className="md">{out}</div>;
 }
+
+// Memoized: transcripts hold hundreds of turns and every live stream tick
+// re-renders the list — reparsing only the turn whose text changed is the
+// difference between smooth streaming and a frozen composer.
+export default React.memo(Md);

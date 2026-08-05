@@ -61,7 +61,8 @@ function normalize(obj) {
       return { type: 'auth', message: textOf(obj.message) };
     }
     const events = [];
-    for (const block of obj.message.content || []) {
+    const content = Array.isArray(obj.message.content) ? obj.message.content : [];
+    for (const block of content) {
       if (block.type === 'text' && block.text) events.push({ type: 'text', text: block.text });
       else if (block.type === 'thinking' && block.thinking) {
         events.push({ type: 'thinking', text: block.thinking });
@@ -74,14 +75,24 @@ function normalize(obj) {
         });
       }
     }
-    return events.length ? events : null;
+    if (!events.length) return null;
+    // Message boundaries and subagent parentage both matter to the reader: the
+    // first flag lets the renderer start a fresh turn per message instead of
+    // welding a whole run into one, and the parent id keeps a subagent's words
+    // out of the main transcript's voice.
+    events[0].first = true;
+    if (obj.parent_tool_use_id) {
+      for (const e of events) e.parentToolUseId = obj.parent_tool_use_id;
+    }
+    return events;
   }
 
   // Tool results come back as user-typed lines. Carrying them through is what
   // lets a live run read like its own history — result attached to the call.
   if (obj.type === 'user' && obj.message) {
     const events = [];
-    for (const block of obj.message.content || []) {
+    const content = Array.isArray(obj.message.content) ? obj.message.content : [];
+    for (const block of content) {
       if (block.type !== 'tool_result' || !block.tool_use_id) continue;
       const text =
         typeof block.content === 'string'
@@ -96,7 +107,11 @@ function normalize(obj) {
         isError: Boolean(block.is_error),
       });
     }
-    return events.length ? events : null;
+    if (!events.length) return null;
+    if (obj.parent_tool_use_id) {
+      for (const e of events) e.parentToolUseId = obj.parent_tool_use_id;
+    }
+    return events;
   }
 
   if (obj.type === 'result') {

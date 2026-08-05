@@ -36,8 +36,10 @@ import {
 } from 'lucide-react';
 import Md from '../lib/md.jsx';
 
-/** Newest-first session list is capped in main; this is the display cap. */
+/** Sessions shown per project group; the search filters BEFORE this cap. */
 const SESSION_LIMIT = 40;
+/** A live turn's text stops growing here — same order as history's cap. */
+const MAX_LIVE_TEXT = 40000;
 
 function when(iso) {
   if (!iso) return '';
@@ -147,6 +149,11 @@ export default function Workbench({ initialArg }) {
   const [cwd, setCwd] = useState(initialArg || '');
   const [sessions, setSessions] = useState([]);
   const [sessionId, setSessionId] = useState(null);
+  // The session's REAL cwd — the SDK keys transcripts by the exact directory
+  // claude ran from, so a session started in a subdirectory opens empty if we
+  // hand it the repo root. The repo root stays the PROJECT identity.
+  const [sessionCwd, setSessionCwd] = useState(null);
+  const [reloadTick, setReloadTick] = useState(0);
   const [turns, setTurns] = useState([]);
   const [live, setLive] = useState([]);
   const [prompt, setPrompt] = useState('');
@@ -161,6 +168,12 @@ export default function Workbench({ initialArg }) {
   const scrollRef = useRef(null);
   const runIdRef = useRef(null);
   const taRef = useRef(null);
+  const statusRef = useRef('idle');
+  statusRef.current = status;
+  // A resumed run gets a NEW session id from the CLI. Adopting it mid-run would
+  // re-fetch the transcript under the live stream and duplicate every turn, so
+  // it is parked here and applied when the run ends.
+  const pendingSessionRef = useRef(null);
 
   // ── projects ────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -194,6 +207,7 @@ export default function Workbench({ initialArg }) {
 
   // ── the open session's history ──────────────────────────────────────────
   useEffect(() => {
+    if (statusRef.current === 'running') return undefined;
     if (!sessionId || !window.tokenAPI?.workbenchTranscript) {
       setTurns([]);
       return undefined;
@@ -201,7 +215,7 @@ export default function Workbench({ initialArg }) {
     let alive = true;
     setStatus('loading');
     window.tokenAPI
-      .workbenchTranscript({ sessionId, cwd })
+      .workbenchTranscript({ sessionId, cwd: sessionCwd || cwd })
       .then((res) => {
         if (!alive) return;
         setStatus('idle');
@@ -212,6 +226,9 @@ export default function Workbench({ initialArg }) {
         }
         setTurns(res.turns || []);
         setError('');
+        // A post-run reload now holds the finished work; the live copy of the
+        // same turns would double everything on screen.
+        if (!runIdRef.current) setLive([]);
       })
       .catch(() => {
         if (alive) setStatus('idle');
@@ -219,12 +236,13 @@ export default function Workbench({ initialArg }) {
     return () => {
       alive = false;
     };
-  }, [sessionId, cwd]);
+  }, [sessionId, sessionCwd, cwd, reloadTick]);
 
   // ── the live run ────────────────────────────────────────────────────────
   useEffect(() => {
     if (!window.tokenAPI?.workbenchActive) return undefined;
     let alive = true;
+    let recheck = null;
     window.tokenAPI
       .workbenchActive()
       .then((run) => {
@@ -233,10 +251,25 @@ export default function Workbench({ initialArg }) {
         setRunId(run.runId);
         setStatus('running');
         if (run.cwd) setCwd(run.cwd);
+        // The run can end in the gap before our event listener attached; that
+        // 'end' is gone for good, so confirm the run still exists once.
+        recheck = setTimeout(() => {
+          window.tokenAPI
+            .workbenchActive()
+            .then((still) => {
+              if (!alive || still || runIdRef.current !== run.runId) return;
+              runIdRef.current = null;
+              setRunId(null);
+              setStatus('idle');
+              setReloadTick((t) => t + 1);
+            })
+            .catch(() => {});
+        }, 1500);
       })
       .catch(() => {});
     return () => {
       alive = false;
+      if (recheck) clearTimeout(recheck);
     };
   }, []);
 
@@ -246,12 +279,12 @@ export default function Workbench({ initialArg }) {
       if (!evt) return;
       if (runIdRef.current && evt.runId && evt.runId !== runIdRef.current) return;
       if (evt.type === 'init') {
-        setSessionId(evt.sessionId);
+        if (evt.sessionId) pendingSessionRef.current = evt.sessionId;
         return;
       }
       if (evt.type === 'result') {
         setResult(evt);
-        if (evt.sessionId) setSessionId(evt.sessionId);
+        if (evt.sessionId) pendingSessionRef.current = evt.sessionId;
         return;
       }
       if (evt.type === 'end') {
@@ -259,22 +292,55 @@ export default function Workbench({ initialArg }) {
         setRunId(null);
         setStatus(evt.stopped ? 'idle' : evt.ok ? 'idle' : 'error');
         if (!evt.ok && evt.error) setError(evt.error);
+        if (pendingSessionRef.current) {
+          setSessionId(pendingSessionRef.current);
+          pendingSessionRef.current = null;
+        }
+        setReloadTick((t) => t + 1);
         return;
       }
       // Fold the stream into assistant turns so live output reads like history.
       setLive((prev) => {
+        // A subagent's words nest under the Task that spawned it, same as a
+        // reloaded transcript — never inline in the main Claude's voice.
+        if (evt.parentToolUseId) {
+          if (evt.type !== 'text') return prev;
+          return prev.map((t) => {
+            if (t.role !== 'assistant' || !(t.tools || []).some((x) => x.id === evt.parentToolUseId)) return t;
+            return {
+              ...t,
+              tools: t.tools.map((x) => {
+                if (x.id !== evt.parentToolUseId) return x;
+                const subTurns = [...(x.subTurns || [])];
+                if (evt.first || !subTurns.length) subTurns.push({ role: 'assistant', text: evt.text });
+                else {
+                  const lastSub = subTurns[subTurns.length - 1];
+                  subTurns[subTurns.length - 1] = {
+                    ...lastSub,
+                    text: (lastSub.text + evt.text).slice(0, MAX_LIVE_TEXT),
+                  };
+                }
+                return { ...x, subTurns };
+              }),
+            };
+          });
+        }
         if (evt.type === 'text' || evt.type === 'thinking') {
           const field = evt.type === 'text' ? 'text' : 'thinking';
           const last = prev[prev.length - 1];
-          if (last && last.role === 'assistant') {
+          // `first` marks a new assistant message — a fresh turn, so a long
+          // agentic run reads as its parts instead of one welded block.
+          if (last && last.role === 'assistant' && !evt.first) {
             const next = [...prev];
-            next[next.length - 1] = { ...last, [field]: (last[field] || '') + evt.text };
+            next[next.length - 1] = {
+              ...last,
+              [field]: ((last[field] || '') + evt.text).slice(0, MAX_LIVE_TEXT),
+            };
             return next;
           }
           return [...prev, { role: 'assistant', text: '', thinking: '', tools: [], [field]: evt.text }];
         }
         if (evt.type === 'tool') {
-          const last = prev[prev.length - 1];
           const tool = {
             id: evt.id || null,
             name: evt.name,
@@ -282,12 +348,13 @@ export default function Workbench({ initialArg }) {
             result: null,
             subTurns: [],
           };
-          if (last && last.role === 'assistant') {
+          const last = prev[prev.length - 1];
+          if (last && last.role === 'assistant' && !evt.first) {
             const next = [...prev];
             next[next.length - 1] = { ...last, tools: [...(last.tools || []), tool] };
             return next;
           }
-          return [...prev, { role: 'assistant', text: '', tools: [tool] }];
+          return [...prev, { role: 'assistant', text: '', thinking: '', tools: [tool] }];
         }
         if (evt.type === 'toolResult') {
           // The result lands on the call that produced it, same as history.
@@ -325,8 +392,10 @@ export default function Workbench({ initialArg }) {
     setPrompt('');
     if (taRef.current) taRef.current.style.height = '';
     const res = await window.tokenAPI.workbenchStart({
+      // Resume must run from the directory the session actually lives in, or
+      // the CLI cannot find it; main re-checks it maps into a known repo.
       prompt: text,
-      cwd,
+      cwd: (sessionId && sessionCwd) || cwd,
       ...(model ? { model } : {}),
       ...(sessionId ? { resume: sessionId } : {}),
     });
@@ -337,7 +406,7 @@ export default function Workbench({ initialArg }) {
     }
     runIdRef.current = res.runId;
     setRunId(res.runId);
-  }, [prompt, cwd, sessionId, model, status]);
+  }, [prompt, cwd, sessionId, sessionCwd, model, status]);
 
   const stop = useCallback(() => {
     if (runId) window.tokenAPI?.workbenchStop?.(runId);
@@ -355,7 +424,9 @@ export default function Workbench({ initialArg }) {
 
   const openSession = useCallback((s) => {
     setCwd(s.projectPath);
+    setSessionCwd(s.cwd || null);
     setSessionId(s.id);
+    setTurns([]);
     setLive([]);
     setResult(null);
     setError('');
@@ -372,6 +443,7 @@ export default function Workbench({ initialArg }) {
 
   const newSession = useCallback(() => {
     setSessionId(null);
+    setSessionCwd(null);
     setTurns([]);
     setLive([]);
     setResult(null);
@@ -382,6 +454,7 @@ export default function Workbench({ initialArg }) {
   const pickProject = useCallback((next) => {
     setCwd(next);
     setSessionId(null);
+    setSessionCwd(null);
     setTurns([]);
     setLive([]);
     setResult(null);
@@ -410,16 +483,22 @@ export default function Workbench({ initialArg }) {
     }
     const needle = q.trim().toLowerCase();
     const out = [];
-    for (const p of projects) {
-      const rows = (byPath.get(p.path) || []).slice(0, SESSION_LIMIT);
+    // Projects the scanner knows come first (recency order); a repo that only
+    // exists in transcripts still gets a group rather than vanishing.
+    const known = new Set(projects.map((p) => p.path));
+    const extras = [...byPath.keys()]
+      .filter((path) => !known.has(path))
+      .map((path) => ({ path, name: byPath.get(path)[0]?.projectName || path }));
+    for (const p of [...projects, ...extras]) {
+      const rows = byPath.get(p.path) || [];
       if (!needle) {
-        out.push({ ...p, sessions: rows, open: p.path === cwd });
+        out.push({ ...p, sessions: rows.slice(0, SESSION_LIMIT), open: p.path === cwd });
         continue;
       }
       const nameHit = (p.name || p.path).toLowerCase().includes(needle);
       const hits = rows.filter((s) => s.title.toLowerCase().includes(needle));
       if (!nameHit && !hits.length) continue;
-      out.push({ ...p, sessions: nameHit ? rows : hits, open: true });
+      out.push({ ...p, sessions: (nameHit ? rows : hits).slice(0, SESSION_LIMIT), open: true });
     }
     return out;
   }, [projects, sessions, cwd, q]);
@@ -464,6 +543,7 @@ export default function Workbench({ initialArg }) {
                     className={`wb-sess${s.id === sessionId ? ' on' : ''}`}
                     onClick={() => openSession(s)}
                     title={s.title}
+                    disabled={busy}
                   >
                     <span className="wb-sess-title">{s.title}</span>
                     <span className="wb-sess-meta">
