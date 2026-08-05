@@ -73,8 +73,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     let payload: HandshakePayload;
     try {
       payload = await this.jwt.verifyAsync<HandshakePayload>(raw);
-    } catch {
-      return this.refuse(socket, 'bad credential');
+    } catch (e) {
+      return this.refuse(socket, `bad credential: ${e instanceof Error ? e.message : 'unknown'}`);
     }
     // Same rule as the HTTP guard: only these two types, and both must name a
     // tenant — fan-out gates on the org, so a connection without one would
