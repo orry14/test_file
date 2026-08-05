@@ -8,6 +8,11 @@ import type { ThreadAccess } from './thread-access.js';
 
 const KEY = 'channel:org';
 
+// The directory read needs teams + users; the substrate tests don't exercise it,
+// so these stand in rather than dragging two real services into every case.
+const stubTeams = { listTeammateIds: async () => new Set<string>() } as never;
+const stubUsers = { findByIdOrNull: async () => null } as never;
+
 const msg = (over: Partial<ChatMessage>): ChatMessage => ({
   id: 'x',
   threadKey: KEY,
@@ -56,7 +61,7 @@ describe('chat substrate', () => {
     beforeEach(() => {
       repo = new ChatRepository();
       access = { assertCanAccess: jest.fn(async () => undefined) } as never;
-      svc = new ChatService(repo, {} as TasksService, access as never);
+      svc = new ChatService(repo, {} as TasksService, access as never, stubTeams, stubUsers);
     });
 
     it('stores a channel post with no recipient and the channel kind', async () => {
@@ -88,7 +93,7 @@ describe('chat substrate', () => {
     beforeEach(() => {
       repo = new ChatRepository();
       const access = { assertCanAccess: jest.fn(async () => undefined) };
-      svc = new ChatService(repo, {} as TasksService, access as never);
+      svc = new ChatService(repo, {} as TasksService, access as never, stubTeams, stubUsers);
     });
 
     it('a DM lands in BOTH participants inboxes from one send', async () => {
@@ -167,7 +172,7 @@ describe('chat substrate', () => {
     beforeEach(() => {
       repo = new ChatRepository();
       access = { assertCanAccess: jest.fn(async () => undefined) } as never;
-      svc = new ChatService(repo, {} as TasksService, access as never);
+      svc = new ChatService(repo, {} as TasksService, access as never, stubTeams, stubUsers);
     });
 
     it('a membership is not a grant — the inbox drops threads the door now refuses', async () => {
@@ -214,7 +219,7 @@ describe('chat substrate', () => {
 
     it('a channel message can be promoted to a task by anyone in the thread', async () => {
       const tasks = { createTask: jest.fn(async () => ({ id: 't-1' })) };
-      const s = new ChatService(repo, tasks as never, access as never);
+      const s = new ChatService(repo, tasks as never, access as never, stubTeams, stubUsers);
       const posted = await s.postToThread('author', KEY, 'I will fix the build');
       const res = await s.convertToTask('a-manager', posted.id);
       expect(res.taskId).toBe('t-1');

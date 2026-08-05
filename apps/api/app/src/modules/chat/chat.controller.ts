@@ -73,6 +73,14 @@ export class ChatController {
     return this.chat.inbox(user.id, user.role);
   }
 
+  @Get('directory')
+  @ApiOperation({
+    summary: 'Everything I can open — channels, people I may DM, shared sessions.',
+  })
+  directory(@CurrentUser() user: AuthenticatedUser) {
+    return this.chat.directory(user.id, user.role);
+  }
+
   @Post('thread/:threadKey/read')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Move my read cursor to this thread’s newest message.' })

@@ -143,3 +143,32 @@ export const dmPeerOf = (threadKey: string, actorId: string): string | null => {
   if (actorId === b) return a;
   return null;
 };
+
+/** One openable channel, with whatever thread state exists for it. */
+export interface ChatChannelRow {
+  threadKey: string;
+  name: string;
+  unread: boolean;
+  preview: string;
+  lastMessageAt: string | null;
+}
+
+/** One person I may DM, with their thread state if we have talked before. */
+export interface ChatPersonRow {
+  userId: string;
+  name: string;
+  threadKey: string;
+  unread: boolean;
+  preview: string;
+  lastMessageAt: string | null;
+}
+
+/**
+ * Everything the sidebar needs in one read: what I can open, not merely what
+ * I have already used.
+ */
+export interface ChatDirectory {
+  channels: ChatChannelRow[];
+  people: ChatPersonRow[];
+  sessions: ThreadInboxRow[];
+}

@@ -12,6 +12,7 @@ import { callerIsOrgStaff, isOrgStaff } from '../teams/org-staff.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { UsersService } from '../users/users.service.js';
 import {
+  channelKeyForTeam,
   dmPeerOf,
   MANAGERS_CHANNEL_KEY,
   ORG_CHANNEL_KEY,
@@ -52,6 +53,26 @@ export class ThreadAccess {
       case 'session':
         throw new ForbiddenException('That session has no shared thread');
     }
+  }
+
+  /**
+   * Every channel this user may open — the door answering "what exists for me",
+   * not just "may I touch this one". Channels are derived from teams, so a new
+   * member sees their team's channel immediately without anyone posting first.
+   */
+  async listChannelsFor(
+    actorId: string,
+    actorRole?: OrgRole,
+  ): Promise<Array<{ threadKey: string; name: string }>> {
+    const channels = [{ threadKey: ORG_CHANNEL_KEY, name: 'General' }];
+    if (callerIsOrgStaff(actorRole) || (await this.teams.isManagerAnywhere(actorId))) {
+      channels.push({ threadKey: MANAGERS_CHANNEL_KEY, name: 'Managers' });
+    }
+    const teams = await this.teams.listForActor(actorId, actorRole);
+    for (const t of teams) {
+      channels.push({ threadKey: channelKeyForTeam(t.id), name: t.name });
+    }
+    return channels;
   }
 
   /** DM pair rule — the single implementation the widget also runs through. */

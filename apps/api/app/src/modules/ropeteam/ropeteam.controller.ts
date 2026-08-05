@@ -443,6 +443,14 @@ export class RopeteamController {
     return this.chat.inbox(ctx.device.memberId);
   }
 
+  @Post('chat-directory')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET /chat/directory.' })
+  chatDirectoryForDevice(@RopeSync() ctx: RopeSyncContext) {
+    return this.chat.directory(ctx.device.memberId);
+  }
+
   @Post('chat-thread')
   @Public()
   @UseGuards(DeviceSignatureGuard)

@@ -2,6 +2,8 @@ import { ConflictException, Injectable, Logger, NotFoundException } from '@nestj
 import { v4 as uuidv4 } from 'uuid';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { TasksService } from '../tasks/tasks.service.js';
+import { TeamsService } from '../teams/teams.service.js';
+import { UsersService } from '../users/users.service.js';
 import { ChatRepository } from './chat.repository.js';
 import {
   canonicalThreadKey,
@@ -10,6 +12,7 @@ import {
   PREVIEW_LENGTH,
   threadKeyFor,
   threadKindOf,
+  type ChatDirectory,
   type ChatMessage,
   type ChatThreadSummary,
   type ThreadInboxRow,
@@ -40,6 +43,8 @@ export class ChatService {
     private readonly repo: ChatRepository,
     private readonly tasks: TasksService,
     private readonly access: ThreadAccess,
+    private readonly teams: TeamsService,
+    private readonly users: UsersService,
   ) {}
 
   // ── permissions ─────────────────────────────────────────────────────────
@@ -223,6 +228,61 @@ export class ChatService {
             : b.lastMessageAt.localeCompare(a.lastMessageAt),
         )
     );
+  }
+
+  /**
+   * Everything I could open, whether or not it has messages yet: the channels
+   * the door grants me, and the people I may DM. Without this the sidebar can
+   * only show threads that already exist, so a new member sees an empty app and
+   * has no way to start anything.
+   */
+  async directory(actorId: string, actorRole?: OrgRole): Promise<ChatDirectory> {
+    const [channelDefs, rows] = await Promise.all([
+      this.access.listChannelsFor(actorId, actorRole),
+      this.inbox(actorId, actorRole),
+    ]);
+    const byKey = new Map(rows.map((r) => [r.threadKey, r]));
+
+    const channels = channelDefs.map((c) => {
+      const row = byKey.get(c.threadKey);
+      return {
+        threadKey: c.threadKey,
+        name: c.name,
+        unread: row?.unread ?? false,
+        preview: row?.preview ?? '',
+        lastMessageAt: row?.lastMessageAt ?? null,
+      };
+    });
+
+    // People I may message: my teammates, minus anyone hidden, minus me.
+    const peerIds = [...(await this.teams.listTeammateIds(actorId))].filter((id) => id !== actorId);
+    const people = await Promise.all(
+      peerIds.map(async (id) => {
+        const user = await this.users.findByIdOrNull(id);
+        if (!user) return null;
+        const key = threadKeyFor(actorId, id);
+        const row = byKey.get(key);
+        return {
+          userId: id,
+          name: user.name || user.email || 'Someone',
+          threadKey: key,
+          unread: row?.unread ?? false,
+          preview: row?.preview ?? '',
+          lastMessageAt: row?.lastMessageAt ?? null,
+        };
+      }),
+    );
+
+    // Shared session threads keep whatever the inbox already knows about them.
+    const sessions = rows.filter((r) => r.threadKind === 'session');
+
+    return {
+      channels,
+      people: people
+        .filter((p): p is NonNullable<typeof p> => p !== null)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      sessions,
+    };
   }
 
   /** Move my read cursor to the thread's newest message. */
