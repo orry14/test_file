@@ -11,6 +11,9 @@ import {
   cursorOf,
   dmPeerOf,
   PREVIEW_LENGTH,
+  reservedChannelOf,
+  ROPETEAM_AGENT,
+  teamIdFromChannelKey,
   threadKeyFor,
   threadKindOf,
   type ChatDirectory,
@@ -163,6 +166,64 @@ export class ChatService {
     return runInOrg({ orgId, userId: actorId, role: actorRole ?? ('member' as OrgRole) }, () =>
       this.typing(actorId, threadKey, actorRole),
     );
+  }
+
+  /**
+   * Post as an agent — the system speaking in a channel it was asked to watch.
+   *
+   * NOT `postToThread` with a service account: the door answers "may this
+   * PERSON see this thread", and an agent is not a person. Instead the caller
+   * names the org and the thread, and this refuses anything but a CHANNEL in
+   * that org — so an agent can never appear inside somebody's DM, and can never
+   * be aimed at another tenant by passing a foreign key.
+   *
+   * There is no model call here and there cannot be one: every model call in
+   * this product runs on the machine of whoever benefits from it. An agent post
+   * carries something the server already computed.
+   */
+  async postAsAgent(
+    orgId: string,
+    threadKey: string,
+    text: string,
+    agent: string = ROPETEAM_AGENT,
+  ): Promise<ChatMessage | null> {
+    if (threadKindOf(threadKey) !== 'channel') {
+      throw new ConflictException('An agent may only post in a channel');
+    }
+    const reserved = reservedChannelOf(threadKey);
+    const teamId = teamIdFromChannelKey(threadKey);
+    if (reserved ? reserved.orgId !== orgId : !teamId) {
+      throw new ConflictException('That channel does not belong to this org');
+    }
+    const trimmed = text.trim();
+    if (!trimmed) return null;
+
+    return runInOrg({ orgId, userId: agent, role: 'member' as OrgRole }, async () => {
+      const now = new Date().toISOString();
+      const message = await this.repo.create({
+        id: uuidv4(),
+        threadKey,
+        fromId: agent,
+        toId: null,
+        text: trimmed.slice(0, MAX_TEXT),
+        createdAt: now,
+        threadKind: 'channel',
+        readAt: null,
+        taskId: null,
+      });
+      await this.repo.upsertThread({
+        threadKey,
+        threadKind: 'channel',
+        lastMessageAt: now,
+        lastMessageId: message.id,
+        lastMessageFrom: agent,
+        preview: message.text.slice(0, PREVIEW_LENGTH),
+        updatedAt: now,
+      });
+      // No membership for the agent: it is not a participant with an inbox.
+      this.bus.publish({ orgId, threadKey, kind: 'message', message });
+      return message;
+    });
   }
 
   private async ensureMembership(

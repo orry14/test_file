@@ -11,6 +11,7 @@ beforeAll(() => {
 afterAll(() => {
   jest.useRealTimers();
 });
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { runInOrg } from '../../common/context/org-context.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
 import type { AppConfigService } from '../config/config.service.js';
@@ -192,7 +193,14 @@ describe('ReportService — structured work reports and the team digest', () => 
       invitesStub,
       orgsStub,
     );
-    service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
+    service = new ReportService(
+      ropeteam,
+      repo,
+      new ReportLlmClient(cfg),
+      teams,
+      orgsRepo,
+      new EventEmitter2(),
+    );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi'));
@@ -714,7 +722,7 @@ describe('ReportService — the server-side digest fallback actually lands', () 
       generated++;
       return { headline: 'server built this', items: [] };
     };
-    service = new ReportService(ropeteam, repo, llm, teams, orgsRepo);
+    service = new ReportService(ropeteam, repo, llm, teams, orgsRepo, new EventEmitter2());
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi'));
@@ -784,7 +792,14 @@ describe('ReportService — the digest cannot outgrow its own token budget', () 
       invitesStub,
       orgsStub,
     );
-    const service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
+    const service = new ReportService(
+      ropeteam,
+      repo,
+      new ReportLlmClient(cfg),
+      teams,
+      orgsRepo,
+      new EventEmitter2(),
+    );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     // 12 members, 12 items each — comfortably past the point the old 8000-token
@@ -857,7 +872,7 @@ describe('ReportService — a fresh digest is not rebuilt just because people ke
       generated++;
       return { headline: 'rebuilt', items: [] };
     };
-    service = new ReportService(ropeteam, repo, llm, teams, orgsRepo);
+    service = new ReportService(ropeteam, repo, llm, teams, orgsRepo, new EventEmitter2());
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi'));
@@ -932,7 +947,14 @@ describe('ReportService — one digest bucket per org per week, whoever asks', (
       invitesStub,
       orgsStub,
     );
-    service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
+    service = new ReportService(
+      ropeteam,
+      repo,
+      new ReportLlmClient(cfg),
+      teams,
+      orgsRepo,
+      new EventEmitter2(),
+    );
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi'));
     await repo.saveSnapshot(snapshot('abhi', { name: 'Abhi' }));
@@ -1020,7 +1042,14 @@ describe('ReportService — a digest item belongs to whoever did the work', () =
       invitesStub,
       orgsStub,
     );
-    service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
+    service = new ReportService(
+      ropeteam,
+      repo,
+      new ReportLlmClient(cfg),
+      teams,
+      orgsRepo,
+      new EventEmitter2(),
+    );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi'));
@@ -1148,7 +1177,14 @@ describe('ReportService — the money in a report is measured, not claimed', () 
       invitesStub,
       orgsStub,
     );
-    service = new ReportService(ropeteam, repo, new ReportLlmClient(cfg), teams, orgsRepo);
+    service = new ReportService(
+      ropeteam,
+      repo,
+      new ReportLlmClient(cfg),
+      teams,
+      orgsRepo,
+      new EventEmitter2(),
+    );
     await usersRepo.create(user('abhi'));
     await repo.saveSnapshot(
       snapshot('abhi', {

@@ -7,6 +7,8 @@ import {
 import { RopeteamRepository } from './ropeteam.repository.js';
 import { RopeteamService } from './ropeteam.service.js';
 import { ReportLlmClient } from './report-llm.client.js';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { REPORT_EVENTS, type DigestSavedEvent } from './report.events.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { currentOrgContextOrNull, currentOrgId } from '../../common/context/org-context.js';
@@ -539,6 +541,7 @@ export class ReportService {
     private readonly llm: ReportLlmClient,
     private readonly teams: TeamsService,
     private readonly orgs: OrgsRepository,
+    private readonly events: EventEmitter2,
   ) {}
 
   /**
@@ -1367,7 +1370,7 @@ export class ReportService {
       }))
       .sort((a, b) => b.costUsd - a.costUsd);
 
-    return this.repo.saveDigest({
+    const saved = await this.repo.saveDigest({
       id: from,
       orgId: currentOrgId(),
       windowFrom: from,
@@ -1393,6 +1396,18 @@ export class ReportService {
       generatedByUserId: actorId,
       createdAt: new Date().toISOString(),
     });
+
+    // The agent in the room: the digest announces itself in the managers
+    // channel instead of waiting to be found on a page. Emitted, not called —
+    // this layer must not import chat (S13), and it does not need to know that
+    // anything listens.
+    this.events.emit(REPORT_EVENTS.DIGEST_SAVED, {
+      orgId: saved.orgId,
+      windowFrom: saved.windowFrom,
+      headline: saved.headline,
+    } satisfies DigestSavedEvent);
+
+    return saved;
   }
 
   /**

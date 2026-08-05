@@ -115,6 +115,18 @@ export type ThreadKind = 'dm' | 'channel' | 'session';
  * Putting the org in the key means the key itself carries the tenant, so a
  * subscriber in org B cannot even name org A's channel.
  */
+/**
+ * Agents post as themselves, not as a person.
+ *
+ * A reserved sender id rather than a seeded user row: an agent must never be
+ * assignable as a manager, invitable, countable against a seat, or reachable in
+ * a DM — all of which a real user row would silently allow. Clients recognise
+ * the prefix and render a chip instead of looking the id up in the roster.
+ */
+export const AGENT_PREFIX = 'agent:';
+export const ROPETEAM_AGENT = 'agent:ropeteam';
+export const isAgentSender = (id: string): boolean => id.startsWith(AGENT_PREFIX);
+
 export const orgChannelKey = (orgId: string): string => `channel:${orgId}:org`;
 export const managersChannelKey = (orgId: string): string => `channel:${orgId}:managers`;
 

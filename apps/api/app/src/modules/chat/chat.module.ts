@@ -8,6 +8,7 @@ import { UsersModule } from '../users/users.module.js';
 import { ChatController } from './chat.controller.js';
 import { ChatStreamBus, InProcessChatStreamBus } from './chat-stream.bus.js';
 import { ChatGateway } from './chat.gateway.js';
+import { DigestAgentService } from './digest-agent.service.js';
 import { ChatStreamRegistry } from './chat-stream.registry.js';
 import { ChatRepository } from './chat.repository.js';
 import { PostgresChatRepository } from './chat.repository.postgres.js';
@@ -22,6 +23,7 @@ import { ThreadAccess } from './thread-access.js';
     ThreadAccess,
     ChatStreamRegistry,
     ChatGateway,
+    DigestAgentService,
     // One instance today, so delivery is in-process. Swapping this provider for
     // a Redis-backed bus is the ONLY change a second instance needs.
     { provide: ChatStreamBus, useClass: InProcessChatStreamBus },
@@ -36,6 +38,6 @@ import { ThreadAccess } from './thread-access.js';
       inject: [AppConfigService, PostgresBaseRepository],
     },
   ],
-  exports: [ChatService, ThreadAccess],
+  exports: [ChatService, ThreadAccess, DigestAgentService],
 })
 export class ChatModule {}
