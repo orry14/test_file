@@ -19,9 +19,15 @@ import { UserAvatar } from '@components/UserAvatar';
 import { useAppDispatch, useAppSelector } from '@store/store';
 import { fetchRoster, selectRoster } from '@store/slices/teamsSlice';
 import { selectCurrentUser } from '@store/slices/userSlice';
+import { openChatStream } from '@services/chatStream';
 import { chatApi, chatCursorOf, type ApiChatDirectory, type ApiChatMessage } from '@services/api';
 
-const THREAD_POLL_MS = 8_000;
+/** Safety net only — the stream is the delivery path. */
+const STREAM_FALLBACK_MS = 60_000;
+/** A typing bubble fades on its own; no "stopped" signal is trusted. */
+const TYPING_TTL_MS = 4_000;
+/** At most one typing ping per this interval, however fast someone types. */
+const TYPING_PING_MS = 2_500;
 const INBOX_POLL_MS = 30_000;
 
 const EMPTY_DIRECTORY: ApiChatDirectory = { channels: [], people: [], sessions: [] };
@@ -46,6 +52,9 @@ export function Chat(): React.ReactElement {
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [typists, setTypists] = useState<Record<string, number>>({});
+  const [online, setOnline] = useState<Set<string>>(new Set());
+  const lastTypingPing = useRef(0);
   const listRef = useRef<HTMLDivElement | null>(null);
   // Mirrors `active` for async callbacks that must not act on a stale thread.
   const activeRef = useRef<string>('');
@@ -138,12 +147,42 @@ export function Chat(): React.ReactElement {
     let timer = 0;
     tail(true);
     chatApi.markThreadRead(active).catch(() => {});
-    timer = window.setInterval(() => tail(false), THREAD_POLL_MS);
+
+    // Live, not polled. The stream says WHEN to read; the cursor read above is
+    // still what actually fetches, so a dropped frame costs nothing — the next
+    // event or reconnect picks it up. The slow interval underneath is a safety
+    // net for a stream that dies without telling us, not the delivery path.
+    const stopStream = openChatStream({
+      onOpen: () => tail(false),
+      onMessage: (threadKey) => {
+        if (threadKey === activeRef.current) tail(false);
+      },
+      onTyping: (threadKey, userId) => {
+        if (threadKey !== activeRef.current) return;
+        setTypists((prev) => ({ ...prev, [userId]: Date.now() }));
+      },
+      onPresence: (ids) => setOnline(new Set(ids)),
+    });
+    timer = window.setInterval(() => tail(false), STREAM_FALLBACK_MS);
     return () => {
       alive = false;
       window.clearInterval(timer);
+      stopStream();
     };
   }, [active]);
+
+  // A typing bubble is only true for a moment; expire it rather than trust a
+  // "stopped typing" signal that may never arrive (closed tab, dropped stream).
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setTypists((prev) => {
+        const cutoff = Date.now() - TYPING_TTL_MS;
+        const next = Object.fromEntries(Object.entries(prev).filter(([, at]) => at > cutoff));
+        return Object.keys(next).length === Object.keys(prev).length ? prev : next;
+      });
+    }, 1_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     // scrollTop on the list itself — scrollIntoView also scrolls every
@@ -254,7 +293,15 @@ export function Chat(): React.ReactElement {
                 p.threadKey === active ? 'bg-white/10' : 'hover:bg-white/5',
               )}
             >
-              <UserAvatar name={p.name} avatarUrl={p.avatarUrl} size={20} />
+              <span className="relative shrink-0">
+                <UserAvatar name={p.name} avatarUrl={p.avatarUrl} size={20} />
+                {online.has(p.userId) ? (
+                  <span
+                    title="Online now"
+                    className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-bg-primary bg-emerald-500"
+                  />
+                ) : null}
+              </span>
               <span className="min-w-0 flex-1">
                 <span
                   className={clsx(
@@ -320,10 +367,27 @@ export function Chat(): React.ReactElement {
 
           {error ? <p className="px-5 pb-2 text-xs text-text-secondary">{error}</p> : null}
 
+          {Object.keys(typists).length > 0 ? (
+            <p className="px-5 pb-1 text-xs italic text-text-muted">
+              {Object.keys(typists)
+                .map((id) => nameOf(id))
+                .join(', ')}{' '}
+              {Object.keys(typists).length === 1 ? 'is' : 'are'} typing…
+            </p>
+          ) : null}
+
           <div className="flex items-end gap-2 border-t border-white/10 p-3">
             <textarea
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                // Throttled: a keystroke is not an event worth a round trip.
+                const now = Date.now();
+                if (e.target.value && now - lastTypingPing.current > TYPING_PING_MS) {
+                  lastTypingPing.current = now;
+                  chatApi.signalTyping(active).catch(() => {});
+                }
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
