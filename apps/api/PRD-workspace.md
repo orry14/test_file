@@ -608,6 +608,15 @@ merge and deploy only when finished.
    manager machine).
 6. Whether any peer-safe digest subset should ever post to team channels
    (v1 answer: no — managers channel only).
+7. **Mention validation cannot reuse the door as-is** (found during build): the
+   door's staff short-circuit reads the *ambient caller's* role, so
+   `assertCanAccess(mentionedUser, thread)` would pass whenever the *poster* is
+   staff, regardless of whether the mentioned user is in the thread. Valid
+   mention targets must come from actual thread-membership enumeration (team
+   roster for a channel, the peer for a DM), which is the per-user
+   thread-membership-doc slice. Mentions therefore land after that slice, not
+   before it. @channel fan-out (batched insert, size-gated per S15) is a
+   separate phase-3 scale item.
 
 ---
 
