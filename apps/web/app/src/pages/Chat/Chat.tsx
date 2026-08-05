@@ -57,9 +57,13 @@ export function Chat(): React.ReactElement {
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  // Mirrors `active` for async callbacks that must not act on a stale thread.
+  const activeRef = useRef<string>(ORG_CHANNEL);
 
-  const active = routeKey ? decodeURIComponent(routeKey) : ORG_CHANNEL;
+  // react-router already decodes the path segment; decoding again would throw
+  // a URIError on a malformed link and take the whole app down (no boundary).
+  const active = routeKey || ORG_CHANNEL;
 
   const nameOf = useCallback(
     (userId: string): string => {
@@ -102,6 +106,10 @@ export function Chat(): React.ReactElement {
     };
   }, []);
 
+  useEffect(() => {
+    activeRef.current = active;
+  }, [active]);
+
   // Open thread — fast tail poll using the composite cursor, so a message that
   // shares a millisecond with the cursor is neither missed nor duplicated.
   useEffect(() => {
@@ -110,41 +118,66 @@ export function Chat(): React.ReactElement {
     setMessages([]);
     setError(null);
 
+    // A draft belongs to the thread it was typed in. Carrying it across a
+    // switch is how a private sentence gets posted to #general.
+    setDraft('');
+
     const tail = (first: boolean) => {
       chatApi
         .threadMessages(active, first ? undefined : cursor)
         .then((rows) => {
           if (!alive || rows.length === 0) return;
           cursor = chatCursorOf(rows[rows.length - 1]);
+          // Keep the server cursor moving while the thread is on screen, or
+          // the row you are reading stays marked unread in your own inbox.
+          if (!first) chatApi.markThreadRead(active).catch(() => {});
           setMessages((prev) => {
             const seen = new Set(prev.map((m) => m.id));
-            return [...prev, ...rows.filter((m) => !seen.has(m.id))];
+            // Sort on every merge: a poll can resolve after a local send and
+            // carry an OLDER message, which appended blind reads backwards.
+            return [...prev, ...rows.filter((m) => !seen.has(m.id))].sort((a, b) =>
+              a.createdAt === b.createdAt
+                ? a.id.localeCompare(b.id)
+                : a.createdAt.localeCompare(b.createdAt),
+            );
           });
         })
         .catch((e: unknown) => {
-          if (alive && first) setError(e instanceof Error ? e.message : 'Cannot open that thread.');
+          if (!alive) return;
+          // The door refused (or the thread is gone). Stop polling — retrying a
+          // 403 every 8 seconds for a whole workday helps nobody.
+          window.clearInterval(timer);
+          if (first) setError(e instanceof Error ? e.message : 'Cannot open that thread.');
         });
     };
 
+    let timer = 0;
     tail(true);
     chatApi.markThreadRead(active).catch(() => {});
-    const id = setInterval(() => tail(false), THREAD_POLL_MS);
+    timer = window.setInterval(() => tail(false), THREAD_POLL_MS);
     return () => {
       alive = false;
-      clearInterval(id);
+      window.clearInterval(timer);
     };
   }, [active]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: 'end' });
+    // scrollTop on the list itself — scrollIntoView also scrolls every
+    // scrollable ancestor, which yanks the page under the reader.
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length]);
 
   const send = useCallback(async () => {
     const text = draft.trim();
     if (!text || sending) return;
     setSending(true);
+    const sentTo = active;
     try {
-      const msg = await chatApi.postToThread(active, text);
+      const msg = await chatApi.postToThread(sentTo, text);
+      // The thread may have changed while the POST was in flight; dropping the
+      // echo is right, because the tail poll will deliver it in its own thread.
+      if (activeRef.current !== sentTo) return;
       setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
       setDraft('');
       setError(null);
@@ -208,7 +241,7 @@ export function Chat(): React.ReactElement {
             <p className="text-sm text-text-primary">{activeLabel}</p>
           </header>
 
-          <div className="flex-1 overflow-y-auto px-5 py-4">
+          <div ref={listRef} className="flex-1 overflow-y-auto px-5 py-4">
             {messages.length === 0 && !error ? (
               <p className="n-p2 text-text-secondary">Nothing here yet — say the first thing.</p>
             ) : null}
@@ -221,7 +254,6 @@ export function Chat(): React.ReactElement {
                 <span className="whitespace-pre-wrap text-sm text-text-secondary">{m.text}</span>
               </div>
             ))}
-            <div ref={bottomRef} />
           </div>
 
           {error ? <p className="px-5 pb-2 text-xs text-text-secondary">{error}</p> : null}
