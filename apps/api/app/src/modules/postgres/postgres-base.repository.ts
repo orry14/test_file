@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { currentOrgId, GLOBAL_ORG } from '../../common/context/org-context.js';
-import { GLOBAL_DOC_TYPES, type DocType } from '../storage/doc-types.js';
+import { DOC_TYPE, GLOBAL_DOC_TYPES, type DocType } from '../storage/doc-types.js';
 import { PostgresService } from './postgres.service.js';
 
 export interface QueryOptions {
@@ -164,18 +164,28 @@ export class PostgresBaseRepository {
     const orgId = this.orgIdForWrite(docType);
 
     const ttl = opts?.ttlSeconds;
-    const insertExpires = ttl != null ? 'now() + make_interval(secs => $6)' : 'NULL';
-    const updateExpires = ttl != null ? 'EXCLUDED.expires_at' : `${table}.expires_at`;
-    const params: unknown[] = [orgId, docType, pk, domain.id, JSON.stringify(domain)];
+    // manager_id is mirrored into a REAL column so reporting-line reads can be
+    // indexed. It cannot be an index over doc->>'managerId': that would put doc
+    // in the HOT-blocking set and every write in this store would stop being a
+    // HOT update. Kept in sync here so no save path can forget it.
+    const managerId =
+      docType === DOC_TYPE.USER
+        ? ((domain as { managerId?: string | null }).managerId ?? null)
+        : null;
+    const params: unknown[] = [orgId, docType, pk, domain.id, JSON.stringify(domain), managerId];
     if (ttl != null) params.push(ttl);
+    const ttlParam = ttl != null ? '$7' : null;
+    const insertExpiresSql = ttlParam ? `now() + make_interval(secs => ${ttlParam})` : 'NULL';
+    const updateExpiresSql = ttlParam ? 'EXCLUDED.expires_at' : `${table}.expires_at`;
 
     const res = await this.pg.query<{ doc: T }>(
-      `INSERT INTO ${table} (org_id, type, pk, id, doc, expires_at, version, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5::jsonb, ${insertExpires}, 1, now(), now())
+      `INSERT INTO ${table} (org_id, type, pk, id, doc, manager_id, expires_at, version, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6, ${insertExpiresSql}, 1, now(), now())
        ON CONFLICT (org_id, pk, id) DO UPDATE SET
          doc        = EXCLUDED.doc,
          type       = EXCLUDED.type,
-         expires_at = ${updateExpires},
+         manager_id = EXCLUDED.manager_id,
+         expires_at = ${updateExpiresSql},
          version    = ${table}.version + 1,
          updated_at = now()
        WHERE ${table}.type = EXCLUDED.type

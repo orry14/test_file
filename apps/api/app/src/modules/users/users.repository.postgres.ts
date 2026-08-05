@@ -116,10 +116,11 @@ export class PostgresUsersRepository extends UsersRepository {
   }
 
   override async listDirectReports(managerId: string): Promise<User[]> {
-    return this.base.queryDocs<User>(
-      `type = $1 AND doc->>'managerId' = $2`,
-      [DOC_TYPE.USER, managerId],
-      { orderBy: `doc->>'email'` },
-    );
+    // Reads the REAL manager_id column, which is indexed. The equivalent
+    // doc->>'managerId' predicate could never be indexed without disabling HOT
+    // updates for the whole table — see postgres.service.ts.
+    return this.base.queryDocs<User>(`type = $1 AND manager_id = $2`, [DOC_TYPE.USER, managerId], {
+      orderBy: `doc->>'email'`,
+    });
   }
 }

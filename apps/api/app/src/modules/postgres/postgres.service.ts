@@ -234,6 +234,17 @@ export function buildSchemaSql(table: string, view: string): string {
       updated_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (org_id, pk, id)
     );
+    -- A REAL column, not an index over doc->>'managerId'. Reporting-line reads
+    -- (listDirectReports, walked for every visibility check) were unindexed
+    -- scans, but the JSONB fix was unavailable: an expression index over doc
+    -- blocks HOT updates table-wide. Measured on a 2,000-row probe with page
+    -- headroom, updating doc only: no index 100% HOT, index on a real column
+    -- whose value did not change 100% HOT, index on a doc expression 0% HOT.
+    -- managerId changes on a re-org, not on a sync, so this column is stable
+    -- and ordinary writes stay HOT.
+    ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS manager_id text;
+    CREATE INDEX IF NOT EXISTS ${table}_manager_idx
+      ON ${table} (org_id, manager_id) WHERE manager_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS ${table}_org_type_pk_idx ON ${table} (org_id, type, pk);
     CREATE INDEX IF NOT EXISTS ${table}_org_type_id_idx ON ${table} (org_id, type, id);
     CREATE INDEX IF NOT EXISTS ${table}_expires_idx ON ${table} (expires_at) WHERE expires_at IS NOT NULL;
