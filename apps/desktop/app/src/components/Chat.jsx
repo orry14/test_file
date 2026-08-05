@@ -246,8 +246,11 @@ export default function Chat({ initialArg }) {
     setError('');
   }, [draft, active, sending]);
 
+  // An agent is not on the roster; looking it up there would render its id.
+  const AGENT_PREFIX = 'agent:';
   const nameOf = useCallback(
     (userId) => {
+      if (userId.startsWith(AGENT_PREFIX)) return 'Ropeteam';
       if (me && userId === me) return 'You';
       return dir.people.find((p) => p.userId === userId)?.name || 'Someone';
     },
@@ -402,6 +405,9 @@ export default function Chat({ initialArg }) {
                   {row.head ? (
                     <span className="ch-msg-meta">
                       <span className="ch-msg-who">{nameOf(row.msg.fromId)}</span>
+                      {row.msg.fromId.startsWith(AGENT_PREFIX) ? (
+                        <span className="ch-agent">agent</span>
+                      ) : null}
                       <span className="ch-msg-time">{timeOf(row.msg.createdAt)}</span>
                     </span>
                   ) : null}
