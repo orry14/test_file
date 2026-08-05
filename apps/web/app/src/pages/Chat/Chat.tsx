@@ -26,9 +26,6 @@ const INBOX_POLL_MS = 30_000;
 
 const EMPTY_DIRECTORY: ApiChatDirectory = { channels: [], people: [], sessions: [] };
 
-/** Channel keys the server provisions for every org. */
-const ORG_CHANNEL = 'channel:org';
-
 function timeOf(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
@@ -51,11 +48,15 @@ export function Chat(): React.ReactElement {
   const [sending, setSending] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   // Mirrors `active` for async callbacks that must not act on a stale thread.
-  const activeRef = useRef<string>(ORG_CHANNEL);
+  const activeRef = useRef<string>('');
 
   // react-router already decodes the path segment; decoding again would throw
   // a URIError on a malformed link and take the whole app down (no boundary).
-  const active = routeKey || ORG_CHANNEL;
+  //
+  // The default comes from the DIRECTORY, never a hardcoded key. Reserved
+  // channels are namespaced per org now (`channel:<orgId>:org`), so a constant
+  // in the client would be a different tenant's channel — or nobody's.
+  const active = routeKey || dir.channels[0]?.threadKey || '';
 
   const nameOf = useCallback(
     (userId: string): string => {
@@ -95,6 +96,7 @@ export function Chat(): React.ReactElement {
   // Open thread — fast tail poll using the composite cursor, so a message that
   // shares a millisecond with the cursor is neither missed nor duplicated.
   useEffect(() => {
+    if (!active) return undefined;
     let alive = true;
     let cursor: string | undefined;
     setMessages([]);
