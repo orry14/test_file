@@ -17,6 +17,7 @@ const reportGen = require('./report-gen.cjs');
 const claudeCli = require('./claude-cli.cjs');
 const workbench = require('./workbench.cjs');
 const workbenchHistory = require('./workbench-history.cjs');
+const chatAgent = require('./chat-agent.cjs');
 const napster = require('./napster.cjs');
 app.setName('Ropeteam');
 // Start file logging as early as possible so startup issues are captured too.
@@ -472,6 +473,24 @@ ipcMain.handle('chat:inbox', async () => {
     return await syncClient.chatInbox({ settings: store.getSettings() });
   } catch (e) {
     console.warn('[main] chat inbox failed:', e?.message || e);
+    return null;
+  }
+});
+
+// The agent answers on the machine of whoever asked — their subscription,
+// their question. main runs it so the renderer never holds a model call.
+ipcMain.handle('chat:agentAnswer', async (_e, { message } = {}) => {
+  try {
+    const memberId = syncClient.getStatus()?.memberId;
+    const reply = await chatAgent.answer(message, { memberId });
+    if (!reply) return null;
+    return await syncClient.chatAgentReply({
+      settings: store.getSettings(),
+      threadKey: message.threadKey,
+      text: reply,
+    });
+  } catch (e) {
+    console.warn('[main] chat agent answer failed:', e?.message || e);
     return null;
   }
 });

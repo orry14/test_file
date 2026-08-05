@@ -195,6 +195,12 @@ export default function Chat({ initialArg }) {
       onMessage: (threadKey) => {
         if (threadKey === activeRef.current) tail(false);
       },
+      onAgentAsked: (message) => {
+        // Only MY machine answers MY question — every teammate sees the same
+        // message, and if each answered we would get N answers on N people's
+        // tokens. main no-ops unless fromId is me.
+        window.tokenAPI?.chatAgentAnswer?.({ message })?.catch?.(() => {});
+      },
       onTyping: (threadKey, userId) => {
         if (threadKey !== activeRef.current) return;
         setTypists((prev) => ({ ...prev, [userId]: Date.now() }));

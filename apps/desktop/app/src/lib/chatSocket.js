@@ -22,7 +22,12 @@ export function openChatSocket(handlers = {}) {
       transports: ['websocket'],
     });
     socket.on('connect', () => handlers.onReady?.());
-    socket.on('message', (d) => d?.threadKey && handlers.onMessage?.(d.threadKey));
+    socket.on('message', (d) => {
+      if (!d?.threadKey) return;
+      handlers.onMessage?.(d.threadKey);
+      // The agent is summoned by a message, so the socket is where it starts.
+      if (d.message) handlers.onAgentAsked?.(d.message);
+    });
     socket.on('typing', (d) => d?.threadKey && d?.userId && handlers.onTyping?.(d.threadKey, d.userId));
     socket.on('presence', (d) => handlers.onPresence?.(d?.online ?? []));
     // A ticket outlives the handshake but not the session, so a reconnect needs

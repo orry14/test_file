@@ -1319,6 +1319,15 @@ async function chatMarkRead({ settings, threadKey } = {}) {
  * Also returns the endpoint origin, because the socket connects to the host
  * rather than the API path.
  */
+/** Post an agent answer this machine produced. The server checks the door. */
+async function chatAgentReply({ settings, threadKey, text } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || !threadKey || !text) return null;
+  const { envelope, header } = makeEnvelope('query', { threadKey, text });
+  const res = await postSigned(cfg.endpoint, '/chat-agent-reply', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
 async function chatStreamTicket({ settings } = {}) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
@@ -1514,7 +1523,7 @@ module.exports = {
   adminOpForDevice, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
   fetchTeamDigest, fetchWorkReport, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
-  chatInbox, chatDirectory, chatThread, chatPost, chatMarkRead, chatStreamTicket,
+  chatInbox, chatDirectory, chatThread, chatPost, chatMarkRead, chatStreamTicket, chatAgentReply,
   readAudit, contentHash, canonical,
   buildWindows, historyFromMs, privateIdsFrom, withoutPrivate,
 };
