@@ -10,11 +10,14 @@ import type { OrgRole } from '../orgs/orgs.types.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { ChatRepository } from './chat.repository.js';
 import {
+  cursorOf,
   dmPeerOf,
+  PREVIEW_LENGTH,
   threadKeyFor,
   threadKindOf,
   type ChatMessage,
   type ChatThreadSummary,
+  type ThreadInboxRow,
 } from './chat.types.js';
 import { ThreadAccess } from './thread-access.js';
 
@@ -96,23 +99,12 @@ export class ChatService {
 
   // ── mutations ───────────────────────────────────────────────────────────
 
-  async send(actorId: string, peerId: string, text: string): Promise<ChatMessage> {
-    await this.assertCanChat(actorId, peerId);
-    const trimmed = text.trim();
-    if (!trimmed) throw new ConflictException('Message is empty');
-
-    const message = await this.repo.create({
-      id: uuidv4(),
-      threadKey: threadKeyFor(actorId, peerId),
-      fromId: actorId,
-      toId: peerId,
-      text: trimmed.slice(0, MAX_TEXT),
-      createdAt: new Date().toISOString(),
-      threadKind: 'dm',
-      readAt: null,
-      taskId: null,
-    });
-    return message;
+  /**
+   * Send a DM. Delegates to {@link postToThread} so a DM and a channel post
+   * take exactly one code path — the door resolves the pair rule either way.
+   */
+  send(actorId: string, peerId: string, text: string): Promise<ChatMessage> {
+    return this.postToThread(actorId, threadKeyFor(actorId, peerId), text);
   }
 
   /**
@@ -133,7 +125,7 @@ export class ChatService {
 
     const kind = threadKindOf(threadKey);
     const toId = kind === 'dm' ? dmPeerOf(threadKey, actorId) : null;
-    return this.repo.create({
+    const message = await this.repo.create({
       id: uuidv4(),
       threadKey,
       fromId: actorId,
@@ -145,6 +137,106 @@ export class ChatService {
       readAt: null,
       taskId: null,
     });
+
+    // One thread-header write per post — never one per member, which is what
+    // makes a 500-person channel affordable.
+    const now = message.createdAt;
+    await this.repo.upsertThread({
+      threadKey,
+      threadKind: kind,
+      lastMessageAt: now,
+      lastMessageId: message.id,
+      lastMessageFrom: actorId,
+      preview: message.text.slice(0, PREVIEW_LENGTH),
+      updatedAt: now,
+    });
+    // The author belongs to the thread; a DM's recipient does too, so it lands
+    // in their inbox without them having touched it.
+    await this.ensureMembership(actorId, threadKey, kind, now);
+    if (toId) await this.ensureMembership(toId, threadKey, kind, now);
+    return message;
+  }
+
+  private async ensureMembership(
+    userId: string,
+    threadKey: string,
+    threadKind: ReturnType<typeof threadKindOf>,
+    now: string,
+  ): Promise<void> {
+    const existing = await this.repo.findMembership(userId, threadKey);
+    if (existing) return;
+    await this.repo.upsertMembership({
+      userId,
+      threadKey,
+      threadKind,
+      readCursor: null,
+      joinedAt: now,
+    });
+  }
+
+  /**
+   * My threads, newest first — a single-partition membership read joined to the
+   * thread headers. No scan over the org's message corpus.
+   */
+  async inbox(actorId: string): Promise<ThreadInboxRow[]> {
+    const memberships = await this.repo.listMemberships(actorId);
+    if (!memberships.length) return [];
+    const threads = await this.repo.getThreads(memberships.map((m) => m.threadKey));
+    const cursorByThread = new Map(memberships.map((m) => [m.threadKey, m.readCursor ?? null]));
+
+    return (
+      threads
+        .map((t) => {
+          const cursor = cursorByThread.get(t.threadKey) ?? null;
+          const lastCursor = cursorOf({ createdAt: t.lastMessageAt, id: t.lastMessageId });
+          return {
+            threadKey: t.threadKey,
+            threadKind: t.threadKind,
+            lastMessageAt: t.lastMessageAt,
+            lastMessageFrom: t.lastMessageFrom,
+            preview: t.preview,
+            // Unread by INEQUALITY, not ordering. The header only ever advances
+            // to the newest post, so "my cursor is not the newest" is exact —
+            // whereas a `>` compare would tie-break on a random uuid and miss a
+            // message that landed in the same millisecond as the one I read.
+            unread: t.lastMessageFrom !== actorId && cursor !== lastCursor,
+            ...(threadKindOf(t.threadKey) === 'dm'
+              ? { peerId: dmPeerOf(t.threadKey, actorId) ?? undefined }
+              : {}),
+          };
+        })
+        // Composite sort for the same reason cursors are composite: two threads
+        // can share a millisecond, and an unstable order would shuffle the inbox
+        // between reads.
+        .sort((a, b) =>
+          b.lastMessageAt === a.lastMessageAt
+            ? b.threadKey.localeCompare(a.threadKey)
+            : b.lastMessageAt.localeCompare(a.lastMessageAt),
+        )
+    );
+  }
+
+  /** Move my read cursor to the thread's newest message. */
+  async markThreadRead(
+    actorId: string,
+    threadKey: string,
+    actorRole?: OrgRole,
+  ): Promise<{ readCursor: string | null }> {
+    await this.access.assertCanAccess(actorId, threadKey, actorRole);
+    const [thread] = await this.repo.getThreads([threadKey]);
+    const readCursor = thread
+      ? cursorOf({ createdAt: thread.lastMessageAt, id: thread.lastMessageId })
+      : null;
+    const kind = threadKindOf(threadKey);
+    const existing = await this.repo.findMembership(actorId, threadKey);
+    await this.repo.upsertMembership({
+      userId: actorId,
+      threadKey,
+      threadKind: kind,
+      readCursor,
+      joinedAt: existing?.joinedAt ?? new Date().toISOString(),
+    });
+    return { readCursor };
   }
 
   /** Mark everything the peer sent me in this thread as read. */

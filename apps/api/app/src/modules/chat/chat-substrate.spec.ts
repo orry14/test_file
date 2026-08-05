@@ -80,4 +80,82 @@ describe('chat substrate', () => {
       expect(await repo.listInvolving('u-1')).toEqual([]);
     });
   });
+
+  describe('inbox and read cursor', () => {
+    let repo: ChatRepository;
+    let svc: ChatService;
+
+    beforeEach(() => {
+      repo = new ChatRepository();
+      const access = { assertCanAccess: jest.fn(async () => undefined) };
+      svc = new ChatService(repo, {} as TasksService, access as never);
+    });
+
+    it('a DM lands in BOTH participants inboxes from one send', async () => {
+      await svc.send('a', 'b', 'hello');
+      expect((await svc.inbox('a')).map((r) => r.threadKey)).toEqual(['a|b']);
+      expect((await svc.inbox('b')).map((r) => r.threadKey)).toEqual(['a|b']);
+    });
+
+    it('marks the recipient unread and the sender read', async () => {
+      await svc.send('a', 'b', 'hello');
+      expect((await svc.inbox('b'))[0].unread).toBe(true);
+      expect((await svc.inbox('a'))[0].unread).toBe(false);
+    });
+
+    it('clears unread once the reader moves their cursor', async () => {
+      await svc.send('a', 'b', 'hello');
+      await svc.markThreadRead('b', 'a|b');
+      expect((await svc.inbox('b'))[0].unread).toBe(false);
+    });
+
+    it('goes unread again when a newer message arrives after the cursor', async () => {
+      await svc.send('a', 'b', 'one');
+      await svc.markThreadRead('b', 'a|b');
+      await svc.send('a', 'b', 'two');
+      expect((await svc.inbox('b'))[0].unread).toBe(true);
+    });
+
+    it('carries kind, preview and the DM peer on each row', async () => {
+      await svc.send('a', 'b', 'older');
+      await svc.postToThread('a', KEY, 'newest');
+      const rows = await svc.inbox('a');
+      const channel = rows.find((r) => r.threadKey === KEY);
+      expect(channel?.threadKind).toBe('channel');
+      expect(channel?.preview).toBe('newest');
+      const dm = rows.find((r) => r.threadKind === 'dm');
+      expect(dm?.peerId).toBe('b');
+    });
+
+    it('sorts newest first', async () => {
+      await svc.send('a', 'b', 'older');
+      await svc.postToThread('a', KEY, 'newer');
+      // Push the channel thread clearly ahead so the assertion tests time, not
+      // the same-millisecond tiebreak.
+      const [channel] = await repo.getThreads([KEY]);
+      await repo.upsertThread({ ...channel, lastMessageAt: '2099-01-01T00:00:00.000Z' });
+      const rows = await svc.inbox('a');
+      expect(rows.map((r) => r.threadKey)).toEqual([KEY, 'a|b']);
+    });
+
+    it('orders deterministically when two threads share a millisecond', async () => {
+      await svc.send('a', 'b', 'one');
+      await svc.postToThread('a', KEY, 'two');
+      const [dm] = await repo.getThreads(['a|b']);
+      const [ch] = await repo.getThreads([KEY]);
+      const same = '2030-01-01T00:00:00.000Z';
+      await repo.upsertThread({ ...dm, lastMessageAt: same });
+      await repo.upsertThread({ ...ch, lastMessageAt: same });
+      const first = (await svc.inbox('a')).map((r) => r.threadKey);
+      const second = (await svc.inbox('a')).map((r) => r.threadKey);
+      expect(first).toEqual(second);
+    });
+
+    it('reads the inbox from memberships only — never a message scan', async () => {
+      await svc.send('a', 'b', 'hello');
+      const scan = jest.spyOn(repo, 'listInvolving');
+      await svc.inbox('a');
+      expect(scan).not.toHaveBeenCalled();
+    });
+  });
 });

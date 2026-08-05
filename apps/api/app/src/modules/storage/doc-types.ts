@@ -22,8 +22,12 @@ export const DOC_TYPE = {
   TEAM: 'team',
   /** A work task — extracted from email/Jira/check-ins or created directly. */
   TASK: 'task',
-  /** A direct chat message between two users (the manager-help widget). */
+  /** One message in any thread — DM, channel, or a shared session's thread. */
   CHAT_MESSAGE: 'chat_message',
+  /** A thread's header: kind plus a denormalized pointer at its newest message. */
+  CHAT_THREAD: 'chat_thread',
+  /** One user's membership of one thread — carries their read cursor. */
+  CHAT_THREAD_MEMBER: 'chat_thread_member',
   /** The digital twin — Omniagent agent id + avatar refs + status. */
   TWIN: 'twin',
   /** One turn of a member↔twin conversation (chat or mirrored voice). */

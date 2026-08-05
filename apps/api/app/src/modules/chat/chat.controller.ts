@@ -65,6 +65,21 @@ export class ChatController {
     return this.chat.markRead(user.id, peerId);
   }
 
+  @Get('inbox')
+  @ApiOperation({
+    summary: 'Every thread I belong to — DMs, channels and shared sessions, newest first.',
+  })
+  inbox(@CurrentUser() user: AuthenticatedUser) {
+    return this.chat.inbox(user.id);
+  }
+
+  @Post('thread/:threadKey/read')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Move my read cursor to this thread’s newest message.' })
+  markThreadRead(@CurrentUser() user: AuthenticatedUser, @Param('threadKey') threadKey: string) {
+    return this.chat.markThreadRead(user.id, threadKey, user.role);
+  }
+
   @Get('thread/:threadKey')
   @ApiOperation({
     summary:

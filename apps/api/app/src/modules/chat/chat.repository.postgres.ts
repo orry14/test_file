@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DOC_TYPE } from '../storage/doc-types.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { ChatRepository } from './chat.repository.js';
-import type { ChatMessage } from './chat.types.js';
+import type { ChatMessage, ChatThread, ChatThreadMember } from './chat.types.js';
 
 /**
  * Postgres-backed chat repository.
@@ -80,5 +80,53 @@ export class PostgresChatRepository extends ChatRepository {
       `type = $1 AND pk = $2 AND doc->>'toId' = $3 AND (doc->>'readAt') IS NULL`,
       [DOC_TYPE.CHAT_MESSAGE, threadKey, userId],
     );
+  }
+
+  // ── thread headers + memberships ────────────────────────────────────────
+  //
+  //   CHAT_THREAD        pk = threadKey, id = threadKey  (one row per thread)
+  //   CHAT_THREAD_MEMBER pk = userId,    id = threadKey  (my-threads is one
+  //                                                       partition read)
+
+  override async upsertThread(thread: ChatThread): Promise<ChatThread> {
+    return this.base.upsert(DOC_TYPE.CHAT_THREAD, thread.threadKey, {
+      ...thread,
+      id: thread.threadKey,
+    });
+  }
+
+  override async getThreads(threadKeys: string[]): Promise<ChatThread[]> {
+    if (!threadKeys.length) return [];
+    // Explicit ::text[] so Postgres never has to infer the array's type.
+    const params: unknown[] = [DOC_TYPE.CHAT_THREAD, threadKeys];
+    return this.base.queryDocs<ChatThread>(`type = $1 AND pk = ANY($2::text[])`, params, {
+      limit: threadKeys.length,
+    });
+  }
+
+  override async upsertMembership(member: ChatThreadMember): Promise<ChatThreadMember> {
+    return this.base.upsert(DOC_TYPE.CHAT_THREAD_MEMBER, member.userId, {
+      ...member,
+      id: member.threadKey,
+    });
+  }
+
+  override async findMembership(
+    userId: string,
+    threadKey: string,
+  ): Promise<ChatThreadMember | null> {
+    const rows = await this.base.queryDocs<ChatThreadMember>(
+      `type = $1 AND pk = $2 AND id = $3`,
+      [DOC_TYPE.CHAT_THREAD_MEMBER, userId, threadKey],
+      { limit: 1 },
+    );
+    return rows[0] ?? null;
+  }
+
+  override async listMemberships(userId: string): Promise<ChatThreadMember[]> {
+    return this.base.queryDocs<ChatThreadMember>(`type = $1 AND pk = $2`, [
+      DOC_TYPE.CHAT_THREAD_MEMBER,
+      userId,
+    ]);
   }
 }

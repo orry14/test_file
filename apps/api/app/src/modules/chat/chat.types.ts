@@ -35,6 +35,54 @@ export const threadKeyFor = (a: string, b: string): string => [a, b].sort().join
 export const cursorOf = (msg: Pick<ChatMessage, 'createdAt' | 'id'>): string =>
   `${msg.createdAt}|${msg.id}`;
 
+/**
+ * A thread's header — one doc per thread, pointing at its newest message.
+ *
+ * This is what makes the inbox bounded: posting updates ONE row (never one per
+ * member, which would be 500 writes for a big channel), and a reader joins it
+ * against their own membership rows to compute unread.
+ */
+export interface ChatThread {
+  threadKey: string;
+  threadKind: ThreadKind;
+  lastMessageAt: string;
+  lastMessageId: string;
+  lastMessageFrom: string;
+  /** Short preview so an inbox render needs no message reads at all. */
+  preview: string;
+  updatedAt: string;
+}
+
+/**
+ * One user's membership of one thread, partitioned by user so "my threads" is a
+ * single-partition read — replacing the unindexable `fromId OR toId` scan over
+ * the org's whole chat corpus.
+ */
+export interface ChatThreadMember {
+  userId: string;
+  threadKey: string;
+  threadKind: ThreadKind;
+  /** Composite cursor of the newest message this user has read; null = none. */
+  readCursor?: string | null;
+  joinedAt: string;
+}
+
+/** Max characters of a message kept as the thread preview. */
+export const PREVIEW_LENGTH = 140;
+
+/** One row of the unified inbox — every thread kind, newest first. */
+export interface ThreadInboxRow {
+  threadKey: string;
+  threadKind: ThreadKind;
+  lastMessageAt: string;
+  lastMessageFrom: string;
+  preview: string;
+  /** True when the newest message is past my read cursor and isn't mine. */
+  unread: boolean;
+  /** The other participant, for DM rows only. */
+  peerId?: string;
+}
+
 /** A thread summary for the widget's conversation list. */
 export interface ChatThreadSummary {
   threadKey: string;
