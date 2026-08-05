@@ -122,6 +122,18 @@ export const teamIdFromChannelKey = (threadKey: string): string | null => {
 export const sessionIdFromThreadKey = (threadKey: string): string | null =>
   threadKey.startsWith('session:') ? threadKey.slice('session:'.length) : null;
 
+/**
+ * Canonical form of a thread key. A DM key must be the SORTED pair — an
+ * unsorted `b|a` would open a second, parallel conversation that the widget
+ * (which always builds `threadKeyFor`) could never see. Channel and session
+ * keys are already canonical.
+ */
+export const canonicalThreadKey = (threadKey: string): string => {
+  if (threadKindOf(threadKey) !== 'dm') return threadKey;
+  const parts = threadKey.split('|');
+  return parts.length === 2 ? threadKeyFor(parts[0], parts[1]) : threadKey;
+};
+
 /** The other side of a DM pair key, or null when the actor isn't a participant. */
 export const dmPeerOf = (threadKey: string, actorId: string): string | null => {
   const parts = threadKey.split('|');

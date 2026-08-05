@@ -158,4 +158,66 @@ describe('chat substrate', () => {
       expect(scan).not.toHaveBeenCalled();
     });
   });
+
+  describe('regressions found in review', () => {
+    let repo: ChatRepository;
+    let access: jest.Mocked<Pick<ThreadAccess, 'assertCanAccess'>>;
+    let svc: ChatService;
+
+    beforeEach(() => {
+      repo = new ChatRepository();
+      access = { assertCanAccess: jest.fn(async () => undefined) } as never;
+      svc = new ChatService(repo, {} as TasksService, access as never);
+    });
+
+    it('a membership is not a grant — the inbox drops threads the door now refuses', async () => {
+      // Someone demoted out of a channel keeps their membership row; without a
+      // live re-check they would keep receiving previews of it forever.
+      await svc.postToThread('u-1', 'channel:managers', 'roster changes');
+      expect((await svc.inbox('u-1')).map((r) => r.threadKey)).toEqual(['channel:managers']);
+
+      access.assertCanAccess.mockRejectedValue(new ForbiddenException());
+      expect(await svc.inbox('u-1')).toEqual([]);
+    });
+
+    it('an unsorted DM key cannot open a shadow thread', async () => {
+      await svc.send('a', 'b', 'first');
+      await svc.postToThread('b', 'b|a', 'second');
+      const rows = await svc.inbox('a');
+      expect(rows.map((r) => r.threadKey)).toEqual(['a|b']);
+      // Both live in the canonical thread. Order between two messages sharing a
+      // millisecond is arbitrary by design, so assert membership, not sequence.
+      expect((await repo.listThread('a|b')).map((m) => m.text).sort()).toEqual(['first', 'second']);
+      expect(await repo.listThread('b|a')).toEqual([]);
+    });
+
+    it('a burst larger than the page is delivered oldest-first, never skipped', async () => {
+      // The bug: DESC+LIMIT past a cursor returns the NEWEST page and strands
+      // everything between the cursor and it — silent, permanent loss.
+      const base = Date.parse('2026-08-05T00:00:00.000Z');
+      for (let i = 0; i < 150; i++) {
+        await repo.create(
+          msg({
+            id: `m${String(i).padStart(3, '0')}`,
+            createdAt: new Date(base + i).toISOString(),
+          }),
+        );
+      }
+      const page = await repo.listThread(
+        KEY,
+        cursorOf({ createdAt: new Date(base).toISOString(), id: 'm000' }),
+      );
+      expect(page).toHaveLength(100);
+      expect(page[0].id).toBe('m001');
+      expect(page[99].id).toBe('m100');
+    });
+
+    it('a channel message can be promoted to a task by anyone in the thread', async () => {
+      const tasks = { createTask: jest.fn(async () => ({ id: 't-1' })) };
+      const s = new ChatService(repo, tasks as never, access as never);
+      const posted = await s.postToThread('author', KEY, 'I will fix the build');
+      const res = await s.convertToTask('a-manager', posted.id);
+      expect(res.taskId).toBe('t-1');
+    });
+  });
 });

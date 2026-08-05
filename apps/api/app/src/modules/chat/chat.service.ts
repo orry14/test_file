@@ -10,6 +10,7 @@ import type { OrgRole } from '../orgs/orgs.types.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { ChatRepository } from './chat.repository.js';
 import {
+  canonicalThreadKey,
   cursorOf,
   dmPeerOf,
   PREVIEW_LENGTH,
@@ -89,10 +90,11 @@ export class ChatService {
   /** Any thread by key — DM, channel, or (once shared) session — through the door. */
   async readThread(
     actorId: string,
-    threadKey: string,
+    rawThreadKey: string,
     after?: string,
     actorRole?: OrgRole,
   ): Promise<ChatMessage[]> {
+    const threadKey = canonicalThreadKey(rawThreadKey);
     await this.access.assertCanAccess(actorId, threadKey, actorRole);
     return this.repo.listThread(threadKey, after);
   }
@@ -115,10 +117,13 @@ export class ChatService {
    */
   async postToThread(
     actorId: string,
-    threadKey: string,
+    rawThreadKey: string,
     text: string,
     opts: { actorRole?: OrgRole; replyTo?: string } = {},
   ): Promise<ChatMessage> {
+    // Canonicalize BEFORE the door and before any write: an unsorted DM key
+    // would otherwise open a shadow conversation nothing else can read.
+    const threadKey = canonicalThreadKey(rawThreadKey);
     await this.access.assertCanAccess(actorId, threadKey, opts.actorRole);
     const trimmed = text.trim();
     if (!trimmed) throw new ConflictException('Message is empty');
@@ -178,11 +183,25 @@ export class ChatService {
    * My threads, newest first — a single-partition membership read joined to the
    * thread headers. No scan over the org's message corpus.
    */
-  async inbox(actorId: string): Promise<ThreadInboxRow[]> {
+  async inbox(actorId: string, actorRole?: OrgRole): Promise<ThreadInboxRow[]> {
     const memberships = await this.repo.listMemberships(actorId);
     if (!memberships.length) return [];
-    const threads = await this.repo.getThreads(memberships.map((m) => m.threadKey));
+    const all = await this.repo.getThreads(memberships.map((m) => m.threadKey));
     const cursorByThread = new Map(memberships.map((m) => [m.threadKey, m.readCursor ?? null]));
+
+    // A membership is a record of having been here, NOT a grant. Access is
+    // re-checked per row against the live door, because nothing deletes a
+    // membership when someone leaves a team or loses a role — without this, a
+    // demoted manager would keep receiving previews of the managers channel.
+    const threads: typeof all = [];
+    for (const t of all) {
+      try {
+        await this.access.assertCanAccess(actorId, t.threadKey, actorRole);
+        threads.push(t);
+      } catch {
+        /* no longer visible to this member — drop the row silently */
+      }
+    }
 
     return (
       threads
@@ -219,9 +238,10 @@ export class ChatService {
   /** Move my read cursor to the thread's newest message. */
   async markThreadRead(
     actorId: string,
-    threadKey: string,
+    rawThreadKey: string,
     actorRole?: OrgRole,
   ): Promise<{ readCursor: string | null }> {
+    const threadKey = canonicalThreadKey(rawThreadKey);
     await this.access.assertCanAccess(actorId, threadKey, actorRole);
     const [thread] = await this.repo.getThreads([threadKey]);
     const readCursor = thread
@@ -260,9 +280,10 @@ export class ChatService {
   ): Promise<{ message: ChatMessage; taskId: string }> {
     const message = await this.repo.findById(messageId);
     if (!message) throw new NotFoundException('Message not found');
-    if (message.fromId !== actorId && message.toId !== actorId) {
-      throw new ForbiddenException('Not your conversation');
-    }
+    // Promotion is gated by the THREAD, not by the DM participant fields —
+    // those are null on channel and session posts, which would otherwise make
+    // "add as task" unreachable for exactly the messages a manager reads most.
+    await this.access.assertCanAccess(actorId, message.threadKey);
     if (message.taskId) return { message, taskId: message.taskId };
 
     const title = (opts.title ?? message.text).slice(0, 160);

@@ -70,7 +70,7 @@ export class ChatController {
     summary: 'Every thread I belong to — DMs, channels and shared sessions, newest first.',
   })
   inbox(@CurrentUser() user: AuthenticatedUser) {
-    return this.chat.inbox(user.id);
+    return this.chat.inbox(user.id, user.role);
   }
 
   @Post('thread/:threadKey/read')

@@ -59,6 +59,16 @@ export class PostgresChatRepository extends ChatRepository {
         where += ` AND doc->>'createdAt' > $${params.length}`;
       }
     }
+    // With a cursor we want the OLDEST N past it, so the poller cannot skip a
+    // burst: DESC+LIMIT would return the newest N and silently strand
+    // everything between the cursor and them. Without a cursor (first load) the
+    // newest N is exactly right.
+    if (after) {
+      return this.base.queryDocs<ChatMessage>(where, params, {
+        orderBy: `doc->>'createdAt' ASC, id ASC`,
+        limit,
+      });
+    }
     const rows = await this.base.queryDocs<ChatMessage>(where, params, {
       orderBy: `doc->>'createdAt' DESC, id DESC`,
       limit,
