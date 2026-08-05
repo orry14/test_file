@@ -246,6 +246,7 @@ export class ChatService {
           unread: row?.unread ?? false,
           preview: row?.preview ?? '',
           lastMessageAt: row?.lastMessageAt ?? null,
+          ...(user.avatarDataUrl ? { avatarUrl: user.avatarDataUrl } : {}),
         };
       }),
     );

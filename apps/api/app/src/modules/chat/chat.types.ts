@@ -161,6 +161,8 @@ export interface ChatPersonRow {
   unread: boolean;
   preview: string;
   lastMessageAt: string | null;
+  /** The member's own photo, or absent — the clients fall back to initials. */
+  avatarUrl?: string;
 }
 
 /**

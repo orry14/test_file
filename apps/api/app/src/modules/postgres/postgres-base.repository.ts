@@ -163,19 +163,6 @@ export class PostgresBaseRepository {
     const table = this.pg.table();
     const orgId = this.orgIdForWrite(docType);
 
-    const existing = await this.pg.query<{ type: string }>(
-      `SELECT type FROM ${table} WHERE org_id = $1 AND pk = $2 AND id = $3`,
-      [orgId, pk, domain.id],
-    );
-    const existingType = existing.rows[0]?.type;
-    if (existingType && existingType !== docType) {
-      throw new Error(
-        `Postgres upsert refused — a row with type="${existingType}" already exists at ` +
-          `(org=${orgId}, pk=${pk}, id=${domain.id}); writing type="${docType}" would silently ` +
-          'overwrite it. Choose a non-colliding id.',
-      );
-    }
-
     const ttl = opts?.ttlSeconds;
     const insertExpires = ttl != null ? 'now() + make_interval(secs => $6)' : 'NULL';
     const updateExpires = ttl != null ? 'EXCLUDED.expires_at' : `${table}.expires_at`;
@@ -191,10 +178,29 @@ export class PostgresBaseRepository {
          expires_at = ${updateExpires},
          version    = ${table}.version + 1,
          updated_at = now()
+       WHERE ${table}.type = EXCLUDED.type
        RETURNING doc`,
       params,
     );
-    return res.rows[0].doc;
+    // The type guard is the WHERE above rather than a preceding SELECT: every
+    // write in this store used to pay a probe round trip to catch a collision
+    // that should never happen, doubling the cost of the entire write path.
+    // A refused UPDATE returns no row, so the rare case is detectable without
+    // charging the common one for it — and only then do we read the offending
+    // row, to name it in the error.
+    const written = res.rows[0]?.doc;
+    if (written) return written;
+
+    const existing = await this.pg.query<{ type: string }>(
+      `SELECT type FROM ${table} WHERE org_id = $1 AND pk = $2 AND id = $3`,
+      [orgId, pk, domain.id],
+    );
+    const existingType = existing.rows[0]?.type;
+    throw new Error(
+      `Postgres upsert refused — a row with type="${existingType ?? 'unknown'}" already exists at ` +
+        `(org=${orgId}, pk=${pk}, id=${domain.id}); writing type="${docType}" would silently ` +
+        'overwrite it. Choose a non-colliding id.',
+    );
   }
 
   /**

@@ -162,16 +162,28 @@ export class TeamsService {
     }
     // Breadth-first down the reporting lines; `seen` also guards a cycle the
     // data should not contain but must not hang on.
-    const queue = [userId];
+    //
+    // A LEVEL at a time, not a person at a time. Each listDirectReports is an
+    // unindexed scan over the user partition, and walking node-by-node paid
+    // that latency once per person in the subtree — so the cost grew with the
+    // org while the tree stayed three or four deep. Now it is one round per
+    // level. (The scan itself still wants an index on managerId; that has to
+    // be a real column, because an expression index over `doc` disables HOT
+    // updates for the whole table — see postgres.service.ts.)
     const seen = new Set<string>([userId]);
-    while (queue.length) {
-      const next = queue.shift() as string;
-      for (const r of await this.users.listDirectReports(next)) {
-        if (seen.has(r.id)) continue;
-        seen.add(r.id);
-        ids.add(r.id);
-        queue.push(r.id);
+    let level = [userId];
+    while (level.length) {
+      const batches = await Promise.all(level.map((id) => this.users.listDirectReports(id)));
+      const next: string[] = [];
+      for (const reports of batches) {
+        for (const r of reports) {
+          if (seen.has(r.id)) continue;
+          seen.add(r.id);
+          ids.add(r.id);
+          next.push(r.id);
+        }
       }
+      level = next;
     }
     return ids;
   }
