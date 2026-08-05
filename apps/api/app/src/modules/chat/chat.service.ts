@@ -1,21 +1,23 @@
-import {
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
-import { Optional } from '@nestjs/common';
-import { currentOrgContextOrNull } from '../../common/context/org-context.js';
-import { MembershipsRepository } from '../orgs/memberships.repository.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { TasksService } from '../tasks/tasks.service.js';
-import { callerIsOrgStaff, isOrgStaff } from '../teams/org-staff.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { UsersService } from '../users/users.service.js';
 import { ChatRepository } from './chat.repository.js';
-import { threadKeyFor, type ChatMessage, type ChatThreadSummary } from './chat.types.js';
+import {
+  canonicalThreadKey,
+  cursorOf,
+  dmPeerOf,
+  PREVIEW_LENGTH,
+  threadKeyFor,
+  threadKindOf,
+  type ChatDirectory,
+  type ChatMessage,
+  type ChatThreadSummary,
+  type ThreadInboxRow,
+} from './chat.types.js';
+import { ThreadAccess } from './thread-access.js';
 
 const MAX_TEXT = 4000;
 
@@ -32,52 +34,24 @@ const MAX_TEXT = 4000;
  * task) with source `chat` and a note linking back. Conversion is idempotent —
  * a message converts once.
  */
+
 @Injectable()
 export class ChatService {
   private readonly logger = new Logger(ChatService.name);
 
   constructor(
     private readonly repo: ChatRepository,
-    private readonly users: UsersService,
-    private readonly teams: TeamsService,
     private readonly tasks: TasksService,
-    // Optional so unit tests can construct without the orgs domain; without it
-    // the peer-staff exemption simply never applies, which is the safe default.
-    @Optional() private readonly memberships?: MembershipsRepository,
+    private readonly access: ThreadAccess,
+    private readonly teams: TeamsService,
+    private readonly users: UsersService,
   ) {}
 
   // ── permissions ─────────────────────────────────────────────────────────
 
-  /** The PEER's role in the current org, or null when it cannot be resolved. */
-  private async peerOrgRole(peerId: string): Promise<OrgRole | null> {
-    const ctx = currentOrgContextOrNull();
-    if (!ctx || !this.memberships) return null;
-    const m = await this.memberships.findByOrgAndUser(ctx.orgId, peerId);
-    return m && m.status === 'active' ? m.role : null;
-  }
-
-  private async assertCanChat(actorId: string, peerId: string): Promise<void> {
-    if (actorId === peerId) throw new ConflictException('That’s you — pick someone else.');
-    const [actor, peer] = await Promise.all([
-      this.users.findByIdOrNull(actorId),
-      this.users.findByIdOrNull(peerId),
-    ]);
-    if (!actor) throw new ForbiddenException('Unknown acting user');
-    if (!peer || peer.status === 'deactivated') {
-      throw new NotFoundException('That person is not on the roster');
-    }
-    // Staff short-circuit reads the PER-ORG role, not the legacy global field.
-    // The peer-side exemption ("anyone may message an admin") intentionally
-    // stays keyed on who is staff in THIS org — being an owner somewhere else
-    // earns no DM privileges here.
-    if (callerIsOrgStaff() || isOrgStaff(await this.peerOrgRole(peerId))) return;
-
-    // Must share a team. listForActor(actor) returns the actor's teams.
-    const myTeams = await this.teams.listForActor(actorId);
-    const shared = myTeams.some((t) => t.members.some((m) => m.userId === peerId));
-    if (!shared) {
-      throw new ForbiddenException('You can only message people on your teams');
-    }
+  /** DM pair rule now lives in the one door; the widget runs through it. */
+  private assertCanChat(actorId: string, peerId: string): Promise<void> {
+    return this.access.assertDmPair(actorId, peerId);
   }
 
   // ── reads ───────────────────────────────────────────────────────────────
@@ -87,6 +61,9 @@ export class ChatService {
     const recent = await this.repo.listInvolving(actorId);
     const byThread = new Map<string, ChatThreadSummary>();
     for (const msg of recent) {
+      // listInvolving is DM-only, so toId is always present here; the guard both
+      // proves it to the type checker and skips any stray non-DM row.
+      if (msg.toId == null) continue;
       let summary = byThread.get(msg.threadKey);
       if (!summary) {
         summary = {
@@ -110,24 +87,226 @@ export class ChatService {
     return this.repo.listThread(threadKeyFor(actorId, peerId), after);
   }
 
+  /** Any thread by key — DM, channel, or (once shared) session — through the door. */
+  async readThread(
+    actorId: string,
+    rawThreadKey: string,
+    after?: string,
+    actorRole?: OrgRole,
+  ): Promise<ChatMessage[]> {
+    const threadKey = canonicalThreadKey(rawThreadKey);
+    await this.access.assertCanAccess(actorId, threadKey, actorRole);
+    return this.repo.listThread(threadKey, after);
+  }
+
   // ── mutations ───────────────────────────────────────────────────────────
 
-  async send(actorId: string, peerId: string, text: string): Promise<ChatMessage> {
-    await this.assertCanChat(actorId, peerId);
+  /**
+   * Send a DM. Delegates to {@link postToThread} so a DM and a channel post
+   * take exactly one code path — the door resolves the pair rule either way.
+   */
+  send(actorId: string, peerId: string, text: string): Promise<ChatMessage> {
+    return this.postToThread(actorId, threadKeyFor(actorId, peerId), text);
+  }
+
+  /**
+   * Post to any thread by key, gated by the one door. A DM key resolves the
+   * recipient so the pair inbox still sees it; a channel or session key carries
+   * no recipient. `createdAt` is server-stamped — the client's clock never
+   * decides ordering.
+   */
+  async postToThread(
+    actorId: string,
+    rawThreadKey: string,
+    text: string,
+    opts: { actorRole?: OrgRole; replyTo?: string } = {},
+  ): Promise<ChatMessage> {
+    // Canonicalize BEFORE the door and before any write: an unsorted DM key
+    // would otherwise open a shadow conversation nothing else can read.
+    const threadKey = canonicalThreadKey(rawThreadKey);
+    await this.access.assertCanAccess(actorId, threadKey, opts.actorRole);
     const trimmed = text.trim();
     if (!trimmed) throw new ConflictException('Message is empty');
-
+    const kind = threadKindOf(threadKey);
+    const toId = kind === 'dm' ? dmPeerOf(threadKey, actorId) : null;
     const message = await this.repo.create({
       id: uuidv4(),
-      threadKey: threadKeyFor(actorId, peerId),
+      threadKey,
       fromId: actorId,
-      toId: peerId,
+      toId,
       text: trimmed.slice(0, MAX_TEXT),
       createdAt: new Date().toISOString(),
+      threadKind: kind,
+      ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
       readAt: null,
       taskId: null,
     });
+    // One thread-header write per post — never one per member, which is what
+    // makes a 500-person channel affordable.
+    const now = message.createdAt;
+    await this.repo.upsertThread({
+      threadKey,
+      threadKind: kind,
+      lastMessageAt: now,
+      lastMessageId: message.id,
+      lastMessageFrom: actorId,
+      preview: message.text.slice(0, PREVIEW_LENGTH),
+      updatedAt: now,
+    });
+    // The author belongs to the thread; a DM's recipient does too, so it lands
+    // in their inbox without them having touched it.
+    await this.ensureMembership(actorId, threadKey, kind, now);
+    if (toId) await this.ensureMembership(toId, threadKey, kind, now);
     return message;
+  }
+  private async ensureMembership(
+    userId: string,
+    threadKey: string,
+    threadKind: ReturnType<typeof threadKindOf>,
+    now: string,
+  ): Promise<void> {
+    const existing = await this.repo.findMembership(userId, threadKey);
+    if (existing) return;
+    await this.repo.upsertMembership({
+      userId,
+      threadKey,
+      threadKind,
+      readCursor: null,
+      joinedAt: now,
+    });
+  }
+
+  /**
+   * My threads, newest first — a single-partition membership read joined to the
+   * thread headers. No scan over the org's message corpus.
+   */
+  async inbox(actorId: string, actorRole?: OrgRole): Promise<ThreadInboxRow[]> {
+    const memberships = await this.repo.listMemberships(actorId);
+    if (!memberships.length) return [];
+    const all = await this.repo.getThreads(memberships.map((m) => m.threadKey));
+    const cursorByThread = new Map(memberships.map((m) => [m.threadKey, m.readCursor ?? null]));
+    // A membership is a record of having been here, NOT a grant. Access is
+    // re-checked per row against the live door, because nothing deletes a
+    // membership when someone leaves a team or loses a role — without this, a
+    // demoted manager would keep receiving previews of the managers channel.
+    const threads: typeof all = [];
+    for (const t of all) {
+      try {
+        await this.access.assertCanAccess(actorId, t.threadKey, actorRole);
+        threads.push(t);
+      } catch {
+        /* no longer visible to this member — drop the row silently */
+      }
+    }
+    return (
+      threads
+        .map((t) => {
+          const cursor = cursorByThread.get(t.threadKey) ?? null;
+          const lastCursor = cursorOf({ createdAt: t.lastMessageAt, id: t.lastMessageId });
+          return {
+            threadKey: t.threadKey,
+            threadKind: t.threadKind,
+            lastMessageAt: t.lastMessageAt,
+            lastMessageFrom: t.lastMessageFrom,
+            preview: t.preview,
+            // Unread by INEQUALITY, not ordering. The header only ever advances
+            // to the newest post, so "my cursor is not the newest" is exact —
+            // whereas a `>` compare would tie-break on a random uuid and miss a
+            // message that landed in the same millisecond as the one I read.
+            unread: t.lastMessageFrom !== actorId && cursor !== lastCursor,
+            ...(threadKindOf(t.threadKey) === 'dm'
+              ? { peerId: dmPeerOf(t.threadKey, actorId) ?? undefined }
+              : {}),
+          };
+        })
+        // Composite sort for the same reason cursors are composite: two threads
+        // can share a millisecond, and an unstable order would shuffle the inbox
+        // between reads.
+        .sort((a, b) =>
+          b.lastMessageAt === a.lastMessageAt
+            ? b.threadKey.localeCompare(a.threadKey)
+            : b.lastMessageAt.localeCompare(a.lastMessageAt),
+        )
+    );
+  }
+
+  /**
+   * Everything I could open, whether or not it has messages yet: the channels
+   * the door grants me, and the people I may DM. Without this the sidebar can
+   * only show threads that already exist, so a new member sees an empty app and
+   * has no way to start anything.
+   */
+  async directory(actorId: string, actorRole?: OrgRole): Promise<ChatDirectory> {
+    const [channelDefs, rows] = await Promise.all([
+      this.access.listChannelsFor(actorId, actorRole),
+      this.inbox(actorId, actorRole),
+    ]);
+    const byKey = new Map(rows.map((r) => [r.threadKey, r]));
+
+    const channels = channelDefs.map((c) => {
+      const row = byKey.get(c.threadKey);
+      return {
+        threadKey: c.threadKey,
+        name: c.name,
+        unread: row?.unread ?? false,
+        preview: row?.preview ?? '',
+        lastMessageAt: row?.lastMessageAt ?? null,
+      };
+    });
+
+    // People I may message: my teammates, minus anyone hidden, minus me.
+    const peerIds = [...(await this.teams.listTeammateIds(actorId))].filter((id) => id !== actorId);
+    const people = await Promise.all(
+      peerIds.map(async (id) => {
+        const user = await this.users.findByIdOrNull(id);
+        if (!user) return null;
+        const key = threadKeyFor(actorId, id);
+        const row = byKey.get(key);
+        return {
+          userId: id,
+          name: user.name || user.email || 'Someone',
+          threadKey: key,
+          unread: row?.unread ?? false,
+          preview: row?.preview ?? '',
+          lastMessageAt: row?.lastMessageAt ?? null,
+        };
+      }),
+    );
+
+    // Shared session threads keep whatever the inbox already knows about them.
+    const sessions = rows.filter((r) => r.threadKind === 'session');
+
+    return {
+      channels,
+      people: people
+        .filter((p): p is NonNullable<typeof p> => p !== null)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      sessions,
+    };
+  }
+
+  /** Move my read cursor to the thread's newest message. */
+  async markThreadRead(
+    actorId: string,
+    rawThreadKey: string,
+    actorRole?: OrgRole,
+  ): Promise<{ readCursor: string | null }> {
+    const threadKey = canonicalThreadKey(rawThreadKey);
+    await this.access.assertCanAccess(actorId, threadKey, actorRole);
+    const [thread] = await this.repo.getThreads([threadKey]);
+    const readCursor = thread
+      ? cursorOf({ createdAt: thread.lastMessageAt, id: thread.lastMessageId })
+      : null;
+    const kind = threadKindOf(threadKey);
+    const existing = await this.repo.findMembership(actorId, threadKey);
+    await this.repo.upsertMembership({
+      userId: actorId,
+      threadKey,
+      threadKind: kind,
+      readCursor,
+      joinedAt: existing?.joinedAt ?? new Date().toISOString(),
+    });
+    return { readCursor };
   }
 
   /** Mark everything the peer sent me in this thread as read. */
@@ -151,14 +330,13 @@ export class ChatService {
   ): Promise<{ message: ChatMessage; taskId: string }> {
     const message = await this.repo.findById(messageId);
     if (!message) throw new NotFoundException('Message not found');
-    if (message.fromId !== actorId && message.toId !== actorId) {
-      throw new ForbiddenException('Not your conversation');
-    }
+    // Promotion is gated by the THREAD, not by the DM participant fields —
+    // those are null on channel and session posts, which would otherwise make
+    // "add as task" unreachable for exactly the messages a manager reads most.
+    await this.access.assertCanAccess(actorId, message.threadKey);
     if (message.taskId) return { message, taskId: message.taskId };
-
     const title = (opts.title ?? message.text).slice(0, 160);
     const ownerId = opts.ownerId ?? message.fromId;
-
     // The tasks service enforces WHO may assign to WHOM. One carve-out is
     // handled here: promoting the PEER's own words into THEIR task is the
     // widget's whole point (member says "I'll fix the build" → manager clicks
@@ -172,7 +350,6 @@ export class ChatService {
       ownerId,
       ...(opts.teamId ? { teamId: opts.teamId } : {}),
     });
-
     const updated = await this.repo.update(messageId, { taskId: task.id });
     this.logger.log(`Chat message ${messageId} → task ${task.id} by ${actorId}`);
     return { message: updated ?? message, taskId: task.id };

@@ -16,6 +16,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { Public } from '../../common/decorators/public.decorator.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import type { AuthenticatedUser } from '../../common/types/auth.types.js';
+import { ChatService } from '../chat/chat.service.js';
 import { DeviceSignatureGuard } from './device-signature.guard.js';
 import { EnrollDto } from './dto/enroll.dto.js';
 import { IssueEnrollTokenDto } from './dto/issue-enroll-token.dto.js';
@@ -52,6 +53,7 @@ export class RopeteamController {
     private readonly story: StoryService,
     private readonly report: ReportService,
     private readonly digestMail: DigestMailService,
+    private readonly chat: ChatService,
   ) {}
 
   // ── enrollment ──────────────────────────────────────────────────────────
@@ -426,6 +428,60 @@ export class RopeteamController {
   // them from what it pushed. These five mirror the web reads exactly, with the
   // device signature standing in for the bearer token and the SAME scope checks
   // inside the service.
+
+  // ── chat over the device door ────────────────────────────────────────────
+  // The desktop holds no JWT, so the web's /api/chat/* routes are unreachable
+  // from it. These are the device twins. Every one resolves the actor from the
+  // SIGNED envelope (`ctx.device.memberId`) and then goes through the same
+  // ThreadAccess door as the web — a device may not name a different actor.
+
+  @Post('chat-inbox')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET /chat/inbox — my threads, newest first.' })
+  chatInboxForDevice(@RopeSync() ctx: RopeSyncContext) {
+    return this.chat.inbox(ctx.device.memberId);
+  }
+
+  @Post('chat-directory')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET /chat/directory.' })
+  chatDirectoryForDevice(@RopeSync() ctx: RopeSyncContext) {
+    return this.chat.directory(ctx.device.memberId);
+  }
+
+  @Post('chat-thread')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET /chat/thread/:key — pass threadKey and after.' })
+  chatThreadForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const threadKey = typeof b.threadKey === 'string' ? b.threadKey : '';
+    const after = typeof b.after === 'string' ? b.after : undefined;
+    return this.chat.readThread(ctx.device.memberId, threadKey, after);
+  }
+
+  @Post('chat-post')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of POST /chat/thread/:key — post to a thread.' })
+  chatPostForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const threadKey = typeof b.threadKey === 'string' ? b.threadKey : '';
+    const text = typeof b.text === 'string' ? b.text : '';
+    return this.chat.postToThread(ctx.device.memberId, threadKey, text);
+  }
+
+  @Post('chat-read')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of POST /chat/thread/:key/read — move my cursor.' })
+  chatReadForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const threadKey = typeof b.threadKey === 'string' ? b.threadKey : '';
+    return this.chat.markThreadRead(ctx.device.memberId, threadKey);
+  }
 
   @Post('report-cached')
   @Public()

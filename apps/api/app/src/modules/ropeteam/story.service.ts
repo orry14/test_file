@@ -62,7 +62,6 @@ const REFUSAL_RE =
 
 export const looksLikeRefusal = (text: string): boolean => REFUSAL_RE.test(text || '');
 
-
 /**
  * A human display name for the member — never an email address. Prefers the
  * roster name; if that's missing or is itself an email, prettifies the email
