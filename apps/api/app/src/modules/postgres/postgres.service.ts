@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Pool, type PoolConfig, type QueryResult, type QueryResultRow } from 'pg';
 import { AppConfigService } from '../config/config.service.js';
+import { MIGRATION_LOCK_ID, MIGRATIONS, migrationsTableSql } from './migrations.js';
 
 /**
  * PostgreSQL client wrapper — the relational counterpart to CosmosService.
@@ -145,6 +146,39 @@ export class PostgresService implements OnModuleInit, OnModuleDestroy {
     const table = this.table();
     const view = this.liveView();
     await this.query(buildSchemaSql(table, view));
+    await this.runMigrations(table);
+  }
+
+  /**
+   * Apply pending migrations once, in order, under an advisory lock.
+   *
+   * The baseline DDL above is idempotent and re-runs every boot. Anything that
+   * CHANGES an existing table goes through here instead, so it executes once
+   * and leaves a row saying so — schema history stops being "whatever the
+   * current template string happens to say".
+   */
+  private async runMigrations(table: string): Promise<void> {
+    await this.query(migrationsTableSql(table));
+    const applied = await this.query<{ id: string }>(`SELECT id FROM ${table}_migrations`);
+    const done = new Set(applied.rows.map((r) => r.id));
+    const pending = MIGRATIONS.filter((m) => !done.has(m.id));
+    if (!pending.length) return;
+
+    // One writer at a time. With a single instance nothing races; the lock is
+    // here so that stops being load-bearing the day a second one starts.
+    await this.withTransaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_ID]);
+      // Re-read inside the lock: another booting instance may have applied
+      // these between our check above and acquiring it.
+      const now = await client.query(`SELECT id FROM ${table}_migrations`);
+      const stillDone = new Set((now.rows as { id: string }[]).map((r) => r.id));
+      for (const m of MIGRATIONS) {
+        if (stillDone.has(m.id)) continue;
+        this.logger.log(`Applying migration ${m.id}`);
+        await client.query(m.sql(table));
+        await client.query(`INSERT INTO ${table}_migrations (id) VALUES ($1)`, [m.id]);
+      }
+    });
   }
 
   /** Hard-delete rows past their TTL. Returns the number removed. */
@@ -234,17 +268,6 @@ export function buildSchemaSql(table: string, view: string): string {
       updated_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (org_id, pk, id)
     );
-    -- A REAL column, not an index over doc->>'managerId'. Reporting-line reads
-    -- (listDirectReports, walked for every visibility check) were unindexed
-    -- scans, but the JSONB fix was unavailable: an expression index over doc
-    -- blocks HOT updates table-wide. Measured on a 2,000-row probe with page
-    -- headroom, updating doc only: no index 100% HOT, index on a real column
-    -- whose value did not change 100% HOT, index on a doc expression 0% HOT.
-    -- managerId changes on a re-org, not on a sync, so this column is stable
-    -- and ordinary writes stay HOT.
-    ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS manager_id text;
-    CREATE INDEX IF NOT EXISTS ${table}_manager_idx
-      ON ${table} (org_id, manager_id) WHERE manager_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS ${table}_org_type_pk_idx ON ${table} (org_id, type, pk);
     CREATE INDEX IF NOT EXISTS ${table}_org_type_id_idx ON ${table} (org_id, type, id);
     CREATE INDEX IF NOT EXISTS ${table}_expires_idx ON ${table} (expires_at) WHERE expires_at IS NOT NULL;
