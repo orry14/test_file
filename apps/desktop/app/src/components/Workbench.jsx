@@ -29,7 +29,6 @@ import {
   Plus,
   Paperclip,
   ArrowUp,
-  MessageSquare,
   ChevronRight,
   ChevronDown,
 } from 'lucide-react';
@@ -45,7 +44,7 @@ function when(iso) {
   const mins = Math.round((now - d) / 60000);
   if (mins < 1) return 'just now';
   if (mins < 60) return `${mins}m ago`;
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return `${Math.round(mins / 60)}h ago`;
   const yest = new Date(now);
   yest.setDate(now.getDate() - 1);
   if (d.toDateString() === yest.toDateString()) return 'yesterday';
@@ -71,6 +70,7 @@ function ToolLine({ tool }) {
         className={`wb-tool${expandable ? ' can' : ''}${tool.result?.isError ? ' bad' : ''}`}
         onClick={() => expandable && setOpen((v) => !v)}
         disabled={!expandable}
+        aria-label={`${tool.name}${tool.target ? ` ${tool.target}` : ''}`}
       >
         {expandable ? <Chevron size={12} strokeWidth={2} /> : <Wrench size={12} strokeWidth={2} />}
         <span className="wb-tool-name">{tool.name}</span>
@@ -123,6 +123,7 @@ export default function Workbench({ initialArg }) {
   const [turns, setTurns] = useState([]);
   const [live, setLive] = useState([]);
   const [prompt, setPrompt] = useState('');
+  const [model, setModel] = useState('');
   const [runId, setRunId] = useState(null);
   const [status, setStatus] = useState('idle'); // idle | loading | running | error
   const [error, setError] = useState('');
@@ -274,15 +275,17 @@ export default function Workbench({ initialArg }) {
   // ── actions ─────────────────────────────────────────────────────────────
   const send = useCallback(async () => {
     const text = prompt.trim();
-    if (!text || !cwd || !window.tokenAPI?.workbenchStart) return;
+    if (!text || !cwd || status === 'running' || !window.tokenAPI?.workbenchStart) return;
     setLive((prev) => [...prev, { role: 'user', text }]);
     setResult(null);
     setError('');
     setStatus('running');
     setPrompt('');
+    if (taRef.current) taRef.current.style.height = '';
     const res = await window.tokenAPI.workbenchStart({
       prompt: text,
       cwd,
+      ...(model ? { model } : {}),
       ...(sessionId ? { resume: sessionId } : {}),
     });
     if (!res || res.error) {
@@ -292,7 +295,7 @@ export default function Workbench({ initialArg }) {
     }
     runIdRef.current = res.runId;
     setRunId(res.runId);
-  }, [prompt, cwd, sessionId]);
+  }, [prompt, cwd, sessionId, model, status]);
 
   const stop = useCallback(() => {
     if (runId) window.tokenAPI?.workbenchStop?.(runId);
@@ -338,6 +341,10 @@ export default function Workbench({ initialArg }) {
     const hit = projects.find((p) => p.path === cwd);
     return hit ? hit.name || hit.path : cwd;
   }, [projects, cwd]);
+  const openSess = useMemo(
+    () => sessions.find((s) => s.id === sessionId) || null,
+    [sessions, sessionId],
+  );
 
   return (
     <section className="wb">
@@ -370,7 +377,6 @@ export default function Workbench({ initialArg }) {
             onClick={() => openSession(s.id)}
             title={s.title}
           >
-            <MessageSquare size={12} strokeWidth={2} />
             <span className="wb-sess-body">
               <span className="wb-sess-title">{s.title}</span>
               <span className="wb-sess-meta">
@@ -384,9 +390,10 @@ export default function Workbench({ initialArg }) {
 
       <div className="wb-main">
         <header className="wb-head">
-          <span className="wb-head-title">{projectName || 'Workbench'}</span>
+          <span className="wb-head-title">{openSess?.title || projectName || 'Workbench'}</span>
           <span className="wb-head-sub">
-            {sessionId ? 'Continuing this session' : 'New session'} · your Claude, on this machine
+            {openSess ? `${projectName} · ` : ''}
+            {sessionId ? 'continuing this session' : 'new session'} · your Claude, on this machine
           </span>
         </header>
 
@@ -427,17 +434,21 @@ export default function Workbench({ initialArg }) {
         ) : null}
         {error ? <div className="ps-error wb-error">{error}</div> : null}
 
-        <div className="wb-compose">
-          <button type="button" className="wb-clip" onClick={attach} disabled={busy} title="Add files or folders">
-            <Paperclip size={15} strokeWidth={2} />
-          </button>
+        <div className="wb-composer">
           <textarea
             ref={taRef}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
+            onInput={(e) => {
+              e.target.style.height = 'auto';
+              e.target.style.height = `${Math.min(e.target.scrollHeight, 180)}px`;
+            }}
             rows={1}
-            disabled={busy}
-            placeholder={busy ? 'Claude is working…' : 'Ask Claude to build, fix or explain something'}
+            placeholder={
+              sessionId
+                ? 'Send a follow-up — continues this session'
+                : 'Ask Claude to build, fix or explain something'
+            }
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
@@ -445,21 +456,48 @@ export default function Workbench({ initialArg }) {
               }
             }}
           />
-          {busy ? (
-            <button type="button" className="wb-stopbtn" onClick={stop} title="Stop">
-              <Square size={14} strokeWidth={2} />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="wb-sendbtn"
-              onClick={send}
-              disabled={!prompt.trim() || !cwd}
-              title="Send"
-            >
-              <ArrowUp size={15} strokeWidth={2.2} />
-            </button>
-          )}
+          <div className="wb-composer-row">
+            <div className="wb-composer-side">
+              <button type="button" className="wb-clip" onClick={attach} title="Add files or folders">
+                <Paperclip size={14} strokeWidth={2} />
+              </button>
+              <span
+                className="wb-mode"
+                title="Claude can edit files in this project without asking. Commit or stash anything you are not ready to lose."
+              >
+                Accepts edits
+              </span>
+              {openSess?.branch ? <span className="wb-mode dim">{openSess.branch}</span> : null}
+            </div>
+            <div className="wb-composer-side">
+              <select
+                className="wb-model"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                title="Model for the next run"
+              >
+                <option value="">Default model</option>
+                <option value="opus">Opus</option>
+                <option value="sonnet">Sonnet</option>
+                <option value="haiku">Haiku</option>
+              </select>
+              {busy ? (
+                <button type="button" className="wb-stopbtn" onClick={stop} title="Stop">
+                  <Square size={13} strokeWidth={2} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="wb-sendbtn"
+                  onClick={send}
+                  disabled={!prompt.trim() || !cwd}
+                  title="Send — Enter"
+                >
+                  <ArrowUp size={14} strokeWidth={2.2} />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       </div>
     </section>
