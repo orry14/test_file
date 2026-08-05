@@ -2,13 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import clsx from 'clsx';
 import {
-  Sun,
   Activity,
   Mountain,
   LayoutDashboard,
-  ListChecks,
   MessageSquare,
-  Hash,
   BarChart3,
   Users,
   ShieldCheck,
@@ -37,13 +34,13 @@ interface RailItem {
  * drives both bars: to re-show a page, add its route here — one line.
  */
 const VISIBLE_ROUTES = [
-  '/chat',
   '/overview',
-  '/feed',
   '/team-analytics',
-  '/roles',
-  '/teams',
+  '/feed',
   '/climb',
+  '/teams',
+  '/roles',
+  '/chat',
   '/platform',
 ];
 
@@ -73,12 +70,13 @@ export const Sidebar: React.FC = () => {
   // too). Staff pages stack on top: managers get Overview/Roles/Connect for
   // their teams; admins additionally get Teams (create/delete is admin-only).
   const items: RailItem[] = [
-    { icon: Sun, label: 'My day', to: '/me' },
-    // Work = Inbox + Tasks as tabs — two stages of one pipeline, one destination.
-    { icon: ListChecks, label: 'Work', to: '/work' },
-    { icon: MessageSquare, label: 'Twin', to: '/twin' },
-    // Chat is everyone's — channels, DMs and the sessions teammates have shared.
-    { icon: Hash, label: 'Chat', to: '/chat' },
+    // My day / Work / Twin are parked, not deleted: the destinations exist but
+    // nothing behind them is finished, and VISIBLE_ROUTES already hid them —
+    // which is what floated Chat to the head of the rail. Restore alongside
+    // real functionality.
+    // { icon: Sun, label: 'My day', to: '/me' },        // re-add the Sun import
+    // { icon: ListChecks, label: 'Work', to: '/work' },  // re-add the ListChecks import
+    // { icon: MessageSquare, label: 'Twin', to: '/twin' },
     ...(isAdmin || isManager
       ? [
           { icon: BarChart3, label: 'Analytics', to: '/analytics' },
@@ -94,6 +92,11 @@ export const Sidebar: React.FC = () => {
           { icon: Radio, label: 'Ropeteam', to: '/ropeteam' },
         ]
       : []),
+    // Chat is everyone's — channels, DMs and the sessions teammates have shared.
+    // Placed here, not at the top: the three personal pages above it are not in
+    // VISIBLE_ROUTES, so a higher slot floated Chat to the head of the rail.
+    // Same icon and neighbours as the desktop rail, so the two read alike.
+    { icon: MessageSquare, label: 'Chat', to: '/chat' },
     // Team analytics is broader than the staff pages: anyone on a team can
     // browse their assigned teams (managers see members' analytics in teams
     // they manage; plain members see their own card — server-scoped).

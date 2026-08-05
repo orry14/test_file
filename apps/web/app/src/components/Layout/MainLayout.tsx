@@ -25,9 +25,7 @@ export const MainLayout: React.FC = () => {
         </main>
       </div>
       {/* Fixed bottom-right, OUTSIDE the router outlet so an active twin call
-          survives page navigation.
-          (ManagerHelpWidget — the floating chat bubble — is intentionally
-          unmounted for now; restore it here when the help chat comes back.) */}
+          survives page navigation. */}
       {showCheckinAvatar && <TwinCallOverlay />}
       {/* Admin maintenance tool — no nav entry, opens on ⌘⇧K. */}
       <PurgePanel />

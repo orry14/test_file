@@ -838,17 +838,6 @@ export interface ApiThreadInboxRow {
 }
 
 export const chatApi = {
-  /** My conversations — one row per peer, with unread counts. */
-  threads: () => request<ApiChatThread[]>('/api/chat/threads'),
-  /** Messages with one person (oldest → newest). `after` polls just the new ones. */
-  messages: (peerId: string, after?: string) =>
-    request<ApiChatMessage[]>(
-      `/api/chat/with/${peerId}${after ? `?after=${encodeURIComponent(after)}` : ''}`,
-    ),
-  send: (peerId: string, text: string) =>
-    request<ApiChatMessage>(`/api/chat/with/${peerId}`, { body: { text } }),
-  markRead: (peerId: string) =>
-    request<{ marked: number }>(`/api/chat/with/${peerId}/read`, { method: 'POST' }),
   /** Promote a message into a task (source `chat`). Idempotent. */
   toTask: (messageId: string, body: { ownerId?: string; title?: string; teamId?: string } = {}) =>
     request<{ message: ApiChatMessage; taskId: string }>(

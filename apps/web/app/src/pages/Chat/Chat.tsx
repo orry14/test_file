@@ -197,17 +197,15 @@ export function Chat(): React.ReactElement {
   }, [dir, active]);
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex h-[calc(100vh-124px)] min-h-[440px] flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <p className="eyebrow">Chat</p>
-        <h1 className="h-title text-text-primary">Where the work gets talked about.</h1>
         <p className="n-p2 mt-1 text-text-secondary">
           Channels, direct messages, and the sessions your teammates have shared.
         </p>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
-        <aside className="glass flex max-h-[70vh] flex-col gap-1 overflow-y-auto rounded-2xl p-3">
+      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[260px_1fr]">
+        <aside className="glass flex min-h-0 flex-col gap-1 overflow-y-auto rounded-2xl p-3">
           <label className="mb-2 flex items-center gap-2 rounded-lg border border-white/10 px-2 py-1.5">
             <Search size={13} className="opacity-60" />
             <input
@@ -314,7 +312,7 @@ export function Chat(): React.ReactElement {
           ) : null}
         </aside>
 
-        <section className="glass flex max-h-[70vh] min-h-[420px] flex-col rounded-2xl">
+        <section className="glass flex min-h-0 flex-col rounded-2xl">
           <header className="border-b border-white/10 px-5 py-3">
             <p className="text-sm text-text-primary">{activeLabel}</p>
           </header>
