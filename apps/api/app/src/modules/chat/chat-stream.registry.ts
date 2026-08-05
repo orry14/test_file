@@ -8,6 +8,21 @@ import { ThreadAccess } from './thread-access.js';
 const HEARTBEAT_MS = 25_000;
 
 /**
+ * How long a door verdict is trusted before it is asked again.
+ *
+ * The door runs per event PER SUBSCRIBER, and each run is database work. One
+ * message to a 50,000-person #general would otherwise be 50,000 reads. Five
+ * seconds bounds that to one read per person per thread per five seconds while
+ * traffic is heavy, and costs nothing when it is quiet.
+ *
+ * Why this is safe: it is the REVOCATION delay, and five seconds is shorter
+ * than the eight-second poll this replaced — so nobody's access is revoked
+ * more slowly than it was before real-time existed. A long sweep (30s) WOULD
+ * have been a regression; this is not.
+ */
+const DOOR_CACHE_MS = 5_000;
+
+/**
  * One connected client, independent of HOW it is connected.
  *
  * The transport is a pair of callbacks rather than a socket or a Response, so
@@ -45,6 +60,8 @@ export interface StreamSubscriber {
 export class ChatStreamRegistry implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ChatStreamRegistry.name);
   private readonly subs = new Set<StreamSubscriber>();
+  /** `${userId}\u0000${threadKey}` → { allowed, at } */
+  private readonly verdicts = new Map<string, { allowed: boolean; at: number }>();
   private heartbeat: NodeJS.Timeout | null = null;
   private unsubscribe: (() => void) | null = null;
 
@@ -73,6 +90,7 @@ export class ChatStreamRegistry implements OnModuleInit, OnModuleDestroy {
       }
     }
     this.subs.clear();
+    this.verdicts.clear();
   }
 
   add(sub: StreamSubscriber): () => void {
@@ -123,14 +141,7 @@ export class ChatStreamRegistry implements OnModuleInit, OnModuleDestroy {
         // Never tell the author their own typing; a message echo is harmless
         // and keeps the sender's view consistent without a special case.
         if (evt.kind === 'typing' && evt.userId === sub.userId) return;
-        const allowed = await runInOrg(
-          { orgId: sub.orgId, userId: sub.userId, role: (sub.role ?? 'member') as OrgRole },
-          () =>
-            this.access.assertCanAccess(sub.userId, evt.threadKey, sub.role).then(
-              () => true,
-              () => false,
-            ),
-        );
+        const allowed = await this.mayAccess(sub, evt.threadKey);
         if (!allowed) return;
         this.write(
           sub,
@@ -143,7 +154,41 @@ export class ChatStreamRegistry implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  /**
+   * The door, with a short memory.
+   *
+   * Cached on the ANSWER, not on the connection: a subscriber does not carry a
+   * verdict for the life of its socket, which is what would let a demoted
+   * manager keep reading a channel until they reconnected. The entry expires on
+   * its own, so access changes land within DOOR_CACHE_MS with no invalidation
+   * plumbing to forget.
+   */
+  private async mayAccess(sub: StreamSubscriber, threadKey: string): Promise<boolean> {
+    const key = `${sub.userId}\u0000${threadKey}`;
+    const now = Date.now();
+    const hit = this.verdicts.get(key);
+    if (hit && now - hit.at < DOOR_CACHE_MS) return hit.allowed;
+
+    const allowed = await runInOrg(
+      { orgId: sub.orgId, userId: sub.userId, role: (sub.role ?? 'member') as OrgRole },
+      () =>
+        this.access.assertCanAccess(sub.userId, threadKey, sub.role).then(
+          () => true,
+          () => false,
+        ),
+    );
+    this.verdicts.set(key, { allowed, at: now });
+    return allowed;
+  }
+
+  /** Drop expired verdicts so the map cannot grow with every thread ever seen. */
+  private sweepVerdicts(): void {
+    const cutoff = Date.now() - DOOR_CACHE_MS;
+    for (const [key, v] of this.verdicts) if (v.at < cutoff) this.verdicts.delete(key);
+  }
+
   private beat(): void {
+    this.sweepVerdicts();
     for (const sub of this.subs) this.comment(sub, 'ping');
   }
 

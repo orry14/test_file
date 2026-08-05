@@ -64,10 +64,13 @@ describe('chat stream — delivery is gated, not merely routed', () => {
     expect(eventsIn(theirs)).toEqual([]);
   });
 
-  it('re-checks the door on EVERY event, so revoked access stops mid-stream', async () => {
-    // The whole reason the door is not cached at subscribe: a stream outlives
-    // the access that opened it. Someone demoted out of a channel must stop
-    // receiving it immediately, not at their next reconnect.
+  it('caches the door verdict briefly, then asks again', async () => {
+    // The door is database work and runs per subscriber per event: one message
+    // to a 50k-person channel would otherwise be 50k reads. The cache bounds
+    // that WITHOUT parking a verdict on the connection — which is what would
+    // let a demoted manager read a channel until they reconnected.
+    const now = jest.spyOn(Date, 'now');
+    now.mockReturnValue(1_000_000);
     let admitted = true;
     const { bus, registry, access } = setup(() => admitted);
     const res = fakeClient();
@@ -75,14 +78,44 @@ describe('chat stream — delivery is gated, not merely routed', () => {
 
     bus.publish({ orgId: ORG, threadKey: 'channel:x', kind: 'message', message: {} as never });
     await flush();
-    expect(eventsIn(res)).toEqual(['message']);
+    bus.publish({ orgId: ORG, threadKey: 'channel:x', kind: 'message', message: {} as never });
+    await flush();
+    // Two messages in the same instant cost ONE door check.
+    expect(access.assertCanAccess).toHaveBeenCalledTimes(1);
+    expect(eventsIn(res)).toEqual(['message', 'message']);
 
-    admitted = false; // demoted, removed from the team, role changed
+    // Access is revoked, and the clock moves past the cache window.
+    admitted = false;
+    now.mockReturnValue(1_000_000 + 5_001);
     bus.publish({ orgId: ORG, threadKey: 'channel:x', kind: 'message', message: {} as never });
     await flush();
 
-    expect(eventsIn(res)).toEqual(['message']);
     expect(access.assertCanAccess).toHaveBeenCalledTimes(2);
+    expect(eventsIn(res)).toEqual(['message', 'message']); // nothing new delivered
+    now.mockRestore();
+  });
+
+  it('caches per person AND per thread, never across either', async () => {
+    // A verdict for one thread must not admit another, and one person's
+    // verdict must never stand in for someone else's.
+    const now = jest.spyOn(Date, 'now');
+    now.mockReturnValue(2_000_000);
+    const { bus, registry, access } = setup((userId, threadKey) => threadKey === 'channel:ok');
+    const a = fakeClient();
+    const b = fakeClient();
+    registry.add({ userId: 'u-1', orgId: ORG, emit: a.emit, close: a.close });
+    registry.add({ userId: 'u-2', orgId: ORG, emit: b.emit, close: b.close });
+
+    bus.publish({ orgId: ORG, threadKey: 'channel:ok', kind: 'message', message: {} as never });
+    await flush();
+    bus.publish({ orgId: ORG, threadKey: 'channel:no', kind: 'message', message: {} as never });
+    await flush();
+
+    // Two people x two threads = four distinct verdicts, none reused.
+    expect(access.assertCanAccess).toHaveBeenCalledTimes(4);
+    expect(eventsIn(a)).toEqual(['message']);
+    expect(eventsIn(b)).toEqual(['message']);
+    now.mockRestore();
   });
 
   it('does not echo a typing signal back to the person typing', async () => {
