@@ -383,6 +383,27 @@ ipcMain.handle('perm:screenStatus', () =>
   process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted',
 );
 
+// Whether this machine can generate on the member's own subscription, and the
+// one-click way to fix it when it cannot. Same shape as the screen-recording
+// channel: the renderer chooses nothing, the destination is fixed here.
+ipcMain.handle('claude:status', async (_e, { force } = {}) => {
+  try {
+    return await claudeCli.authStatus({ force: Boolean(force) });
+  } catch {
+    return { ok: false, loggedIn: false, reason: 'probe-failed' };
+  }
+});
+
+ipcMain.handle('claude:signIn', async () => {
+  try {
+    const r = await claudeCli.signIn({ onUrl: (url) => shell.openExternal(url) });
+    broadcast('claude:status-changed', await claudeCli.authStatus({ force: true }));
+    return r;
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+});
+
 ipcMain.handle('shell:openExternal', (_e, url) => {
   if (typeof url === 'string' && /^https?:\/\//i.test(url)) shell.openExternal(url);
 });

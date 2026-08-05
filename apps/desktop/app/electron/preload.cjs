@@ -90,6 +90,13 @@ contextBridge.exposeInMainWorld('tokenAPI', {
   },
   // Names arrive after the list does — the batch runs on this machine and the
   // list must not wait on it.
+  claudeStatus: (args) => ipcRenderer.invoke('claude:status', args),
+  claudeSignIn: () => ipcRenderer.invoke('claude:signIn'),
+  onClaudeStatus: (cb) => {
+    const handler = (_e, data) => cb(data);
+    ipcRenderer.on('claude:status-changed', handler);
+    return () => ipcRenderer.removeListener('claude:status-changed', handler);
+  },
   onWorkbenchSessionsUpdated: (cb) => {
     const handler = (_e, data) => cb(data);
     ipcRenderer.on('workbench:sessions-updated', handler);

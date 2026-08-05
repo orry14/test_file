@@ -34,6 +34,8 @@ import {
   ChevronDown,
   Search,
   Pencil,
+  FileText,
+  X,
 } from 'lucide-react';
 import Md from '../lib/md.jsx';
 
@@ -198,6 +200,8 @@ function Turn({ turn }) {
   );
 }
 
+const baseName = (p) => String(p).replace(/\/+$/, '').split('/').pop() || p;
+
 export default function Workbench({ initialArg }) {
   const [projects, setProjects] = useState([]);
   const [cwd, setCwd] = useState(initialArg || '');
@@ -211,6 +215,7 @@ export default function Workbench({ initialArg }) {
   const [turns, setTurns] = useState([]);
   const [live, setLive] = useState([]);
   const [prompt, setPrompt] = useState('');
+  const [attachments, setAttachments] = useState([]);
   const [model, setModel] = useState('');
   const [permissionMode, setPermissionMode] = useState('acceptEdits');
   const [effort, setEffort] = useState('');
@@ -470,13 +475,16 @@ export default function Workbench({ initialArg }) {
 
   // ── actions ─────────────────────────────────────────────────────────────
   const send = useCallback(async () => {
-    const text = prompt.trim();
+    const typed = prompt.trim();
+    const mentions = attachments.map((a) => `@${a.path}`).join(' ');
+    const text = [mentions, typed].filter(Boolean).join(' ');
     if (!text || !cwd || status === 'running' || !window.tokenAPI?.workbenchStart) return;
     setLive((prev) => [...prev, { role: 'user', text }]);
     setResult(null);
     setError('');
     setStatus('running');
     setPrompt('');
+    setAttachments([]);
     if (taRef.current) taRef.current.style.height = '';
     const res = await window.tokenAPI.workbenchStart({
       // Resume must run from the directory the session actually lives in, or
@@ -495,21 +503,31 @@ export default function Workbench({ initialArg }) {
     }
     runIdRef.current = res.runId;
     setRunId(res.runId);
-  }, [prompt, cwd, sessionId, sessionCwd, model, effort, permissionMode, status]);
+  }, [prompt, attachments, cwd, sessionId, sessionCwd, model, effort, permissionMode, status]);
 
   const stop = useCallback(() => {
     if (runId) window.tokenAPI?.workbenchStop?.(runId);
   }, [runId]);
 
+  // Attachments are chips, not text. An absolute path pasted into the typing
+  // area pushed what the member was writing off-screen — and a file outside the
+  // project has no short form to fall back to, so it was the FULL path every
+  // time. The mention is still what the CLI receives; it is just assembled at
+  // send time instead of being typed into the box.
   const attach = useCallback(async () => {
     if (!window.tokenAPI?.workbenchPickPaths) return;
     const picked = await window.tokenAPI.workbenchPickPaths({ cwd });
     if (!picked?.length) return;
-    // Claude Code references files as @path; match that so the prompt is the
-    // same thing the member would have typed in a terminal.
-    setPrompt((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${picked.map((p) => `@${p}`).join(' ')} `);
+    setAttachments((prev) => {
+      const seen = new Set(prev.map((a) => a.path));
+      return [...prev, ...picked.filter((p) => !seen.has(p)).map((p) => ({ path: p }))];
+    });
     taRef.current?.focus();
   }, [cwd]);
+
+  const unattach = useCallback((p) => {
+    setAttachments((prev) => prev.filter((a) => a.path !== p));
+  }, []);
 
   const openSession = useCallback((s) => {
     setCwd(s.projectPath);
@@ -733,6 +751,24 @@ export default function Workbench({ initialArg }) {
         {error ? <div className="ps-error wb-error">{error}</div> : null}
 
         <div className="wb-composer">
+          {attachments.length ? (
+            <div className="wb-attachments">
+              {attachments.map((a) => (
+                <span key={a.path} className="wb-chip" title={a.path}>
+                  <FileText size={12} strokeWidth={2} />
+                  <span className="wb-chip-name">{baseName(a.path)}</span>
+                  <button
+                    type="button"
+                    className="wb-chip-x"
+                    onClick={() => unattach(a.path)}
+                    aria-label={`Remove ${baseName(a.path)}`}
+                  >
+                    <X size={11} strokeWidth={2.5} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
           <textarea
             ref={taRef}
             value={prompt}

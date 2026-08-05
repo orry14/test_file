@@ -793,6 +793,22 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 }
 .tb-icon:hover { color: var(--text); background: rgba(var(--tint-rgb),0.12); }
 
+/* Shown only when this machine cannot generate — amber, because it is a
+ * degraded state costing us money, not an error the member has caused. */
+.tb-connect {
+  -webkit-app-region: no-drag;
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 12px; border-radius: 999px; cursor: pointer;
+  font-size: 12px; font-weight: 600; letter-spacing: 0.01em; white-space: nowrap;
+  color: var(--warn, #b45309);
+  background: color-mix(in oklab, var(--warn, #b45309) 12%, transparent);
+  border: 1px solid color-mix(in oklab, var(--warn, #b45309) 34%, transparent);
+  transition: background 0.15s, color 0.15s;
+}
+.tb-connect:hover:not(:disabled) { background: color-mix(in oklab, var(--warn, #b45309) 20%, transparent); }
+.tb-connect:disabled { cursor: default; opacity: 0.7; }
+.tb-connect-info { cursor: default; }
+
 /* Each view's own header drags too, so the bar isn't the only grab handle.
  * Activity has no .win-header — its .sp-head title row stands in. */
 .win-header, .activity-window .sp-head { -webkit-app-region: drag; }
@@ -2773,3 +2789,20 @@ img.ch-avatar { object-fit: cover; }
   border-radius: 10px; cursor: pointer;
 }
 .ch-send:disabled { opacity: 0.4; cursor: default; }
+
+/* Attached files sit above the box as chips. The full path is the title —
+ * on screen it is just the file, which is what the member picked. */
+.wb-attachments { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 0; }
+.wb-chip {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 220px;
+  height: 24px; padding: 0 4px 0 8px; border-radius: 6px;
+  font-size: 11.5px; color: var(--text-dim);
+  background: var(--bg-elev2); border: 1px solid var(--border);
+}
+.wb-chip > svg { flex: 0 0 auto; opacity: 0.75; }
+.wb-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-chip-x {
+  display: grid; place-items: center; width: 16px; height: 16px; flex: 0 0 auto;
+  border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer;
+}
+.wb-chip-x:hover { background: rgba(var(--tint-rgb),0.16); color: var(--text); }

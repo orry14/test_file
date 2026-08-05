@@ -25,6 +25,7 @@ import MemberAnalytics from './components/MemberAnalytics.jsx';
 import Workbench from './components/Workbench.jsx';
 import Chat from './components/Chat.jsx';
 import { WinHeader, KPICard, MODEL_COLORS, TOKEN_COLORS } from './components/WinChrome.jsx';
+import ClaudeConnect from './components/ClaudeConnect.jsx';
 import { setTheme } from './lib/theme.js';
 import useTheme from './lib/use-theme.js';
 import { chartTheme, CappedBarCursor } from './lib/chart-theme.js';
@@ -2498,6 +2499,7 @@ function TopBar({ onLoggedOut, org }) {
         {!org?.name && <span className="tb-dot">.</span>}
       </span>
       <div className="tb-right">
+        <ClaudeConnect />
         <div className="tb-clock">
           <div className="tb-time">{time}</div>
           <div className="tb-date">{date}</div>

@@ -125,9 +125,123 @@ function locateBinary() {
   return binaryPath; // null
 }
 
-/** True when this machine can run a model at all. Cheap — the probe is cached. */
+/** True when the binary exists. Says NOTHING about whether it can authenticate. */
 function available() {
   return !!locateBinary();
+}
+
+// ---------------------------------------------------------------------------
+// Can this machine actually generate?
+//
+// `available()` only ever meant "the binary is on disk", and for a long time
+// that was the only gate. Measured on the live fleet: 13 of 36 members have an
+// enrolled, active desktop app whose local generation has NEVER once run — the
+// binary is there, `claude -p` cannot authenticate, and the server quietly
+// generates instead. Nothing told the member and nothing counted the cost, so
+// the failure was invisible from both ends for as long as it has existed.
+//
+// The probe runs under childEnv(), so it answers the only question that matters:
+// can the command WE run authenticate. Asking any other way would report on a
+// credential that generation does not use.
+// ---------------------------------------------------------------------------
+
+const AUTH_TTL_MS = 5 * 60 * 1000;
+const AUTH_PROBE_TIMEOUT_MS = 10 * 1000;
+let authCache = null;
+
+function cacheAuth(value) {
+  authCache = { at: Date.now(), value };
+  return value;
+}
+
+// A real run that failed to authenticate outranks any cached probe: it is the
+// operation itself reporting, not a question about it.
+function noteAuthFailure(text) {
+  if (!/authenticat|oauth session expired/i.test(String(text || ''))) return;
+  cacheAuth({ ok: false, loggedIn: false, method: null, email: null, reason: 'auth-failed' });
+}
+
+function authStatus({ force = false } = {}) {
+  if (!force && authCache && Date.now() - authCache.at < AUTH_TTL_MS) {
+    return Promise.resolve(authCache.value);
+  }
+  const bin = locateBinary();
+  if (!bin) return Promise.resolve(cacheAuth({ ok: false, loggedIn: false, reason: 'no-claude-binary' }));
+
+  return new Promise((resolve) => {
+    let out = '';
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(cacheAuth(v)); } };
+    let child;
+    try {
+      child = spawn(bin, ['auth', 'status'], { env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch {
+      return finish({ ok: false, loggedIn: false, reason: 'probe-failed' });
+    }
+    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, AUTH_PROBE_TIMEOUT_MS);
+    child.stdout.on('data', (d) => { out += d; });
+    child.on('error', () => { clearTimeout(timer); finish({ ok: false, loggedIn: false, reason: 'probe-failed' }); });
+    // Exit code is 1 when signed out, but the JSON still arrives — read stdout,
+    // not the status code.
+    child.on('close', () => {
+      clearTimeout(timer);
+      let j = null;
+      try { j = JSON.parse(out.trim()); } catch { /* no JSON on old CLIs */ }
+      if (!j) return finish({ ok: false, loggedIn: false, reason: 'unreadable' });
+      finish({
+        ok: Boolean(j.loggedIn),
+        loggedIn: Boolean(j.loggedIn),
+        method: j.authMethod || null,
+        email: j.email || null,
+        reason: j.loggedIn ? null : 'signed-out',
+      });
+    });
+  });
+}
+
+/** Binary present AND able to authenticate — the honest gate for generation. */
+async function usable() {
+  if (!locateBinary()) return false;
+  return (await authStatus()).ok;
+}
+
+// Start the sign-in flow. The member never types a command: the CLI prints a
+// verification URL, main opens it, and they approve in a browser they are
+// already signed in to. No --email — pre-filling their Ropeteam address would
+// push anyone whose Claude account is personal into the wrong account.
+const SIGNIN_TIMEOUT_MS = 5 * 60 * 1000;
+
+function signIn({ onUrl } = {}) {
+  const bin = locateBinary();
+  if (!bin) return Promise.resolve({ ok: false, error: 'no-claude-binary' });
+
+  return new Promise((resolve) => {
+    let seen = '';
+    let sent = false;
+    let child;
+    try {
+      child = spawn(bin, ['auth', 'login', '--claudeai'], {
+        env: childEnv(),
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (e) {
+      return resolve({ ok: false, error: String(e.message || e) });
+    }
+    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, SIGNIN_TIMEOUT_MS);
+    const watch = (buf) => {
+      seen += buf;
+      const url = (seen.match(/https:\/\/[^\s'"]+/) || [])[0];
+      if (url && !sent) { sent = true; try { onUrl && onUrl(url); } catch { /* renderer gone */ } }
+    };
+    child.stdout.on('data', watch);
+    child.stderr.on('data', watch);
+    child.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, error: String(e.message || e) }); });
+    child.on('close', async () => {
+      clearTimeout(timer);
+      const st = await authStatus({ force: true });
+      resolve({ ok: st.ok, error: st.ok ? null : 'not-completed' });
+    });
+  });
 }
 
 // Feed `prompt` on stdin, pin `model`, ask for JSON, return the assistant text.
@@ -152,7 +266,13 @@ function run(prompt, model, timeoutMs = DEFAULT_TIMEOUT_MS) {
     let out = '';
     let err = '';
     let done = false;
-    const finish = (v) => { if (!done) { done = true; clearTimeout(timer); resolve(v); } };
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (v && v.error) noteAuthFailure(v.error);
+      resolve(v);
+    };
     const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* */ } finish({ error: 'timeout' }); }, timeoutMs);
 
     child.stdout.on('data', (d) => { out += d.toString(); });
@@ -170,6 +290,10 @@ function run(prompt, model, timeoutMs = DEFAULT_TIMEOUT_MS) {
       let text = '';
       try {
         const j = JSON.parse(out);
+        // An auth or quota failure can arrive as a well-formed envelope with a
+        // ZERO exit code: `is_error` is the only thing that says so. Reading
+        // `.result` blindly stored "Failed to authenticate…" as the summary.
+        if (j && j.is_error) return finish({ error: String(j.result || 'cli-error').slice(0, 200) });
         text = (j && (j.result || j.text) ? (j.result || j.text) : '').trim();
       } catch {
         text = out.trim();
@@ -246,6 +370,9 @@ function cleanupScratchTranscripts() {
 }
 
 module.exports = {
+  authStatus,
+  usable,
+  signIn,
   init,
   run,
   runJson,
