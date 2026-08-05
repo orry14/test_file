@@ -1,0 +1,394 @@
+/**
+ * Chat — team channels, direct messages, and the threads of sessions teammates
+ * have shared. Same data and same server-side door as the web.
+ *
+ * IPC contract (electron/sync.cjs via preload):
+ *   window.tokenAPI.chatDirectory() -> { channels[], people[], sessions[] }
+ *   window.tokenAPI.chatThread({ threadKey, after }) -> [message]
+ *   window.tokenAPI.chatPost({ threadKey, text }) -> message
+ *   window.tokenAPI.chatMarkRead({ threadKey })
+ *
+ * The DIRECTORY is what makes this usable: channels come from the teams you are
+ * on and people from who you may message, so both lists are populated before
+ * anyone has posted anything. An inbox alone would show an empty app forever.
+ *
+ * Poll cadences match the web: 8s on the open thread, 30s on the directory.
+ *
+ * Usage: <Chat initialArg={nav.arg} />
+ */
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Hash, Send, Terminal, Search } from 'lucide-react';
+
+const THREAD_POLL_MS = 8000;
+const DIRECTORY_POLL_MS = 30000;
+const ORG_CHANNEL = 'channel:org';
+/** Consecutive messages from one person within this window share a header. */
+const GROUP_WINDOW_MS = 5 * 60 * 1000;
+
+const cursorOf = (m) => `${m.createdAt}|${m.id}`;
+
+const initialsOf = (name) =>
+  String(name || '?')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase();
+
+function timeOf(iso) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? ''
+    : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+function dayOf(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const today = new Date();
+  const isToday = d.toDateString() === today.toDateString();
+  const yest = new Date(today);
+  yest.setDate(today.getDate() - 1);
+  if (isToday) return 'Today';
+  if (d.toDateString() === yest.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+}
+
+/** One sidebar row — a channel, a person, or a shared session. */
+function Row({ icon, label, preview, unread, active, onClick }) {
+  return (
+    <button type="button" className={`ch-row${active ? ' on' : ''}`} onClick={onClick}>
+      <span className="ch-row-icon">{icon}</span>
+      <span className="ch-row-body">
+        <span className={`ch-row-label${unread ? ' unread' : ''}`}>{label}</span>
+        {preview ? <span className="ch-row-preview">{preview}</span> : null}
+      </span>
+      {unread ? <span className="ch-row-dot" /> : null}
+    </button>
+  );
+}
+
+export default function Chat({ initialArg }) {
+  const [dir, setDir] = useState({ channels: [], people: [], sessions: [] });
+  const [active, setActive] = useState(initialArg || ORG_CHANNEL);
+  // loading -> ready | off. 'off' means the directory could not be read at all.
+  const [dirState, setDirState] = useState('loading');
+  const [messages, setMessages] = useState([]);
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState('');
+  const [sending, setSending] = useState(false);
+  const [filter, setFilter] = useState('');
+  const [me, setMe] = useState(null);
+  const cursorRef = useRef(undefined);
+  const listRef = useRef(null);
+  const activeRef = useRef(active);
+
+  useEffect(() => {
+    activeRef.current = active;
+  }, [active]);
+
+  // Who am I — so my own messages can read as mine.
+  useEffect(() => {
+    if (!window.tokenAPI || !window.tokenAPI.syncStatus) return undefined;
+    let alive = true;
+    window.tokenAPI
+      .syncStatus()
+      .then((s) => {
+        if (alive && s && s.memberId) setMe(s.memberId);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!window.tokenAPI || !window.tokenAPI.chatDirectory) {
+      setDirState('off');
+      return undefined;
+    }
+    let alive = true;
+    const load = () => {
+      window.tokenAPI
+        .chatDirectory()
+        .then((d) => {
+          if (!alive) return;
+          // A directory we could actually read always carries the arrays. Null
+          // or a shapeless answer means we could not reach it — which must not
+          // render as "you have no channels", the one reading that is false.
+          if (!d || !Array.isArray(d.channels)) {
+            setDirState('off');
+            return;
+          }
+          setDirState('ready');
+          setDir({
+            channels: d.channels,
+            people: Array.isArray(d.people) ? d.people : [],
+            sessions: Array.isArray(d.sessions) ? d.sessions : [],
+          });
+        })
+        .catch(() => {
+          if (alive) setDirState('off');
+        });
+    };
+    load();
+    const id = setInterval(load, DIRECTORY_POLL_MS);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!window.tokenAPI || !window.tokenAPI.chatThread) return undefined;
+    let alive = true;
+    let timer = 0;
+    cursorRef.current = undefined;
+    setMessages([]);
+    setError('');
+    // A draft belongs to the thread it was typed in.
+    setDraft('');
+
+    const tail = (first) => {
+      window.tokenAPI
+        .chatThread({ threadKey: active, after: cursorRef.current })
+        .then((rows) => {
+          if (!alive || !Array.isArray(rows) || rows.length === 0) return;
+          cursorRef.current = cursorOf(rows[rows.length - 1]);
+          if (!first) window.tokenAPI.chatMarkRead?.({ threadKey: active });
+          setMessages((prev) => {
+            const seen = new Set(prev.map((m) => m.id));
+            return [...prev, ...rows.filter((m) => !seen.has(m.id))].sort((a, b) =>
+              a.createdAt === b.createdAt
+                ? a.id.localeCompare(b.id)
+                : a.createdAt.localeCompare(b.createdAt),
+            );
+          });
+        })
+        .catch(() => {
+          if (alive) clearInterval(timer);
+        });
+    };
+
+    tail(true);
+    window.tokenAPI.chatMarkRead?.({ threadKey: active });
+    timer = setInterval(() => tail(false), THREAD_POLL_MS);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [active]);
+
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages.length]);
+
+  const send = useCallback(async () => {
+    const text = draft.trim();
+    if (!text || sending || !window.tokenAPI?.chatPost) return;
+    setSending(true);
+    const sentTo = active;
+    const res = await window.tokenAPI.chatPost({ threadKey: sentTo, text });
+    setSending(false);
+    if (!res || res.error) {
+      setError((res && res.error) || 'That message did not send.');
+      return;
+    }
+    if (activeRef.current !== sentTo) return;
+    setMessages((prev) => (prev.some((m) => m.id === res.id) ? prev : [...prev, res]));
+    setDraft('');
+    setError('');
+  }, [draft, active, sending]);
+
+  const nameOf = useCallback(
+    (userId) => {
+      if (me && userId === me) return 'You';
+      return dir.people.find((p) => p.userId === userId)?.name || 'Someone';
+    },
+    [dir.people, me],
+  );
+
+  const q = filter.trim().toLowerCase();
+  const channels = useMemo(
+    () => dir.channels.filter((c) => !q || c.name.toLowerCase().includes(q)),
+    [dir.channels, q],
+  );
+  const people = useMemo(
+    () => dir.people.filter((p) => !q || p.name.toLowerCase().includes(q)),
+    [dir.people, q],
+  );
+
+  const activeTitle = useMemo(() => {
+    const ch = dir.channels.find((c) => c.threadKey === active);
+    if (ch) return `# ${ch.name}`;
+    const person = dir.people.find((p) => p.threadKey === active);
+    if (person) return person.name;
+    if (active.startsWith('session:')) return 'Shared session';
+    return 'Chat';
+  }, [dir, active]);
+
+  // Group consecutive messages from one person so the transcript reads as a
+  // conversation rather than a stack of identical rows.
+  const grouped = useMemo(() => {
+    const out = [];
+    let lastDay = '';
+    messages.forEach((m, i) => {
+      const day = dayOf(m.createdAt);
+      if (day !== lastDay) {
+        out.push({ kind: 'day', id: `d-${m.id}`, label: day });
+        lastDay = day;
+      }
+      const prev = messages[i - 1];
+      const sameAuthor = prev && prev.fromId === m.fromId;
+      const close =
+        prev && Math.abs(Date.parse(m.createdAt) - Date.parse(prev.createdAt)) < GROUP_WINDOW_MS;
+      out.push({ kind: 'msg', id: m.id, msg: m, head: !(sameAuthor && close && day === lastDay) });
+    });
+    return out;
+  }, [messages]);
+
+  return (
+    <section className="chat-page">
+      <aside className="ch-side">
+        <div className="ch-search">
+          <Search size={13} strokeWidth={2} />
+          <input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Find a channel or person"
+          />
+        </div>
+
+        <p className="ch-group">Channels</p>
+        {dirState === 'loading' ? <p className="ch-empty-note">Loading…</p> : null}
+        {dirState === 'off' ? <p className="ch-empty-note">Chat is not switched on yet.</p> : null}
+        {dirState === 'ready' && channels.length === 0 ? (
+          <p className="ch-empty-note">No channels</p>
+        ) : null}
+        {channels.map((c) => (
+          <Row
+            key={c.threadKey}
+            icon={<Hash size={14} strokeWidth={2} />}
+            label={c.name}
+            preview={c.preview}
+            unread={c.unread}
+            active={c.threadKey === active}
+            onClick={() => setActive(c.threadKey)}
+          />
+        ))}
+
+        <p className="ch-group">Direct messages</p>
+        {dirState === 'ready' && people.length === 0 ? (
+          <p className="ch-empty-note">No teammates yet</p>
+        ) : null}
+        {people.map((p) => (
+          <Row
+            key={p.threadKey}
+            icon={<span className="ch-avatar sm">{initialsOf(p.name)}</span>}
+            label={p.name}
+            preview={p.preview}
+            unread={p.unread}
+            active={p.threadKey === active}
+            onClick={() => setActive(p.threadKey)}
+          />
+        ))}
+
+        {dir.sessions.length > 0 ? (
+          <>
+            <p className="ch-group">Shared sessions</p>
+            {dir.sessions.map((s) => (
+              <Row
+                key={s.threadKey}
+                icon={<Terminal size={14} strokeWidth={2} />}
+                label="Shared session"
+                preview={s.preview}
+                unread={s.unread}
+                active={s.threadKey === active}
+                onClick={() => setActive(s.threadKey)}
+              />
+            ))}
+          </>
+        ) : null}
+      </aside>
+
+      <div className="ch-main">
+        <header className="ch-head">
+          <h2>{activeTitle}</h2>
+        </header>
+
+        <div className="ch-messages" ref={listRef}>
+          {dirState === 'off' ? (
+            <div className="ch-empty">
+              <p className="ch-empty-title">Chat is not switched on yet</p>
+              <p className="ch-empty-sub">
+                Your channels and teammates will appear here once it is. Nothing you type now
+                would reach anyone.
+              </p>
+            </div>
+          ) : null}
+          {dirState === 'ready' && grouped.length === 0 && !error ? (
+            <div className="ch-empty">
+              <p className="ch-empty-title">{activeTitle}</p>
+              <p className="ch-empty-sub">
+                This is the beginning of the conversation. Say the first thing.
+              </p>
+            </div>
+          ) : null}
+
+          {grouped.map((row) =>
+            row.kind === 'day' ? (
+              <div key={row.id} className="ch-day">
+                <span>{row.label}</span>
+              </div>
+            ) : (
+              <div key={row.id} className={`ch-msg${row.head ? ' head' : ''}`}>
+                {row.head ? (
+                  <span className="ch-avatar">{initialsOf(nameOf(row.msg.fromId))}</span>
+                ) : (
+                  <span className="ch-avatar ghost" />
+                )}
+                <span className="ch-msg-body">
+                  {row.head ? (
+                    <span className="ch-msg-meta">
+                      <span className="ch-msg-who">{nameOf(row.msg.fromId)}</span>
+                      <span className="ch-msg-time">{timeOf(row.msg.createdAt)}</span>
+                    </span>
+                  ) : null}
+                  <span className="ch-msg-text">{row.msg.text}</span>
+                </span>
+              </div>
+            ),
+          )}
+        </div>
+
+        {error ? <div className="ps-error ch-error">{error}</div> : null}
+
+        <div className="ch-compose">
+          <textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            rows={1}
+            placeholder={dirState === 'off' ? 'Chat is not switched on yet' : `Message ${activeTitle}`}
+            disabled={dirState === 'off'}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                send();
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="ch-send"
+            onClick={send}
+            disabled={!draft.trim() || sending || dirState === 'off'}
+          >
+            <Send size={14} strokeWidth={2} />
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}

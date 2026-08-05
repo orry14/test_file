@@ -1265,6 +1265,52 @@ async function fetchWorkReport({ settings, memberId, from } = {}) {
   return res && res.data !== undefined ? res.data : res;
 }
 
+// ── chat over the device door ────────────────────────────────────────────────
+// The app holds no JWT, so it reaches chat through the same signed envelope as
+// every other read. The server resolves WHO from the signature, never the body.
+
+async function chatInbox({ settings } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const { envelope, header } = makeEnvelope('query', {});
+  const res = await postSigned(cfg.endpoint, '/chat-inbox', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function chatDirectory({ settings } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const { envelope, header } = makeEnvelope('query', {});
+  const res = await postSigned(cfg.endpoint, '/chat-directory', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function chatThread({ settings, threadKey, after } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || !threadKey) return null;
+  const body = { threadKey };
+  if (after) body.after = after;
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/chat-thread', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function chatPost({ settings, threadKey, text } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || !threadKey) return null;
+  const { envelope, header } = makeEnvelope('query', { threadKey, text });
+  const res = await postSigned(cfg.endpoint, '/chat-post', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function chatMarkRead({ settings, threadKey } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || !threadKey) return null;
+  const { envelope, header } = makeEnvelope('query', { threadKey });
+  const res = await postSigned(cfg.endpoint, '/chat-read', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
 async function fetchOneOnOnePrep({ settings, memberId, from, to, window } = {}) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
@@ -1443,6 +1489,7 @@ module.exports = {
   adminOpForDevice, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
   fetchTeamDigest, fetchWorkReport, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
+  chatInbox, chatDirectory, chatThread, chatPost, chatMarkRead,
   readAudit, contentHash, canonical,
   buildWindows, historyFromMs, privateIdsFrom, withoutPrivate,
 };

@@ -717,15 +717,15 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
   width: 38px; height: 38px; border-radius: 10px; flex-shrink: 0; margin-bottom: 18px;
   box-shadow: 0 0 0 1px rgba(var(--tint-rgb),0.08);
 }
-/* Scrolls once the item list outgrows the viewport — min-height:0 is what
- * lets a flex child actually shrink instead of overflowing, which is the
- * difference between the last tabs being reachable and being clipped. */
+/* A primary rail never scrolls: SideNav measures what fits and folds the rest
+ * into a More flyout. Overflow stays VISIBLE — the flyout is a child of this
+ * box, and a clip here would swallow it (it did). Labels are bounded on their
+ * own, so nothing can bleed sideways. */
 .side-nav {
   display: flex; flex-direction: column; align-items: center; gap: 14px;
-  width: 100%; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  width: 100%; flex: 1 1 0; min-height: 0; overflow: visible;
   -webkit-app-region: no-drag;
 }
-.side-nav::-webkit-scrollbar { width: 0; }
 .side-nav-item {
   display: flex; flex-direction: column; align-items: center; gap: 5px;
   width: 100%; padding: 0; background: none; border: none; cursor: pointer;
@@ -740,9 +740,34 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .side-nav-item.active { color: var(--accent); }
 .side-nav-item.active .side-nav-icon { background: var(--accent-soft); }
 .side-nav-label {
-  font-size: 10px; font-weight: 600; letter-spacing: 0.03em; line-height: 1.1;
-  text-transform: uppercase; text-align: center; max-width: 72px;
+  font-size: 10px; font-weight: 600; letter-spacing: 0.02em; line-height: 1.1;
+  text-transform: uppercase; text-align: center;
+  /* Labels used to overflow the 76px rail and get sliced by its edge. Bounded
+   * to two lines: multi-word labels wrap at the space as before, and a long
+   * single word breaks rather than bleeding out of the rail. The tooltip and
+   * the icon carry the full name either way. */
+  max-width: 72px; overflow-wrap: break-word;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
+
+/* More — the overflow flyout, anchored beside the rail. */
+.side-nav-more { position: relative; width: 100%; }
+.side-nav-pop {
+  position: absolute; left: calc(100% + 6px); bottom: 0; z-index: 40;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px; min-width: 172px;
+  border-radius: 12px;
+  /* On a short window the hidden list can be long — bound it to the viewport
+   * so the flyout scrolls instead of running off the top of the screen. */
+  max-height: calc(100vh - 96px); overflow-y: auto;
+}
+.side-nav-poprow {
+  display: flex; align-items: center; gap: 9px; width: 100%; text-align: left;
+  padding: 8px 10px; font: inherit; font-size: 13px; background: transparent;
+  color: var(--text); border: 0; border-radius: 8px; cursor: pointer; white-space: nowrap;
+}
+.side-nav-poprow:hover { background: var(--bg-elev2); }
+.side-nav-poprow.active { color: var(--accent); background: var(--accent-soft); }
+.side-nav-poprow svg { flex: none; opacity: 0.75; }
 /* Rail on the left, this column beside it — the web's `sm:pl-[76px]` wrapper
  * holding TopBar over the routed content. */
 .app-main { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
@@ -2362,3 +2387,356 @@ img.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0
 
 .tb-orglogo { width: 18px; height: 18px; border-radius: 5px; display: block; flex: none; }
 .tb-brand { display: inline-flex; align-items: center; gap: 8px; }
+
+/* ── Workbench ────────────────────────────────────────────────────────── */
+.wb {
+  display: grid; grid-template-columns: 244px 1fr;
+  height: calc(100vh - 92px); min-height: 440px;
+  border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+}
+.wb-side {
+  display: flex; flex-direction: column; gap: 2px; padding: 10px 8px;
+  min-height: 0; overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: color-mix(in oklab, currentColor 3%, transparent);
+}
+.wb-search {
+  display: flex; align-items: center; gap: 7px; padding: 7px 9px; margin-bottom: 2px;
+  border: 1px solid var(--border); border-radius: 8px;
+}
+.wb-search svg { opacity: 0.5; flex: none; }
+.wb-search input {
+  flex: 1; min-width: 0; font: inherit; font-size: 12px; background: transparent;
+  color: inherit; border: 0; outline: none;
+}
+.wb-proj {
+  display: flex; align-items: center; gap: 7px; width: 100%; text-align: left;
+  padding: 7px 9px; margin-top: 2px; background: transparent; color: inherit;
+  border: 0; border-radius: 8px; cursor: pointer; font: inherit; font-size: 12.5px;
+}
+.wb-proj:hover { background: color-mix(in oklab, currentColor 7%, transparent); }
+.wb-proj.on { background: color-mix(in oklab, currentColor 12%, transparent); font-weight: 600; }
+.wb-proj svg { opacity: 0.55; flex: none; }
+.wb-proj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-proj-count { flex: none; font-size: 10.5px; opacity: 0.4; }
+.wb-new {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: transparent; color: inherit; border: 1px solid var(--border);
+  border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.wb-new:disabled { opacity: 0.45; cursor: default; }
+.wb-group {
+  margin: 14px 8px 4px; font-size: 10px; letter-spacing: 0.08em;
+  text-transform: uppercase; opacity: 0.5;
+}
+.wb-note { margin: 4px 8px; font-size: 12px; opacity: 0.5; line-height: 1.45; }
+.wb-loading { display: flex; align-items: center; gap: 7px; }
+.wb-spin {
+  width: 11px; height: 11px; flex: none; border-radius: 50%;
+  border: 1.5px solid color-mix(in oklab, currentColor 25%, transparent);
+  border-top-color: currentColor; animation: wb-spin 0.7s linear infinite;
+}
+@keyframes wb-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .wb-spin { animation-duration: 2.4s; } }
+.wb-sess {
+  display: block; width: 100%; text-align: left; padding: 6px 9px 6px 24px;
+  background: transparent; color: inherit; border: 0; border-radius: 8px; cursor: pointer;
+}
+.wb-sess:hover { background: color-mix(in oklab, currentColor 7%, transparent); }
+.wb-sess.on { background: color-mix(in oklab, currentColor 12%, transparent); }
+.wb-sess-body { min-width: 0; display: flex; flex-direction: column; }
+.wb-sess-title {
+  font-size: 12.5px; line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.wb-sess-meta { font-size: 10.5px; opacity: 0.45; margin-top: 1px; }
+
+.wb-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.wb-head {
+  display: flex; flex-direction: column; gap: 1px;
+  padding: 11px 18px; border-bottom: 1px solid var(--border);
+}
+.wb-head-title { font-size: 14px; font-weight: 650; }
+.wb-head-sub { font-size: 11.5px; opacity: 0.55; }
+.wb-stream { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: 16px 18px; }
+.wb-welcome { padding: 26px 0; max-width: 62ch; }
+.wb-welcome-title { margin: 0 0 6px; font-size: 18px; font-weight: 650; }
+.wb-welcome-sub { margin: 0 0 8px; font-size: 13px; opacity: 0.7; line-height: 1.55; }
+.wb-welcome-hint { margin: 0; font-size: 12px; opacity: 0.5; }
+.wb-welcome-hint code {
+  padding: 1px 4px; border-radius: 4px;
+  background: color-mix(in oklab, currentColor 10%, transparent);
+}
+.wb-turn { margin-bottom: 14px; min-width: 0; }
+.wb-turn.user { margin: 18px 0 16px; }
+/* A slash command the member ran — a terminal line, not their prose. */
+.wb-cmd {
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  margin: 12px 0; padding: 7px 11px; border-radius: 9px;
+  font-family: var(--mono); font-size: 12px;
+  background: color-mix(in oklab, currentColor 5%, transparent);
+  border-left: 2px solid color-mix(in oklab, currentColor 28%, transparent);
+}
+.wb-cmd-name { font-weight: 650; opacity: 0.9; }
+.wb-cmd-args { opacity: 0.6; overflow-wrap: anywhere; }
+.wb-cmd-out {
+  flex-basis: 100%; opacity: 0.55; font-size: 11.5px; white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wb-cmd-out.bad, .wb-cmd-solo.bad { color: var(--coral, #e06c75); opacity: 0.85; }
+.wb-cmd-solo {
+  margin: 10px 0; font-family: var(--mono); font-size: 11.5px; opacity: 0.5;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.wb-you {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  opacity: 0.45; margin-bottom: 5px;
+}
+.wb-userbox {
+  padding: 10px 14px; border-radius: 12px; font-size: 13.5px; line-height: 1.55;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  background: color-mix(in oklab, currentColor 7%, transparent);
+  border-left: 2px solid color-mix(in oklab, var(--accent, currentColor) 55%, transparent);
+}
+.wb-turn-text { white-space: pre-wrap; line-height: 1.55; font-size: 13.5px; overflow-wrap: anywhere; }
+.wb-turn.assistant .wb-turn-text { margin-bottom: 6px; }
+.wb-toolwrap { margin: 3px 0; min-width: 0; }
+.wb-tool {
+  display: flex; align-items: center; gap: 7px; width: 100%; text-align: left;
+  font: inherit; font-size: 12px; background: transparent; color: inherit;
+  padding: 4px 9px; border: 1px solid var(--border); border-radius: 7px; opacity: 0.85;
+}
+.wb-tool.can { cursor: pointer; }
+.wb-tool.can:hover { background: color-mix(in oklab, currentColor 6%, transparent); }
+.wb-tool.bad { border-color: color-mix(in oklab, var(--coral, #e06c75) 45%, var(--border)); }
+.wb-tool svg { opacity: 0.6; flex: none; }
+.wb-tool-name { font-weight: 600; flex: none; }
+.wb-tool-target {
+  opacity: 0.6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  /* flex:1 alone will not shrink below the text's own width — without
+   * min-width:0 a long Bash command pushes the whole transcript sideways and
+   * the pane grows a horizontal scrollbar. */
+  flex: 1 1 0; min-width: 0;
+}
+.wb-tool-badge {
+  flex: none; font-size: 10.5px; opacity: 0.65; padding: 1px 6px; border-radius: 999px;
+  background: color-mix(in oklab, currentColor 10%, transparent);
+}
+.wb-tool-badge.bad { color: var(--coral, #e06c75); opacity: 0.9; }
+.wb-toolresult {
+  margin: 4px 0 0; padding: 8px 10px; max-height: 260px; overflow: auto;
+  font-size: 11.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word;
+  border: 1px solid var(--border); border-radius: 7px; opacity: 0.75;
+}
+.wb-subagent {
+  margin: 4px 0 0 10px; padding-left: 10px;
+  border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 6px;
+}
+.wb-subturn { font-size: 12px; line-height: 1.5; opacity: 0.8; }
+.wb-think-toggle {
+  display: inline-flex; align-items: center; gap: 4px; margin-bottom: 6px;
+  font: inherit; font-size: 11.5px; opacity: 0.5; background: transparent;
+  color: inherit; border: 0; padding: 0; cursor: pointer;
+}
+.wb-think-toggle:hover { opacity: 0.8; }
+.wb-think {
+  margin: 0 0 10px; padding: 2px 0 2px 12px; font-size: 12.5px; opacity: 0.6;
+  font-style: italic; border-left: 2px solid var(--border);
+}
+.wb-head-titlerow { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.wb-rename {
+  display: grid; place-items: center; padding: 3px; background: transparent;
+  color: inherit; border: 0; border-radius: 5px; cursor: pointer; opacity: 0;
+}
+.wb-head:hover .wb-rename { opacity: 0.5; }
+.wb-rename:hover { opacity: 1 !important; }
+.wb-rename-input {
+  font: inherit; font-size: 14px; font-weight: 650; background: transparent;
+  color: inherit; border: 0; border-bottom: 1px solid var(--border); outline: none;
+  padding: 0 0 1px; min-width: 40ch;
+}
+
+/* markdown inside transcript turns */
+.md { line-height: 1.55; font-size: 13.5px; }
+.md p { margin: 0 0 10px; white-space: pre-wrap; }
+.md p:last-child { margin-bottom: 0; }
+.md h3, .md h4, .md h5, .md h6 { margin: 14px 0 6px; line-height: 1.3; }
+.md h3 { font-size: 15px; }
+.md h4 { font-size: 14px; }
+.md h5, .md h6 { font-size: 13px; }
+.md ul, .md ol { margin: 0 0 10px; padding-left: 22px; }
+.md li { margin: 3px 0; }
+.md li > ul, .md li > ol { margin: 3px 0 0; }
+.md code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em;
+  padding: 1px 5px; border-radius: 5px;
+  background: color-mix(in oklab, currentColor 9%, transparent);
+}
+.md-fence {
+  position: relative; margin: 0 0 10px; padding: 10px 12px; overflow-x: auto;
+  border: 1px solid var(--border); border-radius: 9px;
+  background: color-mix(in oklab, currentColor 4%, transparent);
+}
+.md-fence code {
+  display: block; padding: 0; background: transparent; font-size: 12px; line-height: 1.5;
+  white-space: pre;
+}
+.md-lang {
+  position: absolute; top: 6px; right: 10px; font-size: 10px; opacity: 0.4;
+  text-transform: lowercase;
+}
+.md blockquote {
+  margin: 0 0 10px; padding: 2px 0 2px 12px; opacity: 0.75;
+  border-left: 3px solid var(--border); white-space: pre-wrap;
+}
+.md hr { margin: 12px 0; border: 0; border-top: 1px solid var(--border); }
+.md a { color: inherit; text-decoration: underline; text-underline-offset: 2px; opacity: 0.9; }
+.md a:hover { opacity: 1; }
+.md-tablewrap { margin: 0 0 10px; overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: 12.5px; }
+.md th, .md td { padding: 5px 10px; border: 1px solid var(--border); text-align: left; }
+.md th { font-weight: 600; background: color-mix(in oklab, currentColor 5%, transparent); }
+.wb-auth { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 12px; }
+.wb-working { font-size: 12.5px; opacity: 0.55; }
+.wb-result { display: flex; gap: 14px; font-size: 11.5px; opacity: 0.55; padding: 0 18px 6px; }
+.wb-error { margin: 0 18px 6px; }
+.wb-composer {
+  display: flex; flex-direction: column; flex: none;
+  margin: 8px 14px 14px; border: 1px solid var(--border); border-radius: 13px;
+  background: color-mix(in oklab, currentColor 3%, transparent);
+}
+.wb-composer:focus-within {
+  border-color: color-mix(in oklab, currentColor 28%, var(--border));
+}
+.wb-composer textarea {
+  resize: none; min-height: 44px; max-height: 180px; font: inherit; font-size: 13.5px;
+  line-height: 1.45; background: transparent; color: inherit;
+  border: 0; outline: none; padding: 12px 14px 2px;
+}
+.wb-composer-row {
+  display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 8px;
+}
+.wb-composer-side { display: flex; align-items: center; gap: 7px; }
+.wb-clip, .wb-stopbtn {
+  display: grid; place-items: center; width: 30px; height: 30px; flex: none;
+  background: transparent; color: inherit; border: 0; border-radius: 8px;
+  cursor: pointer; opacity: 0.7;
+}
+.wb-clip:hover, .wb-stopbtn:hover {
+  opacity: 1; background: color-mix(in oklab, currentColor 8%, transparent);
+}
+.wb-sendbtn {
+  display: grid; place-items: center; width: 30px; height: 30px; flex: none;
+  color: inherit; border: 0; border-radius: 8px; cursor: pointer;
+  background: color-mix(in oklab, currentColor 16%, transparent);
+}
+.wb-sendbtn:disabled { opacity: 0.35; cursor: default; }
+.wb-mode {
+  font-size: 11px; padding: 3px 9px; border-radius: 999px; opacity: 0.6;
+  background: color-mix(in oklab, currentColor 8%, transparent); white-space: nowrap;
+}
+.wb-mode.dim { opacity: 0.45; background: transparent; border: 1px solid var(--border); }
+.wb-model {
+  font: inherit; font-size: 11.5px; background: transparent; color: inherit;
+  border: 0; outline: none; opacity: 0.65; cursor: pointer;
+}
+.wb-model:hover { opacity: 1; }
+.wb-modesel {
+  border: 0; outline: none; cursor: pointer; padding: 3px 4px 3px 9px;
+  /* It is a control now, not a caption — the dimmed chip read as disabled. */
+  opacity: 0.85; max-width: 150px;
+}
+.wb-modesel:hover { opacity: 1; }
+/* Bypass turns every check off — it should not look like the other options. */
+.wb-mode.warn {
+  color: var(--amber, #d9a441); opacity: 0.95;
+  background: color-mix(in oklab, var(--amber, #d9a441) 16%, transparent);
+}
+
+/* ── Chat ──────────────────────────────────────────────────────────────── */
+.chat-page {
+  display: grid; grid-template-columns: 232px 1fr; gap: 0;
+  height: calc(100vh - 120px); min-height: 460px;
+  border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+}
+.ch-side {
+  display: flex; flex-direction: column; gap: 1px; padding: 10px 8px;
+  overflow-y: auto; border-right: 1px solid var(--border);
+  background: color-mix(in oklab, currentColor 3%, transparent);
+}
+.ch-search {
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px; margin-bottom: 8px;
+  border: 1px solid var(--border); border-radius: 8px; opacity: 0.85;
+}
+.ch-search input {
+  flex: 1; min-width: 0; background: transparent; color: inherit;
+  border: none; outline: none; font: inherit; font-size: 12px;
+}
+.ch-group {
+  margin: 12px 8px 4px; font-size: 10px; letter-spacing: 0.08em;
+  text-transform: uppercase; opacity: 0.5;
+}
+.ch-empty-note { margin: 2px 8px 6px; font-size: 12px; opacity: 0.45; }
+.ch-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  background: transparent; color: inherit; border: none; border-radius: 7px;
+  padding: 5px 8px; cursor: pointer; font: inherit;
+}
+.ch-row:hover { background: color-mix(in oklab, currentColor 7%, transparent); }
+.ch-row.on { background: color-mix(in oklab, currentColor 12%, transparent); }
+.ch-row-icon { display: flex; align-items: center; opacity: 0.6; flex: none; }
+.ch-row-body { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.ch-row-label {
+  font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ch-row-label.unread { font-weight: 650; }
+.ch-row-preview {
+  font-size: 11px; opacity: 0.45;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ch-row-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+
+.ch-main { display: flex; flex-direction: column; min-width: 0; }
+.ch-head { padding: 12px 18px; border-bottom: 1px solid var(--border); }
+.ch-head h2 { margin: 0; font-size: 15px; font-weight: 650; }
+.ch-messages { flex: 1; overflow-y: auto; padding: 14px 18px; }
+.ch-empty { padding: 28px 0; }
+.ch-empty-title { margin: 0 0 4px; font-size: 17px; font-weight: 650; }
+.ch-empty-sub { margin: 0; font-size: 13px; opacity: 0.6; max-width: 46ch; }
+.ch-day {
+  display: flex; align-items: center; gap: 10px; margin: 16px 0 10px;
+  font-size: 11px; opacity: 0.5;
+}
+.ch-day::before, .ch-day::after {
+  content: ''; flex: 1; height: 1px; background: var(--border);
+}
+.ch-msg { display: flex; gap: 9px; padding: 1px 0; }
+.ch-msg.head { margin-top: 10px; }
+.ch-avatar {
+  width: 27px; height: 27px; border-radius: 7px; flex: none;
+  display: grid; place-items: center; font-size: 10px; font-weight: 650;
+  background: color-mix(in oklab, currentColor 12%, transparent);
+}
+.ch-avatar.sm { width: 18px; height: 18px; border-radius: 5px; font-size: 8px; }
+.ch-avatar.ghost { background: transparent; }
+.ch-msg-body { min-width: 0; display: flex; flex-direction: column; }
+.ch-msg-meta { display: flex; align-items: baseline; gap: 7px; }
+.ch-msg-who { font-size: 13px; font-weight: 650; }
+.ch-msg-time { font-size: 11px; opacity: 0.45; }
+.ch-msg-text { white-space: pre-wrap; line-height: 1.5; font-size: 13.5px; }
+.ch-error { margin: 0 18px 6px; }
+.ch-compose {
+  display: flex; gap: 8px; align-items: flex-end;
+  padding: 10px 14px 14px; border-top: 1px solid var(--border);
+}
+.ch-compose textarea {
+  flex: 1; resize: none; min-height: 38px; max-height: 140px; font: inherit;
+  line-height: 1.45; background: transparent; color: inherit;
+  border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px;
+}
+.ch-send {
+  display: grid; place-items: center; width: 38px; height: 38px; flex: none;
+  background: transparent; color: inherit; border: 1px solid var(--border);
+  border-radius: 10px; cursor: pointer;
+}
+.ch-send:disabled { opacity: 0.4; cursor: default; }

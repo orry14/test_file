@@ -22,6 +22,7 @@
     "test:capture": "node --test electron/capture-match.test.cjs",
     "test:usage": "node --test electron/usage-memory.test.cjs",
     "test:scan": "node --test electron/incremental-scan.test.cjs",
+    "test:workbench": "node --test electron/workbench.test.cjs electron/workbench-history.test.cjs",
     "check:undef": "eslint --no-inline-config src electron"
   },
   "build": {
@@ -60,6 +61,7 @@
     }
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.222",
     "@touchcastllc/napster-companion-api": "^1.0.0-alpha.43",
     "lucide-react": "^1.24.0",
     "react": "^18.3.1",

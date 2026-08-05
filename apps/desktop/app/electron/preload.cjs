@@ -63,6 +63,29 @@ contextBridge.exposeInMainWorld('tokenAPI', {
     ipcRenderer.on('live:done', handler);
     return () => ipcRenderer.removeListener('live:done', handler);
   },
+
+  // Chat — channels, DMs and shared session threads, over the device door.
+  chatInbox: () => ipcRenderer.invoke('chat:inbox'),
+  chatDirectory: () => ipcRenderer.invoke('chat:directory'),
+  chatThread: (args) => ipcRenderer.invoke('chat:thread', args),
+  chatPost: (args) => ipcRenderer.invoke('chat:post', args),
+  chatMarkRead: (args) => ipcRenderer.invoke('chat:markRead', args),
+
+  // Workbench — run a Claude session in a real project and stream it back.
+  workbenchProjects: () => ipcRenderer.invoke('workbench:projects'),
+  workbenchSessions: (args) => ipcRenderer.invoke('workbench:sessions', args),
+  workbenchTranscript: (args) => ipcRenderer.invoke('workbench:transcript', args),
+  workbenchPickPaths: (args) => ipcRenderer.invoke('workbench:pickPaths', args),
+  workbenchRename: (args) => ipcRenderer.invoke('workbench:rename', args),
+  workbenchOptions: () => ipcRenderer.invoke('workbench:options'),
+  workbenchStart: (args) => ipcRenderer.invoke('workbench:start', args),
+  workbenchStop: (runId) => ipcRenderer.invoke('workbench:stop', runId),
+  workbenchActive: () => ipcRenderer.invoke('workbench:active'),
+  onWorkbenchEvent: (cb) => {
+    const handler = (_e, data) => cb(data);
+    ipcRenderer.on('workbench:event', handler);
+    return () => ipcRenderer.removeListener('workbench:event', handler);
+  },
 });
 
 // Practice call bridge. The companion-napp's Sami embed calls

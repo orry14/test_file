@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const { Worker } = require('worker_threads');
 const logger = require('./logger.cjs');
-const { hasClaudeCodeData, PROJECTS_DIR } = require('./dataReader.cjs');
+const { hasClaudeCodeData, PROJECTS_DIR, repoRootOf, collapseWorktree, STORY_SCRATCH_MARKER } = require('./dataReader.cjs');
 const store = require('./store.cjs');
 const autostart = require('./autostart.cjs');
 const titler = require('./titler.cjs');
@@ -15,6 +15,8 @@ const syncClient = require('./sync.cjs');
 const storyGen = require('./story-gen.cjs');
 const reportGen = require('./report-gen.cjs');
 const claudeCli = require('./claude-cli.cjs');
+const workbench = require('./workbench.cjs');
+const workbenchHistory = require('./workbench-history.cjs');
 const napster = require('./napster.cjs');
 app.setName('Ropeteam');
 // Start file logging as early as possible so startup issues are captured too.
@@ -243,7 +245,7 @@ const tok = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6)
 // way regardless of whether the request came from the tray menu or from a
 // button inside the app itself.
 
-const VALID_MODES = ['activity', 'dashboard', 'feed', 'settings', 'home', 'team', 'teams2', 'roles', 'mywork', 'checkin'];
+const VALID_MODES = ['activity', 'dashboard', 'feed', 'settings', 'home', 'team', 'teams2', 'roles', 'mywork', 'checkin', 'workbench', 'chat'];
 const MAIN_WINDOW_SPEC = { w: 1360, h: 900, minW: 960, title: 'Ropeteam' };
 
 // Fan an event out to the window (used to stream live summaries). Kept as a
@@ -462,6 +464,184 @@ ipcMain.handle('checkin:finalizeCall', async (_e, data) => {
   }
   return { saved, via: 'parsed' };
 });
+// ── Chat ─────────────────────────────────────────────────────────────────────
+// Same read/write contract as every other device call: signed envelope in, data
+// out, and a failure returns null rather than throwing into the renderer.
+ipcMain.handle('chat:inbox', async () => {
+  try {
+    return await syncClient.chatInbox({ settings: store.getSettings() });
+  } catch (e) {
+    console.warn('[main] chat inbox failed:', e?.message || e);
+    return null;
+  }
+});
+
+ipcMain.handle('chat:directory', async () => {
+  try {
+    return await syncClient.chatDirectory({ settings: store.getSettings() });
+  } catch (e) {
+    console.warn('[main] chat directory failed:', e?.message || e);
+    return null;
+  }
+});
+
+ipcMain.handle('chat:thread', async (_e, { threadKey, after } = {}) => {
+  try {
+    return await syncClient.chatThread({ settings: store.getSettings(), threadKey, after });
+  } catch (e) {
+    console.warn('[main] chat thread failed:', e?.message || e);
+    return null;
+  }
+});
+
+ipcMain.handle('chat:post', async (_e, { threadKey, text } = {}) => {
+  try {
+    return await syncClient.chatPost({ settings: store.getSettings(), threadKey, text });
+  } catch (e) {
+    console.warn('[main] chat post failed:', e?.message || e);
+    return { error: 'That message did not send.' };
+  }
+});
+
+ipcMain.handle('chat:markRead', async (_e, { threadKey } = {}) => {
+  try {
+    return await syncClient.chatMarkRead({ settings: store.getSettings(), threadKey });
+  } catch (e) {
+    console.warn('[main] chat markRead failed:', e?.message || e);
+    return null;
+  }
+});
+
+// ── Workbench ────────────────────────────────────────────────────────────────
+// Projects come from what the scanner already knows, so the picker offers real
+// repos rather than a free-text path box.
+// Projects come from what the scanner already knows, collapsed to the REPO root
+// — members routinely run claude from a subdirectory, and offering three
+// identically-named options pointing at different depths is how you end up
+// running a whole session scoped to `app/`.
+// One derivation for "which project is this cwd": collapse a
+// <repo>/.claude/worktrees/<slug> path to the repo first, then walk up to the
+// nearest .git — otherwise every live worktree shows up as its own project.
+function projectRootOf(dir) {
+  const collapsed = collapseWorktree(dir);
+  return repoRootOf(collapsed) || collapsed;
+}
+
+async function workbenchProjects() {
+  try {
+    const { sessions } = await readAllAsync();
+    const byPath = new Map();
+    for (const s of sessions) {
+      if (!s.projectPath) continue;
+      const root = projectRootOf(s.projectPath);
+      const endedAt = s.endedAt || s.startedAt || null;
+      const seen = byPath.get(root);
+      if (!seen) byPath.set(root, { path: root, name: s.project || null, lastAt: endedAt });
+      else if (endedAt && (!seen.lastAt || endedAt > seen.lastAt)) seen.lastAt = endedAt;
+    }
+    return [...byPath.values()].sort((a, b) =>
+      String(b.lastAt || '').localeCompare(String(a.lastAt || '')),
+    );
+  } catch (e) {
+    console.warn('[main] workbench projects failed:', e?.message || e);
+    return [];
+  }
+}
+
+ipcMain.handle('workbench:projects', async () => workbenchProjects());
+
+// Every project's Claude Code sessions, straight from the Agent SDK — the same
+// lists and titles `/resume` shows, including any /rename. Each row carries the
+// repo root it belongs to, so the sidebar can group without re-deriving it.
+ipcMain.handle('workbench:sessions', async () => {
+  try {
+    const rows = await workbenchHistory.allSessions();
+    const projects = await workbenchProjects();
+    const nameOf = new Map(projects.map((p) => [p.path, p.name || p.path]));
+    return rows
+      // The app's own generation runs live in a marked scratch dir the scanner
+      // excludes for the same reason: they are not the member's work.
+      .filter((s) => !s.cwd.includes(STORY_SCRATCH_MARKER))
+      .map((s) => {
+        const projectPath = projectRootOf(s.cwd);
+        return {
+          ...s,
+          projectPath,
+          projectName: nameOf.get(projectPath) || path.basename(projectPath),
+        };
+      });
+  } catch (e) {
+    console.warn('[main] workbench sessions failed:', e?.message || e);
+    return [];
+  }
+});
+
+// One session's conversation, so opening it shows history rather than a blank
+// pane. Read locally; nothing here is ever synced.
+ipcMain.handle('workbench:transcript', async (_e, { sessionId, cwd } = {}) => {
+  try {
+    return await workbenchHistory.transcript(sessionId, cwd);
+  } catch (e) {
+    console.warn('[main] workbench transcript failed:', e?.message || e);
+    return { error: 'Could not read that session.' };
+  }
+});
+
+// Attach files or folders the way Claude Code does — as @paths in the prompt.
+ipcMain.handle('workbench:rename', async (_e, { sessionId, title } = {}) => {
+  try {
+    return await workbenchHistory.rename(sessionId, title);
+  } catch (e) {
+    console.warn('[main] workbench rename failed:', e?.message || e);
+    return { ok: false };
+  }
+});
+
+ipcMain.handle('workbench:pickPaths', async (_e, { cwd } = {}) => {
+  try {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Add files or folders',
+      defaultPath: cwd || undefined,
+      properties: ['openFile', 'openDirectory', 'multiSelections'],
+    });
+    if (res.canceled || !res.filePaths?.length) return [];
+    // Relative to the project when inside it — that is what Claude Code expects
+    // and it keeps the prompt readable.
+    return res.filePaths.map((p) => {
+      const rel = cwd ? path.relative(cwd, p) : p;
+      return !rel || rel.startsWith('..') || path.isAbsolute(rel) ? p : rel;
+    });
+  } catch (e) {
+    console.warn('[main] workbench pickPaths failed:', e?.message || e);
+    return [];
+  }
+});
+
+ipcMain.handle('workbench:start', async (_e, { prompt, cwd, model, resume, permissionMode, effort } = {}) => {
+  // The renderer names the project, but main decides whether it is one. A nav
+  // arg or a stale value must not be able to point an auto-editing run at an
+  // arbitrary directory.
+  const allowed = await workbenchProjects();
+  if (!allowed.some((p) => p.path === cwd) && !allowed.some((p) => p.path === projectRootOf(cwd))) {
+    return { error: 'Pick a project from the list.' };
+  }
+  return workbench.start({ prompt, cwd, model, resume, permissionMode, effort }, (evt) =>
+    broadcast('workbench:event', evt),
+  );
+});
+
+ipcMain.handle('workbench:active', async () => workbench.activeRun());
+
+// The option sets the installed CLI actually accepts, so the composer offers
+// exactly what `claude` supports rather than a list that drifts from it.
+ipcMain.handle('workbench:options', async () => ({
+  permissionModes: workbench.PERMISSION_MODES,
+  defaultPermissionMode: workbench.DEFAULT_PERMISSION_MODE,
+  effortLevels: workbench.EFFORT_LEVELS,
+}));
+
+ipcMain.handle('workbench:stop', async (_e, runId) => workbench.stop(runId));
+
 ipcMain.handle('narrate:session', async (_e, sessionId) => {
   const { sessions } = await readAllAsync();
   titler.applyTitles(sessions);
@@ -847,7 +1027,7 @@ app.whenReady().then(() => {
   app.on('activate', () => { const w = openMain(); w.show(); w.focus(); });
 });
 
-app.on('before-quit', () => { isQuitting = true; });
+app.on('before-quit', () => { isQuitting = true; workbench.stopAll(); });
 
 app.on('window-all-closed', () => {
   // Keep running in the tray on macOS; quit elsewhere.
