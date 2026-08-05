@@ -491,6 +491,9 @@ export default function Workbench({ initialArg }) {
       // the CLI cannot find it; main re-checks it maps into a known repo.
       prompt: text,
       cwd: (sessionId && sessionCwd) || cwd,
+      // Main grants these directories; it ignores anything the member did not
+      // pick, so sending them cannot widen what a run may touch.
+      ...(attachments.length ? { attachments: attachments.map((a) => a.path) } : {}),
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
       permissionMode,

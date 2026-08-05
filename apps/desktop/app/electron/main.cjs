@@ -668,6 +668,41 @@ ipcMain.handle('workbench:rename', async (_e, { sessionId, title } = {}) => {
   }
 });
 
+// A file the member attached from OUTSIDE the project cannot be read: the CLI
+// only grants tool access under its cwd, so `@/Users/…/Downloads/notes` was a
+// mention pointing at a path the run was forbidden to open — and it failed as a
+// refused tool call, not as anything the member could connect to attaching it.
+// `--add-dir` grants it, but only for paths the member picked THEMSELVES through
+// the native dialog: main remembers what it handed out, so the renderer can ask
+// for a directory but can never name one.
+const pickedPaths = new Set();
+const MAX_REMEMBERED_PICKS = 200;
+
+function rememberPicked(abs) {
+  if (pickedPaths.size >= MAX_REMEMBERED_PICKS) {
+    pickedPaths.delete(pickedPaths.values().next().value);
+  }
+  pickedPaths.add(path.resolve(abs));
+}
+
+// The directories to grant for this run: the parent of each attached path that
+// falls outside the working directory. Anything the member did not pick is
+// dropped silently — it is the same class of check as the project allowlist.
+function grantedDirs(attachments, cwd) {
+  const out = new Set();
+  for (const a of Array.isArray(attachments) ? attachments : []) {
+    if (typeof a !== 'string' || !a) continue;
+    const abs = path.resolve(cwd || '', a);
+    if (!pickedPaths.has(abs)) continue;
+    const rel = cwd ? path.relative(cwd, abs) : abs;
+    if (cwd && rel && !rel.startsWith('..') && !path.isAbsolute(rel)) continue;
+    try {
+      out.add(fs.statSync(abs).isDirectory() ? abs : path.dirname(abs));
+    } catch { /* vanished between picking and sending */ }
+  }
+  return [...out];
+}
+
 ipcMain.handle('workbench:pickPaths', async (_e, { cwd } = {}) => {
   try {
     const res = await dialog.showOpenDialog(mainWindow, {
@@ -679,6 +714,7 @@ ipcMain.handle('workbench:pickPaths', async (_e, { cwd } = {}) => {
     // Relative to the project when inside it — that is what Claude Code expects
     // and it keeps the prompt readable.
     return res.filePaths.map((p) => {
+      rememberPicked(p);
       const rel = cwd ? path.relative(cwd, p) : p;
       return !rel || rel.startsWith('..') || path.isAbsolute(rel) ? p : rel;
     });
@@ -688,7 +724,7 @@ ipcMain.handle('workbench:pickPaths', async (_e, { cwd } = {}) => {
   }
 });
 
-ipcMain.handle('workbench:start', async (_e, { prompt, cwd, model, resume, permissionMode, effort } = {}) => {
+ipcMain.handle('workbench:start', async (_e, { prompt, cwd, model, resume, permissionMode, effort, attachments } = {}) => {
   // The renderer names the project, but main decides whether it is one. A nav
   // arg or a stale value must not be able to point an auto-editing run at an
   // arbitrary directory.
@@ -700,7 +736,9 @@ ipcMain.handle('workbench:start', async (_e, { prompt, cwd, model, resume, permi
   const runIn = workbench.runnableCwd(cwd, projectRootOf);
   if (!runIn) return { error: 'That project folder has been moved or deleted.' };
   if (runIn !== cwd) console.log(`[main] workbench cwd gone (${cwd}); running in ${runIn}`);
-  return workbench.start({ prompt, cwd: runIn, model, resume, permissionMode, effort }, (evt) =>
+  const addDirs = grantedDirs(attachments, runIn);
+  if (addDirs.length) console.log(`[main] workbench granting ${addDirs.length} attached dir(s)`);
+  return workbench.start({ prompt, cwd: runIn, model, resume, permissionMode, effort, addDirs }, (evt) =>
     broadcast('workbench:event', evt),
   );
 });

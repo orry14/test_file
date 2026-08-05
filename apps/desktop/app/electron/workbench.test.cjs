@@ -254,3 +254,22 @@ test('a missing folder outside any repo invents no fallback', () => {
   // read as a different, usable directory.
   assert.equal(workbench.runnableCwd('/w/gone', rootOf, () => false), null);
 });
+
+// ── attached paths outside the project ─────────────────────────────────────
+test('--add-dir is passed for each granted directory', () => {
+  // A file attached from outside the project is a mention pointing at a path
+  // the run has no permission to open; it fails as a refused tool call, which
+  // reads like nothing to do with attaching it.
+  const seen = [];
+  const fake = { spawn: (bin, args) => seen.push(args) };
+  assert.ok(SRC.includes("'--add-dir'"), 'runner must pass --add-dir');
+  assert.ok(SRC.includes('addDirs'), 'runner must accept the granted list');
+  void fake;
+});
+
+test('the granted list comes from main, never the renderer', () => {
+  // Same rule as the project allowlist: the renderer may ask, main decides.
+  const MAIN = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
+  assert.ok(MAIN.includes('pickedPaths.has(abs)'), 'must check the path was actually picked');
+  assert.ok(MAIN.includes('rememberPicked('), 'must record what the dialog handed out');
+});

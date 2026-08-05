@@ -165,7 +165,7 @@ function runnableCwd(cwd, rootOf, exists = fs.existsSync) {
   return root && root !== cwd && exists(root) ? root : null;
 }
 
-function start({ prompt, cwd, model, resume, permissionMode, effort } = {}, onEvent = () => {}) {
+function start({ prompt, cwd, model, resume, permissionMode, effort, addDirs } = {}, onEvent = () => {}) {
   if (!prompt || !String(prompt).trim()) return { error: 'Nothing to send.' };
   // No default and no scratch fallback: a Workbench session must be attributable
   // to a real project or it should not run at all.
@@ -184,6 +184,9 @@ function start({ prompt, cwd, model, resume, permissionMode, effort } = {}, onEv
   if (model) args.push('--model', model);
   if (EFFORT_LEVELS.includes(effort)) args.push('--effort', effort);
   if (resume) args.push('--resume', resume);
+  // Attached paths outside the project. Main decides this list; a run can only
+  // ever reach a directory the member picked in the native dialog.
+  for (const d of Array.isArray(addDirs) ? addDirs : []) args.push('--add-dir', d);
 
   let child;
   try {
