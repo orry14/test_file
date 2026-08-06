@@ -220,6 +220,7 @@ export default function Workbench({ initialArg }) {
   const [permission, setPermission] = useState(null);
   const [plusOpen, setPlusOpen] = useState(false);
   const [projMenu, setProjMenu] = useState(false);
+  const [gitStat, setGitStat] = useState(null);
   const [model, setModel] = useState('');
   const [permissionMode, setPermissionMode] = useState('acceptEdits');
   const [effort, setEffort] = useState('');
@@ -596,6 +597,23 @@ export default function Workbench({ initialArg }) {
   }, []);
 
   const busy = status === 'running';
+  // Uncommitted work in the open project. Refreshed when the project changes
+  // and when a run finishes — the only two moments the number can have moved.
+  useEffect(() => {
+    if (!cwd || !window.tokenAPI?.projectGitStat) {
+      setGitStat(null);
+      return undefined;
+    }
+    let alive = true;
+    window.tokenAPI
+      .projectGitStat(cwd)
+      .then((r) => alive && setGitStat(r && r.ok ? r : null))
+      .catch(() => alive && setGitStat(null));
+    return () => {
+      alive = false;
+    };
+  }, [cwd, status]);
+
   const projectName = useMemo(() => {
     const hit = projects.find((p) => p.path === cwd);
     return hit ? hit.name || hit.path : cwd;
@@ -933,6 +951,18 @@ export default function Workbench({ initialArg }) {
                       </div>
                     </>
                   ) : null}
+                </span>
+              ) : null}
+              {gitStat && (gitStat.added || gitStat.removed || gitStat.untracked) ? (
+                <span
+                  className="wb-diffstat"
+                  title={`${gitStat.files} file${gitStat.files === 1 ? '' : 's'} changed${
+                    gitStat.untracked ? `, ${gitStat.untracked} untracked` : ''
+                  } — uncommitted`}
+                >
+                  <span className="wb-add">+{gitStat.added.toLocaleString()}</span>
+                  <span className="wb-del">&minus;{gitStat.removed.toLocaleString()}</span>
+                  {gitStat.untracked ? <span className="wb-untracked">+{gitStat.untracked} new</span> : null}
                 </span>
               ) : null}
               {openSess?.branch ? <span className="wb-mode dim">{openSess.branch}</span> : null}

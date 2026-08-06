@@ -91,6 +91,7 @@ contextBridge.exposeInMainWorld('tokenAPI', {
   },
   // Names arrive after the list does — the batch runs on this machine and the
   // list must not wait on it.
+  projectGitStat: (dir) => ipcRenderer.invoke('project:gitStat', dir),
   projectReveal: (dir) => ipcRenderer.invoke('project:reveal', dir),
   projectOpenTerminal: (dir) => ipcRenderer.invoke('project:openTerminal', dir),
   claudeStatus: (args) => ipcRenderer.invoke('claude:status', args),

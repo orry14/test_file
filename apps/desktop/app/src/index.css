@@ -2883,3 +2883,15 @@ img.ch-avatar { object-fit: cover; }
   text-overflow: ellipsis; white-space: nowrap;
 }
 .wb-projchip:hover { opacity: 1; }
+
+/* Uncommitted work in the open project. Numbers only — it is a fact about the
+ * repo, never a judgement, and it sits beside the project it belongs to. */
+.wb-diffstat {
+  display: inline-flex; align-items: center; gap: 7px; flex: 0 0 auto;
+  font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap;
+  padding: 3px 9px; border-radius: 999px;
+  background: color-mix(in oklab, currentColor 8%, transparent);
+}
+.wb-add { color: var(--ok, #3fb950); font-weight: 600; }
+.wb-del { color: var(--danger, #f85149); font-weight: 600; }
+.wb-untracked { opacity: 0.55; }
