@@ -441,6 +441,27 @@ export class TeamsService {
     return { team: updated, user };
   }
 
+  /**
+   * Remove someone from the roster AND unstaff them from every team. The
+   * status flip alone left ghost memberships: team cards counted a member
+   * whose row never rendered, and teammates kept the removed person in their
+   * visibility scope. Signing back in still restores roster presence
+   * ({@link UsersService.removeUser}); staffing is redone by an admin, the
+   * same as for a new joiner. Lives here because teams depend on users, so
+   * the users module cannot reach back to unstaff without a cycle.
+   */
+  async removeUserFromRoster(actorId: string, userId: string): Promise<User> {
+    const removed = await this.users.removeUser(actorId, userId);
+    const teams = await this.repo.listForUser(userId);
+    for (const t of teams) {
+      await this.repo.update(t.id, { members: t.members.filter((m) => m.userId !== userId) });
+    }
+    if (teams.length) {
+      this.logger.log(`${removed.email} unstaffed from ${teams.length} team(s) by ${actorId}`);
+    }
+    return removed;
+  }
+
   /** Remove a member (org staff or team manager). */
   async removeMember(
     actorId: string,

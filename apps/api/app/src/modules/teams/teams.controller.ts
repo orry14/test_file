@@ -139,3 +139,29 @@ export class TeamsController {
     return this.teams.setMemberRole(user.id, id, userId, dto.role, user.role);
   }
 }
+
+/**
+ * Keeps the URL the web app has always called, but lives in this module:
+ * removal now also unstaffs, and teams depend on users, so UsersController
+ * cannot reach TeamsService without a cycle.
+ */
+@ApiTags('users')
+@ApiBearerAuth()
+@Controller()
+export class RosterRemovalController {
+  constructor(private readonly teams: TeamsService) {}
+
+  @Post('users/:id/remove')
+  @Roles('owner', 'admin')
+  @ApiOperation({
+    summary:
+      'Remove a user from the roster — NOT destructive. Resets their status to ' +
+      "'pending' (the same state a fresh signup starts in), which drops them off " +
+      'every roster page, and unstaffs them from every team. Their row and synced ' +
+      'data survive: logging back in restores them to the roster automatically, ' +
+      'but an admin re-assigns their teams. Admin only, never your own.',
+  })
+  removeUser(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    return this.teams.removeUserFromRoster(user.id, id);
+  }
+}

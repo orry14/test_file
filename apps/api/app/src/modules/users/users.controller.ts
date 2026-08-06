@@ -210,20 +210,6 @@ export class UsersController {
     return this.users.setHiddenFromPeers(id, body?.hidden === true);
   }
 
-  @Post('users/:id/remove')
-  @Roles('owner', 'admin')
-  @ApiOperation({
-    summary:
-      'Remove a user from the roster — NOT destructive. Resets their status to ' +
-      "'pending' (the same state a fresh signup starts in), which drops them off " +
-      'every roster page. Nothing about their row or synced data is deleted, and ' +
-      'if they log back in they land back on active/everywhere automatically — ' +
-      'there is no separate restore action. Admin only, never your own.',
-  })
-  removeUser(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    return this.users.removeUser(user.id, id);
-  }
-
   @Patch('users/:id/manager')
   @Roles('owner', 'admin')
   @ApiOperation({

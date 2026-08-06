@@ -1703,7 +1703,7 @@ export class RopeteamService {
       }
       case 'user-remove':
         if (!staff) throw new ForbiddenException('Only an admin can remove people');
-        return this.users.removeUser(actor, str('userId'));
+        return this.teams.removeUserFromRoster(actor, str('userId'));
       case 'team-create':
         if (!staff) throw new ForbiddenException('Only an admin can create teams');
         return this.teams.createTeam(actor, { name: str('name') });

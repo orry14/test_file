@@ -215,9 +215,11 @@ export class UsersService {
    * roster-driven page (`listAssignable` excludes `pending`), but nothing
    * about their row or data is touched. If they ever log back in,
    * `AuthService.verifyOtp`'s unconditional `markActive()` flips them
-   * straight back to `active` and they reappear everywhere on their own —
-   * there's no separate "restore" action, by design. Admin-only, never your
-   * own, same reasoning as {@link setRole}.
+   * straight back to `active` and they reappear on the roster on their own —
+   * there's no separate "restore" action, by design. Team staffing does NOT
+   * survive: both doors call `TeamsService.removeUserFromRoster`, which
+   * unstaffs on top of this flip. Admin-only, never your own, same reasoning
+   * as {@link setRole}.
    */
   async removeUser(actorId: string, userId: string): Promise<User> {
     if (actorId === userId) {

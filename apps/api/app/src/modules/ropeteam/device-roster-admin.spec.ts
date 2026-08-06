@@ -138,7 +138,7 @@ describe('adminOpForDevice — roster admin', () => {
  * web's /users list had already dropped them. The list also carries the
  * member's photo, which every People-view avatar draws.
  */
-describe('getMembersListForDevice', () => {
+describe('the desktop roster over the device door', () => {
   const ctx: RopeSyncContext = {
     device: {
       id: 'd1',
@@ -204,5 +204,46 @@ describe('getMembersListForDevice', () => {
     const res = await service.getMembersListForDevice(ctx);
     expect(res.members.map((m) => m.id)).toEqual(['keep']);
     expect(res.members[0].avatarUrl).toBe('data:image/png;base64,keep');
+  });
+
+  it('user-remove unstaffs the member from every team, not just the roster', async () => {
+    const usersRepo = new UsersRepository();
+    const users = new UsersService(usersRepo, {} as AppConfigService);
+    const teamsRepo = new TeamsRepository();
+    await usersRepo.create({
+      id: 'x',
+      email: 'x@b.com',
+      status: 'active',
+      role: 'member',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    await teamsRepo.create({
+      id: 't1',
+      name: 'Rope',
+      members: [{ userId: 'x', role: 'member', addedAt: '2026-01-01T00:00:00.000Z' }],
+      createdBy: 'abhi',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    const service = new RopeteamService(
+      new RopeteamRepository(),
+      users,
+      new TeamsService(teamsRepo, users),
+      new MailService({} as AppConfigService),
+      { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService,
+      {} as unknown as NapsterClient,
+      { ropeteam: { titlingApiKey: '', historyFrom: '' } } as unknown as AppConfigService,
+      new ToolSessionStore(),
+      { configured: false } as unknown as ShotStorageService,
+      {} as unknown as InvitesService,
+      {
+        findById: async () => ({ name: 'Test Org' }),
+        findBranding: async () => null,
+      } as unknown as OrgsRepository,
+    );
+
+    await service.adminOpForDevice(ctx, { op: 'user-remove', userId: 'x' });
+    expect((await usersRepo.findById('x'))?.status).toBe('pending');
+    expect((await teamsRepo.findById('t1'))?.members).toEqual([]);
   });
 });
