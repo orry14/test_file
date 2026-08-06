@@ -1,4 +1,11 @@
 :root {
+  /* Native controls follow this, and it was only ever declared on the LIGHT
+   * theme — so the dark default fell back to `light` and macOS drew every
+   * <select> popup in the light scheme against a dark window: black option
+   * text on a dark list, unreadable. One line fixes the permission-mode,
+   * effort and model pickers, plus every other native control. */
+  color-scheme: dark;
+
   /* Ropeteam token system — mirrors the web app's src/index.css palette.
    *
    * --tint-rgb / --shade-rgb are the channels behind every translucent veil
@@ -1087,7 +1094,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 /* ---- Detailed feed v2 ---- */
 .fd-controls { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 4px; }
 .fd-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.fd-date { background: var(--bg-elev); border: 1px solid var(--border); color: var(--text); border-radius: 9px; padding: 6px 10px; font-size: 12px; font-family: var(--font); color-scheme: dark; }
+.fd-date { background: var(--bg-elev); border: 1px solid var(--border); color: var(--text); border-radius: 9px; padding: 6px 10px; font-size: 12px; font-family: var(--font); }
 .fd-clear { background: transparent; border: none; color: var(--text-dim); cursor: pointer; font-size: 13px; padding: 4px; }
 .fd-search { background: var(--bg-elev); border: 1px solid var(--border); color: var(--text); border-radius: 9px; padding: 7px 12px; font-size: 12.5px; width: 240px; }
 .fd-search:focus { outline: none; border-color: var(--accent); }

@@ -568,6 +568,10 @@ export default function Workbench({ initialArg }) {
   }, [renameVal, sessionId, loadSessions]);
 
   const newSession = useCallback(() => {
+    // Clear the PROJECT too. Leaving it set meant "New session" silently
+    // started in whatever project was last open — the member picked nothing
+    // and the run landed somewhere they had not chosen.
+    setCwd('');
     setSessionId(null);
     setSessionCwd(null);
     setTurns([]);
