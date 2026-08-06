@@ -1277,9 +1277,16 @@ async function chatInbox({ settings } = {}) {
   return res && res.data !== undefined ? res.data : res;
 }
 
+// Three different failures used to collapse into one null, and the screen read
+// them all as "chat is not switched on yet" — which names an org-level switch
+// that does not exist. Not being connected to a team and not being able to
+// reach the server are the member's two real cases, and they have different
+// answers, so say which.
 async function chatDirectory({ settings } = {}) {
   const cfg = settings && settings.sync;
-  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { unavailable: 'not-connected' };
+  }
   const { envelope, header } = makeEnvelope('query', {});
   const res = await postSigned(cfg.endpoint, '/chat-directory', envelope, header);
   return res && res.data !== undefined ? res.data : res;

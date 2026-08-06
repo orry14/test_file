@@ -23,6 +23,38 @@ import { openChatSocket } from '../lib/chatSocket.js';
 import { activeMentionQuery, applyMention, splitMentions } from '../lib/mentions.js';
 
 /** Safety net only — the socket is the delivery path. */
+// The chat avatar. `.ch-avatar` and its `sm` / `ghost` variants were already in
+// the stylesheet — the component that renders them was not, so every screen
+// that showed a person crashed with "Avatar is not defined". Kept local rather
+// than shared with People.jsx: that one is initials-only on `.tms-avatar`, a
+// different CSS contract, and merging them would restyle the roster.
+// What to say when the directory could not be read. Each cause has a different
+// answer for the member, and "not switched on yet" was true for none of them.
+const OFF_COPY = {
+  outdated: {
+    title: 'Update Ropeteam to use chat',
+    sub: 'This version of the app was built before chat. Your team is already there — install the latest version and it will appear.',
+    short: 'Update the app to use chat.',
+  },
+  'not-connected': {
+    title: 'This app is not connected to your team yet',
+    sub: 'Chat needs the app signed in and syncing. Once it is, your channels and teammates appear here.',
+    short: 'Not connected to your team yet.',
+  },
+  unreachable: {
+    title: 'Cannot reach chat right now',
+    sub: 'Your channels and teammates will appear here as soon as the connection is back. Nothing you type now would reach anyone.',
+    short: 'Cannot reach chat right now.',
+  },
+};
+const offCopy = (state) => OFF_COPY[state] || null;
+
+function Avatar({ name, avatarUrl, small, className }) {
+  const cls = `ch-avatar${small ? ' sm' : ''}${className ? ` ${className}` : ''}`;
+  if (avatarUrl) return <img className={cls} src={avatarUrl} alt="" />;
+  return <span className={cls}>{initialsOf(name)}</span>;
+}
+
 const STREAM_FALLBACK_MS = 60000;
 /** A typing bubble fades on its own; no 'stopped' signal is trusted. */
 const TYPING_TTL_MS = 4000;
@@ -80,7 +112,10 @@ export default function Chat({ initialArg }) {
   // (`channel:<orgId>:org`), so a constant here would name another tenant's
   // channel or none at all. The directory supplies the default.
   const [active, setActive] = useState(initialArg || '');
-  // loading -> ready | off. 'off' means the directory could not be read at all.
+  // loading -> ready | outdated | not-connected | unreachable. Every one of
+  // these used to be 'off', which rendered as "chat is not switched on yet" —
+  // copy describing a switch nobody can flip, when the answer is usually
+  // "update the app" or "connect this app to your team".
   const [dirState, setDirState] = useState('loading');
   const [typists, setTypists] = useState({});
   const [online, setOnline] = useState(new Set());
@@ -118,8 +153,10 @@ export default function Chat({ initialArg }) {
   }, []);
 
   useEffect(() => {
+    // An older build has no chat IPC at all — the member needs a new version,
+    // not an administrator.
     if (!window.tokenAPI || !window.tokenAPI.chatDirectory) {
-      setDirState('off');
+      setDirState('outdated');
       return undefined;
     }
     let alive = true;
@@ -131,8 +168,12 @@ export default function Chat({ initialArg }) {
           // A directory we could actually read always carries the arrays. Null
           // or a shapeless answer means we could not reach it — which must not
           // render as "you have no channels", the one reading that is false.
+          if (d && d.unavailable === 'not-connected') {
+            setDirState('not-connected');
+            return;
+          }
           if (!d || !Array.isArray(d.channels)) {
-            setDirState('off');
+            setDirState('unreachable');
             return;
           }
           setDirState('ready');
@@ -345,7 +386,9 @@ export default function Chat({ initialArg }) {
 
         <p className="ch-group">Channels</p>
         {dirState === 'loading' ? <p className="ch-empty-note">Loading…</p> : null}
-        {dirState === 'off' ? <p className="ch-empty-note">Chat is not switched on yet.</p> : null}
+        {offCopy(dirState) ? (
+          <p className="ch-empty-note">{offCopy(dirState).short}</p>
+        ) : null}
         {dirState === 'ready' && channels.length === 0 ? (
           <p className="ch-empty-note">No channels</p>
         ) : null}
@@ -406,13 +449,10 @@ export default function Chat({ initialArg }) {
         </header>
 
         <div className="ch-messages" ref={listRef}>
-          {dirState === 'off' ? (
+          {offCopy(dirState) ? (
             <div className="ch-empty">
-              <p className="ch-empty-title">Chat is not switched on yet</p>
-              <p className="ch-empty-sub">
-                Your channels and teammates will appear here once it is. Nothing you type now
-                would reach anyone.
-              </p>
+              <p className="ch-empty-title">{offCopy(dirState).title}</p>
+              <p className="ch-empty-sub">{offCopy(dirState).sub}</p>
             </div>
           ) : null}
           {dirState === 'ready' && grouped.length === 0 && !error ? (
@@ -515,8 +555,8 @@ export default function Chat({ initialArg }) {
               }
             }}
             rows={1}
-            placeholder={dirState === 'off' ? 'Chat is not switched on yet' : `Message ${activeTitle}`}
-            disabled={dirState === 'off'}
+            placeholder={offCopy(dirState) ? offCopy(dirState).short : `Message ${activeTitle}`}
+            disabled={Boolean(offCopy(dirState))}
             onKeyDown={(e) => {
               if (mentionable.length > 0 && (e.key === 'Enter' || e.key === 'Tab')) {
                 // The picker owns Enter while open, or the first @ would send
@@ -539,7 +579,7 @@ export default function Chat({ initialArg }) {
             type="button"
             className="ch-send"
             onClick={send}
-            disabled={!draft.trim() || sending || dirState === 'off'}
+            disabled={!draft.trim() || sending || Boolean(offCopy(dirState))}
           >
             <Send size={14} strokeWidth={2} />
           </button>
