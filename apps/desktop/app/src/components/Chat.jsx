@@ -263,6 +263,8 @@ export default function Chat({ initialArg }) {
   const [composeEmoji, setComposeEmoji] = useState(false);
   const [replyDraft, setReplyDraft] = useState('');
   const meRef = useRef('');
+  const threadParentRef = useRef(null);
+  const dirReloadRef = useRef(null);
   const [threadParent, setThreadParent] = useState(null);
   const [replies, setReplies] = useState([]);
   const [draft, setDraft] = useState('');
@@ -330,6 +332,7 @@ export default function Chat({ initialArg }) {
           if (alive) setDirState('off');
         });
     };
+    dirReloadRef.current = load;
     load();
     const id = setInterval(load, DIRECTORY_POLL_MS);
     return () => {
@@ -385,6 +388,19 @@ export default function Chat({ initialArg }) {
       onReady: () => tail(false),
       onMessage: (threadKey) => {
         if (threadKey === activeRef.current) tail(false);
+        // The DM order and the unread dots both come from the directory, which
+        // otherwise only moved on its 30s timer — so a message that had already
+        // arrived left the list looking stale for up to half a minute.
+        dirReloadRef.current?.();
+        // A reply lands in the pane, not the main list, so the tail above will
+        // not surface it. Re-read the open thread.
+        const parent = threadParentRef.current;
+        if (parent && threadKey === activeRef.current) {
+          window.tokenAPI
+            ?.chatReplies?.({ threadKey, parentId: parent.id })
+            .then((rows) => Array.isArray(rows) && setReplies(rows))
+            .catch(() => {});
+        }
       },
       onAgentAsked: (message) => {
         // Only MY machine answers MY question — every teammate sees the same
@@ -587,6 +603,12 @@ export default function Chat({ initialArg }) {
   useEffect(() => {
     meRef.current = dir.me?.userId || me || '';
   }, [dir.me, me]);
+
+  // The socket effect must not re-subscribe every time a thread opens, so the
+  // open parent is read through a ref rather than closed over.
+  useEffect(() => {
+    threadParentRef.current = threadParent;
+  }, [threadParent]);
 
   useEffect(() => {
     if (!window.tokenAPI?.chatBadge) return;
