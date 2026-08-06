@@ -137,8 +137,8 @@ function PeopleTab({ isAdmin, myId, goto, roster, teams, onChanged }) {
         <ConfirmDialog
           title="Remove from roster"
           message={<>
-            Remove <strong>{pendingRemoval.name}</strong> from the roster? Their work is
-            untouched, and signing in again puts them back.
+            Remove <strong>{pendingRemoval.name}</strong> from the roster and their teams? Their
+            work is untouched, and signing in again puts them back on the roster.
           </>}
           confirmLabel="Remove" busyLabel="Removing…" busy={busyId === pendingRemoval.id}
           onClose={() => setPendingRemoval(null)}
