@@ -602,8 +602,10 @@ ipcMain.handle('chat:react', async (_e, { threadKey, messageId, emoji } = {}) =>
       emoji,
     });
   } catch (e) {
-    console.warn('[main] chat react failed:', e?.message || e);
-    return null;
+    // Returning null made a failed reaction look like a dead button. Say why.
+    const why = e?.message || String(e);
+    console.warn('[main] chat react failed:', why);
+    return { error: why };
   }
 });
 

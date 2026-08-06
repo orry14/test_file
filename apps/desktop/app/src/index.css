@@ -3042,3 +3042,10 @@ img.ch-avatar { object-fit: cover; }
   font-size: 10px; font-weight: 700; line-height: 1;
   box-shadow: 0 0 0 2px var(--bg);
 }
+
+/* The Edo launcher is fixed at right:22 bottom:22 with a 60px circle, which
+ * lands exactly on the chat composer's emoji and send buttons — they were
+ * unclickable, and a reaction picker opened underneath it. Reserve the corner
+ * rather than moving the launcher, which belongs on every page. */
+.ch-compose { padding-right: 92px; }
+.ch-thread-compose { padding-right: 92px; }

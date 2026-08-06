@@ -263,6 +263,7 @@ export default function Chat({ initialArg }) {
   const [pickerFor, setPickerFor] = useState(null);
   const [composeEmoji, setComposeEmoji] = useState(false);
   const [replyDraft, setReplyDraft] = useState('');
+  const [threadLoading, setThreadLoading] = useState(false);
   const meRef = useRef('');
   const threadParentRef = useRef(null);
   const dirReloadRef = useRef(null);
@@ -370,6 +371,7 @@ export default function Chat({ initialArg }) {
       window.tokenAPI
         .chatThread({ threadKey: active, after: cursorRef.current })
         .then((rows) => {
+          if (first) setThreadLoading(false);
           if (!alive || !Array.isArray(rows) || rows.length === 0) return;
           cursorRef.current = cursorOf(rows[rows.length - 1]);
           if (!first) markRead(active);
@@ -388,6 +390,7 @@ export default function Chat({ initialArg }) {
           });
         })
         .catch(() => {
+          if (first) setThreadLoading(false);
           if (alive) clearInterval(timer);
         });
     };
@@ -531,11 +534,24 @@ export default function Chat({ initialArg }) {
   const toggleReaction = useCallback(
     async (messageId, emoji) => {
       setPickerFor(null);
-      if (!window.tokenAPI?.chatReact || !active) return;
+      if (!active) return;
+      // An older build has no bridge for this at all, and returning quietly
+      // here is indistinguishable from a broken button — which is how it was
+      // reported. Name the actual reason.
+      if (!window.tokenAPI?.chatReact) {
+        setError('Reactions need a newer version of Ropeteam — update the app.');
+        return;
+      }
       const res = await window.tokenAPI
         .chatReact({ threadKey: active, messageId, emoji })
         .catch(() => null);
-      if (res && Array.isArray(res.reactions)) {
+      if (!res || !Array.isArray(res.reactions)) {
+        // Swallowing this made a failed reaction indistinguishable from a dead
+        // button, which is exactly how it was reported.
+        setError(res?.error ? `Reaction failed: ${res.error}` : 'That reaction did not stick.');
+        return;
+      }
+      {
         applyTally(messageId, res.reactions, null);
         // The server already told us whether it is ours now.
         setMessages((list) =>
@@ -766,7 +782,10 @@ export default function Chat({ initialArg }) {
               <p className="ch-empty-sub">{offCopy(dirState).sub}</p>
             </div>
           ) : null}
-          {dirState === 'ready' && grouped.length === 0 && !error ? (
+          {threadLoading && grouped.length === 0 ? (
+            <p className="ch-empty-note">Loading…</p>
+          ) : null}
+          {!threadLoading && dirState === 'ready' && grouped.length === 0 && !error ? (
             <div className="ch-empty">
               {/* No title here: the header already says who this is with, and
                   printing it again read as a bug. */}
