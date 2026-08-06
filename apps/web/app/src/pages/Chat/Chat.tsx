@@ -651,7 +651,7 @@ export function Chat(): React.ReactElement {
             )}
           </header>
 
-          <div ref={listRef} className="flex-1 overflow-y-auto px-5 py-4">
+          <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
             {threadLoading && messages.length === 0 ? (
               <p className="n-p2 text-text-secondary">Loading…</p>
             ) : null}
