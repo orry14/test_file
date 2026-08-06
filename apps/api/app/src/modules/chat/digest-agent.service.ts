@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { REPORT_EVENTS, type DigestSavedEvent } from '../ropeteam/report.events.js';
+import { ChatRepository } from './chat.repository.js';
 import { ChatService } from './chat.service.js';
 import { managersChannelKey, ROPETEAM_AGENT } from './chat.types.js';
 
@@ -32,10 +33,11 @@ import { managersChannelKey, ROPETEAM_AGENT } from './chat.types.js';
 @Injectable()
 export class DigestAgentService {
   private readonly logger = new Logger(DigestAgentService.name);
-  /** `${orgId}` → the window we last announced. Process-local; see the caveat. */
-  private readonly announced = new Map<string, string>();
 
-  constructor(private readonly chat: ChatService) {}
+  constructor(
+    private readonly chat: ChatService,
+    private readonly repo: ChatRepository,
+  ) {}
 
   /**
    * Announce a freshly generated digest, once.
@@ -44,10 +46,12 @@ export class DigestAgentService {
    * than this service reaching for the artifact, so nothing here needs to know
    * the digest's shape or re-derive who may see it.
    *
-   * NOTE ON THE GUARD: `announced` is in this process's memory, so a second API
-   * instance would announce a second time. That is the same limitation the
-   * weekly digest email has, and it resolves with the same move — a shared
-   * store. Until then this is single-instance-correct and stated, not assumed.
+   * THE GUARD IS PERSISTED, and it has to be. It was a Map in this process's
+   * memory, which forgets on every restart — and a redeploy is a restart, so
+   * the agent re-announced the same week each time the API shipped. Measured:
+   * three posts of the same digest in one day, on a day with eight deploys.
+   * A row per (org, window) also makes a second instance safe, which the Map
+   * never was.
    */
   @OnEvent(REPORT_EVENTS.DIGEST_SAVED)
   onDigestSaved(evt: DigestSavedEvent): void {
@@ -56,8 +60,10 @@ export class DigestAgentService {
 
   async announce(orgId: string, windowFrom: string, headline: string): Promise<boolean> {
     if (!orgId || !windowFrom || !headline?.trim()) return false;
-    if (this.announced.get(orgId) === windowFrom) return false;
-    this.announced.set(orgId, windowFrom);
+    // The write comes FIRST, so two concurrent saves cannot both get through.
+    // A failure below clears it again, so a genuine send failure still retries.
+    if (await this.repo.wasAnnounced(orgId, windowFrom)) return false;
+    await this.repo.markAnnounced(orgId, windowFrom);
 
     const text = `**This week's picture is ready.**\n\n${headline.trim()}`;
     try {
@@ -73,7 +79,7 @@ export class DigestAgentService {
     } catch (e) {
       // An agent that cannot speak must not break the digest that produced it.
       this.logger.warn(`Digest announcement failed: ${e instanceof Error ? e.message : 'unknown'}`);
-      this.announced.delete(orgId);
+      await this.repo.clearAnnounced(orgId, windowFrom).catch(() => {});
       return false;
     }
   }

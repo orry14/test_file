@@ -25,6 +25,7 @@ export const DOC_TYPE = {
   /** One message in any thread — DM, channel, or a shared session's thread. */
   CHAT_MESSAGE: 'chat_message',
   CHAT_REACTION: 'chat_reaction',
+  CHAT_ANNOUNCE: 'chat_announce',
   /** A thread's header: kind plus a denormalized pointer at its newest message. */
   CHAT_THREAD: 'chat_thread',
   /** One user's membership of one thread — carries their read cursor. */

@@ -1,5 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'fs';
+import { ChatRepository } from './chat.repository.js';
 import type { ChatService } from './chat.service.js';
 import { DigestAgentService } from './digest-agent.service.js';
 import { managersChannelKey } from './chat.types.js';
@@ -10,7 +11,11 @@ const build = (post?: () => Promise<unknown>) => {
   const chat = {
     postAsAgent: jest.fn(post ?? (async () => ({ id: 'm1' }))),
   } as unknown as ChatService;
-  return { chat, agent: new DigestAgentService(chat) };
+  // A real repository: the guard is persisted now, so a stub that forgets
+  // would test nothing. This one is in-memory but survives across calls,
+  // which is exactly the property the old Map lacked across restarts.
+  const repo = new ChatRepository();
+  return { chat, repo, agent: new DigestAgentService(chat, repo) };
 };
 
 describe('the digest agent — an agent in the room, not a person', () => {
@@ -112,5 +117,23 @@ describe('agent replies produced on a member machine', () => {
       svc.replyAsAgentFor('u-1', 'channel:org-a:managers', 'the answer'),
     ).rejects.toThrow('forbidden');
     expect((svc as unknown as { postAsAgent: jest.Mock }).postAsAgent).not.toHaveBeenCalled();
+  });
+});
+
+describe('the guard survives a restart', () => {
+  it('a NEW agent instance does not re-announce a window already announced', async () => {
+    // This is the bug: the guard was a Map in process memory, so every deploy
+    // forgot it and the same week was announced again. Measured: three posts
+    // of one digest on a day with eight deploys.
+    const chat = {
+      postAsAgent: jest.fn(async () => ({ id: 'm1' })),
+    } as unknown as ChatService;
+    const repo = new ChatRepository();
+
+    await new DigestAgentService(chat, repo).announce(ORG, '2026-08-03', 'headline');
+    // A redeploy: same storage, brand new service instance.
+    await new DigestAgentService(chat, repo).announce(ORG, '2026-08-03', 'headline');
+
+    expect(chat.postAsAgent).toHaveBeenCalledTimes(1);
   });
 });

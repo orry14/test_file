@@ -92,6 +92,27 @@ export class PostgresChatRepository extends ChatRepository {
     for (const r of rows) await this.base.pointDelete(DOC_TYPE.CHAT_REACTION, r.id, threadKey);
   }
 
+  /** One row per (org, window). Deterministic id, so marking twice is one row. */
+  override async wasAnnounced(orgId: string, windowFrom: string): Promise<boolean> {
+    const id = `digest:${windowFrom}`;
+    const row = await this.base.pointRead<{ id: string }>(DOC_TYPE.CHAT_ANNOUNCE, id, orgId);
+    return Boolean(row);
+  }
+
+  override async markAnnounced(orgId: string, windowFrom: string): Promise<void> {
+    const id = `digest:${windowFrom}`;
+    await this.base.upsert(DOC_TYPE.CHAT_ANNOUNCE, orgId, {
+      id,
+      orgId,
+      windowFrom,
+      at: new Date().toISOString(),
+    });
+  }
+
+  override async clearAnnounced(orgId: string, windowFrom: string): Promise<void> {
+    await this.base.pointDelete(DOC_TYPE.CHAT_ANNOUNCE, `digest:${windowFrom}`, orgId);
+  }
+
   // ── replies ───────────────────────────────────────────────────────────────
   // Counted across the WHOLE thread, not just the page: a reply to an old
   // message would otherwise go uncounted and the parent would read "no replies".
