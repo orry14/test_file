@@ -2996,3 +2996,34 @@ img.ch-avatar { object-fit: cover; }
   line-height: 1; padding: 5px; border-radius: 8px;
 }
 .ch-emoji-grid button:hover { background: rgba(var(--tint-rgb), 0.14); }
+
+/* The hover toolbar — Slack's placement. It floats over the top-right of the
+ * message rather than pushing it taller, which is why "Reply" no longer sits
+ * permanently under every one-word line. */
+.ch-msg { position: relative; }
+.ch-msg:hover { background: rgba(var(--tint-rgb), 0.03); border-radius: 8px; }
+.ch-actions {
+  position: absolute; top: -12px; right: 8px; z-index: 20;
+  display: none; align-items: center; gap: 1px; padding: 2px;
+  border-radius: 9px; background: var(--overlay);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 6px 18px rgba(var(--shade-rgb), 0.34);
+}
+.ch-msg:hover .ch-actions { display: flex; }
+.ch-actions > button,
+.ch-actions .ch-react-wrap > button {
+  display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 4px;
+  border: 0; border-radius: 6px; background: transparent; cursor: pointer;
+  color: var(--text-dim); font-size: 15px; line-height: 1;
+}
+.ch-actions > button:hover,
+.ch-actions .ch-react-wrap > button:hover {
+  background: rgba(var(--tint-rgb), 0.14); color: var(--text);
+}
+/* The toolbar sits above the message, so its menu opens DOWNWARD. */
+.ch-emoji-menu.below { bottom: auto; top: calc(100% + 6px); left: auto; right: 0; }
+.ch-reply-count {
+  border: 0; background: transparent; cursor: pointer; font: inherit; font-size: 11px;
+  color: var(--accent); padding: 0 6px; height: 22px; border-radius: 999px;
+}
+.ch-reply-count:hover { background: rgba(var(--tint-rgb), 0.1); }

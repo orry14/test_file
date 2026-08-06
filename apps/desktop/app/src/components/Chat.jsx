@@ -18,7 +18,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Hash, Send, Terminal, Search, SmilePlus, X } from 'lucide-react';
+import { Hash, Send, Terminal, Search, SmilePlus, X, MessageSquare } from 'lucide-react';
 import { openChatSocket } from '../lib/chatSocket.js';
 import { activeMentionQuery, applyMention, splitMentions } from '../lib/mentions.js';
 
@@ -82,34 +82,28 @@ const COMPOSE_EMOJI = [
 
 const QUICK_EMOJI = ['👍', '🎉', '✅', '👀', '🙏', '😄', '🚀', '❤️'];
 
-function MessageFooter({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker, nameOf }) {
-  const reactions = msg.reactions || [];
-  const replies = msg.replyCount || 0;
+/**
+ * Slack's shape: the ACTIONS are a toolbar that appears on hover at the top
+ * right of the message, and only the reaction PILLS sit under the text. A
+ * permanent "Reply" under every line puts a control where content belongs and
+ * doubles the height of a one-word message.
+ */
+function HoverActions({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker }) {
   return (
-    <span className="ch-msg-foot">
-      {reactions.map((r) => (
-        <button
-          key={r.emoji}
-          type="button"
-          className={`ch-pill${r.mine ? ' mine' : ''}`}
-          onClick={() => onReact(msg.id, r.emoji)}
-          // Who reacted, the way Slack shows it. About this MESSAGE — never a
-          // per-person total, which would be a ranking of people.
-          title={(r.userIds || []).map((id) => nameOf(id)).join(', ') || 'React'}
-        >
-          <span className="ch-pill-emoji">{r.emoji}</span>
-          {r.count}
+    <span className="ch-actions">
+      {QUICK_EMOJI.slice(0, 3).map((e) => (
+        <button key={e} type="button" title={`React ${e}`} onClick={() => onReact(msg.id, e)}>
+          {e}
         </button>
       ))}
-
       <span className="ch-react-wrap">
-        <button type="button" className="ch-react-add" onClick={onTogglePicker} title="React">
-          <SmilePlus size={13} strokeWidth={2} />
+        <button type="button" title="React" onClick={onTogglePicker}>
+          <SmilePlus size={14} strokeWidth={2} />
         </button>
         {pickerOpen ? (
           <>
             <span className="ch-menu-scrim" onClick={onTogglePicker} />
-            <span className="ch-emoji-menu">
+            <span className="ch-emoji-menu below">
               {QUICK_EMOJI.map((e) => (
                 <button key={e} type="button" onClick={() => onReact(msg.id, e)}>
                   {e}
@@ -119,10 +113,36 @@ function MessageFooter({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker,
           </>
         ) : null}
       </span>
-
-      <button type="button" className="ch-reply-btn" onClick={() => onOpenThread(msg)}>
-        {replies ? `${replies} ${replies === 1 ? 'reply' : 'replies'}` : 'Reply'}
+      <button type="button" title="Reply in thread" onClick={() => onOpenThread(msg)}>
+        <MessageSquare size={14} strokeWidth={2} />
       </button>
+    </span>
+  );
+}
+
+/** Pills and the reply count — content, so shown whenever they exist. */
+function MessageMarks({ msg, onReact, onOpenThread, nameOf }) {
+  const reactions = msg.reactions || [];
+  if (!reactions.length && !msg.replyCount) return null;
+  return (
+    <span className="ch-msg-foot">
+      {reactions.map((r) => (
+        <button
+          key={r.emoji}
+          type="button"
+          className={`ch-pill${r.mine ? ' mine' : ''}`}
+          onClick={() => onReact(msg.id, r.emoji)}
+          title={(r.userIds || []).map((id) => nameOf(id)).join(', ') || 'React'}
+        >
+          <span className="ch-pill-emoji">{r.emoji}</span>
+          {r.count}
+        </button>
+      ))}
+      {msg.replyCount ? (
+        <button type="button" className="ch-reply-count" onClick={() => onOpenThread(msg)}>
+          {msg.replyCount} {msg.replyCount === 1 ? 'reply' : 'replies'}
+        </button>
+      ) : null}
     </span>
   );
 }
@@ -706,17 +726,22 @@ export default function Chat({ initialArg }) {
                       ),
                     )}
                   </span>
-                  <MessageFooter
+                  <MessageMarks
                     msg={row.msg}
                     onReact={toggleReaction}
                     onOpenThread={openThread}
-                    pickerOpen={pickerFor === row.msg.id}
-                    onTogglePicker={() =>
-                      setPickerFor((cur) => (cur === row.msg.id ? null : row.msg.id))
-                    }
                     nameOf={nameOf}
                   />
                 </span>
+                <HoverActions
+                  msg={row.msg}
+                  onReact={toggleReaction}
+                  onOpenThread={openThread}
+                  pickerOpen={pickerFor === row.msg.id}
+                  onTogglePicker={() =>
+                    setPickerFor((cur) => (cur === row.msg.id ? null : row.msg.id))
+                  }
+                />
               </div>
             ),
           )}
