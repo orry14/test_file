@@ -189,6 +189,10 @@ export function Chat(): React.ReactElement {
   const [pickerFor, setPickerFor] = useState<string | null>(null);
   const [composeEmoji, setComposeEmoji] = useState(false);
   const [replyDraft, setReplyDraft] = useState('');
+  const dirReloadRef = useRef<(() => void) | null>(null);
+  // Read through a ref so the socket effect does not resubscribe whenever a
+  // thread opens.
+  const threadParentRef = useRef<ApiChatMessage | null>(null);
   const [threadParent, setThreadParent] = useState<ApiChatMessage | null>(null);
   const [replies, setReplies] = useState<ApiChatMessage[]>([]);
   const lastTypingPing = useRef(0);
@@ -316,6 +320,7 @@ export function Chat(): React.ReactElement {
         })
         .catch(() => {});
     };
+    dirReloadRef.current = load;
     load();
     const id = setInterval(load, INBOX_POLL_MS);
     return () => {
@@ -327,6 +332,10 @@ export function Chat(): React.ReactElement {
   useEffect(() => {
     activeRef.current = active;
   }, [active]);
+
+  useEffect(() => {
+    threadParentRef.current = threadParent;
+  }, [threadParent]);
 
   // Open thread — fast tail poll using the composite cursor, so a message that
   // shares a millisecond with the cursor is neither missed nor duplicated.
@@ -382,6 +391,20 @@ export function Chat(): React.ReactElement {
       onReady: () => tail(false),
       onMessage: (threadKey) => {
         if (threadKey === activeRef.current) tail(false);
+        // DM order, unread dots and previews all come from the directory. The
+        // socket never touched it, so the sidebar reached you only on the
+        // fallback poll — websockets everywhere except the part that looked
+        // stalest.
+        dirReloadRef.current?.();
+        // A reply lands in the pane, not the main list, so the tail above will
+        // not surface it. Re-read the open thread.
+        const parent = threadParentRef.current;
+        if (parent && threadKey === activeRef.current) {
+          chatApi
+            .threadReplies(threadKey, parent.id)
+            .then(setReplies)
+            .catch(() => {});
+        }
       },
       onTyping: (threadKey, userId) => {
         if (threadKey !== activeRef.current) return;
