@@ -253,6 +253,11 @@ export function Chat(): React.ReactElement {
     [draft],
   );
 
+  const activePerson = useMemo(
+    () => dir.people.find((p) => p.threadKey === active) ?? null,
+    [dir, active],
+  );
+
   const activeLabel = useMemo(() => {
     const ch = dir.channels.find((c) => c.threadKey === active);
     if (ch) return `# ${ch.name}`;
@@ -379,7 +384,25 @@ export function Chat(): React.ReactElement {
 
       <section className="flex min-h-0 flex-col">
           <header className="border-b border-white/10 px-5 py-3">
-            <p className="text-sm text-text-primary">{activeLabel}</p>
+            {activePerson ? (
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="relative shrink-0">
+                  <UserAvatar name={activePerson.name} avatarUrl={activePerson.avatarUrl} size={22} />
+                  {online.has(activePerson.userId) ? (
+                    <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-bg-primary bg-emerald-500" />
+                  ) : null}
+                </span>
+                <p className="truncate text-sm text-text-primary">{activeLabel}</p>
+                {/* The dot alone is an 8px cue nobody finds. Say the word too. */}
+                {online.has(activePerson.userId) ? (
+                  <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-500">
+                    Online
+                  </span>
+                ) : null}
+              </span>
+            ) : (
+              <p className="text-sm text-text-primary">{activeLabel}</p>
+            )}
           </header>
 
           <div ref={listRef} className="flex-1 overflow-y-auto px-5 py-4">
