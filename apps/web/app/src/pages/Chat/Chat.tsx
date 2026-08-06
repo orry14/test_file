@@ -189,6 +189,7 @@ export function Chat(): React.ReactElement {
   const [pickerFor, setPickerFor] = useState<string | null>(null);
   const [composeEmoji, setComposeEmoji] = useState(false);
   const [replyDraft, setReplyDraft] = useState('');
+  const [threadLoading, setThreadLoading] = useState(false);
   const dirReloadRef = useRef<(() => void) | null>(null);
   // Read through a ref so the socket effect does not resubscribe whenever a
   // thread opens.
@@ -350,10 +351,12 @@ export function Chat(): React.ReactElement {
     // switch is how a private sentence gets posted to #general.
     setDraft('');
 
+    setThreadLoading(true);
     const tail = (first: boolean) => {
       chatApi
         .threadMessages(active, first ? undefined : cursor)
         .then((rows) => {
+          if (first) setThreadLoading(false);
           if (!alive || rows.length === 0) return;
           cursor = chatCursorOf(rows[rows.length - 1]);
           // Keep the server cursor moving while the thread is on screen, or
@@ -649,7 +652,10 @@ export function Chat(): React.ReactElement {
           </header>
 
           <div ref={listRef} className="flex-1 overflow-y-auto px-5 py-4">
-            {messages.length === 0 && !error ? (
+            {threadLoading && messages.length === 0 ? (
+              <p className="n-p2 text-text-secondary">Loading…</p>
+            ) : null}
+            {!threadLoading && messages.length === 0 && !error ? (
               <p className="n-p2 text-text-secondary">Nothing here yet — say the first thing.</p>
             ) : null}
             {messages
