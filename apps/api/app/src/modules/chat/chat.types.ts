@@ -68,9 +68,18 @@ export interface ReactionSummary {
   userIds?: string[];
 }
 
-/** `\u0000` cannot occur in an id or an emoji, so the parts can never blur. */
+/**
+ * Parts joined by U+001F (unit separator).
+ *
+ * NOT U+0000, which was the first choice and is the one thing that cannot be
+ * used: Postgres refuses a NUL byte in a text column outright — `invalid byte
+ * sequence for encoding "UTF8": 0x00` — so every reaction 500'd while the
+ * in-memory tests passed happily, because a Map has no such constraint. U+001F
+ * is a real control character that cannot occur in a uuid or an emoji, and
+ * stores fine.
+ */
 export const reactionId = (messageId: string, userId: string, emoji: string): string =>
-  [messageId, userId, emoji].join('\u0000');
+  [messageId, userId, emoji].join('\u001f');
 
 /** Same key for either direction — sorted pair. */
 export const threadKeyFor = (a: string, b: string): string => [a, b].sort().join('|');
