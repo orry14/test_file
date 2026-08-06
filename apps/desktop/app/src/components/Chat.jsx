@@ -80,6 +80,40 @@ const COMPOSE_EMOJI = [
   '❤️', '👀', '💡', '⚠️', '📌', '⏰', '☕', '🐛',
 ];
 
+/**
+ * A short chime for an arriving message, synthesised rather than shipped as an
+ * asset: two quick notes through WebAudio, no file to bundle or fail to load.
+ *
+ * Deliberately quiet and deliberately narrow — it fires only for a message from
+ * SOMEONE ELSE, and never for your own echo, a reaction, or a backfill on first
+ * load. A sound for your own message is the fastest way to get muted forever.
+ */
+let audioCtx = null;
+function chime() {
+  try {
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return;
+    audioCtx = audioCtx || new Ctor();
+    if (audioCtx.state === 'suspended') void audioCtx.resume();
+    const now = audioCtx.currentTime;
+    [880, 1174.7].forEach((freq, i) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const at = now + i * 0.09;
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(0.055, at + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.16);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(at);
+      osc.stop(at + 0.18);
+    });
+  } catch {
+    /* no audio device, or the tab has never been interacted with */
+  }
+}
+
 const QUICK_EMOJI = ['👍', '🎉', '✅', '👀', '🙏', '😄', '🚀', '❤️'];
 
 /**
@@ -227,6 +261,7 @@ export default function Chat({ initialArg }) {
   // reuses the door, the socket and the composer rather than owning any.
   const [pickerFor, setPickerFor] = useState(null);
   const [composeEmoji, setComposeEmoji] = useState(false);
+  const meRef = useRef('');
   const [threadParent, setThreadParent] = useState(null);
   const [replies, setReplies] = useState([]);
   const [draft, setDraft] = useState('');
@@ -322,7 +357,12 @@ export default function Chat({ initialArg }) {
           if (!first) window.tokenAPI.chatMarkRead?.({ threadKey: active });
           setMessages((prev) => {
             const seen = new Set(prev.map((m) => m.id));
-            return [...prev, ...rows.filter((m) => !seen.has(m.id))].sort((a, b) =>
+            const fresh = rows.filter((m) => !seen.has(m.id));
+            // Ring only for someone else's message, and never on the first
+            // load — a chime for your own echo, or for backfill when you open
+            // a thread, is how a sound gets muted forever.
+            if (!first && fresh.some((m) => m.fromId !== meRef.current)) chime();
+            return [...prev, ...fresh].sort((a, b) =>
               a.createdAt === b.createdAt
                 ? a.id.localeCompare(b.id)
                 : a.createdAt.localeCompare(b.createdAt),
@@ -535,6 +575,10 @@ export default function Chat({ initialArg }) {
 
   // Anything unread anywhere, on the app icon. Recomputed whenever the
   // directory changes, which is the same 30s tick that draws the dots.
+  useEffect(() => {
+    meRef.current = dir.me?.userId || me || '';
+  }, [dir.me, me]);
+
   useEffect(() => {
     if (!window.tokenAPI?.chatBadge) return;
     const n =
@@ -786,7 +830,13 @@ export default function Chat({ initialArg }) {
                       <span className="ch-msg-time">{timeOf(r.createdAt)}</span>
                     </span>
                     <span className="ch-msg-text">{r.text}</span>
-                    <MessageFooter
+                    <MessageMarks
+                      msg={r}
+                      onReact={toggleReaction}
+                      onOpenThread={() => {}}
+                      nameOf={nameOf}
+                    />
+                    <HoverActions
                       msg={r}
                       onReact={toggleReaction}
                       onOpenThread={() => {}}
@@ -794,7 +844,6 @@ export default function Chat({ initialArg }) {
                       onTogglePicker={() =>
                         setPickerFor((cur) => (cur === r.id ? null : r.id))
                       }
-                      nameOf={nameOf}
                     />
                   </span>
                 </div>
