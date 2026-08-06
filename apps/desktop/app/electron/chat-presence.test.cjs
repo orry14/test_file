@@ -44,3 +44,14 @@ test('one bad subscriber cannot silence the others', () => {
   assert.ok(fan.includes('try {') && fan.includes('catch'), 'fan-out must isolate throws');
   assert.ok(fan.includes('[...subscribers]'), 'iterate a copy — a handler may unsubscribe');
 });
+
+test('a late subscriber is told who is already online', () => {
+  // Presence is pushed on connect and then only on join/leave. The shell owns
+  // the connection, so that first push lands before any screen has subscribed
+  // — Chat would otherwise show nobody online until an unrelated person
+  // connected. This is the bug that made the indicator look permanently dead.
+  assert.ok(SOCKET.includes('let lastPresence'), 'the last roster must be remembered');
+  const sub = SOCKET.slice(SOCKET.indexOf('export function subscribeChat'), SOCKET.indexOf('export function closeChatSocket'));
+  assert.ok(sub.includes('handlers.onPresence?.(lastPresence)'), 'and replayed to new subscribers');
+  assert.ok(SOCKET.includes('lastPresence = []'), 'and cleared when the connection closes');
+});

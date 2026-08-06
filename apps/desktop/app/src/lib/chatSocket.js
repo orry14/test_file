@@ -23,6 +23,16 @@ import { io } from 'socket.io-client';
  */
 let shared = null;
 const subscribers = new Set();
+/**
+ * The last roster the server sent.
+ *
+ * Presence is pushed on connect and then only when somebody joins or leaves.
+ * The shell opens the connection, so that first push lands BEFORE any screen
+ * has subscribed — Chat mounts later and would wait for an unrelated person to
+ * connect before it learned who was online. Replaying the last value to each
+ * new subscriber costs nothing and makes late arrival the normal case it is.
+ */
+let lastPresence = [];
 
 const fanOut = (name, ...args) => {
   for (const h of [...subscribers]) {
@@ -38,6 +48,7 @@ const fanOut = (name, ...args) => {
 export function subscribeChat(handlers = {}) {
   subscribers.add(handlers);
   if (!shared) shared = openChatSocket(fanOutHandlers);
+  else if (lastPresence.length) handlers.onPresence?.(lastPresence);
   return () => {
     subscribers.delete(handlers);
   };
@@ -46,6 +57,7 @@ export function subscribeChat(handlers = {}) {
 /** Close the one connection — sign-out, not navigation. */
 export function closeChatSocket() {
   subscribers.clear();
+  lastPresence = [];
   shared?.close();
   shared = null;
 }
@@ -57,7 +69,10 @@ const fanOutHandlers = {
   onMessage: (threadKey, message) => fanOut('onMessage', threadKey, message),
   onAgentAsked: (message) => fanOut('onAgentAsked', message),
   onTyping: (threadKey, userId) => fanOut('onTyping', threadKey, userId),
-  onPresence: (ids) => fanOut('onPresence', ids),
+  onPresence: (ids) => {
+    lastPresence = ids;
+    fanOut('onPresence', ids);
+  },
   onReaction: (threadKey, messageId, reactions) =>
     fanOut('onReaction', threadKey, messageId, reactions),
 };
