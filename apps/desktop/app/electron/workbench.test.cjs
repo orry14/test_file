@@ -313,3 +313,21 @@ test('"always" carries the SDK\'s own suggestions or it asks again', () => {
   const fn = SRC.slice(SRC.indexOf('function answerPermission'), SRC.indexOf('function start('));
   assert.ok(fn.includes('updatedPermissions: pending.suggestions'), 'always must persist the grant');
 });
+
+// ── the project chip's actions ─────────────────────────────────────────────
+test('Show in Finder and Open in terminal are gated on a known project', () => {
+  // The renderer names the directory, so without this a stale window could
+  // open ANY path on the machine in Finder or a shell — the same reasoning as
+  // the run allowlist, applied to two channels that are easy to add without it.
+  const MAIN = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
+  const reveal = MAIN.slice(MAIN.indexOf("ipcMain.handle('project:reveal'"));
+  const term = MAIN.slice(MAIN.indexOf("ipcMain.handle('project:openTerminal'"));
+  for (const [name, body] of [['reveal', reveal], ['openTerminal', term]]) {
+    assert.ok(body.includes('await knownProject(dir)'), `${name} must validate the path`);
+    assert.ok(body.includes('if (!ok) return { ok: false }'), `${name} must refuse an unknown path`);
+  }
+  assert.ok(
+    MAIN.includes("execFile('open', ['-a', 'Terminal', ok]"),
+    'the terminal path must be an argv entry, never interpolated into a shell string',
+  );
+});

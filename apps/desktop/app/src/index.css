@@ -2854,3 +2854,29 @@ img.ch-avatar { object-fit: cover; }
   color: var(--ok, #15803d);
   background: color-mix(in oklab, var(--ok, #15803d) 13%, transparent);
 }
+
+/* The composer's two popovers — the + menu and the project chip's actions.
+ * Anchored to their trigger, with a scrim so a click anywhere dismisses. */
+.wb-plus-wrap { position: relative; display: inline-flex; }
+.wb-menu-scrim { position: fixed; inset: 0; z-index: 40; }
+.wb-menu {
+  position: absolute; bottom: calc(100% + 7px); left: 0; z-index: 41;
+  min-width: 190px; padding: 5px; border-radius: 10px;
+  background: var(--bg-elev2); border: 1px solid var(--border);
+  box-shadow: 0 12px 34px rgba(var(--shade-rgb), 0.4);
+  display: flex; flex-direction: column;
+}
+.wb-menu button {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 7px 9px; border: 0; border-radius: 7px; cursor: pointer;
+  background: transparent; color: var(--text); font: inherit; font-size: 12.5px;
+  text-align: left; white-space: nowrap;
+}
+.wb-menu button:hover { background: rgba(var(--tint-rgb), 0.1); }
+.wb-menu button > svg { flex: 0 0 auto; opacity: 0.7; }
+.wb-projchip {
+  border: 0; cursor: pointer; font: inherit; font-size: 11px;
+  color: inherit; max-width: 160px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.wb-projchip:hover { opacity: 1; }

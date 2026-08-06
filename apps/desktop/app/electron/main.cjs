@@ -3,6 +3,7 @@
 const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, nativeTheme, screen, systemPreferences, session, shell, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { execFile } = require('child_process');
 const { Worker } = require('worker_threads');
 const logger = require('./logger.cjs');
 const { hasClaudeCodeData, PROJECTS_DIR, repoRootOf, collapseWorktree, STORY_SCRATCH_MARKER } = require('./dataReader.cjs');
@@ -404,6 +405,35 @@ ipcMain.handle('claude:signIn', async () => {
   }
 });
 
+// The project chip's actions. Every one takes a path the renderer NAMES but
+// does not choose: it must already be a known project, the same gate the run
+// itself passes. Without that, a stale window could open any directory on the
+// machine in Finder or a terminal.
+async function knownProject(dir) {
+  if (typeof dir !== 'string' || !dir) return null;
+  const allowed = await workbenchProjects();
+  const root = projectRootOf(dir);
+  const hit = allowed.some((p) => p.path === dir) || allowed.some((p) => p.path === root);
+  return hit && fs.existsSync(dir) ? dir : null;
+}
+
+ipcMain.handle('project:reveal', async (_e, dir) => {
+  const ok = await knownProject(dir);
+  if (!ok) return { ok: false };
+  shell.showItemInFolder(ok);
+  return { ok: true };
+});
+
+ipcMain.handle('project:openTerminal', async (_e, dir) => {
+  const ok = await knownProject(dir);
+  if (!ok) return { ok: false };
+  // `open -a Terminal <dir>` is the only shape used; the path is validated
+  // above and passed as an argv entry, never interpolated into a shell string.
+  return new Promise((resolve) => {
+    execFile('open', ['-a', 'Terminal', ok], (err) => resolve({ ok: !err }));
+  });
+});
+
 ipcMain.handle('shell:openExternal', (_e, url) => {
   if (typeof url === 'string' && /^https?:\/\//i.test(url)) shell.openExternal(url);
 });
@@ -703,12 +733,16 @@ function grantedDirs(attachments, cwd) {
   return [...out];
 }
 
-ipcMain.handle('workbench:pickPaths', async (_e, { cwd } = {}) => {
+ipcMain.handle('workbench:pickPaths', async (_e, { cwd, kind } = {}) => {
   try {
+    // One dialog that takes either is worse than two that each take one: the
+    // macOS panel cannot filter to folders when files are also allowed, so
+    // "Add folder" would open on a wall of files.
+    const folders = kind === 'folder';
     const res = await dialog.showOpenDialog(mainWindow, {
-      title: 'Add files or folders',
+      title: folders ? 'Add folder' : 'Add files',
       defaultPath: cwd || undefined,
-      properties: ['openFile', 'openDirectory', 'multiSelections'],
+      properties: [folders ? 'openDirectory' : 'openFile', 'multiSelections'],
     });
     if (res.canceled || !res.filePaths?.length) return [];
     // Relative to the project when inside it — that is what Claude Code expects

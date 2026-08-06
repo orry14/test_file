@@ -218,6 +218,8 @@ export default function Workbench({ initialArg }) {
   const [prompt, setPrompt] = useState('');
   const [attachments, setAttachments] = useState([]);
   const [permission, setPermission] = useState(null);
+  const [plusOpen, setPlusOpen] = useState(false);
+  const [projMenu, setProjMenu] = useState(false);
   const [model, setModel] = useState('');
   const [permissionMode, setPermissionMode] = useState('acceptEdits');
   const [effort, setEffort] = useState('');
@@ -526,9 +528,10 @@ export default function Workbench({ initialArg }) {
   // project has no short form to fall back to, so it was the FULL path every
   // time. The mention is still what the CLI receives; it is just assembled at
   // send time instead of being typed into the box.
-  const attach = useCallback(async () => {
+  const attach = useCallback(async (kind) => {
     if (!window.tokenAPI?.workbenchPickPaths) return;
-    const picked = await window.tokenAPI.workbenchPickPaths({ cwd });
+    setPlusOpen(false);
+    const picked = await window.tokenAPI.workbenchPickPaths({ cwd, kind });
     if (!picked?.length) return;
     setAttachments((prev) => {
       const seen = new Set(prev.map((a) => a.path));
@@ -851,9 +854,29 @@ export default function Workbench({ initialArg }) {
           />
           <div className="wb-composer-row">
             <div className="wb-composer-side">
-              <button type="button" className="wb-clip" onClick={attach} title="Add files or folders">
-                <Paperclip size={14} strokeWidth={2} />
-              </button>
+              <span className="wb-plus-wrap">
+                <button
+                  type="button"
+                  className="wb-clip"
+                  onClick={() => setPlusOpen((v) => !v)}
+                  title="Add to this message"
+                >
+                  <Plus size={15} strokeWidth={2} />
+                </button>
+                {plusOpen ? (
+                  <>
+                    <div className="wb-menu-scrim" onClick={() => setPlusOpen(false)} />
+                    <div className="wb-menu">
+                      <button type="button" onClick={() => attach('file')}>
+                        <Paperclip size={13} strokeWidth={2} /> Add files or photos
+                      </button>
+                      <button type="button" onClick={() => attach('folder')}>
+                        <FolderGit2 size={13} strokeWidth={2} /> Add folder
+                      </button>
+                    </div>
+                  </>
+                ) : null}
+              </span>
               <select
                 className={`wb-mode wb-modesel${permissionMode === 'bypassPermissions' ? ' warn' : ''}`}
                 value={permissionMode}
@@ -866,6 +889,52 @@ export default function Workbench({ initialArg }) {
                   </option>
                 ))}
               </select>
+              {cwd ? (
+                <span className="wb-plus-wrap">
+                  <button
+                    type="button"
+                    className="wb-mode wb-projchip"
+                    onClick={() => setProjMenu((v) => !v)}
+                    title={cwd}
+                  >
+                    {projectName || cwd.split('/').pop()}
+                  </button>
+                  {projMenu ? (
+                    <>
+                      <div className="wb-menu-scrim" onClick={() => setProjMenu(false)} />
+                      <div className="wb-menu">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProjMenu(false);
+                            window.tokenAPI?.projectReveal?.(cwd);
+                          }}
+                        >
+                          Show in Finder
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProjMenu(false);
+                            navigator.clipboard?.writeText(cwd).catch(() => {});
+                          }}
+                        >
+                          Copy path
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProjMenu(false);
+                            window.tokenAPI?.projectOpenTerminal?.(cwd);
+                          }}
+                        >
+                          Open in terminal
+                        </button>
+                      </div>
+                    </>
+                  ) : null}
+                </span>
+              ) : null}
               {openSess?.branch ? <span className="wb-mode dim">{openSess.branch}</span> : null}
             </div>
             <div className="wb-composer-side">
@@ -889,10 +958,14 @@ export default function Workbench({ initialArg }) {
                 title="Model for the next run"
               >
                 <option value="">Default model</option>
-                <option value="fable">Fable</option>
-                <option value="opus">Opus</option>
-                <option value="sonnet">Sonnet</option>
-                <option value="haiku">Haiku</option>
+                {/* Aliases are what the CLI takes; the labels are what the
+                    alias actually resolves to, measured: opus -> claude-opus-5,
+                    sonnet -> claude-sonnet-5, haiku -> claude-haiku-4-5.
+                    "Opus" alone does not say which Opus. */}
+                <option value="fable">Fable 5</option>
+                <option value="opus">Opus 5</option>
+                <option value="sonnet">Sonnet 5</option>
+                <option value="haiku">Haiku 4.5</option>
               </select>
               {busy ? (
                 <button type="button" className="wb-stopbtn" onClick={stop} title="Stop">
