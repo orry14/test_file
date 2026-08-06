@@ -1868,6 +1868,9 @@ export class RopeteamService {
       let avatarUrl: string | null = null;
       try {
         const user = await this.users.findById(r.userId);
+        // Removed from the roster (status reset to pending) — the web's /users
+        // list already excludes them; without this the desktop kept them.
+        if (user.status === 'pending') continue;
         name = user.name || r.email;
         managerId = user.managerId ?? null;
         hideFromPeers = user.hideFromPeers === true;

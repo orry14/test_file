@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import type { MembershipsRepository } from '../orgs/memberships.repository.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
 import type { AppConfigService } from '../config/config.service.js';
 import { MailService } from '../mail/mail.service.js';
@@ -128,5 +129,80 @@ describe('adminOpForDevice — roster admin', () => {
       role: 'superuser',
     });
     expect((inviteCalls[0].input as { role: string }).role).toBe('member');
+  });
+});
+
+/**
+ * The desktop roster reads memberships, not user rows — so someone removed
+ * from the roster (status reset to pending) kept showing in the app while the
+ * web's /users list had already dropped them. The list also carries the
+ * member's photo, which every People-view avatar draws.
+ */
+describe('getMembersListForDevice', () => {
+  const ctx: RopeSyncContext = {
+    device: {
+      id: 'd1',
+      orgId: 'org-test',
+      memberId: 'abhi',
+      deviceId: 'd1',
+      publicKeyBase64: 'unused',
+      status: 'active',
+      enrolledAt: '2026-01-01T00:00:00.000Z',
+    },
+    orgId: 'org-test',
+    role: 'admin',
+  };
+
+  it('drops a removed member and carries avatars, like the web roster', async () => {
+    const usersRepo = new UsersRepository();
+    const membership = (userId: string, email: string) => ({
+      id: `m-${userId}`,
+      orgId: 'org-test',
+      userId,
+      email,
+      role: 'member' as const,
+      status: 'active' as const,
+      joinedAt: '2026-01-01T00:00:00.000Z',
+    });
+    const memberships = {
+      listForOrg: async () => [membership('keep', 'keep@b.com'), membership('gone', 'gone@b.com')],
+    } as unknown as MembershipsRepository;
+    const users = new UsersService(usersRepo, {} as AppConfigService, memberships);
+    await usersRepo.create({
+      id: 'keep',
+      email: 'keep@b.com',
+      status: 'active',
+      role: 'member',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      avatarDataUrl: 'data:image/png;base64,keep',
+    });
+    await usersRepo.create({
+      id: 'gone',
+      email: 'gone@b.com',
+      status: 'pending',
+      role: 'member',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    const service = new RopeteamService(
+      new RopeteamRepository(),
+      users,
+      new TeamsService(new TeamsRepository(), users),
+      new MailService({} as AppConfigService),
+      { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService,
+      {} as unknown as NapsterClient,
+      { ropeteam: { titlingApiKey: '', historyFrom: '' } } as unknown as AppConfigService,
+      new ToolSessionStore(),
+      { configured: false } as unknown as ShotStorageService,
+      {} as unknown as InvitesService,
+      {
+        findById: async () => ({ name: 'Test Org' }),
+        findBranding: async () => null,
+      } as unknown as OrgsRepository,
+    );
+
+    const res = await service.getMembersListForDevice(ctx);
+    expect(res.members.map((m) => m.id)).toEqual(['keep']);
+    expect(res.members[0].avatarUrl).toBe('data:image/png;base64,keep');
   });
 });
