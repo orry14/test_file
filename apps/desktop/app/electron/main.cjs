@@ -4,6 +4,7 @@ const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, nativeTheme, scree
 const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
+const { gitStat } = require('./git-stat.cjs');
 const { Worker } = require('worker_threads');
 const logger = require('./logger.cjs');
 const { hasClaudeCodeData, PROJECTS_DIR, repoRootOf, collapseWorktree, STORY_SCRATCH_MARKER } = require('./dataReader.cjs');
@@ -417,56 +418,13 @@ async function knownProject(dir) {
   return hit && fs.existsSync(dir) ? dir : null;
 }
 
-// Uncommitted work in the open project, for the composer's chip.
-//
-// This shells out to `git`, which dataReader.cjs is forbidden from doing — and
-// that rule is not being bent here, it is being scoped. The prohibition exists
-// because the scanner runs every 30s over every project and a call blocking on
-// an unmounted volume stalls the whole read. This runs on demand, for ONE
-// directory the member has open, with a hard timeout, and it degrades to
-// showing nothing. A packaged app with no git on PATH simply has no chip.
-const GIT_TIMEOUT_MS = 2500;
-
-function runGit(args, cwd) {
-  return new Promise((resolve) => {
-    execFile(
-      'git',
-      args,
-      { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
-      (err, stdout) => resolve(err ? null : String(stdout)),
-    );
-  });
-}
-
+// Uncommitted work in the open project, for the composer's chip. The reading
+// and every failure path live in git-stat.cjs so they can be exercised by
+// tests rather than asserted from source; main only decides WHICH directory.
 ipcMain.handle('project:gitStat', async (_e, dir) => {
   const root = await knownProject(dir);
   if (!root) return { ok: false };
-  // `HEAD` covers staged and unstaged together, which is what "uncommitted"
-  // means to a reader. A repo with no commits yet has no HEAD, so fall back.
-  let out = await runGit(['diff', '--numstat', 'HEAD'], root);
-  if (out === null) out = await runGit(['diff', '--numstat'], root);
-  if (out === null) return { ok: false };
-
-  let added = 0;
-  let removed = 0;
-  let files = 0;
-  for (const line of out.split('\n')) {
-    if (!line.trim()) continue;
-    const [a, r] = line.split('\t');
-    files += 1;
-    // Binary files report '-'; they change but carry no line count.
-    if (a !== '-') added += Number(a) || 0;
-    if (r !== '-') removed += Number(r) || 0;
-  }
-
-  // Untracked files are invisible to `git diff` — a session that created ten
-  // new files would otherwise report nothing changed.
-  const status = await runGit(['status', '--porcelain', '--untracked-files=all'], root);
-  const untracked = status
-    ? status.split('\n').filter((l) => l.startsWith('??')).length
-    : 0;
-
-  return { ok: true, added, removed, files, untracked };
+  return gitStat(root);
 });
 
 ipcMain.handle('project:reveal', async (_e, dir) => {

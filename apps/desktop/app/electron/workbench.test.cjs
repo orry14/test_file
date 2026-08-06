@@ -333,50 +333,16 @@ test('Show in Finder and Open in terminal are gated on a known project', () => {
 });
 
 // ── the diff stat ──────────────────────────────────────────────────────────
-const MAIN_SRC = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
-const gitStatBody = MAIN_SRC.slice(
-  MAIN_SRC.indexOf("ipcMain.handle('project:gitStat'"),
-  MAIN_SRC.indexOf("ipcMain.handle('project:reveal'"),
-);
-
+// The reading itself, and every way it can fail, is exercised in
+// git-stat.test.cjs — that logic lives in git-stat.cjs precisely so it can be
+// RUN rather than asserted from source. What belongs here is main's own job:
+// deciding which directory is allowed to be read at all.
 test('the diff stat is read for a known project only', () => {
-  assert.ok(gitStatBody.includes('await knownProject(dir)'), 'must validate the path');
-  assert.ok(gitStatBody.includes('if (!root) return { ok: false }'), 'must refuse an unknown path');
-});
-
-test('git is invoked with argv and a timeout, never a shell', () => {
-  // The reason dataReader may not touch git at all: a call blocking on an
-  // unmounted volume stalls everything behind it. Scoping the rule instead of
-  // breaking it means this call must always be able to give up.
-  const runGit = MAIN_SRC.slice(MAIN_SRC.indexOf('function runGit'), MAIN_SRC.indexOf("ipcMain.handle('project:gitStat'"));
-  assert.ok(runGit.includes("execFile(\n      'git',"), 'must use execFile with argv');
-  assert.ok(runGit.includes('timeout: GIT_TIMEOUT_MS'), 'must time out');
-  assert.ok(!runGit.includes('exec('), 'must never go through a shell');
-  assert.ok(/GIT_TIMEOUT_MS\s*=\s*\d+/.test(MAIN_SRC), 'the timeout must be a real number');
-});
-
-test('no git, no chip — never a thrown error', () => {
-  // execFile calls back with an error when the binary is missing; runGit turns
-  // every failure into null so a packaged app without git just shows nothing.
-  assert.ok(MAIN_SRC.includes('(err, stdout) => resolve(err ? null : String(stdout))'));
-  assert.ok(gitStatBody.includes('if (out === null) return { ok: false }'));
-});
-
-test('a repo with no commits falls back rather than reporting nothing', () => {
-  // `diff HEAD` fails before the first commit, which would read as "no changes"
-  // on a brand new project.
-  assert.ok(gitStatBody.includes("runGit(['diff', '--numstat'], root)"), 'must fall back without HEAD');
-});
-
-test('binary files do not corrupt the totals, and new files still count', () => {
-  // numstat reports '-' for binary, which Number() turns into NaN; and a
-  // session that only CREATED files has nothing in `git diff` at all.
-  assert.ok(gitStatBody.includes("if (a !== '-')") && gitStatBody.includes("if (r !== '-')"));
-  assert.ok(gitStatBody.includes("l.startsWith('??')"), 'untracked files must be counted');
-});
-
-test('the scanner still may not touch git', () => {
-  // Scoping the rule must not have loosened it where it came from.
-  const reader = fs.readFileSync(path.join(__dirname, 'dataReader.cjs'), 'utf8');
-  assert.ok(!reader.includes('child_process'), 'dataReader must never shell out');
+  const MAIN = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
+  const body = MAIN.slice(
+    MAIN.indexOf("ipcMain.handle('project:gitStat'"),
+    MAIN.indexOf("ipcMain.handle('project:reveal'"),
+  );
+  assert.ok(body.includes('await knownProject(dir)'), 'must validate the path');
+  assert.ok(body.includes('if (!root) return { ok: false }'), 'must refuse an unknown path');
 });
