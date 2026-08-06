@@ -87,6 +87,11 @@ export class PostgresChatRepository extends ChatRepository {
     return { messages, reactions };
   }
 
+  override async removeReactionsFor(threadKey: string, messageId: string): Promise<void> {
+    const rows = await this.reactionsForMessages(threadKey, [messageId]);
+    for (const r of rows) await this.base.pointDelete(DOC_TYPE.CHAT_REACTION, r.id, threadKey);
+  }
+
   // ── replies ───────────────────────────────────────────────────────────────
   // Counted across the WHOLE thread, not just the page: a reply to an old
   // message would otherwise go uncounted and the parent would read "no replies".

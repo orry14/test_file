@@ -546,6 +546,29 @@ export class RopeteamController {
     return this.chat.react(ctx.device.memberId, threadKey, messageId, emoji);
   }
 
+  @Post('chat-edit')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of PATCH /chat/thread/:key/messages/:id.' })
+  chatEditForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const threadKey = typeof b.threadKey === 'string' ? b.threadKey : '';
+    const messageId = typeof b.messageId === 'string' ? b.messageId : '';
+    const text = typeof b.text === 'string' ? b.text : '';
+    return this.chat.editMessage(ctx.device.memberId, threadKey, messageId, text);
+  }
+
+  @Post('chat-delete')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of DELETE /chat/thread/:key/messages/:id.' })
+  chatDeleteForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const threadKey = typeof b.threadKey === 'string' ? b.threadKey : '';
+    const messageId = typeof b.messageId === 'string' ? b.messageId : '';
+    return this.chat.deleteMessage(ctx.device.memberId, threadKey, messageId);
+  }
+
   @Post('chat-read')
   @Public()
   @UseGuards(DeviceSignatureGuard)

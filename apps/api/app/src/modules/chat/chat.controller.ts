@@ -8,6 +8,8 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Delete,
+  Patch,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
@@ -97,6 +99,27 @@ export class ChatController {
     @Body() dto: ReactDto,
   ) {
     return this.chat.react(user.id, threadKey, id, dto.emoji, user.role);
+  }
+
+  @Patch('thread/:threadKey/messages/:id')
+  @ApiOperation({ summary: 'Edit your own message.' })
+  editMessage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('threadKey') threadKey: string,
+    @Param('id') id: string,
+    @Body() dto: PostThreadDto,
+  ) {
+    return this.chat.editMessage(user.id, threadKey, id, dto.text, user.role);
+  }
+
+  @Delete('thread/:threadKey/messages/:id')
+  @ApiOperation({ summary: 'Delete your own message — a tombstone, not a row removal.' })
+  deleteMessage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('threadKey') threadKey: string,
+    @Param('id') id: string,
+  ) {
+    return this.chat.deleteMessage(user.id, threadKey, id, user.role);
   }
 
   @Post('messages/:id/task')

@@ -237,3 +237,82 @@ describe('a reply belongs to its thread, not to the conversation', () => {
     expect(inThread.filter((m) => !m.replyTo).map((m) => m.id)).toEqual([parent.id]);
   });
 });
+
+describe('editing and deleting your own messages', () => {
+  let repo: ChatRepository;
+  let svc: ChatService;
+
+  beforeEach(() => {
+    repo = new ChatRepository();
+    svc = new ChatService(
+      repo,
+      {} as TasksService,
+      { assertCanAccess: jest.fn(async () => undefined) } as unknown as ThreadAccess,
+      stubTeams,
+      stubUsers,
+      new InProcessChatStreamBus(),
+    );
+  });
+
+  inOrg('an edit marks the message and keeps its place', async () => {
+    const m = await svc.postToThread('u-1', KEY, 'frist');
+    const edited = await svc.editMessage('u-1', KEY, m.id, 'first');
+    expect(edited.text).toBe('first');
+    expect(edited.editedAt).toBeTruthy();
+    expect(edited.createdAt).toBe(m.createdAt);
+  });
+
+  inOrg('only the author may edit — checked against the STORED message', async () => {
+    // The id is all a client sends; authorship cannot be taken on trust.
+    const m = await svc.postToThread('u-1', KEY, 'mine');
+    await expect(svc.editMessage('u-2', KEY, m.id, 'yours')).rejects.toThrow(ForbiddenException);
+  });
+
+  inOrg('only the author may delete', async () => {
+    const m = await svc.postToThread('u-1', KEY, 'mine');
+    await expect(svc.deleteMessage('u-2', KEY, m.id)).rejects.toThrow(ForbiddenException);
+  });
+
+  inOrg('a delete is a tombstone — the row stays so cursors hold', async () => {
+    // The thread cursor is (createdAt, id). Removing a row mid-page would make
+    // a poller skip whatever shared its millisecond.
+    const a = await svc.postToThread('u-1', KEY, 'one');
+    await svc.postToThread('u-1', KEY, 'two');
+    await svc.deleteMessage('u-1', KEY, a.id);
+
+    const read = await svc.readThread('u-1', KEY);
+    expect(read.length).toBe(2);
+    const gone = read.find((m) => m.id === a.id);
+    expect(gone?.deletedAt).toBeTruthy();
+    expect(gone?.text).toBe('');
+  });
+
+  inOrg('deleting drops the reactions on it', async () => {
+    // They decorate what a message says, and it no longer says anything.
+    const m = await svc.postToThread('u-1', KEY, 'hello');
+    await svc.react('u-2', KEY, m.id, '👍');
+    await svc.deleteMessage('u-1', KEY, m.id);
+
+    const read = await svc.readThread('u-1', KEY);
+    expect(read.find((x) => x.id === m.id)?.reactions).toBeUndefined();
+  });
+
+  inOrg('a deleted message cannot be edited back into existence', async () => {
+    const m = await svc.postToThread('u-1', KEY, 'hello');
+    await svc.deleteMessage('u-1', KEY, m.id);
+    await expect(svc.editMessage('u-1', KEY, m.id, 'back')).rejects.toThrow(NotFoundException);
+  });
+
+  inOrg('deleting twice is not an error', async () => {
+    const m = await svc.postToThread('u-1', KEY, 'hello');
+    const once = await svc.deleteMessage('u-1', KEY, m.id);
+    const twice = await svc.deleteMessage('u-1', KEY, m.id);
+    expect(twice.deletedAt).toBe(once.deletedAt);
+  });
+
+  inOrg('a message in another thread cannot be reached with a valid key', async () => {
+    const elsewhere = await svc.postToThread('u-1', OTHER, 'secret');
+    await expect(svc.editMessage('u-1', KEY, elsewhere.id, 'x')).rejects.toThrow(NotFoundException);
+    await expect(svc.deleteMessage('u-1', KEY, elsewhere.id)).rejects.toThrow(NotFoundException);
+  });
+});

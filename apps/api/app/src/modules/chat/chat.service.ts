@@ -152,6 +152,75 @@ export class ChatService {
   }
 
   /**
+   * Edit your own message.
+   *
+   * Yours only, and that is checked against the STORED message rather than
+   * anything the caller sent — the id is all a client supplies. An agent's
+   * message has no human author, so nobody can edit one.
+   */
+  async editMessage(
+    actorId: string,
+    rawThreadKey: string,
+    messageId: string,
+    text: string,
+    actorRole?: OrgRole,
+  ): Promise<ChatMessage> {
+    const threadKey = canonicalThreadKey(rawThreadKey);
+    await this.access.assertCanAccess(actorId, threadKey, actorRole);
+    const trimmed = text.trim();
+    if (!trimmed) throw new ConflictException('Message is empty');
+
+    const existing = await this.repo.findById(messageId);
+    if (!existing || existing.threadKey !== threadKey || existing.deletedAt) {
+      throw new NotFoundException('That message is gone');
+    }
+    if (existing.fromId !== actorId) {
+      throw new ForbiddenException('You can only edit your own messages');
+    }
+
+    const updated = await this.repo.update(messageId, {
+      text: trimmed.slice(0, MAX_TEXT),
+      editedAt: new Date().toISOString(),
+    });
+    if (!updated) throw new NotFoundException('That message is gone');
+    this.bus.publish({ orgId: currentOrgId(), threadKey, kind: 'message', message: updated });
+    return updated;
+  }
+
+  /**
+   * Delete your own message — a tombstone, not a row removal. See `deletedAt`.
+   */
+  async deleteMessage(
+    actorId: string,
+    rawThreadKey: string,
+    messageId: string,
+    actorRole?: OrgRole,
+  ): Promise<ChatMessage> {
+    const threadKey = canonicalThreadKey(rawThreadKey);
+    await this.access.assertCanAccess(actorId, threadKey, actorRole);
+
+    const existing = await this.repo.findById(messageId);
+    if (!existing || existing.threadKey !== threadKey) {
+      throw new NotFoundException('That message is gone');
+    }
+    if (existing.fromId !== actorId) {
+      throw new ForbiddenException('You can only delete your own messages');
+    }
+    if (existing.deletedAt) return existing;
+
+    // The text goes; the row stays so cursors hold. Reactions on it go too —
+    // they decorate something that no longer says anything.
+    const updated = await this.repo.update(messageId, {
+      text: '',
+      deletedAt: new Date().toISOString(),
+    });
+    if (!updated) throw new NotFoundException('That message is gone');
+    await this.repo.removeReactionsFor(threadKey, messageId);
+    this.bus.publish({ orgId: currentOrgId(), threadKey, kind: 'message', message: updated });
+    return updated;
+  }
+
+  /**
    * Erase one person's chat — messages and reactions together.
    *
    * Admin-only, and deliberately not wired into `removeUser`: that path only

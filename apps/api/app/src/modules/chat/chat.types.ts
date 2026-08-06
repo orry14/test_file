@@ -22,6 +22,15 @@ export interface ChatMessage {
   readAt?: string | null;
   /** Set when this message was converted into a task (source `chat`). */
   taskId?: string | null;
+  /** Set when the author edited it. The clients show an "(edited)" marker. */
+  editedAt?: string | null;
+  /**
+   * Set when the author deleted it. The ROW STAYS: the thread cursor is
+   * `(createdAt, id)`, so removing a row mid-page would make a poller skip
+   * whatever shared its millisecond. Text is cleared instead — a tombstone
+   * costs one row and keeps every cursor honest.
+   */
+  deletedAt?: string | null;
   /** Read-side only: never stored, computed per reader. */
   reactions?: ReactionSummary[];
   /** Read-side only: how many replies hang off this message, and when the last landed. */
