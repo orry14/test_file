@@ -116,15 +116,22 @@ export class ChatService {
     const parentIds = messages.filter((m) => !m.replyTo).map((m) => m.id);
 
     // Channel/session authors can sit outside the reader's directory (no shared
-    // team, or gone from the roster), so their identity rides on the message.
-    // DMs skip this — the partner is always in the directory.
+    // team, or gone from the roster), so their identity rides on the message —
+    // but ONLY for those authors. Anyone in the reader's scope resolves from the
+    // directory (stamping them would repeat their avatar once per message), and
+    // someone hidden from peers stays as hidden here as they are there — their
+    // manager still sees them through the directory's managed exemption. DMs
+    // skip all of it: the partner is always in the directory.
     const authorIds =
       threadKindOf(threadKey) === 'dm' ? [] : [...new Set(messages.map((m) => m.fromId))];
-    const [reactions, replies, authors] = await Promise.all([
+    const [reactions, replies, allAuthors, visible, hidden] = await Promise.all([
       this.repo.reactionsForMessages(threadKey, ids),
       this.repo.repliesTo(threadKey, parentIds),
       this.users.findManyByIds(authorIds),
+      authorIds.length ? this.teams.listTeammateIds(actorId) : new Set<string>(),
+      authorIds.length ? this.users.listHiddenFromPeers() : new Set<string>(),
     ]);
+    const authors = new Map([...allAuthors].filter(([id]) => !visible.has(id) && !hidden.has(id)));
 
     const byMessage = new Map<string, Map<string, ReactionSummary>>();
     for (const r of reactions) {

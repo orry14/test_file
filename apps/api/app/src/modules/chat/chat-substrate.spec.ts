@@ -21,6 +21,7 @@ const bus = new InProcessChatStreamBus();
 const stubUsers = {
   findByIdOrNull: async () => null,
   findManyByIds: async () => new Map(),
+  listHiddenFromPeers: async () => new Set<string>(),
 } as never;
 
 const msg = (over: Partial<ChatMessage>): ChatMessage => ({
@@ -102,6 +103,51 @@ describe('chat substrate', () => {
     itInOrg('keeps channel posts out of the DM inbox', async () => {
       await svc.postToThread('u-1', KEY, 'hi');
       expect(await repo.listInvolving('u-1')).toEqual([]);
+    });
+  });
+
+  /**
+   * Channel messages carry the author's name/photo ONLY when the reader's
+   * directory can't supply them. Stamping teammates would repeat their avatar
+   * once per message, and stamping someone hidden from peers would fail the
+   * hideFromPeers control open in chat while the directory holds it closed.
+   */
+  describe('author identity stamps', () => {
+    let repo: ChatRepository;
+    let svc: ChatService;
+
+    beforeEach(async () => {
+      repo = new ChatRepository();
+      const access = { assertCanAccess: jest.fn(async () => undefined) };
+      const teams = { listTeammateIds: async () => new Set(['u-1', 'mate']) } as never;
+      const users = {
+        findByIdOrNull: async () => null,
+        listHiddenFromPeers: async () => new Set(['ghost']),
+        findManyByIds: async (ids: string[]) =>
+          new Map(
+            ids.map((id) => [
+              id,
+              { id, email: `${id}@b.com`, name: id.toUpperCase(), avatarDataUrl: `data:${id}` },
+            ]),
+          ),
+      } as never;
+      svc = new ChatService(repo, {} as TasksService, access as never, teams, users, bus);
+      await repo.create(
+        msg({ id: 'm1', fromId: 'outsider', createdAt: '2026-08-05T04:00:00.000Z' }),
+      );
+      await repo.create(msg({ id: 'm2', fromId: 'mate', createdAt: '2026-08-05T04:00:01.000Z' }));
+      await repo.create(msg({ id: 'm3', fromId: 'ghost', createdAt: '2026-08-05T04:00:02.000Z' }));
+    });
+
+    itInOrg('stamps only authors outside the directory, never hidden ones', async () => {
+      const rows = await svc.readThread('u-1', KEY);
+      const by = new Map(rows.map((m) => [m.fromId, m]));
+      expect(by.get('outsider')?.fromName).toBe('OUTSIDER');
+      expect(by.get('outsider')?.fromAvatarUrl).toBe('data:outsider');
+      expect(by.get('mate')?.fromName).toBeUndefined();
+      expect(by.get('mate')?.fromAvatarUrl).toBeUndefined();
+      expect(by.get('ghost')?.fromName).toBeUndefined();
+      expect(by.get('ghost')?.fromAvatarUrl).toBeUndefined();
     });
   });
 

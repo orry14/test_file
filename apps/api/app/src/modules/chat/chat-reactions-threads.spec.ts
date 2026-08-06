@@ -18,6 +18,7 @@ const stubTeams = { listTeammateIds: async () => new Set<string>() } as never;
 const stubUsers = {
   findByIdOrNull: async () => null,
   findManyByIds: async () => new Map(),
+  listHiddenFromPeers: async () => new Set<string>(),
 } as never;
 
 const inOrg = (name: string, fn: () => Promise<void>): void =>
