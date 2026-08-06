@@ -3031,3 +3031,14 @@ img.ch-avatar { object-fit: cover; }
   color: var(--text); font: inherit; font-size: 13px; outline: none;
 }
 .ch-thread-compose textarea::placeholder { color: var(--text-faint); }
+
+/* Unread on the rail's Chat icon — the only badge visible from every screen. */
+.side-nav-icon { position: relative; }
+.side-nav-badge {
+  position: absolute; top: -5px; right: -8px; z-index: 2;
+  min-width: 16px; height: 16px; padding: 0 4px;
+  display: grid; place-items: center; border-radius: 999px;
+  background: var(--danger, #f85149); color: #fff;
+  font-size: 10px; font-weight: 700; line-height: 1;
+  box-shadow: 0 0 0 2px var(--bg);
+}

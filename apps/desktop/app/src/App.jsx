@@ -29,6 +29,29 @@ import ClaudeConnect from './components/ClaudeConnect.jsx';
 import { setTheme } from './lib/theme.js';
 import useTheme from './lib/use-theme.js';
 import { subscribeChat, closeChatSocket } from './lib/chatSocket.js';
+import { chime } from './lib/chime.js';
+
+/**
+ * A native macOS notification for an arriving message.
+ *
+ * The renderer may post these directly — Electron grants permission by default,
+ * so there is no prompt to handle. Kept out of the component so the failure
+ * modes (no permission, no notification centre) stay in one place and stay
+ * silent: a missing banner must never break chat.
+ */
+function notify(message) {
+  try {
+    if (typeof Notification === 'undefined') return;
+    if (Notification.permission === 'denied') return;
+    const body = String(message.text || '').slice(0, 140);
+    // The sender's NAME is not on the message — only ids travel on the stream.
+    // "New message" is honest; naming the wrong person would not be.
+    const n = new Notification('Ropeteam', { body, silent: true });
+    n.onclick = () => window.focus();
+  } catch {
+    /* notification centre unavailable */
+  }
+}
 import { chartTheme, CappedBarCursor } from './lib/chart-theme.js';
 import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
@@ -2340,7 +2363,7 @@ function useMyRole() {
 // Slack and VS Code both answer this the same way: show what fits, fold the
 // rest behind one "More" control. We measure rather than hard-code a count,
 // because the number that fits depends on the window height.
-function SideNav({ active, onSelect, items }) {
+function SideNav({ active, onSelect, items, unread = 0 }) {
   const appIcon = useAppIcon();
   const navRef = useRef(null);
   const moreRef = useRef(null);
@@ -2410,7 +2433,14 @@ function SideNav({ active, onSelect, items }) {
       className={'side-nav-item' + (key === active ? ' active' : '')}
       onClick={() => onSelect(key)}
     >
-      <span className="side-nav-icon"><Icon size={19} strokeWidth={1.9} /></span>
+      <span className="side-nav-icon">
+        <Icon size={19} strokeWidth={1.9} />
+        {/* Unread lives on the rail, so it is visible from every screen — which
+            is the only place it is any use. */}
+        {key === 'chat' && unread > 0 ? (
+          <span className="side-nav-badge">{unread > 99 ? '99+' : unread}</span>
+        ) : null}
+      </span>
       <span className="side-nav-label">{label}</span>
     </button>
   );
@@ -2597,10 +2627,58 @@ export default function App() {
   // Chat while they work in Workbench. Holding an empty subscription from the
   // shell keeps one connection alive; Chat subscribes to the same one for its
   // own events. Only sign-out closes it.
+  // Unread, for the rail badge. Also drives the dock badge, the chime and the
+  // native notification — all of which used to live inside the Chat screen and
+  // therefore only fired while you were already looking at chat, which is the
+  // one moment a notification is pointless.
+  const [unread, setUnread] = useState(0);
+  const meIdRef = useRef('');
+  useEffect(() => {
+    window.tokenAPI
+      ?.chatDirectory?.()
+      .then((d) => {
+        if (d?.me?.userId) meIdRef.current = d.me.userId;
+      })
+      .catch(() => {});
+  }, [enrolled]);
+
   useEffect(() => {
     if (!enrolled) return undefined;
-    const unsubscribe = subscribeChat({});
+
+    const refreshUnread = () => {
+      window.tokenAPI
+        ?.chatDirectory?.()
+        .then((d) => {
+          if (!d || !Array.isArray(d.channels)) return;
+          const n =
+            d.channels.filter((c) => c.unread).length +
+            (Array.isArray(d.people) ? d.people.filter((p) => p.unread).length : 0);
+          setUnread(n);
+          window.tokenAPI?.chatBadge?.(n);
+        })
+        .catch(() => {});
+    };
+
+    const unsubscribe = subscribeChat({
+      onMessage: (threadKey, message) => {
+        refreshUnread();
+        // Never announce my own message. `fromId` is absent on older servers,
+        // in which case staying quiet is the safer default.
+        if (!message || !message.fromId || message.fromId === meIdRef.current) return;
+        chime();
+        notify(message);
+      },
+    });
+
+    refreshUnread();
+    // Chat clears a thread locally the moment it is opened; this is how the
+    // dock and rail badges learn about it without waiting for a poll.
+    const onRead = () => refreshUnread();
+    window.addEventListener('ropeteam:chat-read', onRead);
+    const timer = setInterval(refreshUnread, 60000);
     return () => {
+      window.removeEventListener('ropeteam:chat-read', onRead);
+      clearInterval(timer);
       unsubscribe();
       closeChatSocket();
     };
@@ -2689,6 +2767,7 @@ export default function App() {
         active={nav.mode === 'dashboard' && nav.arg ? (isManager ? 'team' : 'mywork') : nav.mode}
         onSelect={(mode) => goto(mode)}
         items={visibleNavItems}
+        unread={unread}
       />
       {/* Rail on the left, bar across the content beside it — the web's
           MainLayout shape, so the two shells read the same. */}

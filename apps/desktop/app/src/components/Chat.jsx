@@ -192,6 +192,8 @@ const STREAM_FALLBACK_MS = 60000;
 const TYPING_TTL_MS = 4000;
 const TYPING_PING_MS = 2500;
 const DIRECTORY_POLL_MS = 30000;
+/** Told to the shell so the dock and rail badges drop at the same moment. */
+const READ_EVENT = 'ropeteam:chat-read';
 /** Consecutive messages from one person within this window share a header. */
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
 
@@ -351,13 +353,26 @@ export default function Chat({ initialArg }) {
     // A draft belongs to the thread it was typed in.
     setDraft('');
 
-    const tail = (first) => {
+    const markRead = (threadKey) => {
+    window.tokenAPI?.chatMarkRead?.({ threadKey });
+    // Clear the dot NOW. It is fed by the directory, which only refreshed on
+    // its timer — so opening a thread left the dot sitting there and it read
+    // as the click not registering.
+    setDir((prev) => ({
+      ...prev,
+      channels: prev.channels.map((c) => (c.threadKey === threadKey ? { ...c, unread: false } : c)),
+      people: prev.people.map((p) => (p.threadKey === threadKey ? { ...p, unread: false } : p)),
+    }));
+    window.dispatchEvent(new Event(READ_EVENT));
+  };
+
+  const tail = (first) => {
       window.tokenAPI
         .chatThread({ threadKey: active, after: cursorRef.current })
         .then((rows) => {
           if (!alive || !Array.isArray(rows) || rows.length === 0) return;
           cursorRef.current = cursorOf(rows[rows.length - 1]);
-          if (!first) window.tokenAPI.chatMarkRead?.({ threadKey: active });
+          if (!first) markRead(active);
           setMessages((prev) => {
             const seen = new Set(prev.map((m) => m.id));
             const fresh = rows.filter((m) => !seen.has(m.id));
@@ -378,7 +393,7 @@ export default function Chat({ initialArg }) {
     };
 
     tail(true);
-    window.tokenAPI.chatMarkRead?.({ threadKey: active });
+    markRead(active);
 
     // Live, not polled. The socket says WHEN to read; the cursor read above is
     // still what fetches, so a dropped frame costs nothing. The slow interval

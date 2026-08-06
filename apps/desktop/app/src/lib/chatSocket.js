@@ -54,7 +54,7 @@ export const chatTyping = (threadKey) => shared?.typing(threadKey);
 
 const fanOutHandlers = {
   onReady: () => fanOut('onReady'),
-  onMessage: (threadKey) => fanOut('onMessage', threadKey),
+  onMessage: (threadKey, message) => fanOut('onMessage', threadKey, message),
   onAgentAsked: (message) => fanOut('onAgentAsked', message),
   onTyping: (threadKey, userId) => fanOut('onTyping', threadKey, userId),
   onPresence: (ids) => fanOut('onPresence', ids),
@@ -77,7 +77,7 @@ export function openChatSocket(handlers = {}) {
     socket.on('connect', () => handlers.onReady?.());
     socket.on('message', (d) => {
       if (!d?.threadKey) return;
-      handlers.onMessage?.(d.threadKey);
+      handlers.onMessage?.(d.threadKey, d.message);
       // The agent is summoned by a message, so the socket is where it starts.
       if (d.message) handlers.onAgentAsked?.(d.message);
     });

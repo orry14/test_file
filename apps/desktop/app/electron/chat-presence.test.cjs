@@ -23,7 +23,10 @@ test('the connection is a module singleton, not a per-screen object', () => {
 });
 
 test('the app shell holds it open for the life of the app', () => {
-  assert.ok(APP.includes('subscribeChat({})'), 'shell must keep an empty subscription');
+  // The shell subscribes for the app's whole life. It carries handlers now
+  // (unread, chime, notification) — what matters is that it subscribes at all
+  // and that nothing but sign-out closes the connection.
+  assert.ok(APP.includes('subscribeChat('), 'shell must subscribe');
   assert.ok(APP.includes('closeChatSocket()'), 'only sign-out closes it');
 });
 
