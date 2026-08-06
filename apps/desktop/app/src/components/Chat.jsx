@@ -18,7 +18,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Hash, Send, Terminal, Search } from 'lucide-react';
+import { Hash, Send, Terminal, Search, SmilePlus, X } from 'lucide-react';
 import { openChatSocket } from '../lib/chatSocket.js';
 import { activeMentionQuery, applyMention, splitMentions } from '../lib/mentions.js';
 
@@ -48,6 +48,53 @@ const OFF_COPY = {
   },
 };
 const offCopy = (state) => OFF_COPY[state] || null;
+
+// A short, fixed set. A full emoji keyboard is a different feature; these are
+// the ones a team actually uses on a work message, and any of them is one tap.
+const QUICK_EMOJI = ['👍', '🎉', '✅', '👀', '🙏', '😄', '🚀', '❤️'];
+
+function MessageFooter({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker }) {
+  const reactions = msg.reactions || [];
+  const replies = msg.replyCount || 0;
+  return (
+    <span className="ch-msg-foot">
+      {reactions.map((r) => (
+        <button
+          key={r.emoji}
+          type="button"
+          className={`ch-pill${r.mine ? ' mine' : ''}`}
+          onClick={() => onReact(msg.id, r.emoji)}
+          title={r.mine ? 'Remove your reaction' : 'React'}
+        >
+          <span className="ch-pill-emoji">{r.emoji}</span>
+          {r.count}
+        </button>
+      ))}
+
+      <span className="ch-react-wrap">
+        <button type="button" className="ch-react-add" onClick={onTogglePicker} title="React">
+          <SmilePlus size={13} strokeWidth={2} />
+        </button>
+        {pickerOpen ? (
+          <>
+            <span className="ch-menu-scrim" onClick={onTogglePicker} />
+            <span className="ch-emoji-menu">
+              {QUICK_EMOJI.map((e) => (
+                <button key={e} type="button" onClick={() => onReact(msg.id, e)}>
+                  {e}
+                </button>
+              ))}
+            </span>
+          </>
+        ) : null}
+      </span>
+
+      <button type="button" className="ch-reply-btn" onClick={() => onOpenThread(msg)}>
+        {replies ? `${replies} ${replies === 1 ? 'reply' : 'replies'}` : 'Reply'}
+      </button>
+    </span>
+  );
+}
 
 function Avatar({ name, avatarUrl, small, className }) {
   const cls = `ch-avatar${small ? ' sm' : ''}${className ? ` ${className}` : ''}`;
@@ -124,6 +171,12 @@ export default function Chat({ initialArg }) {
   const [mentionQuery, setMentionQuery] = useState(null);
   const composerRef = useRef(null);
   const [messages, setMessages] = useState([]);
+  // Which message's emoji picker is open, which message's replies are being
+  // read, and those replies. A thread is a view OF the same conversation, so it
+  // reuses the door, the socket and the composer rather than owning any.
+  const [pickerFor, setPickerFor] = useState(null);
+  const [threadParent, setThreadParent] = useState(null);
+  const [replies, setReplies] = useState([]);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
@@ -251,6 +304,10 @@ export default function Chat({ initialArg }) {
         setTypists((prev) => ({ ...prev, [userId]: Date.now() }));
       },
       onPresence: (ids) => setOnline(new Set(ids)),
+      onReaction: (threadKey, messageId, tally) => {
+        if (threadKey !== activeRef.current || !messageId) return;
+        applyTally(messageId, tally, null);
+      },
     });
     socketRef.current = socket;
     timer = setInterval(() => tail(false), STREAM_FALLBACK_MS);
@@ -280,22 +337,40 @@ export default function Chat({ initialArg }) {
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length]);
 
+  // Replies belong to the pane, never the main list — the socket echoes every
+  // message on the thread, including ones that name a parent.
+  const isTopLevel = useCallback((m) => !m.replyTo, []);
+
   const send = useCallback(async () => {
     const text = draft.trim();
     if (!text || sending || !window.tokenAPI?.chatPost) return;
     setSending(true);
     const sentTo = active;
-    const res = await window.tokenAPI.chatPost({ threadKey: sentTo, text });
+    // With the thread pane open the composer writes INTO the thread. Same door,
+    // same key — a reply is an ordinary message that names its parent.
+    const replyTo = threadParent ? threadParent.id : undefined;
+    const res = await window.tokenAPI.chatPost({ threadKey: sentTo, text, replyTo });
     setSending(false);
     if (!res || res.error) {
       setError((res && res.error) || 'That message did not send.');
       return;
     }
     if (activeRef.current !== sentTo) return;
-    setMessages((prev) => (prev.some((m) => m.id === res.id) ? prev : [...prev, res]));
+    if (replyTo) {
+      setReplies((prev) => (prev.some((m) => m.id === res.id) ? prev : [...prev, res]));
+      // The parent's count is the server's to know, but showing it move now
+      // beats waiting a poll to learn what we just did.
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === replyTo ? { ...m, replyCount: (m.replyCount || 0) + 1 } : m,
+        ),
+      );
+    } else {
+      setMessages((prev) => (prev.some((m) => m.id === res.id) ? prev : [...prev, res]));
+    }
     setDraft('');
     setError('');
-  }, [draft, active, sending]);
+  }, [draft, active, sending, threadParent]);
 
   // An agent is not on the roster; looking it up there would render its id.
   const AGENT_PREFIX = 'agent:';
@@ -322,6 +397,62 @@ export default function Chat({ initialArg }) {
 
   // `people` excludes the reader — you cannot DM yourself — so your own photo
   // is not in there and your messages rendered as the initial of "You".
+  const applyTally = useCallback((messageId, tally, mineDelta) => {
+    const patch = (list) =>
+      list.map((m) =>
+        m.id === messageId
+          ? {
+              ...m,
+              reactions: tally.map((t) => ({
+                ...t,
+                // The broadcast cannot carry `mine`; keep whatever this client
+                // already knew, and trust our own toggle when we made it.
+                mine:
+                  mineDelta && mineDelta.emoji === t.emoji
+                    ? mineDelta.mine
+                    : (m.reactions || []).find((r) => r.emoji === t.emoji)?.mine || false,
+              })),
+            }
+          : m,
+      );
+    setMessages(patch);
+    setReplies(patch);
+  }, []);
+
+  const toggleReaction = useCallback(
+    async (messageId, emoji) => {
+      setPickerFor(null);
+      if (!window.tokenAPI?.chatReact || !active) return;
+      const res = await window.tokenAPI
+        .chatReact({ threadKey: active, messageId, emoji })
+        .catch(() => null);
+      if (res && Array.isArray(res.reactions)) {
+        applyTally(messageId, res.reactions, null);
+        // The server already told us whether it is ours now.
+        setMessages((list) =>
+          list.map((m) => (m.id === messageId ? { ...m, reactions: res.reactions } : m)),
+        );
+        setReplies((list) =>
+          list.map((m) => (m.id === messageId ? { ...m, reactions: res.reactions } : m)),
+        );
+      }
+    },
+    [active, applyTally],
+  );
+
+  const openThread = useCallback(
+    async (parent) => {
+      setThreadParent(parent);
+      setReplies([]);
+      if (!window.tokenAPI?.chatReplies || !active) return;
+      const rows = await window.tokenAPI
+        .chatReplies({ threadKey: active, parentId: parent.id })
+        .catch(() => null);
+      setReplies(Array.isArray(rows) ? rows : []);
+    },
+    [active],
+  );
+
   const avatarOf = useCallback(
     (userId) => {
       if (dir.me && userId === dir.me.userId) return dir.me.avatarUrl || '';
@@ -350,6 +481,15 @@ export default function Chat({ initialArg }) {
     [dir.people, q],
   );
 
+  // Anything unread anywhere, on the app icon. Recomputed whenever the
+  // directory changes, which is the same 30s tick that draws the dots.
+  useEffect(() => {
+    if (!window.tokenAPI?.chatBadge) return;
+    const n =
+      dir.channels.filter((c) => c.unread).length + dir.people.filter((p) => p.unread).length;
+    window.tokenAPI.chatBadge(n);
+  }, [dir]);
+
   const activePerson = useMemo(
     () => dir.people.find((p) => p.threadKey === active) || null,
     [dir, active],
@@ -369,20 +509,24 @@ export default function Chat({ initialArg }) {
   const grouped = useMemo(() => {
     const out = [];
     let lastDay = '';
-    messages.forEach((m, i) => {
+    // Replies live in the pane. The stream delivers every message on the
+    // thread, so without this a reply would appear twice: once inline and once
+    // under its parent.
+    const top = messages.filter(isTopLevel);
+    top.forEach((m, i) => {
       const day = dayOf(m.createdAt);
       if (day !== lastDay) {
         out.push({ kind: 'day', id: `d-${m.id}`, label: day });
         lastDay = day;
       }
-      const prev = messages[i - 1];
+      const prev = top[i - 1];
       const sameAuthor = prev && prev.fromId === m.fromId;
       const close =
         prev && Math.abs(Date.parse(m.createdAt) - Date.parse(prev.createdAt)) < GROUP_WINDOW_MS;
       out.push({ kind: 'msg', id: m.id, msg: m, head: !(sameAuthor && close && day === lastDay) });
     });
     return out;
-  }, [messages]);
+  }, [messages, isTopLevel]);
 
   return (
     <section className="chat-page">
@@ -530,11 +674,80 @@ export default function Chat({ initialArg }) {
                       ),
                     )}
                   </span>
+                  <MessageFooter
+                    msg={row.msg}
+                    onReact={toggleReaction}
+                    onOpenThread={openThread}
+                    pickerOpen={pickerFor === row.msg.id}
+                    onTogglePicker={() =>
+                      setPickerFor((cur) => (cur === row.msg.id ? null : row.msg.id))
+                    }
+                  />
                 </span>
               </div>
             ),
           )}
         </div>
+
+        {threadParent ? (
+          <div className="ch-thread">
+            <div className="ch-thread-head">
+              <strong>Thread</strong>
+              <button
+                type="button"
+                className="ch-thread-x"
+                onClick={() => {
+                  setThreadParent(null);
+                  setReplies([]);
+                }}
+                aria-label="Close thread"
+              >
+                <X size={14} strokeWidth={2} />
+              </button>
+            </div>
+            <div className="ch-thread-body">
+              <div className="ch-msg head ch-thread-parent">
+                <Avatar
+                  name={nameOf(threadParent.fromId)}
+                  avatarUrl={avatarOf(threadParent.fromId)}
+                />
+                <span className="ch-msg-body">
+                  <span className="ch-msg-meta">
+                    <span className="ch-msg-who">{nameOf(threadParent.fromId)}</span>
+                    <span className="ch-msg-time">{timeOf(threadParent.createdAt)}</span>
+                  </span>
+                  <span className="ch-msg-text">{threadParent.text}</span>
+                </span>
+              </div>
+              {replies.map((r) => (
+                <div key={r.id} className="ch-msg head">
+                  <Avatar name={nameOf(r.fromId)} avatarUrl={avatarOf(r.fromId)} />
+                  <span className="ch-msg-body">
+                    <span className="ch-msg-meta">
+                      <span className="ch-msg-who">{nameOf(r.fromId)}</span>
+                      <span className="ch-msg-time">{timeOf(r.createdAt)}</span>
+                    </span>
+                    <span className="ch-msg-text">{r.text}</span>
+                    <MessageFooter
+                      msg={r}
+                      onReact={toggleReaction}
+                      onOpenThread={() => {}}
+                      pickerOpen={pickerFor === r.id}
+                      onTogglePicker={() =>
+                        setPickerFor((cur) => (cur === r.id ? null : r.id))
+                      }
+                    />
+                  </span>
+                </div>
+              ))}
+              {!replies.length ? (
+                <p className="ch-empty-sub ch-thread-empty">
+                  No replies yet. Yours starts the thread.
+                </p>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
 
         {error ? <div className="ps-error ch-error">{error}</div> : null}
 

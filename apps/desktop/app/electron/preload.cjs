@@ -71,6 +71,9 @@ contextBridge.exposeInMainWorld('tokenAPI', {
   chatPost: (args) => ipcRenderer.invoke('chat:post', args),
   chatMarkRead: (args) => ipcRenderer.invoke('chat:markRead', args),
   chatStreamTicket: () => ipcRenderer.invoke('chat:streamTicket'),
+  chatBadge: (count) => ipcRenderer.invoke('chat:badge', count),
+  chatReact: (args) => ipcRenderer.invoke('chat:react', args),
+  chatReplies: (args) => ipcRenderer.invoke('chat:replies', args),
   chatAgentAnswer: (args) => ipcRenderer.invoke('chat:agentAnswer', args),
 
   // Workbench — run a Claude session in a real project and stream it back.

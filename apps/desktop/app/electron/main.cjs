@@ -583,9 +583,42 @@ ipcMain.handle('chat:thread', async (_e, { threadKey, after } = {}) => {
   }
 });
 
-ipcMain.handle('chat:post', async (_e, { threadKey, text } = {}) => {
+// The dock badge. macOS shows a count on the app icon; nothing was ever setting
+// it, so a message arriving while the window was behind something was invisible
+// everywhere. The renderer counts what it can already see and tells us.
+ipcMain.handle('chat:badge', (_e, count) => {
+  if (process.platform !== 'darwin' || !app.dock) return { ok: false };
+  const n = Number(count);
+  app.dock.setBadge(Number.isFinite(n) && n > 0 ? String(Math.min(n, 99)) : '');
+  return { ok: true };
+});
+
+ipcMain.handle('chat:react', async (_e, { threadKey, messageId, emoji } = {}) => {
   try {
-    return await syncClient.chatPost({ settings: store.getSettings(), threadKey, text });
+    return await syncClient.chatReact({
+      settings: store.getSettings(),
+      threadKey,
+      messageId,
+      emoji,
+    });
+  } catch (e) {
+    console.warn('[main] chat react failed:', e?.message || e);
+    return null;
+  }
+});
+
+ipcMain.handle('chat:replies', async (_e, { threadKey, parentId } = {}) => {
+  try {
+    return await syncClient.chatReplies({ settings: store.getSettings(), threadKey, parentId });
+  } catch (e) {
+    console.warn('[main] chat replies failed:', e?.message || e);
+    return null;
+  }
+});
+
+ipcMain.handle('chat:post', async (_e, { threadKey, text, replyTo } = {}) => {
+  try {
+    return await syncClient.chatPost({ settings: store.getSettings(), threadKey, text, replyTo });
   } catch (e) {
     console.warn('[main] chat post failed:', e?.message || e);
     return { error: 'That message did not send.' };

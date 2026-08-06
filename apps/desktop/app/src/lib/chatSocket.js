@@ -30,6 +30,11 @@ export function openChatSocket(handlers = {}) {
     });
     socket.on('typing', (d) => d?.threadKey && d?.userId && handlers.onTyping?.(d.threadKey, d.userId));
     socket.on('presence', (d) => handlers.onPresence?.(d?.online ?? []));
+    // Counts only — `mine` is per reader and the server cannot broadcast it,
+    // so the client keeps its own flag and takes the tally from here.
+    socket.on('reaction', (d) =>
+      handlers.onReaction?.(d?.threadKey, d?.messageId, d?.reactions ?? []),
+    );
     // A ticket outlives the handshake but not the session, so a reconnect needs
     // a fresh one — tear down and start over rather than retry a dead ticket.
     socket.on('disconnect', (reason) => {

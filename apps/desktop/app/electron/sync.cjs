@@ -1292,6 +1292,26 @@ async function chatDirectory({ settings } = {}) {
   return res && res.data !== undefined ? res.data : res;
 }
 
+async function chatReact({ settings, threadKey, messageId, emoji } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || !threadKey || !messageId) {
+    return null;
+  }
+  const { envelope, header } = makeEnvelope('query', { threadKey, messageId, emoji });
+  const res = await postSigned(cfg.endpoint, '/chat-react', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function chatReplies({ settings, threadKey, parentId } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || !threadKey || !parentId) {
+    return null;
+  }
+  const { envelope, header } = makeEnvelope('query', { threadKey, parentId });
+  const res = await postSigned(cfg.endpoint, '/chat-replies', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
 async function chatThread({ settings, threadKey, after } = {}) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || !threadKey) return null;
@@ -1302,10 +1322,14 @@ async function chatThread({ settings, threadKey, after } = {}) {
   return res && res.data !== undefined ? res.data : res;
 }
 
-async function chatPost({ settings, threadKey, text } = {}) {
+async function chatPost({ settings, threadKey, text, replyTo } = {}) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || !threadKey) return null;
-  const { envelope, header } = makeEnvelope('query', { threadKey, text });
+  const { envelope, header } = makeEnvelope('query', {
+    threadKey,
+    text,
+    ...(replyTo ? { replyTo } : {}),
+  });
   const res = await postSigned(cfg.endpoint, '/chat-post', envelope, header);
   return res && res.data !== undefined ? res.data : res;
 }
@@ -1531,6 +1555,7 @@ module.exports = {
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
   fetchTeamDigest, fetchWorkReport, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
   chatInbox, chatDirectory, chatThread, chatPost, chatMarkRead, chatStreamTicket, chatAgentReply,
+  chatReact, chatReplies,
   readAudit, contentHash, canonical,
   buildWindows, historyFromMs, privateIdsFrom, withoutPrivate,
 };
