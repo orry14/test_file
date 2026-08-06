@@ -35,6 +35,66 @@ export interface ChatSocket {
   close: () => void;
 }
 
+/**
+ * ONE connection for the whole app, not one per screen.
+ *
+ * Owned by the Chat page, presence meant "is looking at Chat right now" —
+ * nobody sits on Chat while they work, so everyone read as offline. The shell
+ * holds this open for the app's life and every screen SUBSCRIBES.
+ *
+ * `lastPresence` is replayed to each new subscriber because presence is pushed
+ * on connect and then only on join/leave: the shell connects first, so that
+ * first push lands before any screen has subscribed.
+ */
+let shared: ChatSocket | null = null;
+const subscribers = new Set<ChatSocketHandlers>();
+let lastPresence: string[] = [];
+
+const fanOut = <K extends keyof ChatSocketHandlers>(
+  name: K,
+  ...args: Parameters<NonNullable<ChatSocketHandlers[K]>>
+): void => {
+  for (const h of [...subscribers]) {
+    try {
+      (h[name] as ((...a: unknown[]) => void) | undefined)?.(...args);
+    } catch {
+      /* one bad subscriber must not stop the others */
+    }
+  }
+};
+
+const fanOutHandlers: ChatSocketHandlers = {
+  onReady: () => fanOut('onReady'),
+  onMessage: (threadKey) => fanOut('onMessage', threadKey),
+  onTyping: (threadKey, userId) => fanOut('onTyping', threadKey, userId),
+  onPresence: (ids) => {
+    lastPresence = ids;
+    fanOut('onPresence', ids);
+  },
+  onReaction: (threadKey, messageId, reactions) =>
+    fanOut('onReaction', threadKey, messageId, reactions),
+};
+
+/** Subscribe to the shared socket, opening it if this is the first caller. */
+export function subscribeChat(handlers: ChatSocketHandlers = {}): () => void {
+  subscribers.add(handlers);
+  if (!shared) shared = openChatSocket(fanOutHandlers);
+  else if (lastPresence.length) handlers.onPresence?.(lastPresence);
+  return () => {
+    subscribers.delete(handlers);
+  };
+}
+
+/** Close the one connection — sign-out, not navigation. */
+export function closeChatSocket(): void {
+  subscribers.clear();
+  lastPresence = [];
+  shared?.close();
+  shared = null;
+}
+
+export const chatTyping = (threadKey: string): void => shared?.typing(threadKey);
+
 export function openChatSocket(handlers: ChatSocketHandlers): ChatSocket {
   const token = loadStoredToken();
   const socket: Socket = io(`${config.apiBaseUrl}/chat`, {

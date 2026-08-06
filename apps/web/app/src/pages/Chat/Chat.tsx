@@ -19,7 +19,7 @@ import { UserAvatar } from '@components/UserAvatar';
 import { useAppDispatch, useAppSelector } from '@store/store';
 import { fetchRoster, selectRoster } from '@store/slices/teamsSlice';
 import { selectCurrentUser } from '@store/slices/userSlice';
-import { openChatSocket, type ChatSocket } from '@services/chatSocket';
+import { subscribeChat, chatTyping } from '@services/chatSocket';
 import { activeMentionQuery, applyMention, splitMentions } from '@services/mentions';
 import { chatApi, chatCursorOf, type ApiChatDirectory, type ApiChatMessage } from '@services/api';
 
@@ -190,6 +190,22 @@ export function Chat(): React.ReactElement {
   const [composeEmoji, setComposeEmoji] = useState(false);
   const [replyDraft, setReplyDraft] = useState('');
   const [threadLoading, setThreadLoading] = useState(false);
+
+  /**
+   * Clear the dot NOW. It is fed by the directory, which only refreshes on its
+   * timer — so opening a thread left the dot sitting there and it read as the
+   * click not registering.
+   */
+  const markRead = useCallback((threadKey: string) => {
+    void chatApi.markThreadRead(threadKey).catch(() => {});
+    setDir((prev) => ({
+      ...prev,
+      channels: prev.channels.map((c) =>
+        c.threadKey === threadKey ? { ...c, unread: false } : c,
+      ),
+      people: prev.people.map((p) => (p.threadKey === threadKey ? { ...p, unread: false } : p)),
+    }));
+  }, []);
   const dirReloadRef = useRef<(() => void) | null>(null);
   // Read through a ref so the socket effect does not resubscribe whenever a
   // thread opens.
@@ -200,7 +216,6 @@ export function Chat(): React.ReactElement {
   // The `@partial` being typed, or null when the picker should be closed.
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
-  const socketRef = useRef<ChatSocket | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   // Mirrors `active` for async callbacks that must not act on a stale thread.
   const activeRef = useRef<string>('');
@@ -361,7 +376,7 @@ export function Chat(): React.ReactElement {
           cursor = chatCursorOf(rows[rows.length - 1]);
           // Keep the server cursor moving while the thread is on screen, or
           // the row you are reading stays marked unread in your own inbox.
-          if (!first) chatApi.markThreadRead(active).catch(() => {});
+          if (!first) markRead(active);
           setMessages((prev) => {
             const seen = new Set(prev.map((m) => m.id));
             // Sort on every merge: a poll can resolve after a local send and
@@ -384,13 +399,13 @@ export function Chat(): React.ReactElement {
 
     let timer = 0;
     tail(true);
-    chatApi.markThreadRead(active).catch(() => {});
+    markRead(active);
 
     // Live, not polled. The stream says WHEN to read; the cursor read above is
     // still what actually fetches, so a dropped frame costs nothing — the next
     // event or reconnect picks it up. The slow interval underneath is a safety
     // net for a stream that dies without telling us, not the delivery path.
-    const socket = openChatSocket({
+    const unsubscribe = subscribeChat({
       onReady: () => tail(false),
       onMessage: (threadKey) => {
         if (threadKey === activeRef.current) tail(false);
@@ -418,13 +433,13 @@ export function Chat(): React.ReactElement {
         if (threadKey === activeRef.current) applyTally(messageId, tally);
       },
     });
-    socketRef.current = socket;
     timer = window.setInterval(() => tail(false), STREAM_FALLBACK_MS);
     return () => {
       alive = false;
       window.clearInterval(timer);
-      socketRef.current = null;
-      socket.close();
+      // Unsubscribe, never close: the connection belongs to the app. Closing
+      // it here is what made presence mean "is on the Chat page".
+      unsubscribe();
     };
   }, [active]);
 
@@ -860,7 +875,7 @@ export function Chat(): React.ReactElement {
                 const now = Date.now();
                 if (e.target.value && now - lastTypingPing.current > TYPING_PING_MS) {
                   lastTypingPing.current = now;
-                  socketRef.current?.typing(active);
+                  chatTyping(active);
                 }
               }}
               onKeyDown={(e) => {

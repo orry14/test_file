@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import clsx from 'clsx';
 import { Sidebar } from './Sidebar';
@@ -6,6 +6,7 @@ import { TopBar } from './TopBar';
 import { TwinCallOverlay } from '../Call/TwinCallOverlay';
 import { PurgePanel } from '../Admin/PurgePanel';
 import { useAppSelector } from '@store/store';
+import { subscribeChat, closeChatSocket } from '@services/chatSocket';
 import { selectShowCheckinAvatar } from '@store/slices/userSlice';
 
 /** Routes that fill the column edge-to-edge (Slack-shaped tools). */
@@ -20,6 +21,20 @@ export const MainLayout: React.FC = () => {
   const showCheckinAvatar = useAppSelector(selectShowCheckinAvatar);
   const { pathname } = useLocation();
   const workspace = isWorkspacePath(pathname);
+
+  // The chat connection lives here, for as long as the app is open.
+  //
+  // Owned by the Chat page it was torn down on navigation, so presence meant
+  // "is looking at Chat right now" — and nobody sits on Chat while they work.
+  // An empty subscription from the shell keeps one connection alive; Chat
+  // subscribes to the same one for its own events.
+  useEffect(() => {
+    const unsubscribe = subscribeChat({});
+    return () => {
+      unsubscribe();
+      closeChatSocket();
+    };
+  }, []);
 
   return (
     <div className={clsx('app-bg', workspace ? 'h-screen overflow-hidden' : 'min-h-screen')}>
