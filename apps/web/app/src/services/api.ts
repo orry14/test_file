@@ -792,6 +792,10 @@ export interface ApiChatMessage {
   createdAt: string;
   /** The message this replies to (Slack-style reply threads). */
   replyTo?: string | null;
+  /** Read-side only: the author's name and photo on channel/session messages,
+   *  for authors outside the reader's directory. */
+  fromName?: string;
+  fromAvatarUrl?: string;
   /** Read-side only, computed per reader — never stored on the message. */
   reactions?: ApiReaction[];
   replyCount?: number;

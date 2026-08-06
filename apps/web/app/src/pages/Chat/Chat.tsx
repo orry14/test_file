@@ -260,18 +260,18 @@ export function Chat(): React.ReactElement {
   // `people` excludes the reader — you cannot DM yourself — so their own photo
   // comes from `me`, which the directory now carries for exactly this.
   const avatarOf = useCallback(
-    (userId: string): string | undefined => {
+    (userId: string, msg?: ApiChatMessage): string | undefined => {
       if (dir.me && userId === dir.me.userId) return dir.me.avatarUrl;
-      return dir.people.find((p) => p.userId === userId)?.avatarUrl;
+      return dir.people.find((p) => p.userId === userId)?.avatarUrl ?? msg?.fromAvatarUrl;
     },
     [dir],
   );
 
   const nameOf = useCallback(
-    (userId: string): string => {
+    (userId: string, msg?: ApiChatMessage): string => {
       if (userId.startsWith(AGENT_PREFIX)) return 'Ropeteam';
       if (me && userId === me.id) return 'You';
-      return roster.find((m) => m.id === userId)?.name ?? 'Someone';
+      return roster.find((m) => m.id === userId)?.name ?? msg?.fromName ?? 'Someone';
     },
     [roster, me],
   );
@@ -740,14 +740,14 @@ export function Chat(): React.ReactElement {
               .map((m) => (
               <div key={m.id} className="group relative mb-3 flex gap-2.5 rounded-lg px-1 py-0.5 hover:bg-white/[0.03]">
                 <UserAvatar
-                  name={nameOf(m.fromId)}
-                  avatarUrl={avatarOf(m.fromId)}
+                  name={nameOf(m.fromId, m)}
+                  avatarUrl={avatarOf(m.fromId, m)}
                   size={28}
                   className="mt-0.5"
                 />
                 <div className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
-                  <span className="text-sm text-text-primary">{nameOf(m.fromId)}</span>
+                  <span className="text-sm text-text-primary">{nameOf(m.fromId, m)}</span>
                   {m.fromId.startsWith(AGENT_PREFIX) ? (
                     <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
                       agent
@@ -848,14 +848,14 @@ export function Chat(): React.ReactElement {
               <div className="flex-1 overflow-y-auto px-4 py-3">
                 <div className="mb-3 flex gap-2.5 border-b border-white/10 pb-3">
                   <UserAvatar
-                    name={nameOf(threadParent.fromId)}
-                    avatarUrl={avatarOf(threadParent.fromId)}
+                    name={nameOf(threadParent.fromId, threadParent)}
+                    avatarUrl={avatarOf(threadParent.fromId, threadParent)}
                     size={28}
                   />
                   <div className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2">
                       <span className="text-sm text-text-primary">
-                        {nameOf(threadParent.fromId)}
+                        {nameOf(threadParent.fromId, threadParent)}
                       </span>
                       <span className="text-xs text-text-secondary">
                         {timeOf(threadParent.createdAt)}
@@ -868,10 +868,10 @@ export function Chat(): React.ReactElement {
                 </div>
                 {replies.map((r) => (
                   <div key={r.id} className="group relative mb-3 flex gap-2.5">
-                    <UserAvatar name={nameOf(r.fromId)} avatarUrl={avatarOf(r.fromId)} size={28} />
+                    <UserAvatar name={nameOf(r.fromId, r)} avatarUrl={avatarOf(r.fromId, r)} size={28} />
                     <div className="min-w-0 flex-1">
                       <span className="flex items-baseline gap-2">
-                        <span className="text-sm text-text-primary">{nameOf(r.fromId)}</span>
+                        <span className="text-sm text-text-primary">{nameOf(r.fromId, r)}</span>
                         <span className="text-xs text-text-secondary">{timeOf(r.createdAt)}</span>
                       </span>
                       <span className="whitespace-pre-wrap text-sm text-text-secondary">
