@@ -649,19 +649,19 @@ export default function Chat({ initialArg }) {
   );
 
   const avatarOf = useCallback(
-    (userId) => {
+    (userId, msg) => {
       if (dir.me && userId === dir.me.userId) return dir.me.avatarUrl || '';
-      return dir.people.find((p) => p.userId === userId)?.avatarUrl || '';
+      return dir.people.find((p) => p.userId === userId)?.avatarUrl || msg?.fromAvatarUrl || '';
     },
     [dir.people, dir.me],
   );
 
   const nameOf = useCallback(
-    (userId) => {
+    (userId, msg) => {
       if (userId.startsWith(AGENT_PREFIX)) return 'Ropeteam';
       if (me && userId === me) return 'You';
       if (dir.me && userId === dir.me.userId) return 'You';
-      return dir.people.find((p) => p.userId === userId)?.name || 'Someone';
+      return dir.people.find((p) => p.userId === userId)?.name || msg?.fromName || 'Someone';
     },
     [dir.people, me],
   );
@@ -858,8 +858,8 @@ export default function Chat({ initialArg }) {
               <div key={row.id} className={`ch-msg${row.head ? ' head' : ''}`}>
                 {row.head ? (
                   <Avatar
-                    name={nameOf(row.msg.fromId)}
-                    avatarUrl={avatarOf(row.msg.fromId)}
+                    name={nameOf(row.msg.fromId, row.msg)}
+                    avatarUrl={avatarOf(row.msg.fromId, row.msg)}
                   />
                 ) : (
                   <span className="ch-avatar ghost" />
@@ -867,7 +867,7 @@ export default function Chat({ initialArg }) {
                 <span className="ch-msg-body">
                   {row.head ? (
                     <span className="ch-msg-meta">
-                      <span className="ch-msg-who">{nameOf(row.msg.fromId)}</span>
+                      <span className="ch-msg-who">{nameOf(row.msg.fromId, row.msg)}</span>
                       {row.msg.fromId.startsWith(AGENT_PREFIX) ? (
                         <span className="ch-agent">agent</span>
                       ) : null}
@@ -958,12 +958,12 @@ export default function Chat({ initialArg }) {
             <div className="ch-thread-body">
               <div className="ch-msg head ch-thread-parent">
                 <Avatar
-                  name={nameOf(threadParent.fromId)}
-                  avatarUrl={avatarOf(threadParent.fromId)}
+                  name={nameOf(threadParent.fromId, threadParent)}
+                  avatarUrl={avatarOf(threadParent.fromId, threadParent)}
                 />
                 <span className="ch-msg-body">
                   <span className="ch-msg-meta">
-                    <span className="ch-msg-who">{nameOf(threadParent.fromId)}</span>
+                    <span className="ch-msg-who">{nameOf(threadParent.fromId, threadParent)}</span>
                     <span className="ch-msg-time">{timeOf(threadParent.createdAt)}</span>
                   </span>
                   <span className="ch-msg-text">{threadParent.text}</span>
@@ -971,10 +971,10 @@ export default function Chat({ initialArg }) {
               </div>
               {replies.map((r) => (
                 <div key={r.id} className="ch-msg head">
-                  <Avatar name={nameOf(r.fromId)} avatarUrl={avatarOf(r.fromId)} />
+                  <Avatar name={nameOf(r.fromId, r)} avatarUrl={avatarOf(r.fromId, r)} />
                   <span className="ch-msg-body">
                     <span className="ch-msg-meta">
-                      <span className="ch-msg-who">{nameOf(r.fromId)}</span>
+                      <span className="ch-msg-who">{nameOf(r.fromId, r)}</span>
                       <span className="ch-msg-time">{timeOf(r.createdAt)}</span>
                     </span>
                     <span className="ch-msg-text">{r.text}</span>
