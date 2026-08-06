@@ -107,7 +107,7 @@ function Row({ icon, label, preview, unread, active, onClick }) {
 }
 
 export default function Chat({ initialArg }) {
-  const [dir, setDir] = useState({ channels: [], people: [], sessions: [] });
+  const [dir, setDir] = useState({ channels: [], people: [], sessions: [], me: null });
   // No hardcoded channel key: reserved channels are namespaced per org
   // (`channel:<orgId>:org`), so a constant here would name another tenant's
   // channel or none at all. The directory supplies the default.
@@ -182,6 +182,7 @@ export default function Chat({ initialArg }) {
             channels: d.channels,
             people: Array.isArray(d.people) ? d.people : [],
             sessions: Array.isArray(d.sessions) ? d.sessions : [],
+            me: d.me || null,
           });
         })
         .catch(() => {
@@ -319,15 +320,21 @@ export default function Chat({ initialArg }) {
     [draft],
   );
 
+  // `people` excludes the reader — you cannot DM yourself — so your own photo
+  // is not in there and your messages rendered as the initial of "You".
   const avatarOf = useCallback(
-    (userId) => dir.people.find((p) => p.userId === userId)?.avatarUrl || '',
-    [dir.people],
+    (userId) => {
+      if (dir.me && userId === dir.me.userId) return dir.me.avatarUrl || '';
+      return dir.people.find((p) => p.userId === userId)?.avatarUrl || '';
+    },
+    [dir.people, dir.me],
   );
 
   const nameOf = useCallback(
     (userId) => {
       if (userId.startsWith(AGENT_PREFIX)) return 'Ropeteam';
       if (me && userId === me) return 'You';
+      if (dir.me && userId === dir.me.userId) return 'You';
       return dir.people.find((p) => p.userId === userId)?.name || 'Someone';
     },
     [dir.people, me],
