@@ -23,8 +23,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
  * codebase: a real week takes ~100s to write, so these cover the common case
  * without pretending to cover the worst.
  */
-const REPORT_RETRIES = 6;
-const REPORT_RETRY_MS = 9000;
+// Backed off, not a flat interval: a report that is nearly ready should appear
+// in a couple of seconds, and only a genuinely slow one should wait. Measured
+// elsewhere in this codebase: a real week takes ~100s to write, so the tail is
+// long enough to catch most of them without spinning for ever.
+const REPORT_BACKOFF_MS = [2000, 3000, 5000, 8000, 12000, 15000, 20000, 25000];
 import { AlertTriangle, CheckCircle2, CircleDashed } from 'lucide-react';
 import { fmtInt } from '../lib/aggregate.js';
 import DaySpine from './DaySpine.jsx';
@@ -251,9 +254,12 @@ export default function WorkReport({
           if (res && res.error) { setStatus('error'); return; }
           const items = (res && res.items) || [];
           if (!res || (!res.headline && items.length === 0)) {
-            if (tries < REPORT_RETRIES) {
-              setStatus('loading');
-              timer = setTimeout(() => attempt(tries + 1), REPORT_RETRY_MS);
+            if (tries < REPORT_BACKOFF_MS.length) {
+              // Say WHY it is still blank. "Reading the report" reads as
+              // "there is nothing", and a manager concludes the member did no
+              // work — the exact wrong conclusion while it is being written.
+              setStatus('generating');
+              timer = setTimeout(() => attempt(tries + 1), REPORT_BACKOFF_MS[tries]);
             } else {
               setStatus('empty');
             }
@@ -308,9 +314,11 @@ export default function WorkReport({
         <span className="wr-window">{windowLabel}</span>
       </div>
 
-      {status === 'loading' && (
+      {(status === 'loading' || status === 'generating') && (
         <p className="ps-status ps-loading" role="status">
-          <span className="ps-shimmer">Reading the report</span>
+          <span className="ps-shimmer">
+            {status === 'generating' ? 'Writing this report — it takes a minute' : 'Reading the report'}
+          </span>
           <span className="ps-dots" aria-hidden="true" />
         </p>
       )}
