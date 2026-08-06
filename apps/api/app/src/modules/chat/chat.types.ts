@@ -209,8 +209,18 @@ export interface ChatPersonRow {
  * Everything the sidebar needs in one read: what I can open, not merely what
  * I have already used.
  */
+/** Who the reader is. `people` deliberately excludes them — you cannot DM
+ *  yourself — so without this the clients had no way to draw the reader's OWN
+ *  avatar and fell back to the initial of the word "You". */
+export interface ChatSelf {
+  userId: string;
+  name: string;
+  avatarUrl?: string;
+}
+
 export interface ChatDirectory {
   channels: ChatChannelRow[];
   people: ChatPersonRow[];
   sessions: ThreadInboxRow[];
+  me?: ChatSelf;
 }

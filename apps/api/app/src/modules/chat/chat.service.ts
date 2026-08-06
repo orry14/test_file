@@ -376,12 +376,24 @@ export class ChatService {
     // Shared session threads keep whatever the inbox already knows about them.
     const sessions = rows.filter((r) => r.threadKind === 'session');
 
+    // The reader themselves. They are absent from `people` by design, which
+    // left both clients unable to draw their own avatar on their own messages.
+    const self = await this.users.findByIdOrNull(actorId);
+    const me = self
+      ? {
+          userId: actorId,
+          name: self.name || self.email || 'You',
+          ...(self.avatarDataUrl ? { avatarUrl: self.avatarDataUrl } : {}),
+        }
+      : undefined;
+
     return {
       channels,
       people: people
         .filter((p): p is NonNullable<typeof p> => p !== null)
         .sort((a, b) => a.name.localeCompare(b.name)),
       sessions,
+      ...(me ? { me } : {}),
     };
   }
 
