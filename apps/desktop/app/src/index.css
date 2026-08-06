@@ -2089,6 +2089,7 @@ img.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0
 .ppl-table tbody tr { cursor: pointer; }
 .ppl-table tbody tr:hover { background: var(--bg-elev); }
 .ppl-name { font-weight: 600; color: var(--text-strong); }
+.ppl-who { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .ppl-dim { color: var(--text-dim); }
 .ppl-role { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); }
 .ppl-role-owner, .ppl-role-admin { color: var(--text-strong); border-color: var(--glass-border-hover); }

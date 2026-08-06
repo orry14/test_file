@@ -83,7 +83,9 @@ function PeopleTab({ isAdmin, myId, goto, roster, teams, onChanged }) {
             const editable = isAdmin && !self && m.role !== 'owner';
             return (
               <tr key={m.id}>
-                <td className="ppl-name" onClick={() => goto && goto('dashboard', m.id)}>{m.name}</td>
+                <td className="ppl-name" onClick={() => goto && goto('dashboard', m.id)}>
+                  <span className="ppl-who"><Avatar name={m.name} avatarUrl={m.avatarUrl || m.avatarDataUrl} size={24} />{m.name}</span>
+                </td>
                 <td className="ppl-dim">{m.email}</td>
                 <td>
                   {editable ? (
