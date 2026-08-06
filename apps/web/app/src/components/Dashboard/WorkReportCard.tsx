@@ -4,15 +4,16 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
  * A report the server is still generating reads as an empty one, so the card
  * asks again a few times before believing it.
  */
-const REPORT_RETRIES = 6;
-const REPORT_RETRY_MS = 9000;
+// Backed off, not a flat interval: a nearly-ready report should appear in a
+// couple of seconds and only a genuinely slow one should wait.
+const REPORT_BACKOFF_MS = [2000, 3000, 5000, 8000, 12000, 15000, 20000, 25000];
 import { AlertTriangle, CheckCircle2, CircleDashed, Loader2 } from 'lucide-react';
 import { ApiError, ropeteamApi, type ApiWorkItem, type ApiWorkReport } from '@services/api';
 import { ShotStrip, type StripShot } from './ShotStrip';
 import { DaySpine } from './DaySpine';
 import { fmtTokens } from '@data/format';
 
-type ReportState = 'loading' | 'done' | 'empty' | 'error';
+type ReportState = 'loading' | 'generating' | 'done' | 'empty' | 'error';
 
 interface WorkReportCardProps {
   memberId: string;
@@ -255,8 +256,12 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
       .then((res) => {
         if (runRef.current !== run) return;
         if (!res || (!res.headline && (res.items?.length ?? 0) === 0)) {
-          if (tries < REPORT_RETRIES) {
-            timer = window.setTimeout(() => attempt(tries + 1), REPORT_RETRY_MS);
+          if (tries < REPORT_BACKOFF_MS.length) {
+            // Say WHY it is blank: "loading" reads as "there is nothing", and a
+            // manager concludes the member did no work — the exact wrong
+            // conclusion while it is being written.
+            setState('generating');
+            timer = window.setTimeout(() => attempt(tries + 1), REPORT_BACKOFF_MS[tries]);
           } else {
             setState('empty');
           }
@@ -308,9 +313,12 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
         <span className="n-label-medium text-text-muted">{windowLabel}</span>
       </div>
 
-      {state === 'loading' && (
+      {(state === 'loading' || state === 'generating') && (
         <p className="flex items-center gap-2 n-p3 text-text-secondary" role="status">
-          <Loader2 size={14} className="animate-spin text-primary-light" /> Loading the report…
+          <Loader2 size={14} className="animate-spin text-primary-light" />{' '}
+          {state === 'generating'
+            ? 'Writing this report — it takes a minute'
+            : 'Loading the report…'}
         </p>
       )}
 
