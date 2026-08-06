@@ -516,7 +516,11 @@ export class RopeteamController {
     const b = dto.body ?? {};
     const threadKey = typeof b.threadKey === 'string' ? b.threadKey : '';
     const text = typeof b.text === 'string' ? b.text : '';
-    return this.chat.postToThread(ctx.device.memberId, threadKey, text);
+    // The desktop sends this when the thread pane is open. Dropping it stored
+    // the reply as an ordinary message, so it appeared BOTH in the pane and
+    // inline in the conversation — the duplicate had no parent to hide under.
+    const replyTo = typeof b.replyTo === 'string' && b.replyTo ? b.replyTo : undefined;
+    return this.chat.postToThread(ctx.device.memberId, threadKey, text, { replyTo });
   }
 
   @Post('chat-replies')

@@ -556,7 +556,17 @@ export class ChatService {
       channels,
       people: people
         .filter((p): p is NonNullable<typeof p> => p !== null)
-        .sort((a, b) => a.name.localeCompare(b.name)),
+        // Most recent first, like every chat app: alphabetical buries the
+        // conversation you are actually having under whoever is called Aarav.
+        // Never-messaged people keep their alphabetical order at the bottom.
+        .sort((a, b) => {
+          if (a.lastMessageAt && b.lastMessageAt) {
+            return b.lastMessageAt.localeCompare(a.lastMessageAt);
+          }
+          if (a.lastMessageAt) return -1;
+          if (b.lastMessageAt) return 1;
+          return a.name.localeCompare(b.name);
+        }),
       sessions,
       ...(me ? { me } : {}),
     };
