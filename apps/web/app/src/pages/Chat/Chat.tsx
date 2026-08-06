@@ -188,6 +188,7 @@ export function Chat(): React.ReactElement {
   // Which message's picker is open, whose replies are being read, and them.
   const [pickerFor, setPickerFor] = useState<string | null>(null);
   const [composeEmoji, setComposeEmoji] = useState(false);
+  const [replyDraft, setReplyDraft] = useState('');
   const [threadParent, setThreadParent] = useState<ApiChatMessage | null>(null);
   const [replies, setReplies] = useState<ApiChatMessage[]>([]);
   const lastTypingPing = useRef(0);
@@ -270,6 +271,25 @@ export function Chat(): React.ReactElement {
     },
     [active],
   );
+
+  const sendReply = useCallback(async () => {
+    const text = replyDraft.trim();
+    if (!text || !active || !threadParent) return;
+    try {
+      const msg = await chatApi.postToThread(active, text, threadParent.id);
+      setReplies((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      // The count is the server's to know, but showing it move now beats
+      // waiting a poll to learn what we just did.
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === threadParent.id ? { ...m, replyCount: (m.replyCount ?? 0) + 1 } : m,
+        ),
+      );
+      setReplyDraft('');
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'That reply did not send.');
+    }
+  }, [replyDraft, active, threadParent]);
 
   const openThread = useCallback(
     async (parent: ApiChatMessage) => {
@@ -408,23 +428,11 @@ export function Chat(): React.ReactElement {
     setSending(true);
     const sentTo = active;
     try {
-      // With the pane open the composer writes INTO the thread. Same door, same
-      // key — a reply is an ordinary message that names its parent.
-      const replyTo = threadParent?.id;
-      const msg = await chatApi.postToThread(sentTo, text, replyTo);
+      const msg = await chatApi.postToThread(sentTo, text);
       // The thread may have changed while the POST was in flight; dropping the
       // echo is right, because the tail poll will deliver it in its own thread.
       if (activeRef.current !== sentTo) return;
-      if (replyTo) {
-        setReplies((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === replyTo ? { ...m, replyCount: (m.replyCount ?? 0) + 1 } : m,
-          ),
-        );
-      } else {
-        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-      }
+      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
       setDraft('');
       setError(null);
     } catch (e: unknown) {
@@ -432,7 +440,7 @@ export function Chat(): React.ReactElement {
     } finally {
       setSending(false);
     }
-  }, [draft, active, sending, threadParent]);
+  }, [draft, active, sending]);
 
   const q = filter.trim().toLowerCase();
   const channels = useMemo(
@@ -747,6 +755,29 @@ export function Chat(): React.ReactElement {
                     No replies yet. Yours starts the thread.
                   </p>
                 ) : null}
+              </div>
+              <div className="flex items-end gap-2 border-t border-white/10 p-3">
+                <textarea
+                  rows={1}
+                  value={replyDraft}
+                  onChange={(e) => setReplyDraft(withEmoji(e.target.value))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void sendReply();
+                    }
+                  }}
+                  placeholder="Reply…"
+                  className="max-h-28 min-h-[38px] flex-1 resize-none rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-text-primary outline-none placeholder:text-text-muted"
+                />
+                <button
+                  type="button"
+                  onClick={() => void sendReply()}
+                  disabled={!replyDraft.trim()}
+                  className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 text-text-primary disabled:opacity-40"
+                >
+                  <Send size={14} />
+                </button>
               </div>
             </div>
           ) : null}
