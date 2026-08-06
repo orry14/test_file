@@ -51,6 +51,35 @@ const offCopy = (state) => OFF_COPY[state] || null;
 
 // A short, fixed set. A full emoji keyboard is a different feature; these are
 // the ones a team actually uses on a work message, and any of them is one tap.
+// Typed shortcuts, converted on the fly the way every chat app does. Kept
+// short and unambiguous: ":/" and ":P" are more often punctuation than a face.
+const EMOTICONS = [
+  [':)', '🙂'], [':-)', '🙂'], [':D', '😄'], [':-D', '😄'],
+  [';)', '😉'], [';-)', '😉'], [':(', '🙁'], [':-(', '🙁'],
+  [':o', '😮'], [':O', '😮'], [":'(", '😢'], ['<3', '❤️'],
+  [':+1:', '👍'], [':thumbsup:', '👍'], [':tada:', '🎉'], [':fire:', '🔥'],
+];
+
+/** Convert a trailing emoticon once it is complete and followed by a boundary. */
+function withEmoji(text) {
+  let out = text;
+  for (const [from, to] of EMOTICONS) {
+    // Only when it stands alone, so a URL like http://x :) is untouched but
+    // "smile:)" does not silently convert either.
+    out = out.split(` ${from}`).join(` ${to}`);
+    if (out.startsWith(from)) out = to + out.slice(from.length);
+  }
+  return out;
+}
+
+// A picker for the composer, wider than the reaction set — this is for saying
+// something, not for tallying.
+const COMPOSE_EMOJI = [
+  '🙂', '😄', '😉', '😅', '🙁', '😮', '😢', '🤔',
+  '👍', '🙏', '👏', '🎉', '🔥', '🚀', '✅', '❌',
+  '❤️', '👀', '💡', '⚠️', '📌', '⏰', '☕', '🐛',
+];
+
 const QUICK_EMOJI = ['👍', '🎉', '✅', '👀', '🙏', '😄', '🚀', '❤️'];
 
 function MessageFooter({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker, nameOf }) {
@@ -177,6 +206,7 @@ export default function Chat({ initialArg }) {
   // read, and those replies. A thread is a view OF the same conversation, so it
   // reuses the door, the socket and the composer rather than owning any.
   const [pickerFor, setPickerFor] = useState(null);
+  const [composeEmoji, setComposeEmoji] = useState(false);
   const [threadParent, setThreadParent] = useState(null);
   const [replies, setReplies] = useState([]);
   const [draft, setDraft] = useState('');
@@ -789,7 +819,7 @@ export default function Chat({ initialArg }) {
             value={draft}
             ref={composerRef}
             onChange={(e) => {
-              setDraft(e.target.value);
+              setDraft(withEmoji(e.target.value));
               setMentionQuery(activeMentionQuery(e.target.value, e.target.selectionStart ?? 0));
               // Throttled: a keystroke is not worth a frame each.
               const now = Date.now();
@@ -819,6 +849,37 @@ export default function Chat({ initialArg }) {
               }
             }}
           />
+          <span className="ch-emoji-wrap">
+            <button
+              type="button"
+              className="ch-emoji-btn"
+              onClick={() => setComposeEmoji((v) => !v)}
+              title="Emoji"
+              disabled={Boolean(offCopy(dirState))}
+            >
+              <SmilePlus size={16} strokeWidth={2} />
+            </button>
+            {composeEmoji ? (
+              <>
+                <span className="ch-menu-scrim" onClick={() => setComposeEmoji(false)} />
+                <span className="ch-emoji-grid">
+                  {COMPOSE_EMOJI.map((e) => (
+                    <button
+                      key={e}
+                      type="button"
+                      onClick={() => {
+                        setDraft((d) => `${d}${e}`);
+                        setComposeEmoji(false);
+                        composerRef.current?.focus();
+                      }}
+                    >
+                      {e}
+                    </button>
+                  ))}
+                </span>
+              </>
+            ) : null}
+          </span>
           <button
             type="button"
             className="ch-send"

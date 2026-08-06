@@ -175,12 +175,20 @@ function personInitials(name) {
   return (name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 }
 
-function Avatar({ name, size = 36 }) {
+// Initials were the ONLY thing this ever drew, so a member with a photo showed
+// letters on every roster, team and reporting-line row. The photo rides the
+// same records the Climb already reads it from.
+function Avatar({ name, size = 36, avatarUrl }) {
+  const box = {
+    width: size,
+    height: size,
+    fontSize: Math.max(9, Math.round(size * 0.32)),
+  };
+  if (avatarUrl) {
+    return <img className="tms-avatar" style={box} src={avatarUrl} alt="" />;
+  }
   return (
-    <span
-      className="tms-avatar"
-      style={{ width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.32)) }}
-    >{personInitials(name)}</span>
+    <span className="tms-avatar" style={box}>{personInitials(name)}</span>
   );
 }
 
@@ -190,7 +198,7 @@ function AvatarStack({ members, max = 2 }) {
   const extra = members.length - shown.length;
   return (
     <span className="tms-stack">
-      {shown.map((m) => <Avatar key={m.id} name={m.name} size={22} />)}
+      {shown.map((m) => <Avatar key={m.id} name={m.name} avatarUrl={m.avatarUrl || m.avatarDataUrl} size={22} />)}
       {extra > 0 && <span className="tms-stack-extra">+{extra}</span>}
     </span>
   );
@@ -306,7 +314,7 @@ function MemberMultiSelect({ roster, excludeIds, picked, onToggle, emptyLabel = 
             <li key={m.id}>
               <button type="button" className={'tms-pick-row' + (isPicked ? ' picked' : '')} onClick={() => onToggle(m.id)}>
                 <span className="tms-pick-id">
-                  <Avatar name={m.name} />
+                  <Avatar name={m.name} avatarUrl={m.avatarUrl || m.avatarDataUrl} />
                   <span className="tms-pick-txt">
                     <span className="tms-strong">{m.name}</span>
                     <span className="tms-dim">{m.email}</span>
@@ -708,7 +716,7 @@ function ReportingLines({ members, canEdit, onChanged }) {
 
   const line = (m) => (
     <li key={m.id} className="rl-row">
-      <span className="rl-who"><Avatar name={m.name} size={28} />{m.name}</span>
+      <span className="rl-who"><Avatar name={m.name} avatarUrl={m.avatarUrl || m.avatarDataUrl} size={28} />{m.name}</span>
       {canEdit ? (
         <span className="rl-pick">
           <span className="tms-label-soft">Reports to</span>
@@ -834,7 +842,7 @@ function TeamDetail({
                     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectMember(m.id); }
                   }}
                 >
-                  <Avatar name={m.name} />
+                  <Avatar name={m.name} avatarUrl={m.avatarUrl || m.avatarDataUrl} />
                   <div className="tms-mtxt">
                     <span className="tms-strong">{m.name}</span>
                     <span className="tms-dim">{m.email}</span>

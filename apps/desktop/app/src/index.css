@@ -2204,6 +2204,7 @@ img.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0
 .tms-nomatch { border: 1px dashed var(--glass-border); border-radius: 12px; padding: 34px 14px;
   text-align: center; font-size: 12.5px; color: var(--text-dim); }
 
+img.tms-avatar { object-fit: cover; }
 .tms-avatar { display: inline-grid; place-items: center; border-radius: 50%; flex: 0 0 auto;
   background: var(--bg-elev2); border: 1px solid var(--border); color: var(--text-dim);
   font-weight: 650; letter-spacing: 0.3px; }
@@ -2971,3 +2972,27 @@ img.ch-avatar { object-fit: cover; }
 .ch-thread-body { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 12px 14px; }
 .ch-thread-parent { border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 10px; }
 .ch-thread-empty { margin: 10px 0 0; }
+
+/* Emoji for the COMPOSER — saying something, as opposed to the reaction picker
+ * which tallies. Always visible: a hover-only control in a message row is one
+ * thing, a hover-only control in the composer is undiscoverable. */
+.ch-emoji-wrap { position: relative; display: inline-flex; }
+.ch-emoji-btn {
+  display: grid; place-items: center; width: 32px; height: 32px; flex: none;
+  border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+  color: var(--text-dim); transition: background 0.15s, color 0.15s;
+}
+.ch-emoji-btn:hover:not(:disabled) { background: rgba(var(--tint-rgb), 0.12); color: var(--text); }
+.ch-emoji-btn:disabled { opacity: 0.4; cursor: default; }
+.ch-emoji-grid {
+  position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 41;
+  display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px;
+  padding: 7px; border-radius: 12px; width: 292px;
+  background: var(--overlay); border: 1px solid var(--glass-border);
+  box-shadow: 0 14px 34px rgba(var(--shade-rgb), 0.42);
+}
+.ch-emoji-grid button {
+  border: 0; background: transparent; cursor: pointer; font-size: 19px;
+  line-height: 1; padding: 5px; border-radius: 8px;
+}
+.ch-emoji-grid button:hover { background: rgba(var(--tint-rgb), 0.14); }
