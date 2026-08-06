@@ -14,7 +14,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
-import { Hash, Send, Terminal, Search, SmilePlus, X } from 'lucide-react';
+import { Hash, Send, Terminal, Search, SmilePlus, X, MessageSquare } from 'lucide-react';
 import { UserAvatar } from '@components/UserAvatar';
 import { useAppDispatch, useAppSelector } from '@store/store';
 import { fetchRoster, selectRoster } from '@store/slices/teamsSlice';
@@ -65,46 +65,45 @@ const COMPOSE_EMOJI = [
 
 const QUICK_EMOJI = ['\u{1F44D}', '\u{1F389}', '\u2705', '\u{1F440}', '\u{1F64F}', '\u{1F604}', '\u{1F680}', '\u2764\uFE0F'];
 
-const MessageFooter: React.FC<{
+/**
+ * Slack's shape, and it is the right one: the ACTIONS live in a toolbar that
+ * appears on hover at the top-right of the message, and only the reaction
+ * PILLS sit under the text. Putting "Reply" permanently below every message —
+ * which is what this did first — puts a control where content belongs and
+ * doubles the height of a one-word message.
+ */
+const HoverActions: React.FC<{
   msg: ApiChatMessage;
   onReact: (id: string, emoji: string) => void;
   onOpenThread: (m: ApiChatMessage) => void;
   pickerOpen: boolean;
   onTogglePicker: () => void;
-  nameOf: (userId: string) => string;
-}> = ({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker, nameOf }) => (
-  <span className="mt-1 flex flex-wrap items-center gap-1.5">
-    {(msg.reactions ?? []).map((r) => (
+}> = ({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker }) => (
+  <span className="absolute -top-3 right-2 z-20 hidden items-center gap-0.5 rounded-lg border border-white/10 bg-bg-primary p-0.5 shadow-lg group-hover:flex">
+    {QUICK_EMOJI.slice(0, 3).map((e) => (
       <button
-        key={r.emoji}
+        key={e}
         type="button"
-        onClick={() => onReact(msg.id, r.emoji)}
-        title={(r.userIds ?? []).map(nameOf).join(', ') || 'React'}
-        className={clsx(
-          'inline-flex h-[22px] items-center gap-1 rounded-full border px-2 text-[11px] tabular-nums transition',
-          r.mine
-            ? 'border-primary/45 bg-primary/15 text-primary'
-            : 'border-white/10 bg-white/5 text-text-secondary hover:bg-white/10',
-        )}
+        title={`React ${e}`}
+        onClick={() => onReact(msg.id, e)}
+        className="rounded px-1.5 py-1 text-[15px] leading-none hover:bg-white/10"
       >
-        <span className="text-xs leading-none">{r.emoji}</span>
-        {r.count}
+        {e}
       </button>
     ))}
-
     <span className="relative inline-flex">
       <button
         type="button"
-        onClick={onTogglePicker}
         title="React"
-        className="inline-flex h-[22px] items-center rounded-full px-2 text-text-muted transition hover:bg-white/10"
+        onClick={onTogglePicker}
+        className="grid h-7 w-7 place-items-center rounded text-text-muted hover:bg-white/10 hover:text-text-primary"
       >
-        <SmilePlus size={13} />
+        <SmilePlus size={15} />
       </button>
       {pickerOpen ? (
         <>
           <span className="fixed inset-0 z-40" onClick={onTogglePicker} />
-          <span className="absolute bottom-full left-0 z-50 mb-1.5 flex gap-0.5 rounded-xl border border-white/10 bg-bg-primary p-1.5 shadow-xl">
+          <span className="absolute right-0 top-full z-50 mt-1 flex gap-0.5 rounded-xl border border-white/10 bg-bg-primary p-1.5 shadow-xl">
             {QUICK_EMOJI.map((e) => (
               <button
                 key={e}
@@ -119,21 +118,57 @@ const MessageFooter: React.FC<{
         </>
       ) : null}
     </span>
-
     <button
       type="button"
+      title="Reply in thread"
       onClick={() => onOpenThread(msg)}
-      className={clsx(
-        'inline-flex h-[22px] items-center rounded-full px-2 text-[11px] transition hover:bg-white/10',
-        msg.replyCount ? 'text-primary' : 'text-text-muted',
-      )}
+      className="grid h-7 w-7 place-items-center rounded text-text-muted hover:bg-white/10 hover:text-text-primary"
     >
-      {msg.replyCount
-        ? `${msg.replyCount} ${msg.replyCount === 1 ? 'reply' : 'replies'}`
-        : 'Reply'}
+      <MessageSquare size={15} />
     </button>
   </span>
 );
+
+/** Pills and the reply count — content, so always visible when they exist. */
+const MessageMarks: React.FC<{
+  msg: ApiChatMessage;
+  onReact: (id: string, emoji: string) => void;
+  onOpenThread: (m: ApiChatMessage) => void;
+  nameOf: (userId: string) => string;
+}> = ({ msg, onReact, onOpenThread, nameOf }) => {
+  const reactions = msg.reactions ?? [];
+  if (!reactions.length && !msg.replyCount) return null;
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-1.5">
+      {reactions.map((r) => (
+        <button
+          key={r.emoji}
+          type="button"
+          onClick={() => onReact(msg.id, r.emoji)}
+          title={(r.userIds ?? []).map(nameOf).join(', ') || 'React'}
+          className={clsx(
+            'inline-flex h-[22px] items-center gap-1 rounded-full border px-2 text-[11px] tabular-nums transition',
+            r.mine
+              ? 'border-primary/45 bg-primary/15 text-primary'
+              : 'border-white/10 bg-white/5 text-text-secondary hover:bg-white/10',
+          )}
+        >
+          <span className="text-xs leading-none">{r.emoji}</span>
+          {r.count}
+        </button>
+      ))}
+      {msg.replyCount ? (
+        <button
+          type="button"
+          onClick={() => onOpenThread(msg)}
+          className="inline-flex h-[22px] items-center rounded-full px-2 text-[11px] text-primary hover:bg-white/10"
+        >
+          {msg.replyCount} {msg.replyCount === 1 ? 'reply' : 'replies'}
+        </button>
+      ) : null}
+    </span>
+  );
+};
 
 export function Chat(): React.ReactElement {
   const dispatch = useAppDispatch();
@@ -589,7 +624,7 @@ export function Chat(): React.ReactElement {
             {messages
               .filter((m) => !m.replyTo)
               .map((m) => (
-              <div key={m.id} className="mb-3 flex gap-2.5">
+              <div key={m.id} className="group relative mb-3 flex gap-2.5 rounded-lg px-1 py-0.5 hover:bg-white/[0.03]">
                 <UserAvatar
                   name={nameOf(m.fromId)}
                   avatarUrl={avatarOf(m.fromId)}
@@ -625,15 +660,20 @@ export function Chat(): React.ReactElement {
                     ),
                   )}
                 </span>
-                <MessageFooter
+                <MessageMarks
+                  msg={m}
+                  onReact={toggleReaction}
+                  onOpenThread={openThread}
+                  nameOf={nameOf}
+                />
+                </div>
+                <HoverActions
                   msg={m}
                   onReact={toggleReaction}
                   onOpenThread={openThread}
                   pickerOpen={pickerFor === m.id}
                   onTogglePicker={() => setPickerFor((c) => (c === m.id ? null : m.id))}
-                  nameOf={nameOf}
                 />
-                </div>
               </div>
             ))}
           </div>
@@ -676,7 +716,7 @@ export function Chat(): React.ReactElement {
                   </div>
                 </div>
                 {replies.map((r) => (
-                  <div key={r.id} className="mb-3 flex gap-2.5">
+                  <div key={r.id} className="group relative mb-3 flex gap-2.5">
                     <UserAvatar name={nameOf(r.fromId)} avatarUrl={avatarOf(r.fromId)} size={28} />
                     <div className="min-w-0 flex-1">
                       <span className="flex items-baseline gap-2">
@@ -686,13 +726,18 @@ export function Chat(): React.ReactElement {
                       <span className="whitespace-pre-wrap text-sm text-text-secondary">
                         {r.text}
                       </span>
-                      <MessageFooter
+                      <MessageMarks
+                        msg={r}
+                        onReact={toggleReaction}
+                        onOpenThread={() => undefined}
+                        nameOf={nameOf}
+                      />
+                      <HoverActions
                         msg={r}
                         onReact={toggleReaction}
                         onOpenThread={() => undefined}
                         pickerOpen={pickerFor === r.id}
                         onTogglePicker={() => setPickerFor((c) => (c === r.id ? null : r.id))}
-                        nameOf={nameOf}
                       />
                     </div>
                   </div>
