@@ -2862,7 +2862,10 @@ img.ch-avatar { object-fit: cover; }
 .wb-menu {
   position: absolute; bottom: calc(100% + 7px); left: 0; z-index: 41;
   min-width: 190px; padding: 5px; border-radius: 10px;
-  background: var(--bg-elev2); border: 1px solid var(--border);
+  /* --bg-elev2 is a 6% veil: correct for a panel sitting ON the page, and
+     see-through for anything floating OVER it. A popover needs the page's own
+     opaque colour, which is what --overlay is for. */
+  background: var(--overlay); border: 1px solid var(--glass-border);
   box-shadow: 0 12px 34px rgba(var(--shade-rgb), 0.4);
   display: flex; flex-direction: column;
 }
