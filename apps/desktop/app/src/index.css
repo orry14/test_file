@@ -1086,10 +1086,14 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
  * always the same place, covering nothing. */
 .set-actions {
   position: sticky; top: 0; z-index: 6;
-  display: flex; align-items: center; justify-content: flex-end; gap: 12px;
-  padding: 6px 0 12px;
+  display: flex; align-items: center; justify-content: flex-end; gap: 10px;
+  /* Slim. A full-height band under the header just made the header look twice
+     as tall as it is — the bar carries one button, so it should cost one
+     button's worth of space. */
+  min-height: 30px; padding: 0 0 8px; margin-top: -10px;
   background: var(--bg);
 }
+.set-actions .save-btn { padding: 5px 18px; font-size: 12px; border-radius: 8px; }
 .save-btn { border: 1px solid var(--border); background: var(--bg-elev); color: var(--text-faint); border-radius: 10px; padding: 9px 26px; font-size: 13px; font-weight: 650; cursor: default; transition: background 0.2s, color 0.2s, border-color 0.2s; }
 /* Secondary action button (Diagnostics etc.) — always clickable, unlike the
    bare .save-btn which is styled as the Save button's INACTIVE state. */
