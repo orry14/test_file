@@ -9,6 +9,34 @@ Ordered roughly by what blocks whom.
 
 ## Product — decided, not built
 
+- [ ] **A member report is looked up by an EXACT week bucket, so two managers
+      see different answers for the same person.** `getReport` does
+      `repo.getReport(memberId, resolvedFrom)` where `resolvedFrom` is the week
+      start the VIEWER's machine computed. Measured on live data: reports are
+      stored under five different buckets —
+
+          2026-08-02T18:30Z  23   (IST Monday)
+          2026-08-03T04:00Z   1   (a US machine)
+          2026-07-27T00:00Z   1   (UTC)
+
+      so an IST manager finds Varsha's report and a US manager, asking for
+      `…T04:00Z`, misses and is told "No report for This Week yet". The token
+      totals differ for the same reason (58.0M vs 51.0M) — different windows,
+      not different data.
+
+      **The symptom to recognise:** a report still blank after ~90 seconds for
+      someone who clearly worked this week. Under 90s it is just being
+      generated — the clients now retry with backoff and say so.
+
+      **The fix already exists one layer over:** `listReportsForWindow` matches
+      week reports by RANGE (±26h around the org bucket), pinned to
+      `windowLabel === 'This Week'`, one report per member with the exact
+      bucket preferred. That was written for the digest when Napster's org
+      timezone was UTC while the team worked in IST. The single-member read
+      never got it. Copy the same rule into `getReport` rather than inventing a
+      second one, or the two will drift.
+
+
 - [x] **Web theme toggle switches live.** `window.location.reload()` is gone, so
       filters, scroll, selection and open dialogs survive a flip and nothing
       re-fetches. One `cssVar` in `services/theme.ts` returns
