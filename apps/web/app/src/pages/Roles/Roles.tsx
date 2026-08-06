@@ -492,7 +492,7 @@ export const Roles: React.FC = () => {
       {removeTarget && (
         <ConfirmDialog
           title={`Remove ${removeTarget.name}?`}
-          message={`They'll disappear from every page immediately and won't be able to sign in. Their data stays exactly as it is — nothing is deleted. If they sign in again, they're automatically restored and reappear everywhere on their own.`}
+          message={`They'll disappear from every page and every team immediately and won't be able to sign in. Their data stays exactly as it is — nothing is deleted. If they sign in again, they're back on the roster automatically; their teams are re-assigned by an admin.`}
           confirmLabel="Remove"
           confirmIcon={Trash2}
           onConfirm={() => void confirmRemove()}
