@@ -16,6 +16,15 @@
 //   <WorkReport memberId={dev.id} from={iso} windowLabel="this week" />
 //   <WorkReport ... canAdjust onOpenSessions={(ids) => ...} />
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+
+/**
+ * A report the server is still generating reads as an empty one, so the panel
+ * asks again a few times before believing it. Measured elsewhere in this
+ * codebase: a real week takes ~100s to write, so these cover the common case
+ * without pretending to cover the worst.
+ */
+const REPORT_RETRIES = 6;
+const REPORT_RETRY_MS = 9000;
 import { AlertTriangle, CheckCircle2, CircleDashed } from 'lucide-react';
 import { fmtInt } from '../lib/aggregate.js';
 import DaySpine from './DaySpine.jsx';
@@ -222,24 +231,47 @@ export default function WorkReport({
   const runRef = useRef(0);
 
   useEffect(() => {
-    if (!memberId) { setReport(null); setStatus('empty'); return; }
-    if (!window.tokenAPI || !window.tokenAPI.workReport) { setStatus('error'); return; }
+    if (!memberId) { setReport(null); setStatus('empty'); return undefined; }
+    if (!window.tokenAPI || !window.tokenAPI.workReport) { setStatus('error'); return undefined; }
     const myRun = ++runRef.current;
     setReport(null);
     setStatus('loading');
-    Promise.resolve(window.tokenAPI.workReport({ memberId, from, window: windowLabel }))
-      .then((res) => {
-        if (runRef.current !== myRun) return; // superseded
-        if (res && res.error) { setStatus('error'); return; }
-        const items = (res && res.items) || [];
-        if (!res || (!res.headline && items.length === 0)) { setStatus('empty'); return; }
-        setReport(res);
-        setStatus('done');
-      })
-      .catch(() => {
-        if (runRef.current !== myRun) return;
-        setStatus('error');
-      });
+
+    // A miss is not necessarily "there is nothing" — the server kicks off a
+    // generation on the way out and expects "the next poll" to collect it.
+    // There was no next poll: the panel said "no report yet" and never asked
+    // again, so switching member or window landed you on a bucket that WAS
+    // being built and looked permanently empty until you navigated away and
+    // back. Ask again a few times, then stop and mean it.
+    let timer = null;
+    const attempt = (tries) => {
+      Promise.resolve(window.tokenAPI.workReport({ memberId, from, window: windowLabel }))
+        .then((res) => {
+          if (runRef.current !== myRun) return; // superseded
+          if (res && res.error) { setStatus('error'); return; }
+          const items = (res && res.items) || [];
+          if (!res || (!res.headline && items.length === 0)) {
+            if (tries < REPORT_RETRIES) {
+              setStatus('loading');
+              timer = setTimeout(() => attempt(tries + 1), REPORT_RETRY_MS);
+            } else {
+              setStatus('empty');
+            }
+            return;
+          }
+          setReport(res);
+          setStatus('done');
+        })
+        .catch(() => {
+          if (runRef.current !== myRun) return;
+          setStatus('error');
+        });
+    };
+    attempt(0);
+
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
   }, [memberId, from, windowLabel, nonce]);
 
   // Busiest project first — that is where the window actually went.
