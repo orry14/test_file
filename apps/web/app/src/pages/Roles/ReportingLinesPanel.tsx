@@ -69,7 +69,7 @@ export const ReportingLinesPanel: React.FC<ReportingLinesPanelProps> = ({ nodes,
                   className="flex flex-col gap-3 rounded-xl border border-white/[0.06] bg-white/[0.03] px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <UserAvatar name={p.name} size={32} />
+                    <UserAvatar name={p.name} avatarUrl={p.avatarUrl} size={32} />
                     <span className="truncate text-sm font-medium text-text-primary">{p.name}</span>
                   </div>
                   {canEdit ? (

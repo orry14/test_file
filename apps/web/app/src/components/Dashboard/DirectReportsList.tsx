@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { UserAvatar } from '@components/UserAvatar';
 import { ChevronRight, UserMinus } from 'lucide-react';
 import { getSubtreeSummary, type OrgNode } from '@data/orgHierarchy';
 import { CORAL } from './TeamOverviewGraph';
@@ -39,9 +40,9 @@ const Row: React.FC<{
         className="flex min-w-0 flex-1 items-center justify-between gap-3 px-4 py-3 text-left"
       >
         <div className="flex min-w-0 items-center gap-3">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 n-label-medium text-text-primary">
-            {node.initials}
-          </span>
+          {/* Initials were hard-coded here, so a member with a photo still
+              showed letters — the avatar was on the node all along. */}
+          <UserAvatar name={node.name} avatarUrl={node.avatarUrl} size={36} />
           <div className="flex min-w-0 flex-col">
             <span className="flex items-center gap-2 n-p3-medium text-text-primary">
               {node.name}

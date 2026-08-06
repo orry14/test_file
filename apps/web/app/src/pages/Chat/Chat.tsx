@@ -41,6 +41,28 @@ function timeOf(iso: string): string {
 }
 
 /** The same eight as the desktop — a work team's actual vocabulary. */
+// Typed shortcuts, converted as you type. Short and unambiguous on purpose.
+const EMOTICONS: [string, string][] = [
+  [':)', '\u{1F642}'], [':-)', '\u{1F642}'], [':D', '\u{1F604}'], [':-D', '\u{1F604}'],
+  [';)', '\u{1F609}'], [';-)', '\u{1F609}'], [':(', '\u{1F641}'], [':-(', '\u{1F641}'],
+  ['<3', '\u2764\uFE0F'], [':+1:', '\u{1F44D}'], [':tada:', '\u{1F389}'], [':fire:', '\u{1F525}'],
+];
+
+function withEmoji(text: string): string {
+  let out = text;
+  for (const [from, to] of EMOTICONS) {
+    out = out.split(` ${from}`).join(` ${to}`);
+    if (out.startsWith(from)) out = to + out.slice(from.length);
+  }
+  return out;
+}
+
+const COMPOSE_EMOJI = [
+  '\u{1F642}', '\u{1F604}', '\u{1F609}', '\u{1F605}', '\u{1F641}', '\u{1F62E}', '\u{1F622}', '\u{1F914}',
+  '\u{1F44D}', '\u{1F64F}', '\u{1F44F}', '\u{1F389}', '\u{1F525}', '\u{1F680}', '\u2705', '\u274C',
+  '\u2764\uFE0F', '\u{1F440}', '\u{1F4A1}', '\u26A0\uFE0F', '\u{1F4CC}', '\u23F0', '\u2615', '\u{1F41B}',
+];
+
 const QUICK_EMOJI = ['\u{1F44D}', '\u{1F389}', '\u2705', '\u{1F440}', '\u{1F64F}', '\u{1F604}', '\u{1F680}', '\u2764\uFE0F'];
 
 const MessageFooter: React.FC<{
@@ -130,6 +152,7 @@ export function Chat(): React.ReactElement {
   const [online, setOnline] = useState<Set<string>>(new Set());
   // Which message's picker is open, whose replies are being read, and them.
   const [pickerFor, setPickerFor] = useState<string | null>(null);
+  const [composeEmoji, setComposeEmoji] = useState(false);
   const [threadParent, setThreadParent] = useState<ApiChatMessage | null>(null);
   const [replies, setReplies] = useState<ApiChatMessage[]>([]);
   const lastTypingPing = useRef(0);
@@ -726,7 +749,7 @@ export function Chat(): React.ReactElement {
               value={draft}
               ref={composerRef}
               onChange={(e) => {
-                setDraft(e.target.value);
+                setDraft(withEmoji(e.target.value));
                 setMentionQuery(activeMentionQuery(e.target.value, e.target.selectionStart ?? 0));
                 // Throttled: a keystroke is not an event worth a round trip.
                 const now = Date.now();
@@ -756,6 +779,36 @@ export function Chat(): React.ReactElement {
               placeholder={`Message ${activeLabel}`}
               className="flex-1 resize-none rounded-xl border border-white/10 bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
             />
+            <span className="relative inline-flex">
+              <button
+                type="button"
+                onClick={() => setComposeEmoji((v) => !v)}
+                title="Emoji"
+                className="grid h-9 w-9 place-items-center rounded-xl text-text-muted transition hover:bg-white/10 hover:text-text-primary"
+              >
+                <SmilePlus size={16} />
+              </button>
+              {composeEmoji ? (
+                <>
+                  <span className="fixed inset-0 z-40" onClick={() => setComposeEmoji(false)} />
+                  <span className="absolute bottom-full right-0 z-50 mb-2 grid w-[292px] grid-cols-8 gap-0.5 rounded-xl border border-white/10 bg-bg-primary p-1.5 shadow-xl">
+                    {COMPOSE_EMOJI.map((e) => (
+                      <button
+                        key={e}
+                        type="button"
+                        onClick={() => {
+                          setDraft((d) => `${d}${e}`);
+                          setComposeEmoji(false);
+                        }}
+                        className="rounded-lg p-1 text-[19px] leading-none hover:bg-white/10"
+                      >
+                        {e}
+                      </button>
+                    ))}
+                  </span>
+                </>
+              ) : null}
+            </span>
             <button
               type="button"
               onClick={() => void send()}

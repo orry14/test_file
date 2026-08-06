@@ -15,6 +15,13 @@ export interface OrgNode {
   id: string;
   name: string;
   initials: string;
+  /**
+   * The member's photo. Set by orgSource from the roster; absent in the demo
+   * fixture, where initials are the honest answer. Declared here because two
+   * screens were rendering `initials` unconditionally and dropping a photo the
+   * node already carried.
+   */
+  avatarUrl?: string;
   role: Role;
   /** Solid reporting line — who they report to (null for the top of the org). */
   parentId: string | null;
