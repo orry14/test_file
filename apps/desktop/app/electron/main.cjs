@@ -609,6 +609,22 @@ ipcMain.handle('chat:react', async (_e, { threadKey, messageId, emoji } = {}) =>
   }
 });
 
+ipcMain.handle('chat:edit', async (_e, { threadKey, messageId, text } = {}) => {
+  try {
+    return await syncClient.chatEdit({ settings: store.getSettings(), threadKey, messageId, text });
+  } catch (e) {
+    return { error: e?.message || String(e) };
+  }
+});
+
+ipcMain.handle('chat:delete', async (_e, { threadKey, messageId } = {}) => {
+  try {
+    return await syncClient.chatDelete({ settings: store.getSettings(), threadKey, messageId });
+  } catch (e) {
+    return { error: e?.message || String(e) };
+  }
+});
+
 ipcMain.handle('chat:replies', async (_e, { threadKey, parentId } = {}) => {
   try {
     return await syncClient.chatReplies({ settings: store.getSettings(), threadKey, parentId });

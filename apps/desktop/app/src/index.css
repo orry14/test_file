@@ -3054,3 +3054,15 @@ img.ch-avatar { object-fit: cover; }
  * rather than moving the launcher, which belongs on every page. */
 .ch-compose { padding-right: 92px; }
 .ch-thread-compose { padding-right: 92px; }
+
+/* A deleted message keeps its row — the cursor depends on it — and says so. */
+.ch-deleted { opacity: 0.45; font-style: italic; }
+.ch-edited { opacity: 0.45; font-size: 11px; }
+.ch-edit { display: flex; flex-direction: column; gap: 4px; }
+.ch-edit textarea {
+  width: 100%; min-height: 34px; max-height: 140px; resize: none;
+  padding: 7px 10px; border-radius: 9px;
+  background: var(--bg-elev); border: 1px solid var(--accent);
+  color: var(--text); font: inherit; font-size: 13.5px; outline: none;
+}
+.ch-edit-hint { font-size: 10.5px; opacity: 0.5; }

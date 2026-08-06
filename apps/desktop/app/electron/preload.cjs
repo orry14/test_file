@@ -73,6 +73,8 @@ contextBridge.exposeInMainWorld('tokenAPI', {
   chatStreamTicket: () => ipcRenderer.invoke('chat:streamTicket'),
   chatBadge: (count) => ipcRenderer.invoke('chat:badge', count),
   chatReact: (args) => ipcRenderer.invoke('chat:react', args),
+  chatEdit: (args) => ipcRenderer.invoke('chat:edit', args),
+  chatDelete: (args) => ipcRenderer.invoke('chat:delete', args),
   chatReplies: (args) => ipcRenderer.invoke('chat:replies', args),
   chatAgentAnswer: (args) => ipcRenderer.invoke('chat:agentAnswer', args),
 

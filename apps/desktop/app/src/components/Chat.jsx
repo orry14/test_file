@@ -18,7 +18,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Hash, Send, Terminal, Search, SmilePlus, X, MessageSquare } from 'lucide-react';
+import { Hash, Send, Terminal, Search, SmilePlus, X, MessageSquare, Pencil, Trash2 } from 'lucide-react';
 import { subscribeChat, chatTyping } from '../lib/chatSocket.js';
 import { activeMentionQuery, applyMention, splitMentions } from '../lib/mentions.js';
 
@@ -122,7 +122,7 @@ const QUICK_EMOJI = ['👍', '🎉', '✅', '👀', '🙏', '😄', '🚀', '❤
  * permanent "Reply" under every line puts a control where content belongs and
  * doubles the height of a one-word message.
  */
-function HoverActions({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker }) {
+function HoverActions({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker, mine, onEdit, onDelete }) {
   return (
     <span className="ch-actions">
       {QUICK_EMOJI.slice(0, 3).map((e) => (
@@ -150,6 +150,18 @@ function HoverActions({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker }
       <button type="button" title="Reply in thread" onClick={() => onOpenThread(msg)}>
         <MessageSquare size={14} strokeWidth={2} />
       </button>
+      {/* Yours only. The server checks the stored author too — this just keeps
+          the buttons off other people's messages. */}
+      {mine ? (
+        <>
+          <button type="button" title="Edit" onClick={() => onEdit(msg)}>
+            <Pencil size={13} strokeWidth={2} />
+          </button>
+          <button type="button" title="Delete" onClick={() => onDelete(msg)}>
+            <Trash2 size={13} strokeWidth={2} />
+          </button>
+        </>
+      ) : null}
     </span>
   );
 }
@@ -264,6 +276,8 @@ export default function Chat({ initialArg }) {
   const [composeEmoji, setComposeEmoji] = useState(false);
   const [replyDraft, setReplyDraft] = useState('');
   const [threadLoading, setThreadLoading] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [editDraft, setEditDraft] = useState('');
   const meRef = useRef('');
   const threadParentRef = useRef(null);
   const dirReloadRef = useRef(null);
@@ -587,6 +601,40 @@ export default function Chat({ initialArg }) {
     setError('');
   }, [replyDraft, active, threadParent]);
 
+  const patchMessage = useCallback((updated) => {
+    const put = (list) => list.map((m) => (m.id === updated.id ? { ...m, ...updated } : m));
+    setMessages(put);
+    setReplies(put);
+  }, []);
+
+  const saveEdit = useCallback(async () => {
+    const text = editDraft.trim();
+    const id = editingId;
+    if (!id || !text || !active) return;
+    setEditingId(null);
+    const res = await window.tokenAPI?.chatEdit?.({ threadKey: active, messageId: id, text })
+      .catch(() => null);
+    if (!res || res.error) {
+      setError(res?.error ? `Edit failed: ${res.error}` : 'That edit did not save.');
+      return;
+    }
+    patchMessage(res);
+  }, [editDraft, editingId, active, patchMessage]);
+
+  const removeMessage = useCallback(
+    async (id) => {
+      if (!active) return;
+      const res = await window.tokenAPI?.chatDelete?.({ threadKey: active, messageId: id })
+        .catch(() => null);
+      if (!res || res.error) {
+        setError(res?.error ? `Delete failed: ${res.error}` : 'That message was not deleted.');
+        return;
+      }
+      patchMessage(res);
+    },
+    [active, patchMessage],
+  );
+
   const openThread = useCallback(
     async (parent) => {
       setThreadParent(parent);
@@ -826,6 +874,26 @@ export default function Chat({ initialArg }) {
                       <span className="ch-msg-time">{timeOf(row.msg.createdAt)}</span>
                     </span>
                   ) : null}
+                  {row.msg.deletedAt ? (
+                    <span className="ch-msg-text ch-deleted">This message was deleted</span>
+                  ) : editingId === row.msg.id ? (
+                    <span className="ch-edit">
+                      <textarea
+                        rows={1}
+                        value={editDraft}
+                        autoFocus
+                        onChange={(e) => setEditDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            saveEdit();
+                          }
+                          if (e.key === 'Escape') setEditingId(null);
+                        }}
+                      />
+                      <span className="ch-edit-hint">Enter to save · Esc to cancel</span>
+                    </span>
+                  ) : (
                   <span className="ch-msg-text">
                     {splitMentions(row.msg.text).map((part, i) =>
                       part.kind === 'mention' ? (
@@ -839,7 +907,9 @@ export default function Chat({ initialArg }) {
                         <React.Fragment key={i}>{part.text}</React.Fragment>
                       ),
                     )}
+                    {row.msg.editedAt ? <span className="ch-edited"> (edited)</span> : null}
                   </span>
+                  )}
                   <MessageMarks
                     msg={row.msg}
                     onReact={toggleReaction}
@@ -847,8 +917,15 @@ export default function Chat({ initialArg }) {
                     nameOf={nameOf}
                   />
                 </span>
+                {row.msg.deletedAt ? null : (
                 <HoverActions
                   msg={row.msg}
+                  mine={row.msg.fromId === (dir.me?.userId || me)}
+                  onEdit={(m) => {
+                    setEditingId(m.id);
+                    setEditDraft(m.text);
+                  }}
+                  onDelete={(m) => removeMessage(m.id)}
                   onReact={toggleReaction}
                   onOpenThread={openThread}
                   pickerOpen={pickerFor === row.msg.id}
@@ -856,6 +933,7 @@ export default function Chat({ initialArg }) {
                     setPickerFor((cur) => (cur === row.msg.id ? null : row.msg.id))
                   }
                 />
+                )}
               </div>
             ),
           )}

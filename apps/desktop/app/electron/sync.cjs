@@ -1302,6 +1302,26 @@ async function chatReact({ settings, threadKey, messageId, emoji } = {}) {
   return res && res.data !== undefined ? res.data : res;
 }
 
+async function chatEdit({ settings, threadKey, messageId, text } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || !threadKey || !messageId) {
+    return null;
+  }
+  const { envelope, header } = makeEnvelope('query', { threadKey, messageId, text });
+  const res = await postSigned(cfg.endpoint, '/chat-edit', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function chatDelete({ settings, threadKey, messageId } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || !threadKey || !messageId) {
+    return null;
+  }
+  const { envelope, header } = makeEnvelope('query', { threadKey, messageId });
+  const res = await postSigned(cfg.endpoint, '/chat-delete', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
 async function chatReplies({ settings, threadKey, parentId } = {}) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || !threadKey || !parentId) {
@@ -1555,7 +1575,7 @@ module.exports = {
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
   fetchTeamDigest, fetchWorkReport, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
   chatInbox, chatDirectory, chatThread, chatPost, chatMarkRead, chatStreamTicket, chatAgentReply,
-  chatReact, chatReplies,
+  chatReact, chatReplies, chatEdit, chatDelete,
   readAudit, contentHash, canonical,
   buildWindows, historyFromMs, privateIdsFrom, withoutPrivate,
 };
