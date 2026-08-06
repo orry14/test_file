@@ -353,6 +353,11 @@ export function Chat(): React.ReactElement {
     threadParentRef.current = threadParent;
   }, [threadParent]);
 
+  // Clicking a person or channel is the start of typing to them.
+  useEffect(() => {
+    if (active) composerRef.current?.focus();
+  }, [active]);
+
   // Open thread — fast tail poll using the composite cursor, so a message that
   // shares a millisecond with the cursor is neither missed nor duplicated.
   useEffect(() => {
