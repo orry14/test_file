@@ -235,6 +235,17 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
 
   return (
     <div className="settings">
+      {/* Save lives at the TOP, not the foot of a long page. At the bottom it
+          was invisible from the section you had just edited; pinned to the
+          bottom it floated over whatever you were reading. Up here it is in
+          the same place every time and never covers anything. */}
+      <div className="set-actions">
+        {dirty && <span className="save-hint">Unsaved changes</span>}
+        <button className={btnClass} onClick={saveAll} disabled={!dirty || phase === 'saving'}>
+          {btnLabel}
+        </button>
+      </div>
+
       <div className="card">
         <p className="panel-title">Build screenshots</p>
         <p className="panel-sub">
@@ -546,13 +557,6 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
                 : `— screen recording is ${cap.permission}. Allow Ropeteam under System Settings › Privacy & Security › Screen Recording, then reopen the app.`
             : '— checking…'}
         </p>
-      </div>
-
-      <div className={`save-bar${dirty || phase === 'saving' ? ' pinned' : ''}`}>
-        <button className={btnClass} onClick={saveAll} disabled={!dirty || phase === 'saving'}>
-          {btnLabel}
-        </button>
-        {dirty && <span className="save-hint">Unsaved changes</span>}
       </div>
 
       {version && (

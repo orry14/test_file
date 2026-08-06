@@ -1080,21 +1080,15 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .sp-crumb-text { font-size: 11px; line-height: 1.45; color: var(--text-dim); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 
 /* ---- Settings save bar ---- */
-/* In flow by default. It only PINS when there is something to save — an
- * always-sticky bar floats a dim, half-transparent strip over whatever the
- * member is reading, which is worse than the problem it solved.
- *
- * The problem it solves is real though: Save sat at the bottom of a long page,
- * so changing your photo at the top gave no sign anything needed saving. */
-.save-bar {
-  display: flex; align-items: center; gap: 12px;
-  margin-top: 4px; padding-bottom: 8px;
-}
-.save-bar.pinned {
-  position: sticky; bottom: 0; z-index: 5;
-  padding: 10px 0;
+/* Save sits at the top right of Settings, pinned under the window header.
+ * At the foot of a long page it was invisible from the section you had just
+ * edited; sticky at the foot it floated over the content instead. One place,
+ * always the same place, covering nothing. */
+.set-actions {
+  position: sticky; top: 0; z-index: 6;
+  display: flex; align-items: center; justify-content: flex-end; gap: 12px;
+  padding: 6px 0 12px;
   background: var(--bg);
-  border-top: 1px solid var(--border);
 }
 .save-btn { border: 1px solid var(--border); background: var(--bg-elev); color: var(--text-faint); border-radius: 10px; padding: 9px 26px; font-size: 13px; font-weight: 650; cursor: default; transition: background 0.2s, color 0.2s, border-color 0.2s; }
 /* Secondary action button (Diagnostics etc.) — always clickable, unlike the
