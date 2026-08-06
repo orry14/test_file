@@ -1832,6 +1832,7 @@ export class RopeteamService {
       teams: string[];
       managerId: string | null;
       hideFromPeers: boolean;
+      avatarUrl: string | null;
     }[];
   }> {
     const staff = ctx.role === 'owner' || ctx.role === 'admin';
@@ -1858,16 +1859,19 @@ export class RopeteamService {
       teams: string[];
       managerId: string | null;
       hideFromPeers: boolean;
+      avatarUrl: string | null;
     }[] = [];
     for (const r of visible) {
       let name = r.email;
       let managerId: string | null = null;
       let hideFromPeers = false;
+      let avatarUrl: string | null = null;
       try {
         const user = await this.users.findById(r.userId);
         name = user.name || r.email;
         managerId = user.managerId ?? null;
         hideFromPeers = user.hideFromPeers === true;
+        avatarUrl = user.avatarDataUrl ?? null;
       } catch {
         /* user row raced away */
       }
@@ -1880,6 +1884,7 @@ export class RopeteamService {
         teams: teamsOf.get(r.userId) ?? [],
         managerId,
         hideFromPeers,
+        avatarUrl,
       });
     }
     return { members };
