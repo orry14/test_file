@@ -261,6 +261,7 @@ export default function Chat({ initialArg }) {
   // reuses the door, the socket and the composer rather than owning any.
   const [pickerFor, setPickerFor] = useState(null);
   const [composeEmoji, setComposeEmoji] = useState(false);
+  const [replyDraft, setReplyDraft] = useState('');
   const meRef = useRef('');
   const [threadParent, setThreadParent] = useState(null);
   const [replies, setReplies] = useState([]);
@@ -438,31 +439,17 @@ export default function Chat({ initialArg }) {
     if (!text || sending || !window.tokenAPI?.chatPost) return;
     setSending(true);
     const sentTo = active;
-    // With the thread pane open the composer writes INTO the thread. Same door,
-    // same key — a reply is an ordinary message that names its parent.
-    const replyTo = threadParent ? threadParent.id : undefined;
-    const res = await window.tokenAPI.chatPost({ threadKey: sentTo, text, replyTo });
+    const res = await window.tokenAPI.chatPost({ threadKey: sentTo, text });
     setSending(false);
     if (!res || res.error) {
       setError((res && res.error) || 'That message did not send.');
       return;
     }
     if (activeRef.current !== sentTo) return;
-    if (replyTo) {
-      setReplies((prev) => (prev.some((m) => m.id === res.id) ? prev : [...prev, res]));
-      // The parent's count is the server's to know, but showing it move now
-      // beats waiting a poll to learn what we just did.
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === replyTo ? { ...m, replyCount: (m.replyCount || 0) + 1 } : m,
-        ),
-      );
-    } else {
-      setMessages((prev) => (prev.some((m) => m.id === res.id) ? prev : [...prev, res]));
-    }
+    setMessages((prev) => (prev.some((m) => m.id === res.id) ? prev : [...prev, res]));
     setDraft('');
     setError('');
-  }, [draft, active, sending, threadParent]);
+  }, [draft, active, sending]);
 
   // An agent is not on the roster; looking it up there would render its id.
   const AGENT_PREFIX = 'agent:';
@@ -531,6 +518,28 @@ export default function Chat({ initialArg }) {
     },
     [active, applyTally],
   );
+
+  const sendReply = useCallback(async () => {
+    const text = replyDraft.trim();
+    if (!text || !active || !threadParent || !window.tokenAPI?.chatPost) return;
+    const res = await window.tokenAPI
+      .chatPost({ threadKey: active, text, replyTo: threadParent.id })
+      .catch(() => null);
+    if (!res || res.error) {
+      setError((res && res.error) || 'That reply did not send.');
+      return;
+    }
+    setReplies((prev) => (prev.some((m) => m.id === res.id) ? prev : [...prev, res]));
+    // The count is the server's to know, but showing it move now beats waiting
+    // a poll to learn what we just did.
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === threadParent.id ? { ...m, replyCount: (m.replyCount || 0) + 1 } : m,
+      ),
+    );
+    setReplyDraft('');
+    setError('');
+  }, [replyDraft, active, threadParent]);
 
   const openThread = useCallback(
     async (parent) => {
@@ -853,6 +862,28 @@ export default function Chat({ initialArg }) {
                   No replies yet. Yours starts the thread.
                 </p>
               ) : null}
+            </div>
+            <div className="ch-thread-compose">
+              <textarea
+                rows={1}
+                value={replyDraft}
+                onChange={(e) => setReplyDraft(withEmoji(e.target.value))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    sendReply();
+                  }
+                }}
+                placeholder="Reply…"
+              />
+              <button
+                type="button"
+                className="ch-send"
+                onClick={sendReply}
+                disabled={!replyDraft.trim()}
+              >
+                <Send size={14} strokeWidth={2} />
+              </button>
             </div>
           </div>
         ) : null}

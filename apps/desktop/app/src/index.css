@@ -3027,3 +3027,18 @@ img.ch-avatar { object-fit: cover; }
   color: var(--accent); padding: 0 6px; height: 22px; border-radius: 999px;
 }
 .ch-reply-count:hover { background: rgba(var(--tint-rgb), 0.1); }
+
+/* The thread has its OWN composer. Without it the only input was the main
+ * conversation's, which silently posted into the thread while still reading
+ * "Message <name>" — the reply went somewhere the box did not claim. */
+.ch-thread-compose {
+  display: flex; align-items: flex-end; gap: 8px;
+  padding: 10px 12px; border-top: 1px solid var(--border);
+}
+.ch-thread-compose textarea {
+  flex: 1 1 auto; min-height: 36px; max-height: 110px; resize: none;
+  padding: 9px 11px; border-radius: 10px;
+  background: var(--bg-elev); border: 1px solid var(--border);
+  color: var(--text); font: inherit; font-size: 13px; outline: none;
+}
+.ch-thread-compose textarea::placeholder { color: var(--text-faint); }
