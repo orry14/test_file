@@ -29,6 +29,7 @@ export interface AnalyticsMember {
   id: string;
   name: string;
   email: string;
+  avatarUrl?: string;
   role: MemberRole;
   /** Home team, or division for management — the chip on the card. */
   team: string;

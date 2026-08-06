@@ -266,6 +266,7 @@ export const useOrgSource = (): OrgSource => {
         id: u.id,
         name,
         initials: initialsOf(name),
+        avatarUrl: u.avatarUrl || undefined,
         // Only the node's badge label. It is NOT the tree's shape: `managerId`
         // alone decides who sits under whom, so an admin intern doesn't get
         // promoted into a branch they don't manage.
@@ -291,17 +292,13 @@ export const useOrgSource = (): OrgSource => {
     const rootIds = nodes.filter((n) => !n.parentId && (childrenOf.get(n.id) ?? 0) > 0).map((n) => n.id);
     const unassigned = nodes.filter((n) => !n.parentId && (childrenOf.get(n.id) ?? 0) === 0);
 
-    // Real profile photos, keyed by user id — the roster carries each person's
-    // avatar (avatarDataUrl → avatarUrl), which the summarised Member drops
-    // unless we thread it through here for the graph's hover card.
-    const avatarById = new Map(roster.map((u) => [u.id, u.avatarUrl]));
     const members: Member[] = nodes.map((n) => {
       const dev = devices[n.id];
       const { blocked, reason } = belayStatus(dev);
       return {
         id: n.id,
         name: n.name,
-        avatarUrl: avatarById.get(n.id) || undefined,
+        avatarUrl: n.avatarUrl,
         team: n.cluster,
         // Real telemetry or zero. Never a stand-in figure: someone with no
         // device enrolled has burned no tokens, and the graph should say so
@@ -344,6 +341,7 @@ export const useOrgSource = (): OrgSource => {
         id: n.id,
         name: n.name,
         email: emailOf.get(n.id) ?? '',
+        avatarUrl: n.avatarUrl,
         // Earned by having people under you, not granted by an admin flag —
         // several interns are admins while the product is being built.
         role: hasReports ? 'Manager' : 'Engineer',

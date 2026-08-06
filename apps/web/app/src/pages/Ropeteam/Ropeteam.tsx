@@ -25,6 +25,7 @@ import { fmtTokens, fmtLeverage } from '@data/format';
 import { fmtUsd, useShowCost } from '@data/showCost';
 import Digest from '@pages/Digest';
 import { CheckinTypeBadge } from '@components/Dashboard';
+import { UserAvatar } from '@components/UserAvatar';
 import { cssVar } from '@services/theme';
 
 /**
@@ -123,9 +124,7 @@ const MemberCard: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
           onClick={() => navigate(`/analytics/${dev.id}`, { state: { name: dev.name } })}
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
         >
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-sm font-medium text-text-primary">
-            {dev.initials}
-          </span>
+          <UserAvatar name={dev.name} avatarUrl={dev.avatarDataUrl} size={40} />
           <div className="flex flex-col">
             <span className="flex items-center gap-2 text-sm font-medium text-text-primary">
               {dev.name}

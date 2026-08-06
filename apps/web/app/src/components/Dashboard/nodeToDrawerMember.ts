@@ -33,6 +33,7 @@ export const nodeToDrawerMember = (
     return {
       id: node.id,
       name: node.name,
+      avatarUrl: node.avatarUrl,
       team: node.cluster,
       presence: node.status === 'active' ? 'active' : 'idle',
       lastActivity: null,

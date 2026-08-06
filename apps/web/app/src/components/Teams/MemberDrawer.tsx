@@ -41,6 +41,7 @@ export interface DrawerUsageWindow {
 export interface DrawerMember {
   id: string;
   name: string;
+  avatarUrl?: string;
   team?: string;
   presence?: 'active' | 'idle' | 'away';
   lastActivity?: string | null;
@@ -71,6 +72,7 @@ export const devToDrawerMember = (dev: ApiDevSnapshot, teamOverride?: string): D
   return {
     id: dev.id,
     name: dev.name,
+    avatarUrl: dev.avatarDataUrl,
     team: teamOverride ?? dev.role,
     presence: dev.status,
     lastActivity: dev.lastActivity,

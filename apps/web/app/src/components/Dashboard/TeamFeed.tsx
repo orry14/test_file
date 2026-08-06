@@ -10,6 +10,7 @@ import {
 import { Link } from 'react-router-dom';
 import { fmtTokens } from '@data/format';
 import { fmtUsd, useShowCost } from '@data/showCost';
+import { UserAvatar } from '@components/UserAvatar';
 import type { ApiDevSnapshot, ApiRopeSessionSummary, ApiRopeTrailPoint } from '@services/api';
 
 /**
@@ -39,7 +40,7 @@ interface FeedEntry {
   at: string;
   memberId: string;
   memberName: string;
-  initials: string;
+  avatarUrl?: string;
   title: string;
   project?: string;
   /** The AI summary — carried only when it says something the title doesn't. */
@@ -328,7 +329,7 @@ export const TeamFeed: React.FC<{
     for (const [id, dev] of Object.entries(devices)) {
       if (memberIds && !memberIds.includes(id)) continue;
       const name = dev.name || id;
-      const initials = dev.initials || name.slice(0, 2).toUpperCase();
+      const avatarUrl = dev.avatarDataUrl;
 
       for (const s of dev.sessions ?? []) {
         const at = s.endedAt || s.startedAt;
@@ -343,7 +344,7 @@ export const TeamFeed: React.FC<{
           at,
           memberId: id,
           memberName: name,
-          initials,
+          avatarUrl,
           title: named
             ? raw
             : description.slice(0, 80) ||
@@ -367,7 +368,7 @@ export const TeamFeed: React.FC<{
           at: c.ts,
           memberId: id,
           memberName: name,
-          initials,
+          avatarUrl,
           title: (c.text ?? '').trim() || 'checked in',
         });
       }
@@ -443,9 +444,7 @@ export const TeamFeed: React.FC<{
             return (
               <div key={e.key} className="border-t border-white/[0.06] first:border-t-0">
                 <div className="flex items-start gap-3 py-3">
-                  <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 n-label-regular text-text-secondary">
-                    {e.initials}
-                  </span>
+                  <UserAvatar name={e.memberName} avatarUrl={e.avatarUrl} size={28} className="mt-0.5" />
                   <div className="min-w-0 flex-1">
                     <p className="n-p3 text-text-primary">
                       <Link

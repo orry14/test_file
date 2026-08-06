@@ -8,6 +8,7 @@ import {
   type ApiUser,
 } from '@services/api';
 import { useToast } from '@components/Feedback/ToastProvider';
+import { UserAvatar } from '@components/UserAvatar';
 
 /**
  * Admin page for connecting a team member who never logs into this site —
@@ -22,11 +23,6 @@ import { useToast } from '@components/Feedback/ToastProvider';
  * credential to every member in one click is exactly the kind of mistake a
  * bulk selector invites — an admin should look at each row before sending.
  */
-
-const initials = (name: string) => {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return (parts.length >= 2 ? parts[0][0] + parts[1][0] : name.slice(0, 2)).toUpperCase();
-};
 
 /** Lightweight themed modal — dimmed backdrop + token surface card, same pattern used elsewhere. */
 const Modal: React.FC<{ title: string; onClose: () => void; children: React.ReactNode }> = ({
@@ -230,9 +226,7 @@ export const DeviceEnrollment: React.FC = () => {
                 >
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2.5">
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-xs font-medium text-text-primary">
-                        {initials(label)}
-                      </span>
+                      <UserAvatar name={label} avatarUrl={u.avatarDataUrl} size={32} />
                       <div className="flex min-w-0 flex-col">
                         <span className="truncate text-sm font-medium text-text-primary">{label}</span>
                         <span className="truncate text-xs text-text-muted">{u.email}</span>

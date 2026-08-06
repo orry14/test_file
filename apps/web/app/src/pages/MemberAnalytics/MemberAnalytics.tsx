@@ -31,6 +31,7 @@ import {
 import { useAppSelector } from '@store/store';
 import { selectIsDemo } from '@store/slices/appMetaSlice';
 import { selectCurrentUser, selectIsAdmin } from '@store/slices/userSlice';
+import { UserAvatar } from '@components/UserAvatar';
 import {
   CHECKIN_TYPE_COLOR,
   CheckinTypeBadge,
@@ -902,9 +903,7 @@ export const MemberAnalytics: React.FC = () => {
           </button>
         )}
         <div className="flex flex-wrap items-center gap-4">
-          <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 n-h4 text-text-primary">
-            {snap?.initials ?? '—'}
-          </span>
+          <UserAvatar name={snap?.name ?? passedName ?? '—'} avatarUrl={snap?.avatarDataUrl} size={56} />
           <div>
             <p className="eyebrow">Analytics</p>
             <h1 className="mt-1.5 h-title text-text-primary">

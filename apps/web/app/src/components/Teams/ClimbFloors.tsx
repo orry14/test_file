@@ -1,9 +1,9 @@
 import React, { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import clsx from 'clsx';
 import { AlertTriangle, ChevronRight } from 'lucide-react';
 import { buildMembers, CORAL, teamColor, type Member } from '@components/Dashboard/TeamOverviewGraph';
 import { isTelemetryForbidden, TELEMETRY_POLL_MS, useOrgSource } from '@data/orgSource';
+import { UserAvatar } from '@components/UserAvatar';
 import { cssVar, withAlpha } from '@services/theme';
 
 /**
@@ -58,11 +58,6 @@ export const stageFor = (id: string): ClimbStage => {
   if (r < 0.64) return 'delegating';
   if (r < 0.86) return 'orchestrating';
   return 'verifying';
-};
-
-const initials = (name: string) => {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return (parts.length >= 2 ? parts[0][0] + parts[1][0] : name.slice(0, 2)).toUpperCase();
 };
 
 // Extra mock fields the demo snapshot cards need (via nodeToDrawerMember) that
@@ -197,15 +192,13 @@ const AvatarChip: React.FC<{ m: ClimbMember; onSelect: (m: ClimbMember) => void 
       className="flex flex-col items-center gap-1"
       title={label}
     >
-      <span
-        className={clsx(
-          'grid h-8 w-8 shrink-0 place-items-center rounded-full border n-label-medium transition-transform hover:scale-105',
-          !fill && 'border-white/15 bg-white/5 text-text-secondary',
-        )}
-        style={fill ? { backgroundColor: fill, borderColor: fill, color: m.blocked ? '#fff' : 'var(--on-accent)' } : undefined}
-      >
-        {initials(m.name)}
-      </span>
+      <UserAvatar
+        name={m.name}
+        avatarUrl={m.avatarUrl}
+        size={32}
+        ringColor={fill ?? undefined}
+        className="transition-transform hover:scale-105"
+      />
       {m.isYou && <span className="n-label-regular text-primary-light">YOU</span>}
     </button>
   );

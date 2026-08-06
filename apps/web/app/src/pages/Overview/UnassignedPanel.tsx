@@ -97,7 +97,7 @@ export const UnassignedPanel: React.FC<UnassignedPanelProps> = ({
               className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
             >
               <div className="flex min-w-0 items-center gap-3">
-                <UserAvatar name={p.name} size={32} />
+                <UserAvatar name={p.name} avatarUrl={p.avatarUrl} size={32} />
                 <div className="min-w-0">
                   <p className="n-p3-medium truncate text-text-primary">{p.name}</p>
                   <p className="n-label-regular truncate text-text-muted">

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { CORAL } from '@components/Dashboard/TeamOverviewGraph';
 import { ScoreSparkline, CheckinTypeBadge } from '@components/Dashboard';
+import { UserAvatar } from '@components/UserAvatar';
 import type { DrawerMember, DrawerUsageWindow } from './MemberDrawer';
 import { cssVar, withAlpha } from '@services/theme';
 
@@ -41,11 +42,6 @@ const timeAgo = (iso?: string | null): string => {
   const hrs = Math.round(mins / 60);
   if (hrs < 24) return `${hrs}h ago`;
   return `${Math.round(hrs / 24)}d ago`;
-};
-
-const initials = (name: string) => {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return (parts.length >= 2 ? parts[0][0] + parts[1][0] : name.slice(0, 2)).toUpperCase();
 };
 
 /** Tokens are the measure; the dollar leads only when the reader asked for it. */
@@ -80,9 +76,7 @@ export const MemberDetailContent: React.FC<{
       {/* Header */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-4">
-          <span className="grid h-16 w-16 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 n-h3 text-text-primary">
-            {initials(member.name)}
-          </span>
+          <UserAvatar name={member.name} avatarUrl={member.avatarUrl} size={64} />
           <div className="flex flex-col gap-1">
             <span className="flex items-center gap-2 n-h3 text-text-primary">
               {member.name}

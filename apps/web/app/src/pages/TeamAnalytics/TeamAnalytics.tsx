@@ -13,6 +13,7 @@ import {
 import { fmtTokens } from '@data/format';
 import { teamEffortBaseline, type EffortBaseline } from '@data/effortBaseline';
 import { fmtUsd, useShowCost } from '@data/showCost';
+import { UserAvatar } from '@components/UserAvatar';
 import { useAppSelector } from '@store/store';
 import { selectCurrentUser, selectIsAdmin } from '@store/slices/userSlice';
 import { makeSelectIsManagerAnywhere } from '@store/slices/teamsSlice';
@@ -49,13 +50,6 @@ const timeAgo = (iso: string | null): string => {
 
 const clock = (iso?: string | null): string =>
   iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-
-const initials = (name: string): string => {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '?';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-};
 
 /** Live-session duration, e.g. "1h 27m" — mirrors the desktop card's line. */
 const sessionDuration = (dev: ApiDevSnapshot): string | null => {
@@ -286,17 +280,12 @@ const DevCard: React.FC<{ dev: ApiDevSnapshot; baseline: EffortBaseline | null }
       {/* Header */}
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-3">
-          {dev.avatarDataUrl ? (
-            <img
-              src={dev.avatarDataUrl}
-              alt=""
-              className="avatar-pop h-10 w-10 shrink-0 rounded-full border border-white/10 object-cover"
-            />
-          ) : (
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/5 text-sm font-medium text-text-primary">
-              {initials(dev.name)}
-            </span>
-          )}
+          <UserAvatar
+            name={dev.name}
+            avatarUrl={dev.avatarDataUrl}
+            size={40}
+            className={dev.avatarDataUrl ? 'avatar-pop ring-1 ring-white/10' : 'ring-1 ring-white/10'}
+          />
           <div className="flex min-w-0 flex-col">
             <span className="truncate text-sm font-medium text-text-primary">{dev.name}</span>
             <span className="truncate text-xs text-text-muted">
