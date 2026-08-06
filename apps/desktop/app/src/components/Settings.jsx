@@ -234,18 +234,23 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
     : '?';
 
   return (
-    <div className="settings">
-      {/* Save lives at the TOP, not the foot of a long page. At the bottom it
-          was invisible from the section you had just edited; pinned to the
-          bottom it floated over whatever you were reading. Up here it is in
-          the same place every time and never covers anything. */}
-      <div className="set-actions">
-        {dirty && <span className="save-hint">Unsaved changes</span>}
-        <button className={btnClass} onClick={saveAll} disabled={!dirty || phase === 'saving'}>
-          {btnLabel}
-        </button>
-      </div>
+    <>
+      {/* Save shares the title line: always visible, costing no extra height. */}
+      <header className="win-header">
+        <div className="wh-title">
+          <h1>Settings</h1>
+          <p>Startup · team sync · AI titling</p>
+        </div>
+        <div className="status">
+          {dirty && <span className="save-hint">Unsaved changes</span>}
+          <button className={btnClass} onClick={saveAll} disabled={!dirty || phase === 'saving'}>
+            {btnLabel}
+          </button>
+        </div>
+      </header>
 
+      <main className="content">
+    <div className="settings">
       <div className="card">
         <p className="panel-title">Build screenshots</p>
         <p className="panel-sub">
@@ -559,11 +564,20 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
         </p>
       </div>
 
+      <div className="save-bar">
+        <button className={btnClass} onClick={saveAll} disabled={!dirty || phase === 'saving'}>
+          {btnLabel}
+        </button>
+        {dirty && <span className="save-hint">Unsaved changes</span>}
+      </div>
+
       {version && (
         <p className="set-note" style={{ textAlign: 'center', marginTop: 18, opacity: 0.7 }}>
           Ropeteam v{version}
         </p>
       )}
     </div>
+      </main>
+    </>
   );
 }

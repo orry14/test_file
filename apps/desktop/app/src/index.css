@@ -1080,20 +1080,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .sp-crumb-text { font-size: 11px; line-height: 1.45; color: var(--text-dim); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 
 /* ---- Settings save bar ---- */
-/* Save sits at the top right of Settings, pinned under the window header.
- * At the foot of a long page it was invisible from the section you had just
- * edited; sticky at the foot it floated over the content instead. One place,
- * always the same place, covering nothing. */
-.set-actions {
-  position: sticky; top: 0; z-index: 6;
-  display: flex; align-items: center; justify-content: flex-end; gap: 10px;
-  /* Slim. A full-height band under the header just made the header look twice
-     as tall as it is — the bar carries one button, so it should cost one
-     button's worth of space. */
-  min-height: 30px; padding: 0 0 8px; margin-top: -10px;
-  background: var(--bg);
-}
-.set-actions .save-btn { padding: 5px 18px; font-size: 12px; border-radius: 8px; }
+/* Save sits on the Settings title line — always visible, costing no height of
+ * its own. The foot keeps its Save too: after a long scroll that is where your
+ * hand already is. */
+.win-header .status .save-btn { padding: 6px 18px; font-size: 12px; border-radius: 8px; }
 .save-btn { border: 1px solid var(--border); background: var(--bg-elev); color: var(--text-faint); border-radius: 10px; padding: 9px 26px; font-size: 13px; font-weight: 650; cursor: default; transition: background 0.2s, color 0.2s, border-color 0.2s; }
 /* Secondary action button (Diagnostics etc.) — always clickable, unlike the
    bare .save-btn which is styled as the Save button's INACTIVE state. */

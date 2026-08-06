@@ -2133,8 +2133,11 @@ function ManagerTeamView({ teams, isManager, myId, goto }) {
 function SettingsWindow({ onLoggedOut, aiAvailable }) {
   return (
     <div className="single-col">
-      <WinHeader title="Settings" subtitle="Startup · team sync · AI titling" updatedStr="" />
-      <main className="content"><Settings onLoggedOut={onLoggedOut} aiAvailable={aiAvailable} /></main>
+      {/* Settings renders its OWN header so Save can sit on the title line —
+          the state that decides Save's label and enabled-ness lives in there,
+          and lifting it up here just to hand it back would be plumbing for
+          nothing. */}
+      <Settings onLoggedOut={onLoggedOut} aiAvailable={aiAvailable} />
     </div>
   );
 }
