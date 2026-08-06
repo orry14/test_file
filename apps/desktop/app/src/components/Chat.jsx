@@ -343,6 +343,11 @@ export default function Chat({ initialArg }) {
     [dir.people, q],
   );
 
+  const activePerson = useMemo(
+    () => dir.people.find((p) => p.threadKey === active) || null,
+    [dir, active],
+  );
+
   const activeTitle = useMemo(() => {
     const ch = dir.channels.find((c) => c.threadKey === active);
     if (ch) return `# ${ch.name}`;
@@ -445,7 +450,21 @@ export default function Chat({ initialArg }) {
 
       <div className="ch-main">
         <header className="ch-head">
-          <h2>{activeTitle}</h2>
+          {activePerson ? (
+            <span className="ch-head-who">
+              <span className="ch-avatar-wrap">
+                <Avatar name={activePerson.name} avatarUrl={activePerson.avatarUrl} small />
+                {online.has(activePerson.userId) ? <span className="ch-online" /> : null}
+              </span>
+              <h2>{activeTitle}</h2>
+              {/* The dot alone is a 7px cue nobody finds. Say the word too. */}
+              {online.has(activePerson.userId) ? (
+                <span className="ch-head-status">Online</span>
+              ) : null}
+            </span>
+          ) : (
+            <h2>{activeTitle}</h2>
+          )}
         </header>
 
         <div className="ch-messages" ref={listRef}>
@@ -457,7 +476,8 @@ export default function Chat({ initialArg }) {
           ) : null}
           {dirState === 'ready' && grouped.length === 0 && !error ? (
             <div className="ch-empty">
-              <p className="ch-empty-title">{activeTitle}</p>
+              {/* No title here: the header already says who this is with, and
+                  printing it again read as a bug. */}
               <p className="ch-empty-sub">
                 This is the beginning of the conversation. Say the first thing.
               </p>

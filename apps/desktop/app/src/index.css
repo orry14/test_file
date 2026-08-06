@@ -2836,3 +2836,14 @@ img.ch-avatar { object-fit: cover; }
 .wb-perm-allow { background: var(--text); color: var(--bg); border-color: var(--text); }
 .wb-perm-deny { color: var(--text-dim); }
 .wb-perm-actions button:hover { filter: brightness(1.08); }
+
+/* Presence lives in the conversation header too, not only as a dot in the
+ * sidebar — a 7px mark on a list avatar is not somewhere anyone looks. */
+.ch-head-who { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
+.ch-head-who h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-head-status {
+  flex: 0 0 auto; font-size: 11px; font-weight: 600; letter-spacing: 0.01em;
+  padding: 2px 8px; border-radius: 999px;
+  color: var(--ok, #15803d);
+  background: color-mix(in oklab, var(--ok, #15803d) 13%, transparent);
+}
