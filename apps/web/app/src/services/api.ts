@@ -796,6 +796,8 @@ export interface ApiChatMessage {
   reactions?: ApiReaction[];
   replyCount?: number;
   lastReplyAt?: string | null;
+  editedAt?: string | null;
+  deletedAt?: string | null;
   threadKind?: 'dm' | 'channel' | 'session';
   readAt?: string | null;
   /** Set once the message has been promoted to a task. */
@@ -909,6 +911,19 @@ export const chatApi = {
         messageId,
       )}/react`,
       { body: { emoji } },
+    ),
+
+  editMessage: (threadKey: string, id: string, text: string) =>
+    request<ApiChatMessage>(
+      `/api/chat/thread/${encodeURIComponent(threadKey)}/messages/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: { text } },
+    ),
+
+  /** A tombstone, not a row removal — the thread cursor depends on the row. */
+  deleteMessage: (threadKey: string, id: string) =>
+    request<ApiChatMessage>(
+      `/api/chat/thread/${encodeURIComponent(threadKey)}/messages/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
     ),
 
   markThreadRead: (threadKey: string) =>

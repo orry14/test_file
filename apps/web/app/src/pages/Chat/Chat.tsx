@@ -14,7 +14,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
-import { Hash, Send, Terminal, Search, SmilePlus, X, MessageSquare } from 'lucide-react';
+import { Hash, Send, Terminal, Search, SmilePlus, X, MessageSquare, Pencil, Trash2 } from 'lucide-react';
 import { UserAvatar } from '@components/UserAvatar';
 import { useAppDispatch, useAppSelector } from '@store/store';
 import { fetchRoster, selectRoster } from '@store/slices/teamsSlice';
@@ -78,7 +78,10 @@ const HoverActions: React.FC<{
   onOpenThread: (m: ApiChatMessage) => void;
   pickerOpen: boolean;
   onTogglePicker: () => void;
-}> = ({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker }) => (
+  mine?: boolean;
+  onEdit?: (m: ApiChatMessage) => void;
+  onDelete?: (m: ApiChatMessage) => void;
+}> = ({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker, mine, onEdit, onDelete }) => (
   <span className="absolute -top-3 right-2 z-20 hidden items-center gap-0.5 rounded-lg border border-white/10 bg-bg-primary p-0.5 shadow-lg group-hover:flex">
     {QUICK_EMOJI.slice(0, 3).map((e) => (
       <button
@@ -126,6 +129,27 @@ const HoverActions: React.FC<{
     >
       <MessageSquare size={15} />
     </button>
+    {/* Yours only. The server checks the stored author too. */}
+    {mine ? (
+      <>
+        <button
+          type="button"
+          title="Edit"
+          onClick={() => onEdit?.(msg)}
+          className="grid h-7 w-7 place-items-center rounded text-text-muted hover:bg-white/10 hover:text-text-primary"
+        >
+          <Pencil size={14} />
+        </button>
+        <button
+          type="button"
+          title="Delete"
+          onClick={() => onDelete?.(msg)}
+          className="grid h-7 w-7 place-items-center rounded text-text-muted hover:bg-white/10 hover:text-text-primary"
+        >
+          <Trash2 size={14} />
+        </button>
+      </>
+    ) : null}
   </span>
 );
 
@@ -190,6 +214,8 @@ export function Chat(): React.ReactElement {
   const [composeEmoji, setComposeEmoji] = useState(false);
   const [replyDraft, setReplyDraft] = useState('');
   const [threadLoading, setThreadLoading] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState('');
 
   /**
    * Clear the dot NOW. It is fed by the directory, which only refreshes on its
@@ -310,6 +336,37 @@ export function Chat(): React.ReactElement {
       setError(e instanceof Error ? e.message : 'That reply did not send.');
     }
   }, [replyDraft, active, threadParent]);
+
+  const patchMessage = useCallback((updated: ApiChatMessage) => {
+    const put = (list: ApiChatMessage[]): ApiChatMessage[] =>
+      list.map((m) => (m.id === updated.id ? { ...m, ...updated } : m));
+    setMessages(put);
+    setReplies(put);
+  }, []);
+
+  const saveEdit = useCallback(async () => {
+    const text = editDraft.trim();
+    const id = editingId;
+    if (!id || !text || !active) return;
+    setEditingId(null);
+    try {
+      patchMessage(await chatApi.editMessage(active, id, text));
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'That edit did not save.');
+    }
+  }, [editDraft, editingId, active, patchMessage]);
+
+  const removeMessage = useCallback(
+    async (id: string) => {
+      if (!active) return;
+      try {
+        patchMessage(await chatApi.deleteMessage(active, id));
+      } catch (e: unknown) {
+        setError(e instanceof Error ? e.message : 'That message was not deleted.');
+      }
+    },
+    [active, patchMessage],
+  );
 
   const openThread = useCallback(
     async (parent: ApiChatMessage) => {
@@ -698,6 +755,31 @@ export function Chat(): React.ReactElement {
                   ) : null}
                   <span className="text-xs text-text-secondary">{timeOf(m.createdAt)}</span>
                 </span>
+                {m.deletedAt ? (
+                  <span className="text-sm italic text-text-muted opacity-60">
+                    This message was deleted
+                  </span>
+                ) : editingId === m.id ? (
+                  <span className="flex flex-col gap-1">
+                    <textarea
+                      rows={1}
+                      autoFocus
+                      value={editDraft}
+                      onChange={(e) => setEditDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          void saveEdit();
+                        }
+                        if (e.key === 'Escape') setEditingId(null);
+                      }}
+                      className="max-h-32 w-full resize-none rounded-lg border border-primary bg-white/5 px-2.5 py-1.5 text-sm text-text-primary outline-none"
+                    />
+                    <span className="text-[10.5px] text-text-muted">
+                      Enter to save · Esc to cancel
+                    </span>
+                  </span>
+                ) : (
                 <span className="whitespace-pre-wrap text-sm text-text-secondary">
                   {splitMentions(m.text).map((part, i) =>
                     part.kind === 'mention' ? (
@@ -716,7 +798,11 @@ export function Chat(): React.ReactElement {
                       <React.Fragment key={i}>{part.text}</React.Fragment>
                     ),
                   )}
+                  {m.editedAt ? (
+                    <span className="text-[11px] text-text-muted opacity-60"> (edited)</span>
+                  ) : null}
                 </span>
+                )}
                 <MessageMarks
                   msg={m}
                   onReact={toggleReaction}
@@ -724,13 +810,21 @@ export function Chat(): React.ReactElement {
                   nameOf={nameOf}
                 />
                 </div>
-                <HoverActions
-                  msg={m}
-                  onReact={toggleReaction}
-                  onOpenThread={openThread}
-                  pickerOpen={pickerFor === m.id}
-                  onTogglePicker={() => setPickerFor((c) => (c === m.id ? null : m.id))}
-                />
+                {m.deletedAt ? null : (
+                  <HoverActions
+                    msg={m}
+                    mine={m.fromId === (dir.me?.userId ?? me?.id)}
+                    onEdit={(x) => {
+                      setEditingId(x.id);
+                      setEditDraft(x.text);
+                    }}
+                    onDelete={(x) => void removeMessage(x.id)}
+                    onReact={toggleReaction}
+                    onOpenThread={openThread}
+                    pickerOpen={pickerFor === m.id}
+                    onTogglePicker={() => setPickerFor((c) => (c === m.id ? null : m.id))}
+                  />
+                )}
               </div>
             ))}
           </div>
