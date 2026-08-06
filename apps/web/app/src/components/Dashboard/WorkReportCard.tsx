@@ -1,4 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+
+/**
+ * A report the server is still generating reads as an empty one, so the card
+ * asks again a few times before believing it.
+ */
+const REPORT_RETRIES = 6;
+const REPORT_RETRY_MS = 9000;
 import { AlertTriangle, CheckCircle2, CircleDashed, Loader2 } from 'lucide-react';
 import { ApiError, ropeteamApi, type ApiWorkItem, type ApiWorkReport } from '@services/api';
 import { ShotStrip, type StripShot } from './ShotStrip';
@@ -232,16 +239,27 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
   const runRef = useRef(0);
 
   useEffect(() => {
-    if (!memberId) return;
+    if (!memberId) return undefined;
     const run = ++runRef.current;
     setState('loading');
     setReport(null);
+
+    // A miss is not necessarily "there is nothing": the server starts a
+    // generation on the way out and expects the next poll to collect it. There
+    // was no next poll, so switching member or window landed on a bucket that
+    // WAS being built and looked permanently empty. Ask again, then stop.
+    let timer: number | null = null;
+    const attempt = (tries: number): void => {
     ropeteamApi
       .report({ memberId, ...(from ? { from } : {}), window: windowLabel })
       .then((res) => {
         if (runRef.current !== run) return;
         if (!res || (!res.headline && (res.items?.length ?? 0) === 0)) {
-          setState('empty');
+          if (tries < REPORT_RETRIES) {
+            timer = window.setTimeout(() => attempt(tries + 1), REPORT_RETRY_MS);
+          } else {
+            setState('empty');
+          }
           return;
         }
         setReport(res);
@@ -257,6 +275,12 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
         }
         setState('empty');
       });
+    };
+    attempt(0);
+
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+    };
   }, [memberId, from, windowLabel]);
 
   const grouped = useMemo(() => {
