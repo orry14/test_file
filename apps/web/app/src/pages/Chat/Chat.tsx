@@ -14,7 +14,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
-import { Hash, Send, Terminal, Search } from 'lucide-react';
+import { Hash, Send, Terminal, Search, SmilePlus, X } from 'lucide-react';
 import { UserAvatar } from '@components/UserAvatar';
 import { useAppDispatch, useAppSelector } from '@store/store';
 import { fetchRoster, selectRoster } from '@store/slices/teamsSlice';
@@ -40,6 +40,77 @@ function timeOf(iso: string): string {
     : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
+/** The same eight as the desktop — a work team's actual vocabulary. */
+const QUICK_EMOJI = ['\u{1F44D}', '\u{1F389}', '\u2705', '\u{1F440}', '\u{1F64F}', '\u{1F604}', '\u{1F680}', '\u2764\uFE0F'];
+
+const MessageFooter: React.FC<{
+  msg: ApiChatMessage;
+  onReact: (id: string, emoji: string) => void;
+  onOpenThread: (m: ApiChatMessage) => void;
+  pickerOpen: boolean;
+  onTogglePicker: () => void;
+}> = ({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker }) => (
+  <span className="mt-1 flex flex-wrap items-center gap-1.5">
+    {(msg.reactions ?? []).map((r) => (
+      <button
+        key={r.emoji}
+        type="button"
+        onClick={() => onReact(msg.id, r.emoji)}
+        className={clsx(
+          'inline-flex h-[22px] items-center gap-1 rounded-full border px-2 text-[11px] tabular-nums transition',
+          r.mine
+            ? 'border-primary/45 bg-primary/15 text-primary'
+            : 'border-white/10 bg-white/5 text-text-secondary hover:bg-white/10',
+        )}
+      >
+        <span className="text-xs leading-none">{r.emoji}</span>
+        {r.count}
+      </button>
+    ))}
+
+    <span className="relative inline-flex">
+      <button
+        type="button"
+        onClick={onTogglePicker}
+        title="React"
+        className="inline-flex h-[22px] items-center rounded-full px-2 text-text-muted transition hover:bg-white/10"
+      >
+        <SmilePlus size={13} />
+      </button>
+      {pickerOpen ? (
+        <>
+          <span className="fixed inset-0 z-40" onClick={onTogglePicker} />
+          <span className="absolute bottom-full left-0 z-50 mb-1.5 flex gap-0.5 rounded-xl border border-white/10 bg-bg-primary p-1.5 shadow-xl">
+            {QUICK_EMOJI.map((e) => (
+              <button
+                key={e}
+                type="button"
+                onClick={() => onReact(msg.id, e)}
+                className="rounded-lg px-1.5 py-1 text-[17px] leading-none hover:bg-white/10"
+              >
+                {e}
+              </button>
+            ))}
+          </span>
+        </>
+      ) : null}
+    </span>
+
+    <button
+      type="button"
+      onClick={() => onOpenThread(msg)}
+      className={clsx(
+        'inline-flex h-[22px] items-center rounded-full px-2 text-[11px] transition hover:bg-white/10',
+        msg.replyCount ? 'text-primary' : 'text-text-muted',
+      )}
+    >
+      {msg.replyCount
+        ? `${msg.replyCount} ${msg.replyCount === 1 ? 'reply' : 'replies'}`
+        : 'Reply'}
+    </button>
+  </span>
+);
+
 export function Chat(): React.ReactElement {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
@@ -55,6 +126,10 @@ export function Chat(): React.ReactElement {
   const [sending, setSending] = useState(false);
   const [typists, setTypists] = useState<Record<string, number>>({});
   const [online, setOnline] = useState<Set<string>>(new Set());
+  // Which message's picker is open, whose replies are being read, and them.
+  const [pickerFor, setPickerFor] = useState<string | null>(null);
+  const [threadParent, setThreadParent] = useState<ApiChatMessage | null>(null);
+  const [replies, setReplies] = useState<ApiChatMessage[]>([]);
   const lastTypingPing = useRef(0);
   // The `@partial` being typed, or null when the picker should be closed.
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
@@ -75,6 +150,16 @@ export function Chat(): React.ReactElement {
   // An agent is not on the roster and must never be looked up there — a miss
   // would render its id, or worse, a stranger's name if ids ever collided.
   const AGENT_PREFIX = 'agent:';
+  // `people` excludes the reader — you cannot DM yourself — so their own photo
+  // comes from `me`, which the directory now carries for exactly this.
+  const avatarOf = useCallback(
+    (userId: string): string | undefined => {
+      if (dir.me && userId === dir.me.userId) return dir.me.avatarUrl;
+      return dir.people.find((p) => p.userId === userId)?.avatarUrl;
+    },
+    [dir],
+  );
+
   const nameOf = useCallback(
     (userId: string): string => {
       if (userId.startsWith(AGENT_PREFIX)) return 'Ropeteam';
@@ -87,6 +172,58 @@ export function Chat(): React.ReactElement {
   useEffect(() => {
     dispatch(fetchRoster());
   }, [dispatch]);
+
+  const applyTally = useCallback(
+    (messageId: string, tally: { emoji: string; count: number }[]) => {
+      const patch = (list: ApiChatMessage[]): ApiChatMessage[] =>
+        list.map((m) =>
+          m.id === messageId
+            ? {
+                ...m,
+                // The broadcast cannot carry `mine`; keep what this client knew.
+                reactions: tally.map((t) => ({
+                  ...t,
+                  mine: m.reactions?.find((r) => r.emoji === t.emoji)?.mine ?? false,
+                })),
+              }
+            : m,
+        );
+      setMessages(patch);
+      setReplies(patch);
+    },
+    [],
+  );
+
+  const toggleReaction = useCallback(
+    async (messageId: string, emoji: string) => {
+      setPickerFor(null);
+      if (!active) return;
+      try {
+        const res = await chatApi.react(active, messageId, emoji);
+        const put = (list: ApiChatMessage[]): ApiChatMessage[] =>
+          list.map((m) => (m.id === messageId ? { ...m, reactions: res.reactions } : m));
+        setMessages(put);
+        setReplies(put);
+      } catch {
+        /* a reaction that will not stick is not worth an error banner */
+      }
+    },
+    [active],
+  );
+
+  const openThread = useCallback(
+    async (parent: ApiChatMessage) => {
+      setThreadParent(parent);
+      setReplies([]);
+      if (!active) return;
+      try {
+        setReplies(await chatApi.threadReplies(active, parent.id));
+      } catch {
+        setReplies([]);
+      }
+    },
+    [active],
+  );
 
   // Directory — what I can OPEN, not just what already has messages.
   useEffect(() => {
@@ -171,6 +308,9 @@ export function Chat(): React.ReactElement {
         setTypists((prev) => ({ ...prev, [userId]: Date.now() }));
       },
       onPresence: (ids) => setOnline(new Set(ids)),
+      onReaction: (threadKey, messageId, tally) => {
+        if (threadKey === activeRef.current) applyTally(messageId, tally);
+      },
     });
     socketRef.current = socket;
     timer = window.setInterval(() => tail(false), STREAM_FALLBACK_MS);
@@ -208,11 +348,23 @@ export function Chat(): React.ReactElement {
     setSending(true);
     const sentTo = active;
     try {
-      const msg = await chatApi.postToThread(sentTo, text);
+      // With the pane open the composer writes INTO the thread. Same door, same
+      // key — a reply is an ordinary message that names its parent.
+      const replyTo = threadParent?.id;
+      const msg = await chatApi.postToThread(sentTo, text, replyTo);
       // The thread may have changed while the POST was in flight; dropping the
       // echo is right, because the tail poll will deliver it in its own thread.
       if (activeRef.current !== sentTo) return;
-      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      if (replyTo) {
+        setReplies((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === replyTo ? { ...m, replyCount: (m.replyCount ?? 0) + 1 } : m,
+          ),
+        );
+      } else {
+        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      }
       setDraft('');
       setError(null);
     } catch (e: unknown) {
@@ -220,7 +372,7 @@ export function Chat(): React.ReactElement {
     } finally {
       setSending(false);
     }
-  }, [draft, active, sending]);
+  }, [draft, active, sending, threadParent]);
 
   const q = filter.trim().toLowerCase();
   const channels = useMemo(
@@ -382,7 +534,7 @@ export function Chat(): React.ReactElement {
           ) : null}
         </aside>
 
-      <section className="flex min-h-0 flex-col">
+      <section className="relative flex min-h-0 flex-col">
           <header className="border-b border-white/10 px-5 py-3">
             {activePerson ? (
               <span className="flex min-w-0 items-center gap-2">
@@ -409,8 +561,17 @@ export function Chat(): React.ReactElement {
             {messages.length === 0 && !error ? (
               <p className="n-p2 text-text-secondary">Nothing here yet — say the first thing.</p>
             ) : null}
-            {messages.map((m) => (
-              <div key={m.id} className="mb-3 flex flex-col">
+            {messages
+              .filter((m) => !m.replyTo)
+              .map((m) => (
+              <div key={m.id} className="mb-3 flex gap-2.5">
+                <UserAvatar
+                  name={nameOf(m.fromId)}
+                  avatarUrl={avatarOf(m.fromId)}
+                  size={28}
+                  className="mt-0.5"
+                />
+                <div className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
                   <span className="text-sm text-text-primary">{nameOf(m.fromId)}</span>
                   {m.fromId.startsWith(AGENT_PREFIX) ? (
@@ -439,9 +600,84 @@ export function Chat(): React.ReactElement {
                     ),
                   )}
                 </span>
+                <MessageFooter
+                  msg={m}
+                  onReact={toggleReaction}
+                  onOpenThread={openThread}
+                  pickerOpen={pickerFor === m.id}
+                  onTogglePicker={() => setPickerFor((c) => (c === m.id ? null : m.id))}
+                />
+                </div>
               </div>
             ))}
           </div>
+
+          {threadParent ? (
+            <div className="absolute inset-y-0 right-0 z-30 flex w-[380px] flex-col border-l border-white/10 bg-bg-primary">
+              <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+                <strong className="text-sm text-text-primary">Thread</strong>
+                <button
+                  type="button"
+                  aria-label="Close thread"
+                  onClick={() => {
+                    setThreadParent(null);
+                    setReplies([]);
+                  }}
+                  className="rounded-md p-1 text-text-muted hover:bg-white/10 hover:text-text-primary"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto px-4 py-3">
+                <div className="mb-3 flex gap-2.5 border-b border-white/10 pb-3">
+                  <UserAvatar
+                    name={nameOf(threadParent.fromId)}
+                    avatarUrl={avatarOf(threadParent.fromId)}
+                    size={28}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <span className="flex items-baseline gap-2">
+                      <span className="text-sm text-text-primary">
+                        {nameOf(threadParent.fromId)}
+                      </span>
+                      <span className="text-xs text-text-secondary">
+                        {timeOf(threadParent.createdAt)}
+                      </span>
+                    </span>
+                    <span className="whitespace-pre-wrap text-sm text-text-secondary">
+                      {threadParent.text}
+                    </span>
+                  </div>
+                </div>
+                {replies.map((r) => (
+                  <div key={r.id} className="mb-3 flex gap-2.5">
+                    <UserAvatar name={nameOf(r.fromId)} avatarUrl={avatarOf(r.fromId)} size={28} />
+                    <div className="min-w-0 flex-1">
+                      <span className="flex items-baseline gap-2">
+                        <span className="text-sm text-text-primary">{nameOf(r.fromId)}</span>
+                        <span className="text-xs text-text-secondary">{timeOf(r.createdAt)}</span>
+                      </span>
+                      <span className="whitespace-pre-wrap text-sm text-text-secondary">
+                        {r.text}
+                      </span>
+                      <MessageFooter
+                        msg={r}
+                        onReact={toggleReaction}
+                        onOpenThread={() => undefined}
+                        pickerOpen={pickerFor === r.id}
+                        onTogglePicker={() => setPickerFor((c) => (c === r.id ? null : r.id))}
+                      />
+                    </div>
+                  </div>
+                ))}
+                {!replies.length ? (
+                  <p className="n-p2 text-text-secondary">
+                    No replies yet. Yours starts the thread.
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
 
           {error ? <p className="px-5 pb-2 text-xs text-text-secondary">{error}</p> : null}
 

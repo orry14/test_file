@@ -21,6 +21,12 @@ export interface ChatSocketHandlers {
   onMessage?: (threadKey: string) => void;
   onTyping?: (threadKey: string, userId: string) => void;
   onPresence?: (online: string[]) => void;
+  /** Counts only — `mine` is per reader and the server cannot broadcast it. */
+  onReaction?: (
+    threadKey: string,
+    messageId: string,
+    reactions: { emoji: string; count: number }[],
+  ) => void;
 }
 
 export interface ChatSocket {
@@ -45,6 +51,19 @@ export function openChatSocket(handlers: ChatSocketHandlers): ChatSocket {
     if (d?.threadKey && d.userId) handlers.onTyping?.(d.threadKey, d.userId);
   });
   socket.on('presence', (d: { online?: string[] }) => handlers.onPresence?.(d?.online ?? []));
+
+  socket.on(
+    'reaction',
+    (d: {
+      threadKey?: string;
+      messageId?: string;
+      reactions?: { emoji: string; count: number }[];
+    }) => {
+      if (d?.threadKey && d.messageId) {
+        handlers.onReaction?.(d.threadKey, d.messageId, d.reactions ?? []);
+      }
+    },
+  );
 
   return {
     typing: (threadKey: string) => socket.emit('typing', { threadKey }),

@@ -773,6 +773,13 @@ export interface ApiCheckinCall {
 
 /* ----------------------------------------------------------------- chat ---- */
 
+export interface ApiReaction {
+  emoji: string;
+  count: number;
+  /** True when one of the reactions is the READER's — per person, never shared. */
+  mine: boolean;
+}
+
 export interface ApiChatMessage {
   id: string;
   threadKey: string;
@@ -783,6 +790,10 @@ export interface ApiChatMessage {
   createdAt: string;
   /** The message this replies to (Slack-style reply threads). */
   replyTo?: string | null;
+  /** Read-side only, computed per reader — never stored on the message. */
+  reactions?: ApiReaction[];
+  replyCount?: number;
+  lastReplyAt?: string | null;
   threadKind?: 'dm' | 'channel' | 'session';
   readAt?: string | null;
   /** Set once the message has been promoted to a task. */
@@ -821,10 +832,18 @@ export interface ApiChatPersonRow {
 }
 
 /** Everything the chat sidebar needs in one read. */
+/** The reader. `people` excludes them by design, so their own avatar lives here. */
+export interface ApiChatSelf {
+  userId: string;
+  name: string;
+  avatarUrl?: string;
+}
+
 export interface ApiChatDirectory {
   channels: ApiChatChannelRow[];
   people: ApiChatPersonRow[];
   sessions: ApiThreadInboxRow[];
+  me?: ApiChatSelf;
 }
 
 /** One row of the unified inbox: DMs, channels and shared session threads. */
@@ -875,6 +894,20 @@ export const chatApi = {
     request<ApiChatMessage>(`/api/chat/thread/${encodeURIComponent(threadKey)}`, {
       body: replyTo ? { text, replyTo } : { text },
     }),
+
+  threadReplies: (threadKey: string, parentId: string) =>
+    request<ApiChatMessage[]>(
+      `/api/chat/thread/${encodeURIComponent(threadKey)}/replies/${encodeURIComponent(parentId)}`,
+    ),
+
+  /** Toggle: the same call adds and removes, which is what a pill click means. */
+  react: (threadKey: string, messageId: string, emoji: string) =>
+    request<{ messageId: string; reactions: ApiReaction[] }>(
+      `/api/chat/thread/${encodeURIComponent(threadKey)}/messages/${encodeURIComponent(
+        messageId,
+      )}/react`,
+      { body: { emoji } },
+    ),
 
   markThreadRead: (threadKey: string) =>
     request<{ readCursor: string | null }>(
