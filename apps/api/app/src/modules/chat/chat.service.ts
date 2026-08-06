@@ -1,6 +1,13 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
 import { currentOrgId, runInOrg } from '../../common/context/org-context.js';
+import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { reactionId, type ReactionSummary } from './chat.types.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { TasksService } from '../tasks/tasks.service.js';
@@ -116,8 +123,9 @@ export class ChatService {
     const byMessage = new Map<string, Map<string, ReactionSummary>>();
     for (const r of reactions) {
       const forMsg = byMessage.get(r.messageId) ?? new Map<string, ReactionSummary>();
-      const cur = forMsg.get(r.emoji) ?? { emoji: r.emoji, count: 0, mine: false };
+      const cur = forMsg.get(r.emoji) ?? { emoji: r.emoji, count: 0, mine: false, userIds: [] };
       cur.count += 1;
+      cur.userIds?.push(r.userId);
       if (r.userId === actorId) cur.mine = true;
       forMsg.set(r.emoji, cur);
       byMessage.set(r.messageId, forMsg);
@@ -141,6 +149,24 @@ export class ChatService {
         ...(stats ? { replyCount: stats.count, lastReplyAt: stats.last } : {}),
       };
     });
+  }
+
+  /**
+   * Erase one person's chat — messages and reactions together.
+   *
+   * Admin-only, and deliberately not wired into `removeUser`: that path only
+   * deactivates an account today, and turning a reversible deactivation into an
+   * irreversible delete is a retention decision, not a refactor.
+   */
+  async purgeChatForUser(userId: string): Promise<{ messages: number; reactions: number }> {
+    if (!callerIsOrgStaff()) {
+      throw new ForbiddenException("Only an admin can erase someone else's chat");
+    }
+    const removed = await this.repo.deleteAllForUser(userId);
+    this.logger.log(
+      `Chat erased for ${userId}: ${removed.messages} messages, ${removed.reactions} reactions`,
+    );
+    return removed;
   }
 
   /**
@@ -191,8 +217,9 @@ export class ChatService {
     const after = await this.repo.reactionsForMessages(threadKey, [messageId]);
     const tally = new Map<string, ReactionSummary>();
     for (const r of after) {
-      const cur = tally.get(r.emoji) ?? { emoji: r.emoji, count: 0, mine: false };
+      const cur = tally.get(r.emoji) ?? { emoji: r.emoji, count: 0, mine: false, userIds: [] };
       cur.count += 1;
+      cur.userIds?.push(r.userId);
       if (r.userId === actorId) cur.mine = true;
       tally.set(r.emoji, cur);
     }

@@ -63,6 +63,30 @@ export class PostgresChatRepository extends ChatRepository {
     );
   }
 
+  /** Both types, one call — see the base class for why they are never split. */
+  override async deleteAllForUser(
+    userId: string,
+  ): Promise<{ messages: number; reactions: number }> {
+    const mine = await this.base.queryDocs<{ id: string; threadKey: string }>(
+      `type = $1 AND doc->>'fromId' = $2`,
+      [DOC_TYPE.CHAT_MESSAGE, userId],
+    );
+    let messages = 0;
+    for (const m of mine) {
+      if (await this.base.pointDelete(DOC_TYPE.CHAT_MESSAGE, m.id, m.threadKey)) messages += 1;
+    }
+
+    const reacted = await this.base.queryDocs<{ id: string; threadKey: string }>(
+      `type = $1 AND doc->>'userId' = $2`,
+      [DOC_TYPE.CHAT_REACTION, userId],
+    );
+    let reactions = 0;
+    for (const r of reacted) {
+      if (await this.base.pointDelete(DOC_TYPE.CHAT_REACTION, r.id, r.threadKey)) reactions += 1;
+    }
+    return { messages, reactions };
+  }
+
   // ── replies ───────────────────────────────────────────────────────────────
   // Counted across the WHOLE thread, not just the page: a reply to an old
   // message would otherwise go uncounted and the parent would read "no replies".

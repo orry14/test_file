@@ -51,11 +51,21 @@ export interface ChatReaction {
   createdAt: string;
 }
 
-/** What a client renders: the emoji, how many, and whether one of them is mine. */
+/**
+ * What a client renders: the emoji, how many, whether one is mine, and WHO.
+ *
+ * Slack shows the reactors' names on hover, and that is the right shape here
+ * too — but note what it is and is not. Naming who reacted to THIS message is
+ * information about the message. Counting how often a PERSON is reacted to is
+ * a ranking of people, which this product refuses everywhere else. The ids go
+ * out per message and are never summed across messages.
+ */
 export interface ReactionSummary {
   emoji: string;
   count: number;
   mine: boolean;
+  /** Everyone who reacted with this emoji, for a hover label. Per message only. */
+  userIds?: string[];
 }
 
 /** `\u0000` cannot occur in an id or an emoji, so the parts can never blur. */
