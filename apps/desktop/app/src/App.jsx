@@ -1663,9 +1663,14 @@ function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
                             textAlign: 'left', cursor: 'pointer',
                           }}
                         >
-                          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            {d.displayName}
-                            {d.blocked && <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--coral)' }} title="Needs help" />}
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                            <DevAvatar dev={d} className="" style={{
+                              display: 'flex', alignItems: 'center', justifyContent: 'center',
+                              width: 24, height: 24, borderRadius: '50%', flexShrink: 0, fontSize: 10, fontWeight: 700,
+                              background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--accent)',
+                            }} />
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.displayName}</span>
+                            {d.blocked && <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--coral)', flexShrink: 0 }} title="Needs help" />}
                           </span>
                           <span style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-dim)', fontSize: 12 }}>
                             {sub.count > 0 && (
