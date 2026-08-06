@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
 import { MailModule } from '../mail/mail.module.js';
 import { OrgsModule } from '../orgs/orgs.module.js';
+import { TeamsModule } from '../teams/teams.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { OrgInvitesController, PublicInvitesController } from './invites.controller.js';
 import { InvitesService } from './invites.service.js';
@@ -18,7 +19,7 @@ import { InvitesService } from './invites.service.js';
  * No module imports this one back, so the graph stays a tree.
  */
 @Module({
-  imports: [OrgsModule, AuthModule, UsersModule, MailModule],
+  imports: [OrgsModule, AuthModule, UsersModule, MailModule, TeamsModule],
   controllers: [OrgInvitesController, PublicInvitesController],
   // OtpStore comes from AuthModule rather than being re-provided here, so the
   // invite challenge verifies against the same store the sign-in flow writes to.

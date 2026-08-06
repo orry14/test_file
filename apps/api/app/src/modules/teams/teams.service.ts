@@ -373,6 +373,37 @@ export class TeamsService {
   }
 
   /**
+   * Put an invitee on the team their invitation named.
+   *
+   * No actor check, and this is the only write here without one. The
+   * authorisation already happened: `assertStaffOrManager` ran when the
+   * invitation was created, against the person who chose the team. At accept
+   * time the actor is the INVITEE, who is staff of nothing, so routing this
+   * through {@link addMembers} would refuse the grant an admin had already
+   * made — which is exactly what used to happen, silently: the teamId was
+   * stored on the invitation, echoed back in the accept response, and never
+   * applied. Measured on live data, two team-scoped invitations were accepted
+   * and the team they named had zero members.
+   *
+   * The invitee cannot name a team of their own: `teamId` is read off the
+   * stored invitation, whose token is single-use and whose OTP has just been
+   * verified. `findById` is org-scoped like every read here, so an invitation
+   * carrying another org's team resolves to nothing.
+   *
+   * Best-effort by design — a team deleted between invitation and acceptance
+   * must not lock someone out of the org they were invited to.
+   */
+  async attachInvitedMember(teamId: string, userId: string): Promise<boolean> {
+    const team = await this.repo.findById(teamId);
+    if (!team) return false;
+    if (this.isMemberOf(team, userId)) return true;
+    const updated = await this.repo.update(teamId, {
+      members: [...team.members, { userId, role: 'member', addedAt: new Date().toISOString() }],
+    });
+    return Boolean(updated);
+  }
+
+  /**
    * Invite someone by email INTO a team (org staff or that team's manager) — the
    * only invite surface; there is no bare org-level invite flow. A new address
    * becomes an `invited` user (domain allowlist applies, via

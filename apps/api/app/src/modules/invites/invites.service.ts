@@ -24,6 +24,7 @@ import {
   type OrgMembership,
   type OrgRole,
 } from '../orgs/orgs.types.js';
+import { TeamsService } from '../teams/teams.service.js';
 import { UsersService } from '../users/users.service.js';
 
 /**
@@ -134,6 +135,7 @@ export class InvitesService {
     private readonly mail: MailService,
     private readonly otps: OtpStore,
     private readonly tokens: TokenService,
+    private readonly teams: TeamsService,
   ) {}
 
   // ── admin surface (org token, owner/admin) ────────────────────────────────
@@ -336,7 +338,21 @@ export class InvitesService {
     // least-privilege insurance, and it matches JwtAuthGuard.loadMembership.
     const membership = await runInOrg(
       { orgId: invite.orgId, userId: user.id, role: 'member' },
-      async () => this.materializeMembership(invite, user.id),
+      async () => {
+        const created = await this.materializeMembership(invite, user.id);
+        // The team an admin picked when inviting. This used to be stored on the
+        // invitation and then only echoed back in the response, so everyone
+        // invited into a team landed with no team at all.
+        if (invite.teamId) {
+          const attached = await this.teams.attachInvitedMember(invite.teamId, user.id);
+          if (!attached) {
+            this.logger.warn(
+              `Invitation named team ${invite.teamId}, which no longer exists — ${invite.email} joined with no team`,
+            );
+          }
+        }
+        return created;
+      },
     );
 
     return {

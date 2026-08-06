@@ -6,6 +6,7 @@ import { currentOrgContextOrNull } from '../../common/context/org-context.js';
 import type { AuthenticatedUser, JwtPayload } from '../../common/types/auth.types.js';
 import { OtpStore } from '../auth/otp.store.js';
 import { TokenService } from '../auth/token.service.js';
+import type { TeamsService } from '../teams/teams.service.js';
 import type { AppConfigService } from '../config/config.service.js';
 import type { MailService } from '../mail/mail.service.js';
 import { InvitesRepository } from '../orgs/invites.repository.js';
@@ -104,6 +105,9 @@ interface Harness {
   orgs: OrgsRepository;
   otps: OtpStore;
   jwt: JwtService;
+  teams: TeamsService;
+  /** Pretend the invited team was deleted between invitation and acceptance. */
+  teamGone: () => void;
   /** Every acceptUrl handed to the mail transport, in send order. */
   sentInviteUrls: string[];
   /** The last OTP handed to the mail transport. */
@@ -163,6 +167,11 @@ function build(): Harness {
     ),
   } as unknown as UsersService;
 
+  let teamExists = true;
+  const teams = {
+    attachInvitedMember: jest.fn(async () => teamExists),
+  } as unknown as TeamsService;
+
   const service = new InvitesService(
     config(),
     invites,
@@ -172,6 +181,7 @@ function build(): Harness {
     mail,
     otps,
     new TokenService(jwt),
+    teams,
   );
 
   return {
@@ -181,6 +191,10 @@ function build(): Harness {
     orgs,
     otps,
     jwt,
+    teams,
+    teamGone: () => {
+      teamExists = false;
+    },
     sentInviteUrls,
     lastOtp: () => otp,
     inviteMailFails: (reason) => {
@@ -684,5 +698,65 @@ describe('InvitesService — invite type carries teamId structurally', () => {
       teamId?: string;
     })[];
     expect(stored.teamId).toBe('team-9');
+  });
+});
+
+describe('the team an invitation names', () => {
+  // Live data when this was written: two team-scoped invitations accepted, and
+  // the team they named had zero members. The teamId was stored on the invite
+  // and echoed back in the accept response, but nothing ever applied it — so
+  // everyone invited into a team arrived with "No team" beside their name.
+  let h: Harness;
+  beforeEach(async () => {
+    h = build();
+    await h.orgs.create(org());
+  });
+
+  const teamToken = async (h: Harness, teamId = 'team-1'): Promise<string> => {
+    const before = h.sentInviteUrls.length;
+    await h.service.createInvites(actor(), { emails: [INVITEE], teamId });
+    return tokenFrom(h.sentInviteUrls[before]);
+  };
+
+  it('puts the invitee on that team when they accept', async () => {
+    const token = await teamToken(h);
+    await h.service.accept(token);
+    await h.service.accept(token, h.lastOtp() as string);
+
+    expect(h.teams.attachInvitedMember).toHaveBeenCalledTimes(1);
+    const [teamId, userId] = (h.teams.attachInvitedMember as jest.Mock).mock.calls[0] as string[];
+    expect(teamId).toBe('team-1');
+    expect(userId).toBeTruthy();
+  });
+
+  it('touches no team when the invitation named none', async () => {
+    const token = await inviteAndCaptureToken(h);
+    await h.service.accept(token);
+    await h.service.accept(token, h.lastOtp() as string);
+
+    expect(h.teams.attachInvitedMember).not.toHaveBeenCalled();
+  });
+
+  it('still lets them join when the team was deleted meanwhile', async () => {
+    // Losing the team is not a reason to lock someone out of the org.
+    const token = await teamToken(h);
+    h.teamGone();
+    await h.service.accept(token);
+
+    await expect(h.service.accept(token, h.lastOtp() as string)).resolves.toMatchObject({
+      requiresOtp: false,
+    });
+  });
+
+  it('adds the member inside the org scope, never unscoped', async () => {
+    // TEAM is tenant-scoped like ORG_MEMBER, so the attach has to sit INSIDE
+    // the same runInOrg wrapper — unscoped it would throw, which is the
+    // fail-closed behaviour working rather than something to route around.
+    const token = await teamToken(h);
+    await h.service.accept(token);
+    await h.service.accept(token, h.lastOtp() as string);
+
+    expect(h.memberships.scopesAtWrite.length).toBeGreaterThan(0);
+    for (const scope of h.memberships.scopesAtWrite) expect(scope).toBe(ORG_ID);
   });
 });
