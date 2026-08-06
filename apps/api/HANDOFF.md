@@ -8,7 +8,7 @@ session picking up *from here* needs that CLAUDE.md does not already say.
 | repo | tip | state |
 |---|---|---|
 | `ropeteam-api` | `ce5640e` | pushed · deployed (`99c2ed9` is the running build; `ce5640e` is docs-only) |
-| `ropeteam-app` | `df90a2a` (v1.8.1) | pushed · `pnpm verify` passes |
+| `ropeteam-app` | `df90a2a` (v1.8.3) | pushed · `pnpm verify` passes |
 | `ropeteam-ui` | `3c74b40` | pushed · `pnpm build` clean |
 
 `https://api.ropeteam.ai/health` → 200. Nothing uncommitted anywhere.
