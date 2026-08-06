@@ -115,9 +115,15 @@ export class ChatService {
     const ids = messages.map((m) => m.id);
     const parentIds = messages.filter((m) => !m.replyTo).map((m) => m.id);
 
-    const [reactions, replies] = await Promise.all([
+    // Channel/session authors can sit outside the reader's directory (no shared
+    // team, or gone from the roster), so their identity rides on the message.
+    // DMs skip this — the partner is always in the directory.
+    const authorIds =
+      threadKindOf(threadKey) === 'dm' ? [] : [...new Set(messages.map((m) => m.fromId))];
+    const [reactions, replies, authors] = await Promise.all([
       this.repo.reactionsForMessages(threadKey, ids),
       this.repo.repliesTo(threadKey, parentIds),
+      this.users.findManyByIds(authorIds),
     ]);
 
     const byMessage = new Map<string, Map<string, ReactionSummary>>();
@@ -143,8 +149,11 @@ export class ChatService {
     return messages.map((m) => {
       const summaries = byMessage.get(m.id);
       const stats = replyStats.get(m.id);
+      const author = authors.get(m.fromId);
       return {
         ...m,
+        ...(author ? { fromName: author.name || author.email } : {}),
+        ...(author?.avatarDataUrl ? { fromAvatarUrl: author.avatarDataUrl } : {}),
         ...(summaries ? { reactions: [...summaries.values()] } : {}),
         ...(stats ? { replyCount: stats.count, lastReplyAt: stats.last } : {}),
       };

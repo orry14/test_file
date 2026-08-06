@@ -31,6 +31,11 @@ export interface ChatMessage {
    * costs one row and keeps every cursor honest.
    */
   deletedAt?: string | null;
+  /** Read-side only: the author's name and photo, stamped on channel/session
+   *  messages so a reader who doesn't share a team with the author can still
+   *  draw them. Never stored. */
+  fromName?: string;
+  fromAvatarUrl?: string;
   /** Read-side only: never stored, computed per reader. */
   reactions?: ReactionSummary[];
   /** Read-side only: how many replies hang off this message, and when the last landed. */
