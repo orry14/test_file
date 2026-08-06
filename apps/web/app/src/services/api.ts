@@ -778,6 +778,8 @@ export interface ApiReaction {
   count: number;
   /** True when one of the reactions is the READER's — per person, never shared. */
   mine: boolean;
+  /** Who reacted, for a hover label. Per message only — never summed per person. */
+  userIds?: string[];
 }
 
 export interface ApiChatMessage {

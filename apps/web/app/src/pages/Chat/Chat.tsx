@@ -49,13 +49,15 @@ const MessageFooter: React.FC<{
   onOpenThread: (m: ApiChatMessage) => void;
   pickerOpen: boolean;
   onTogglePicker: () => void;
-}> = ({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker }) => (
+  nameOf: (userId: string) => string;
+}> = ({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker, nameOf }) => (
   <span className="mt-1 flex flex-wrap items-center gap-1.5">
     {(msg.reactions ?? []).map((r) => (
       <button
         key={r.emoji}
         type="button"
         onClick={() => onReact(msg.id, r.emoji)}
+        title={(r.userIds ?? []).map(nameOf).join(', ') || 'React'}
         className={clsx(
           'inline-flex h-[22px] items-center gap-1 rounded-full border px-2 text-[11px] tabular-nums transition',
           r.mine
@@ -606,6 +608,7 @@ export function Chat(): React.ReactElement {
                   onOpenThread={openThread}
                   pickerOpen={pickerFor === m.id}
                   onTogglePicker={() => setPickerFor((c) => (c === m.id ? null : m.id))}
+                  nameOf={nameOf}
                 />
                 </div>
               </div>
@@ -666,6 +669,7 @@ export function Chat(): React.ReactElement {
                         onOpenThread={() => undefined}
                         pickerOpen={pickerFor === r.id}
                         onTogglePicker={() => setPickerFor((c) => (c === r.id ? null : r.id))}
+                        nameOf={nameOf}
                       />
                     </div>
                   </div>
