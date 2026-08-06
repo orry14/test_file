@@ -9,6 +9,59 @@ import { io } from 'socket.io-client';
  * handshake. The ticket lives ~60s: long enough to connect, useless if leaked,
  * and refetched on every reconnect.
  */
+/**
+ * ONE connection for the whole app, not one per screen.
+ *
+ * This used to be opened by the Chat component and torn down when it
+ * unmounted, which made presence mean "is looking at Chat right now" rather
+ * than "is around" — and nobody sits on Chat while they work in Workbench. So
+ * the connection is a module singleton the app shell holds open for its whole
+ * life, and every screen SUBSCRIBES to it instead of owning it.
+ *
+ * Subscribers are refcounted only so the socket can be closed on sign-out; the
+ * shell's own subscription is what keeps it alive the rest of the time.
+ */
+let shared = null;
+const subscribers = new Set();
+
+const fanOut = (name, ...args) => {
+  for (const h of [...subscribers]) {
+    try {
+      h[name]?.(...args);
+    } catch {
+      /* one bad subscriber must not stop the others */
+    }
+  }
+};
+
+/** Subscribe to the shared socket, opening it if this is the first caller. */
+export function subscribeChat(handlers = {}) {
+  subscribers.add(handlers);
+  if (!shared) shared = openChatSocket(fanOutHandlers);
+  return () => {
+    subscribers.delete(handlers);
+  };
+}
+
+/** Close the one connection — sign-out, not navigation. */
+export function closeChatSocket() {
+  subscribers.clear();
+  shared?.close();
+  shared = null;
+}
+
+export const chatTyping = (threadKey) => shared?.typing(threadKey);
+
+const fanOutHandlers = {
+  onReady: () => fanOut('onReady'),
+  onMessage: (threadKey) => fanOut('onMessage', threadKey),
+  onAgentAsked: (message) => fanOut('onAgentAsked', message),
+  onTyping: (threadKey, userId) => fanOut('onTyping', threadKey, userId),
+  onPresence: (ids) => fanOut('onPresence', ids),
+  onReaction: (threadKey, messageId, reactions) =>
+    fanOut('onReaction', threadKey, messageId, reactions),
+};
+
 export function openChatSocket(handlers = {}) {
   let socket = null;
   let closed = false;

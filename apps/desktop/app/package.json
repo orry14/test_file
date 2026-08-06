@@ -26,7 +26,8 @@
     "test:chatagent": "node --test electron/chat-agent.test.cjs",
     "check:undef": "eslint --no-inline-config src electron",
     "test:gitstat": "node --test electron/git-stat.test.cjs",
-    "verify": "vite build && pnpm check:hooks && pnpm check:undef && npm run test:workbench --silent && npm run test:chatagent --silent && npm run test:gitstat --silent"
+    "verify": "vite build && pnpm check:hooks && pnpm check:undef && npm run test:workbench --silent && npm run test:chatagent --silent && npm run test:gitstat --silent && npm run test:presence --silent",
+    "test:presence": "node --test electron/chat-presence.test.cjs"
   },
   "build": {
     "appId": "com.ropeteam.app",

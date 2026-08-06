@@ -19,7 +19,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Hash, Send, Terminal, Search, SmilePlus, X, MessageSquare } from 'lucide-react';
-import { openChatSocket } from '../lib/chatSocket.js';
+import { subscribeChat, chatTyping } from '../lib/chatSocket.js';
 import { activeMentionQuery, applyMention, splitMentions } from '../lib/mentions.js';
 
 /** Safety net only — the socket is the delivery path. */
@@ -251,7 +251,6 @@ export default function Chat({ initialArg }) {
   const [dirState, setDirState] = useState('loading');
   const [typists, setTypists] = useState({});
   const [online, setOnline] = useState(new Set());
-  const socketRef = useRef(null);
   const lastTypingPing = useRef(0);
   const [mentionQuery, setMentionQuery] = useState(null);
   const composerRef = useRef(null);
@@ -384,7 +383,7 @@ export default function Chat({ initialArg }) {
     // Live, not polled. The socket says WHEN to read; the cursor read above is
     // still what fetches, so a dropped frame costs nothing. The slow interval
     // is a safety net for a socket that dies quietly, not the delivery path.
-    const socket = openChatSocket({
+    const unsubscribe = subscribeChat({
       onReady: () => tail(false),
       onMessage: (threadKey) => {
         if (threadKey === activeRef.current) tail(false);
@@ -418,13 +417,13 @@ export default function Chat({ initialArg }) {
         applyTally(messageId, tally, null);
       },
     });
-    socketRef.current = socket;
     timer = setInterval(() => tail(false), STREAM_FALLBACK_MS);
     return () => {
       alive = false;
       clearInterval(timer);
-      socketRef.current = null;
-      socket.close();
+      // Unsubscribe, never close: the connection belongs to the app, and
+      // closing it here is what made presence mean "is on the Chat screen".
+      unsubscribe();
     };
   }, [active]);
 
@@ -952,7 +951,7 @@ export default function Chat({ initialArg }) {
               const now = Date.now();
               if (e.target.value && now - lastTypingPing.current > TYPING_PING_MS) {
                 lastTypingPing.current = now;
-                socketRef.current?.typing(active);
+                chatTyping(active);
               }
             }}
             rows={1}

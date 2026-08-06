@@ -28,6 +28,7 @@ import { WinHeader, KPICard, MODEL_COLORS, TOKEN_COLORS } from './components/Win
 import ClaudeConnect from './components/ClaudeConnect.jsx';
 import { setTheme } from './lib/theme.js';
 import useTheme from './lib/use-theme.js';
+import { subscribeChat, closeChatSocket } from './lib/chatSocket.js';
 import { chartTheme, CappedBarCursor } from './lib/chart-theme.js';
 import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
@@ -2585,6 +2586,23 @@ function useEnrollment() {
 
 export default function App() {
   const [enrolled, markEnrolled, markLoggedOut] = useEnrollment();
+
+  // The chat connection lives here, for as long as the app does.
+  //
+  // It used to be opened by the Chat screen and closed when that screen
+  // unmounted, so presence meant "is looking at Chat" — and nobody sits on
+  // Chat while they work in Workbench. Holding an empty subscription from the
+  // shell keeps one connection alive; Chat subscribes to the same one for its
+  // own events. Only sign-out closes it.
+  useEffect(() => {
+    if (!enrolled) return undefined;
+    const unsubscribe = subscribeChat({});
+    return () => {
+      unsubscribe();
+      closeChatSocket();
+    };
+  }, [enrolled]);
+
   const { payload, err, loading, reload } = useUsage();
   // Everyone gets the Team tab — it's just scoped by what TeamWindow shows
   // them (their own card vs. the whole org), not whether the tab exists.
