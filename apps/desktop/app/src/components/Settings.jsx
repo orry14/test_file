@@ -548,7 +548,7 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
         </p>
       </div>
 
-      <div className="save-bar">
+      <div className={`save-bar${dirty || phase === 'saving' ? ' pinned' : ''}`}>
         <button className={btnClass} onClick={saveAll} disabled={!dirty || phase === 'saving'}>
           {btnLabel}
         </button>
