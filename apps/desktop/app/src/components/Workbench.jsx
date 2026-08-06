@@ -490,7 +490,15 @@ export default function Workbench({ initialArg }) {
     const typed = prompt.trim();
     const mentions = attachments.map((a) => `@${a.path}`).join(' ');
     const text = [mentions, typed].filter(Boolean).join(' ');
-    if (!text || !cwd || status === 'running' || !window.tokenAPI?.workbenchStart) return;
+    if (!text || status === 'running' || !window.tokenAPI?.workbenchStart) return;
+    // "New session" deliberately clears the project so a run cannot inherit
+    // one silently — but returning quietly here made Enter do nothing at all
+    // and say nothing, which reads as a broken key rather than a missing
+    // choice. Name it.
+    if (!cwd) {
+      setError('Pick a project first — choose one from the list on the left.');
+      return;
+    }
     setLive((prev) => [...prev, { role: 'user', text }]);
     setResult(null);
     setError('');
@@ -552,6 +560,9 @@ export default function Workbench({ initialArg }) {
     setAttachments((prev) => prev.filter((a) => a.path !== p));
   }, []);
 
+  // Browsing while a run is going is fine: the run lives in the main process
+  // and keeps going regardless. Disabling the whole sidebar made a working
+  // agent look like a frozen app, and left no way back to what it was doing.
   const openSession = useCallback((s) => {
     setCwd(s.projectPath);
     setSessionCwd(s.cwd || null);
@@ -666,7 +677,7 @@ export default function Workbench({ initialArg }) {
           />
         </label>
 
-        <button type="button" className="wb-new" onClick={newSession} disabled={busy}>
+        <button type="button" className="wb-new" onClick={newSession}>
           <Plus size={13} strokeWidth={2} /> New session
         </button>
 
@@ -688,7 +699,6 @@ export default function Workbench({ initialArg }) {
               className={`wb-proj${g.path === cwd ? ' on' : ''}`}
               onClick={() => pickProject(g.path)}
               title={g.path}
-              disabled={busy}
             >
               <FolderGit2 size={13} strokeWidth={2} />
               <span className="wb-proj-name">{g.name || g.path}</span>
@@ -702,7 +712,6 @@ export default function Workbench({ initialArg }) {
                     className={`wb-sess${s.id === sessionId ? ' on' : ''}`}
                     onClick={() => openSession(s)}
                     title={s.title}
-                    disabled={busy}
                   >
                     <span className="wb-sess-title">{s.title}</span>
                     <span className="wb-sess-meta">

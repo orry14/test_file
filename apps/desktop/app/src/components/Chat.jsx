@@ -640,6 +640,12 @@ export default function Chat({ initialArg }) {
     threadParentRef.current = threadParent;
   }, [threadParent]);
 
+  // Clicking a person or channel is the start of typing to them — the cursor
+  // should already be there rather than needing a second click.
+  useEffect(() => {
+    if (active) composerRef.current?.focus();
+  }, [active]);
+
   useEffect(() => {
     if (!window.tokenAPI?.chatBadge) return;
     const n =
