@@ -53,7 +53,7 @@ const offCopy = (state) => OFF_COPY[state] || null;
 // the ones a team actually uses on a work message, and any of them is one tap.
 const QUICK_EMOJI = ['👍', '🎉', '✅', '👀', '🙏', '😄', '🚀', '❤️'];
 
-function MessageFooter({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker }) {
+function MessageFooter({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker, nameOf }) {
   const reactions = msg.reactions || [];
   const replies = msg.replyCount || 0;
   return (
@@ -64,7 +64,9 @@ function MessageFooter({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker 
           type="button"
           className={`ch-pill${r.mine ? ' mine' : ''}`}
           onClick={() => onReact(msg.id, r.emoji)}
-          title={r.mine ? 'Remove your reaction' : 'React'}
+          // Who reacted, the way Slack shows it. About this MESSAGE — never a
+          // per-person total, which would be a ranking of people.
+          title={(r.userIds || []).map((id) => nameOf(id)).join(', ') || 'React'}
         >
           <span className="ch-pill-emoji">{r.emoji}</span>
           {r.count}
@@ -682,6 +684,7 @@ export default function Chat({ initialArg }) {
                     onTogglePicker={() =>
                       setPickerFor((cur) => (cur === row.msg.id ? null : row.msg.id))
                     }
+                    nameOf={nameOf}
                   />
                 </span>
               </div>
@@ -736,6 +739,7 @@ export default function Chat({ initialArg }) {
                       onTogglePicker={() =>
                         setPickerFor((cur) => (cur === r.id ? null : r.id))
                       }
+                      nameOf={nameOf}
                     />
                   </span>
                 </div>
