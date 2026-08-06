@@ -22,7 +22,45 @@ export interface ChatMessage {
   readAt?: string | null;
   /** Set when this message was converted into a task (source `chat`). */
   taskId?: string | null;
+  /** Read-side only: never stored, computed per reader. */
+  reactions?: ReactionSummary[];
+  /** Read-side only: how many replies hang off this message, and when the last landed. */
+  replyCount?: number;
+  lastReplyAt?: string | null;
 }
+
+/**
+ * One person's one emoji on one message.
+ *
+ * A row per (message, person, emoji) rather than an array on the message, and
+ * the id is derived from those three so it cannot be anything else. Two people
+ * reacting in the same instant would otherwise be a read-modify-write on the
+ * same document and one of them would lose. Derived ids also make adding
+ * idempotent — a double click is the same write twice — and removing a point
+ * delete with nothing to read first.
+ *
+ * `threadKey` is denormalised so every reaction on a page of messages comes
+ * back in ONE indexed query, the same partition the messages themselves use.
+ */
+export interface ChatReaction {
+  id: string;
+  threadKey: string;
+  messageId: string;
+  userId: string;
+  emoji: string;
+  createdAt: string;
+}
+
+/** What a client renders: the emoji, how many, and whether one of them is mine. */
+export interface ReactionSummary {
+  emoji: string;
+  count: number;
+  mine: boolean;
+}
+
+/** `\u0000` cannot occur in an id or an emoji, so the parts can never blur. */
+export const reactionId = (messageId: string, userId: string, emoji: string): string =>
+  [messageId, userId, emoji].join('\u0000');
 
 /** Same key for either direction — sorted pair. */
 export const threadKeyFor = (a: string, b: string): string => [a, b].sort().join('|');

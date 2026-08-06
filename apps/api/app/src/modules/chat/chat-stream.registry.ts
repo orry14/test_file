@@ -143,13 +143,13 @@ export class ChatStreamRegistry implements OnModuleInit, OnModuleDestroy {
         if (evt.kind === 'typing' && evt.userId === sub.userId) return;
         const allowed = await this.mayAccess(sub, evt.threadKey);
         if (!allowed) return;
-        this.write(
-          sub,
-          evt.kind,
-          evt.kind === 'message'
-            ? { threadKey: evt.threadKey, message: evt.message }
-            : { threadKey: evt.threadKey, userId: evt.userId },
-        );
+        if (evt.kind === 'message') {
+          this.write(sub, 'message', { threadKey: evt.threadKey, message: evt.message });
+        } else if (evt.kind === 'reaction') {
+          this.write(sub, 'reaction', { threadKey: evt.threadKey, ...evt.reaction });
+        } else {
+          this.write(sub, 'typing', { threadKey: evt.threadKey, userId: evt.userId });
+        }
       }),
     );
   }

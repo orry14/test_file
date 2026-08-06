@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DOC_TYPE } from '../storage/doc-types.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { ChatRepository } from './chat.repository.js';
-import type { ChatMessage, ChatThread, ChatThreadMember } from './chat.types.js';
+import type { ChatMessage, ChatReaction, ChatThread, ChatThreadMember } from './chat.types.js';
 
 /**
  * Postgres-backed chat repository.
@@ -35,6 +35,52 @@ export class PostgresChatRepository extends ChatRepository {
     if (!existing) return null;
     const merged: ChatMessage = { ...existing, ...patch, id: existing.id };
     return this.base.upsert(DOC_TYPE.CHAT_MESSAGE, merged.threadKey, merged);
+  }
+
+  // ── reactions ─────────────────────────────────────────────────────────────
+  // Same partition as the messages (pk = threadKey), so every reaction on a
+  // page comes back through the (org_id, type, pk) index in one round trip.
+  override async addReaction(r: ChatReaction): Promise<void> {
+    await this.base.upsert(DOC_TYPE.CHAT_REACTION, r.threadKey, r);
+  }
+
+  override async removeReaction(threadKey: string, id: string): Promise<boolean> {
+    return this.base.pointDelete(DOC_TYPE.CHAT_REACTION, id, threadKey);
+  }
+
+  override async findReaction(threadKey: string, id: string): Promise<ChatReaction | null> {
+    return this.base.pointRead<ChatReaction>(DOC_TYPE.CHAT_REACTION, id, threadKey);
+  }
+
+  override async reactionsForMessages(
+    threadKey: string,
+    messageIds: string[],
+  ): Promise<ChatReaction[]> {
+    if (!messageIds.length) return [];
+    return this.base.queryDocs<ChatReaction>(
+      `type = $1 AND pk = $2 AND doc->>'messageId' = ANY($3)`,
+      [DOC_TYPE.CHAT_REACTION, threadKey, messageIds],
+    );
+  }
+
+  // ── replies ───────────────────────────────────────────────────────────────
+  // Counted across the WHOLE thread, not just the page: a reply to an old
+  // message would otherwise go uncounted and the parent would read "no replies".
+  override async repliesTo(threadKey: string, parentIds: string[]): Promise<ChatMessage[]> {
+    if (!parentIds.length) return [];
+    return this.base.queryDocs<ChatMessage>(`type = $1 AND pk = $2 AND doc->>'replyTo' = ANY($3)`, [
+      DOC_TYPE.CHAT_MESSAGE,
+      threadKey,
+      parentIds,
+    ]);
+  }
+
+  override async listReplies(threadKey: string, parentId: string): Promise<ChatMessage[]> {
+    return this.base.queryDocs<ChatMessage>(
+      `type = $1 AND pk = $2 AND doc->>'replyTo' = $3`,
+      [DOC_TYPE.CHAT_MESSAGE, threadKey, parentId],
+      { orderBy: `doc->>'createdAt' ASC, id ASC` },
+    );
   }
 
   override async listThread(

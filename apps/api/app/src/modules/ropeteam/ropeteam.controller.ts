@@ -519,6 +519,29 @@ export class RopeteamController {
     return this.chat.postToThread(ctx.device.memberId, threadKey, text);
   }
 
+  @Post('chat-replies')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET /chat/thread/:key/replies/:parentId.' })
+  chatRepliesForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const threadKey = typeof b.threadKey === 'string' ? b.threadKey : '';
+    const parentId = typeof b.parentId === 'string' ? b.parentId : '';
+    return this.chat.readReplies(ctx.device.memberId, threadKey, parentId);
+  }
+
+  @Post('chat-react')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of POST /chat/.../react — toggle one emoji.' })
+  chatReactForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const threadKey = typeof b.threadKey === 'string' ? b.threadKey : '';
+    const messageId = typeof b.messageId === 'string' ? b.messageId : '';
+    const emoji = typeof b.emoji === 'string' ? b.emoji : '';
+    return this.chat.react(ctx.device.memberId, threadKey, messageId, emoji);
+  }
+
   @Post('chat-read')
   @Public()
   @UseGuards(DeviceSignatureGuard)

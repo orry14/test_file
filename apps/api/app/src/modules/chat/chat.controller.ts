@@ -14,6 +14,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import type { AuthenticatedUser } from '../../common/types/auth.types.js';
 import { ChatService } from './chat.service.js';
 import { ConvertMessageDto } from './dto/convert-message.dto.js';
+import { ReactDto } from './dto/react.dto.js';
 import { PostThreadDto } from './dto/post-thread.dto.js';
 import { SendMessageDto } from './dto/send-message.dto.js';
 
@@ -75,6 +76,27 @@ export class ChatController {
       actorRole: user.role,
       replyTo: dto.replyTo,
     });
+  }
+
+  @Get('thread/:threadKey/replies/:parentId')
+  @ApiOperation({ summary: 'The replies hanging off one message, oldest → newest.' })
+  threadReplies(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('threadKey') threadKey: string,
+    @Param('parentId') parentId: string,
+  ) {
+    return this.chat.readReplies(user.id, threadKey, parentId, user.role);
+  }
+
+  @Post('thread/:threadKey/messages/:id/react')
+  @ApiOperation({ summary: 'Toggle one emoji on one message — the same call adds and removes.' })
+  react(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('threadKey') threadKey: string,
+    @Param('id') id: string,
+    @Body() dto: ReactDto,
+  ) {
+    return this.chat.react(user.id, threadKey, id, dto.emoji, user.role);
   }
 
   @Post('messages/:id/task')

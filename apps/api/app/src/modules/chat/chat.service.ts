@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
 import { currentOrgId, runInOrg } from '../../common/context/org-context.js';
+import { reactionId, type ReactionSummary } from './chat.types.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { TeamsService } from '../teams/teams.service.js';
@@ -24,6 +25,9 @@ import { ChatStreamBus } from './chat-stream.bus.js';
 import { ThreadAccess } from './thread-access.js';
 
 const MAX_TEXT = 4000;
+/** An emoji is a handful of code points; anything longer is not one. Capping
+ *  here keeps the reaction id bounded, since the emoji is part of it. */
+const MAX_EMOJI = 24;
 
 /**
  * Direct chat behind the "talk to your manager" widget.
@@ -70,7 +74,141 @@ export class ChatService {
   ): Promise<ChatMessage[]> {
     const threadKey = canonicalThreadKey(rawThreadKey);
     await this.access.assertCanAccess(actorId, threadKey, actorRole);
-    return this.repo.listThread(threadKey, after);
+    const messages = await this.repo.listThread(threadKey, after);
+    return this.enrich(actorId, threadKey, messages);
+  }
+
+  /** A message's replies, for the thread pane. Same door as the parent. */
+  async readReplies(
+    actorId: string,
+    rawThreadKey: string,
+    parentId: string,
+    actorRole?: OrgRole,
+  ): Promise<ChatMessage[]> {
+    const threadKey = canonicalThreadKey(rawThreadKey);
+    await this.access.assertCanAccess(actorId, threadKey, actorRole);
+    const replies = await this.repo.listReplies(threadKey, parentId);
+    return this.enrich(actorId, threadKey, replies);
+  }
+
+  /**
+   * Attach what a client needs to draw a message but which is not stored on it:
+   * the reaction tally as THIS reader sees it, and how many replies hang off it.
+   *
+   * Reply counts are read across the whole thread rather than the page — a
+   * reply to an older message would otherwise go uncounted and its parent would
+   * read "no replies" while the pane clearly had some.
+   */
+  private async enrich(
+    actorId: string,
+    threadKey: string,
+    messages: ChatMessage[],
+  ): Promise<ChatMessage[]> {
+    if (!messages.length) return messages;
+    const ids = messages.map((m) => m.id);
+    const parentIds = messages.filter((m) => !m.replyTo).map((m) => m.id);
+
+    const [reactions, replies] = await Promise.all([
+      this.repo.reactionsForMessages(threadKey, ids),
+      this.repo.repliesTo(threadKey, parentIds),
+    ]);
+
+    const byMessage = new Map<string, Map<string, ReactionSummary>>();
+    for (const r of reactions) {
+      const forMsg = byMessage.get(r.messageId) ?? new Map<string, ReactionSummary>();
+      const cur = forMsg.get(r.emoji) ?? { emoji: r.emoji, count: 0, mine: false };
+      cur.count += 1;
+      if (r.userId === actorId) cur.mine = true;
+      forMsg.set(r.emoji, cur);
+      byMessage.set(r.messageId, forMsg);
+    }
+
+    const replyStats = new Map<string, { count: number; last: string }>();
+    for (const r of replies) {
+      if (!r.replyTo) continue;
+      const cur = replyStats.get(r.replyTo) ?? { count: 0, last: '' };
+      cur.count += 1;
+      if (r.createdAt > cur.last) cur.last = r.createdAt;
+      replyStats.set(r.replyTo, cur);
+    }
+
+    return messages.map((m) => {
+      const summaries = byMessage.get(m.id);
+      const stats = replyStats.get(m.id);
+      return {
+        ...m,
+        ...(summaries ? { reactions: [...summaries.values()] } : {}),
+        ...(stats ? { replyCount: stats.count, lastReplyAt: stats.last } : {}),
+      };
+    });
+  }
+
+  /**
+   * Add or remove one emoji on one message — the same call either way, because
+   * that is what clicking a reaction pill means.
+   *
+   * The door is the message's THREAD: reacting is a write into a conversation,
+   * so it is gated exactly as posting is. Without that, a signed device could
+   * decorate messages in a channel it may not read, and the reaction tally
+   * would leak that the message exists.
+   */
+  async react(
+    actorId: string,
+    rawThreadKey: string,
+    messageId: string,
+    rawEmoji: string,
+    actorRole?: OrgRole,
+  ): Promise<{ messageId: string; reactions: ReactionSummary[] }> {
+    const threadKey = canonicalThreadKey(rawThreadKey);
+    await this.access.assertCanAccess(actorId, threadKey, actorRole);
+
+    const emoji = String(rawEmoji || '')
+      .trim()
+      .slice(0, MAX_EMOJI);
+    if (!emoji) throw new ConflictException('No emoji given');
+
+    const message = await this.repo.findById(messageId);
+    // Checking the message belongs to THIS thread stops a valid key being used
+    // to reach a message in another one.
+    if (!message || message.threadKey !== threadKey) {
+      throw new NotFoundException('That message is gone');
+    }
+
+    const id = reactionId(messageId, actorId, emoji);
+    const existing = await this.repo.findReaction(threadKey, id);
+    if (existing) await this.repo.removeReaction(threadKey, id);
+    else {
+      await this.repo.addReaction({
+        id,
+        threadKey,
+        messageId,
+        userId: actorId,
+        emoji,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    const after = await this.repo.reactionsForMessages(threadKey, [messageId]);
+    const tally = new Map<string, ReactionSummary>();
+    for (const r of after) {
+      const cur = tally.get(r.emoji) ?? { emoji: r.emoji, count: 0, mine: false };
+      cur.count += 1;
+      if (r.userId === actorId) cur.mine = true;
+      tally.set(r.emoji, cur);
+    }
+    const reactions = [...tally.values()];
+    // Broadcast the counts only. `mine` is a per-reader fact and would be a lie
+    // for everyone else on the thread.
+    this.bus.publish({
+      orgId: currentOrgId(),
+      threadKey,
+      kind: 'reaction',
+      reaction: {
+        messageId,
+        reactions: reactions.map((r) => ({ emoji: r.emoji, count: r.count })),
+      },
+    });
+    return { messageId, reactions };
   }
 
   // ── mutations ───────────────────────────────────────────────────────────

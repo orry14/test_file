@@ -12,11 +12,17 @@ import type { ChatMessage } from './chat.types.js';
 export interface ChatStreamEvent {
   orgId: string;
   threadKey: string;
-  kind: 'message' | 'typing';
+  kind: 'message' | 'typing' | 'reaction';
   /** Present for `message`. The stream is an accelerator; REST stays canonical. */
   message?: ChatMessage;
   /** Present for `typing` — who is typing. Never stored anywhere. */
   userId?: string;
+  /**
+   * Present for `reaction`. Carries only the tally, never who reacted: the
+   * `mine` flag is per reader and cannot be broadcast, so each client resolves
+   * it against its own state or the next read.
+   */
+  reaction?: { messageId: string; reactions: { emoji: string; count: number }[] };
 }
 
 /**
