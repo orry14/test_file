@@ -247,13 +247,14 @@ function signIn({ onUrl } = {}) {
 // Feed `prompt` on stdin, pin `model`, ask for JSON, return the assistant text.
 // Resolves { text } on success or { error } on any failure (missing binary,
 // non-zero exit, timeout, empty output) — never rejects, so callers can treat
-// every failure as a quiet skip.
-function run(prompt, model, timeoutMs = DEFAULT_TIMEOUT_MS) {
+// every failure as a quiet skip. `extraArgs` lets a caller tighten the run,
+// e.g. --allowedTools Read for a call that must only look at files.
+function run(prompt, model, timeoutMs = DEFAULT_TIMEOUT_MS, extraArgs = []) {
   return new Promise((resolve) => {
     const bin = locateBinary();
     if (!bin) return resolve({ error: 'no-claude-binary' });
 
-    const args = ['-p', '--output-format', 'json'];
+    const args = ['-p', '--output-format', 'json', ...extraArgs];
     if (model) args.push('--model', model);
 
     let child;
@@ -346,8 +347,8 @@ function extractJson(text) {
 }
 
 /** run() + extractJson(). Resolves { data } or { error }. */
-async function runJson(prompt, model, timeoutMs) {
-  const r = await run(prompt, model, timeoutMs);
+async function runJson(prompt, model, timeoutMs, extraArgs) {
+  const r = await run(prompt, model, timeoutMs, extraArgs);
   if (r.error) return r;
   return extractJson(r.text);
 }

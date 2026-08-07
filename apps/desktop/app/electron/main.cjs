@@ -173,9 +173,13 @@ async function buildPayload() {
   // was indistinguishable from "nothing to capture". Only state changes are
   // logged, or a 30s poll would fill the file with the same line.
   capture
-    .maybeCapture(sessions, { productName: app.getName() })
+    .maybeCapture(sessions, {
+      productName: app.getName(),
+      visionMatch: store.getSettings().visionMatch === true,
+      audit: syncClient.audit,
+    })
     .then((r) => {
-      const reason = r && r.skipped ? r.skipped : r && r.saved ? 'captured' : 'none';
+      const reason = r && r.skipped ? r.skipped : r && r.captured ? 'captured' : 'none';
       if (reason !== lastCaptureReason) {
         lastCaptureReason = reason;
         console.log(`[capture] ${reason}`);

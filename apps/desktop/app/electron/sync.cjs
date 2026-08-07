@@ -1576,6 +1576,6 @@ module.exports = {
   fetchTeamDigest, fetchWorkReport, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
   chatInbox, chatDirectory, chatThread, chatPost, chatMarkRead, chatStreamTicket, chatAgentReply,
   chatReact, chatReplies, chatEdit, chatDelete,
-  readAudit, contentHash, canonical,
+  audit, readAudit, contentHash, canonical,
   buildWindows, historyFromMs, privateIdsFrom, withoutPrivate,
 };

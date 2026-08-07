@@ -52,6 +52,10 @@ const DEFAULT_SETTINGS = {
   // Dollars are opt-in; the app speaks tokens unless someone turns this on.
   showCost: false,
   claudeBannerDismissed: false, // "Claude Code not detected" banner, dismissed once seen
+  // Build-screenshot fallback: when no window title identifies the built app,
+  // let the member's own Claude look at up to 3 candidate thumbnails and pick.
+  // Off unless the member switches it on — the thumbnails leave the machine.
+  visionMatch: false,
   avatarDataUrl: '',       // the member's own profile photo, a 256px base64 data URL ('' = initials)
   // Sessions the member marked private. Excluded at source: sync.cjs never puts
   // them in a payload, and their ids ride along as a forget list so anything

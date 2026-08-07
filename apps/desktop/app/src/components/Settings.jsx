@@ -104,6 +104,7 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
   const flatten = (s) => ({
     autostart: !!s.autostart,
     showCost: s.showCost === true,
+    visionMatch: s.visionMatch === true,
     syncEnabled: !!s.sync?.enabled,
     syncEnvironment: s.sync?.environment || '',
     syncDisplayName: s.sync?.displayName || '',
@@ -196,6 +197,7 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
     const merged = await window.tokenAPI.setSettings({
       autostart: draft.autostart,
       showCost: draft.showCost,
+      visionMatch: draft.visionMatch,
       sync: {
         enabled: draft.syncEnabled,
         environment: draft.syncEnvironment,
@@ -255,11 +257,30 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
         <p className="panel-title">Build screenshots</p>
         <p className="panel-sub">
           When a session builds an app, a picture of what was built is saved with that
-          session. It only ever captures a window whose title matches the project — never
-          your screen at large.
+          session. It only ever captures a window it can positively tie to the project —
+          by its title, its dev server, or a process the project launched — never your
+          screen at large.
         </p>
         {screenPerm === 'granted' ? (
-          <p className="set-note" style={{ color: '#7FD1AE' }}>Screen Recording is on.</p>
+          <>
+            <p className="set-note" style={{ color: '#7FD1AE' }}>Screen Recording is on.</p>
+            <label className="set-row">
+              <input
+                type="checkbox"
+                checked={draft.visionMatch}
+                onChange={(e) => edit({ visionMatch: e.target.checked })}
+              />
+              <span>
+                Smart window matching{' '}
+                <span className="set-note">
+                  (when nothing local identifies the app — a dev build titled “Electron”, a
+                  simulator, a renamed window — up to 3 small window thumbnails are shown to
+                  your own Claude subscription to pick the right one. Chat, mail and password
+                  windows are never included, and the thumbnails are deleted right after.)
+                </span>
+              </span>
+            </label>
+          </>
         ) : (
           <>
             <p className="set-note">
