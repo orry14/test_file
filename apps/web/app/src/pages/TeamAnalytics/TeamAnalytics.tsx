@@ -171,9 +171,11 @@ const Trail: React.FC<{ dev: ApiDevSnapshot; baseline: EffortBaseline | null }> 
       {picker}
       <div className="h-20">
         <ResponsiveContainer width="100%" height="100%">
-          {/* right margin holds the reference labels — "team median" needs the
-              room, and a clipped one reads as a personal line. */}
-          <AreaChart data={data} margin={{ top: 4, right: 56, bottom: 0, left: 2 }}>
+          {/* The right margin holds the reference labels in full — "team
+              median" was losing its last letter at 56. The bottom margin is
+              for "team low": its line sits near zero, and half of a label
+              centred on it hangs below the plot. */}
+          <AreaChart data={data} margin={{ top: 4, right: 66, bottom: 6, left: 2 }}>
             <defs>
               <linearGradient id="ta-trail" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={accent} stopOpacity={0.35} />
