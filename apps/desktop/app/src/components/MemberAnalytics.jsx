@@ -628,7 +628,7 @@ export default function MemberAnalytics({ memberId, goto, backTo, isAdmin, myId,
               <div className="empty">No {showCost ? 'cost' : 'token'} data synced yet for this range.</div>
             ) : (
               <ResponsiveContainer width="100%" height={260}>
-                <AreaChart data={trail} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
+                <AreaChart data={trail} margin={{ top: 6, right: 60, left: 0, bottom: 0 }}>
                   <defs>
                     <linearGradient id="gCostM" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#adadad" stopOpacity={0.55} />
@@ -663,7 +663,7 @@ export default function MemberAnalytics({ memberId, goto, backTo, isAdmin, myId,
           >
             {!trailHasWords ? <div className="empty">No typed input synced yet for this range.</div> : (
               <ResponsiveContainer width="100%" height={260}>
-                <BarChart data={trail} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
+                <BarChart data={trail} margin={{ top: 6, right: 60, left: 0, bottom: 0 }}>
                   <CartesianGrid stroke={CT.grid} vertical={false} />
                   <XAxis
                     dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}

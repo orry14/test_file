@@ -265,7 +265,7 @@ function AnalyticsWindow({ payload, reload }) {
             </p>
             {chartAgg.series.length === 0 ? <div className="empty">No usage in this range.</div> : (
               <ResponsiveContainer width="100%" height={260}>
-                <AreaChart data={chartAgg.series} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
+                <AreaChart data={chartAgg.series} margin={{ top: 6, right: 60, left: 0, bottom: 0 }}>
                   <defs>
                     <linearGradient id="gCost" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#adadad" stopOpacity={0.55} />
@@ -298,7 +298,7 @@ function AnalyticsWindow({ payload, reload }) {
             </p>
             {chartAgg.input.words === 0 ? <div className="empty">No typed input in this range.</div> : (
               <ResponsiveContainer width="100%" height={200}>
-                <BarChart data={chartAgg.series} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
+                <BarChart data={chartAgg.series} margin={{ top: 6, right: 60, left: 0, bottom: 0 }}>
                   <CartesianGrid stroke={CT.grid} vertical={false} />
                   <XAxis
                     dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
@@ -687,7 +687,9 @@ function DevCard({ dev, liveText, onSelect, peers }) {
           </div>
         ) : (
           <ResponsiveContainer width="100%" height={84}>
-            <AreaChart data={chart} margin={{ top: 4, right: 4, left: 4, bottom: 0 }}>
+            {/* The right margin holds the band labels — clipped, a dashed team
+                line reads as this person's own range. */}
+            <AreaChart data={chart} margin={{ top: 4, right: 52, left: 4, bottom: 0 }}>
               <XAxis
                 dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
                 tickFormatter={(v) => devClock(v)}
