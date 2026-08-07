@@ -122,6 +122,35 @@ export const Settings: React.FC = () => {
     void orgsApi.branding().then(setBranding).catch(() => setBranding(null));
   }, []);
 
+  // Org timezone — the boundary every work-report day and digest week keys to.
+  const [timezone, setTimezone] = useState('');
+  const [tzBusy, setTzBusy] = useState(false);
+  useEffect(() => {
+    if (!isAdmin) return;
+    void orgsApi
+      .current()
+      .then(({ org }) => setTimezone(org.timezone))
+      .catch(() => setTimezone(''));
+  }, [isAdmin]);
+  // Every zone this browser can spell; the server re-validates against IANA.
+  const zones: string[] =
+    (Intl as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf?.('timeZone') ??
+    [];
+
+  const pickTimezone = (next: string): void => {
+    const previous = timezone;
+    setTimezone(next);
+    setTzBusy(true);
+    void orgsApi
+      .update({ timezone: next })
+      .then(() => toast.success(`Timezone set to ${next}`))
+      .catch(() => {
+        setTimezone(previous);
+        toast.error('Could not save that timezone');
+      })
+      .finally(() => setTzBusy(false));
+  };
+
   /** Downscaled to a 128px square before it is stored — this renders at 18px. */
   const pickLogo = (file: File): void => {
     const reader = new FileReader();
@@ -280,6 +309,49 @@ export const Settings: React.FC = () => {
                 Remove
               </button>
             )}
+          </div>
+        </section>
+      )}
+
+      {isAdmin && (
+        <section className="glass flex flex-col gap-3 rounded-2xl p-5">
+          <div className="flex flex-col gap-1">
+            <p className="n-p2 text-text-secondary">Organization timezone</p>
+            <p className="n-p3 text-text-muted">
+              Where this organization's day begins. Work reports and the weekly digest key their
+              "Today" and "This Week" to it — for everyone, wherever they read from.
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            {zones.length > 0 ? (
+              <select
+                value={timezone}
+                disabled={tzBusy || !timezone}
+                onChange={(e) => pickTimezone(e.target.value)}
+                className="h-11 max-w-xs flex-1 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-text-primary outline-none focus:border-white/25 [&>option]:bg-[#1c1424]"
+              >
+                {/* The stored zone stays listed even if this browser can't spell it. */}
+                {!zones.includes(timezone) && timezone && (
+                  <option value={timezone}>{timezone}</option>
+                )}
+                {zones.map((z) => (
+                  <option key={z} value={z}>
+                    {z}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={timezone}
+                disabled={tzBusy}
+                placeholder="Asia/Kolkata"
+                onChange={(e) => setTimezone(e.target.value)}
+                onBlur={(e) => e.target.value.trim() && pickTimezone(e.target.value.trim())}
+                className="h-11 max-w-xs flex-1 rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-text-primary outline-none focus:border-white/25"
+              />
+            )}
+            {tzBusy && <Loader2 size={15} className="animate-spin text-text-muted" />}
           </div>
         </section>
       )}

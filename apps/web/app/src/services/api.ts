@@ -242,6 +242,14 @@ export interface ApiOrgBranding {
 }
 
 export const orgsApi = {
+  /** The org this token is scoped to, plus the caller's membership of it. */
+  current: () => request<{ org: ApiOrg; membership: ApiOrgMembership }>('/api/orgs/current'),
+  /**
+   * Admin/owner only. The timezone is what work-report days and digest weeks
+   * key to — where this org's "today" begins.
+   */
+  update: (body: { name?: string; timezone?: string; autoJoinDomains?: string[] }) =>
+    request<ApiOrg>('/api/orgs/current', { method: 'PATCH', body }),
   /** The org's own logo. Separate from `current` so the hot org read stays small. */
   branding: () => request<ApiOrgBranding>('/api/orgs/current/branding'),
   /** Admin only. Pass null to clear. */
