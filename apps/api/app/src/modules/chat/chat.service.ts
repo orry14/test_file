@@ -608,7 +608,10 @@ export class ChatService {
     const people = await Promise.all(
       peerIds.map(async (id) => {
         const user = usersById.get(id);
-        if (!user) return null;
+        // A removed member flips to 'pending', a deactivated one to
+        // 'deactivated' — the roster hides both, so the DM list must too,
+        // whatever the team staffing still says.
+        if (!user || user.status === 'pending' || user.status === 'deactivated') return null;
         const key = threadKeyFor(actorId, id);
         const row = byKey.get(key);
         return {

@@ -151,6 +151,39 @@ describe('chat substrate', () => {
     });
   });
 
+  describe('directory people', () => {
+    itInOrg('drops removed and deactivated members, however the staffing looks', async () => {
+      const repo = new ChatRepository();
+      const access = {
+        assertCanAccess: jest.fn(async () => undefined),
+        listChannelsFor: async () => [],
+      };
+      const teams = {
+        listTeammateIds: async () => new Set(['u-1', 'mate', 'removed', 'gone']),
+      } as never;
+      const users = {
+        findByIdOrNull: async () => null,
+        findManyByIds: async (ids: string[]) =>
+          new Map(
+            ids.map((id) => [
+              id,
+              {
+                id,
+                email: `${id}@b.com`,
+                name: id.toUpperCase(),
+                status: id === 'removed' ? 'pending' : id === 'gone' ? 'deactivated' : 'active',
+              },
+            ]),
+          ),
+      } as never;
+      const svc = new ChatService(repo, {} as TasksService, access as never, teams, users, bus);
+
+      const dir = await svc.directory('u-1');
+
+      expect(dir.people.map((p) => p.userId)).toEqual(['mate']);
+    });
+  });
+
   describe('inbox and read cursor', () => {
     let repo: ChatRepository;
     let svc: ChatService;
