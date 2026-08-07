@@ -1,7 +1,9 @@
 # Report windows across timezones
 
-Status: agreed 2026-08-08. Phase 1 and 2 not yet built; the current system is
-the org-clock model described under "Where we are today".
+Status: agreed and shipped 2026-08-08 — phases 1 and 2 in full, phase 3 except
+KPI tile alignment (the charts still filter by the viewer's clock; the report
+card names its day, so the seam is visible rather than confusing) and
+per-region digest email timing.
 
 ## The problem
 
