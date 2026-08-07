@@ -83,7 +83,7 @@ function PeopleTab({ isAdmin, myId, goto, roster, teams, onChanged }) {
             const editable = isAdmin && !self && m.role !== 'owner';
             return (
               <tr key={m.id}>
-                <td className="ppl-name" onClick={() => goto && goto('dashboard', m.id)}>
+                <td className="ppl-name" onClick={() => goto && goto('dashboard', m.id, 'roles')}>
                   <span className="ppl-who"><Avatar name={m.name} avatarUrl={m.avatarUrl || m.avatarDataUrl} size={24} />{m.name}</span>
                 </td>
                 <td className="ppl-dim">{m.email}</td>
@@ -1101,7 +1101,7 @@ function TeamsPane({ myId, isAdmin, goto, roster, teamsState, onChanged }) {
                   canManage={canManage}
                   isAdmin={isAdmin}
                   onSelectTeam={setSelectedId}
-                  onSelectMember={(id) => goto && goto('dashboard', id)}
+                  onSelectMember={(id) => goto && goto('dashboard', id, 'teams2')}
                   onRename={() => setShowRename(true)}
                   onDelete={() => setShowDelete(true)}
                   onAddMembers={() => setShowAddMembers(true)}

@@ -62,7 +62,7 @@ export default function ClimbPanel({ goto, myId }) {
                   <div className="clb-well">
                     {ppl.map((d) => (
                       <button key={d.id} type="button" className="clb-person" title={d.name}
-                        onClick={() => goto && goto('dashboard', d.id)}>
+                        onClick={() => goto && goto('dashboard', d.id, 'teams2')}>
                         <span className={'clb-chip' + (belayStatus(d).blocked ? ' blocked' : '')}>
                           {d.avatarDataUrl
                             ? <img src={d.avatarDataUrl} alt="" />
@@ -90,7 +90,7 @@ export default function ClimbPanel({ goto, myId }) {
             <div className="clb-col">
               <h4 className="clb-colh coral">Needs help · {needsHelp.length}</h4>
               {needsHelp.map((d) => (
-                <button key={d.id} type="button" className="clb-card" onClick={() => goto && goto('dashboard', d.id)}>
+                <button key={d.id} type="button" className="clb-card" onClick={() => goto && goto('dashboard', d.id, 'teams2')}>
                   <span className="clb-chip sm">
                     {d.avatarDataUrl ? <img src={d.avatarDataUrl} alt="" /> : (d.name || '?').slice(0, 1).toUpperCase()}
                   </span>

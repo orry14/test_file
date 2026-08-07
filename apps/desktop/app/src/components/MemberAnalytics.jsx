@@ -168,7 +168,18 @@ function TokenTooltip({ active, payload }) {
   );
 }
 
-export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbackSnapshot, isManager }) {
+// Where the back tab can lead, keyed by the nav mode the member was opened
+// from (App.jsx passes it as `backTo`). Labels match the side rail.
+const BACK_LABELS = {
+  team: 'Team analytics',
+  overview: 'Overview',
+  feed: 'Feed',
+  brain: 'The Climb',
+  roles: 'Roles',
+  teams2: 'Teams',
+};
+
+export default function MemberAnalytics({ memberId, goto, backTo, isAdmin, myId, fallbackSnapshot, isManager }) {
   // See AnalyticsWindow — the subscription is what recolours the charts.
   useTheme();
   const CT = chartTheme();
@@ -398,10 +409,13 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
           updatedStr={loading ? 'Loading…' : 'Not synced yet'}
           onRefresh={reload}
         />
-        {/* Overview is manager-only. */}
-        {isManager && (
+        {/* Back to wherever they drilled in from; Overview (the fallback) is
+            manager-only. */}
+        {(backTo ? BACK_LABELS[backTo] : isManager) && (
           <nav className="tabs">
-            <button className="tab" onClick={() => goto('overview')}>← Overview</button>
+            <button className="tab" onClick={() => goto(BACK_LABELS[backTo] ? backTo : 'overview')}>
+              ← {BACK_LABELS[backTo] || 'Overview'}
+            </button>
           </nav>
         )}
         <main className="content">
@@ -463,9 +477,13 @@ export default function MemberAnalytics({ memberId, goto, isAdmin, myId, fallbac
         ) : null}
       />
       <nav className="tabs">
-        {/* No router in Ropeteam (single nav shell) — a tab back to Overview
-            stands in for the web's breadcrumb link. */}
-        <button className="tab" onClick={() => goto('overview')}>← Overview</button>
+        {/* No router in Ropeteam (single nav shell) — a tab back to wherever
+            they drilled in from stands in for the web's breadcrumb link. */}
+        {(backTo ? BACK_LABELS[backTo] : isManager) && (
+          <button className="tab" onClick={() => goto(BACK_LABELS[backTo] ? backTo : 'overview')}>
+            ← {BACK_LABELS[backTo] || 'Overview'}
+          </button>
+        )}
         {WINDOWS.map((o) => (
           <button key={o.key} className={'tab' + (o.key === win ? ' active' : '')} onClick={() => setWin(o.key)}>{o.label}</button>
         ))}

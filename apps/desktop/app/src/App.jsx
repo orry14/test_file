@@ -436,7 +436,7 @@ function TeamFeedTab({ goto }) {
   const { team, loading, error } = useTeamSnapshot();
   if (loading && !Object.keys(team || {}).length) return <div className="empty">Loading your team…</div>;
   if (error) return <div className="empty">{error}</div>;
-  return <TeamFeed team={team} onOpenMember={(id) => goto && goto('dashboard', id)} />;
+  return <TeamFeed team={team} onOpenMember={(id) => goto && goto('dashboard', id, 'feed')} />;
 }
 
 // ---------- Feed window ----------
@@ -808,7 +808,7 @@ function OverviewMemberContent({ dev, goto }) {
               <button
                 type="button" className="refresh-btn" title="View this member's full analytics"
                 style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-                onClick={() => goto('dashboard', dev.id)}
+                onClick={() => goto('dashboard', dev.id, 'overview')}
               >
                 <BarChart3 size={13} /> Analytics
               </button>
@@ -1587,7 +1587,7 @@ function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
                     type="button"
                     className="refresh-btn"
                     style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, width: '100%', marginTop: 8 }}
-                    onClick={() => goto('dashboard', hovered.id)}
+                    onClick={() => goto('dashboard', hovered.id, 'overview')}
                   >
                     <BarChart3 size={13} />
                     Analytics
@@ -1904,7 +1904,7 @@ function ClimbWindow({ goto }) {
           error={error}
           signals={signals}
           colorFor={teamColorFor}
-          onSelect={(m) => goto('dashboard', m.id)}
+          onSelect={(m) => goto('dashboard', m.id, 'brain')}
         />
       </main>
     </div>
@@ -2150,7 +2150,7 @@ function ManagerTeamView({ teams, isManager, myId, goto }) {
           <div className="empty">No one matches this search or filter.</div>
         )}
         <div className="team-grid">
-          {shown.map((d) => <DevCard key={d.id} dev={d} peers={devs} onSelect={() => goto('dashboard', d.id)} />)}
+          {shown.map((d) => <DevCard key={d.id} dev={d} peers={devs} onSelect={() => goto('dashboard', d.id, 'team')} />)}
         </div>
       </main>
     </div>
@@ -2757,7 +2757,9 @@ export default function App() {
     return () => clearInterval(id);
   }, [nav.mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const goto = (mode, arg) => setNav({ mode, arg });
+  // `from` remembers which tab a member drill-down was opened from, so the
+  // detail view can offer a way back there instead of a hardcoded Overview.
+  const goto = (mode, arg, from) => setNav({ mode, arg, from });
 
   // Gate: no app until the device is enrolled (see useEnrollment above).
   if (enrolled === null) return <div className="app-shell" />;
@@ -2769,7 +2771,7 @@ export default function App() {
           would otherwise light up "My usage" while showing someone else.
           Point it at the tab you got there from instead. */}
       <SideNav
-        active={nav.mode === 'dashboard' && nav.arg ? (isManager ? 'team' : 'mywork') : nav.mode}
+        active={nav.mode === 'dashboard' && nav.arg ? (nav.from || (isManager ? 'team' : 'mywork')) : nav.mode}
         onSelect={(mode) => goto(mode)}
         items={visibleNavItems}
         unread={unread}
@@ -2787,6 +2789,7 @@ export default function App() {
             ? <MemberAnalytics
                 memberId={nav.arg}
                 goto={goto}
+                backTo={nav.from}
                 isAdmin={isAdmin}
                 isManager={isManager}
                 myId={payload?.memberId}
