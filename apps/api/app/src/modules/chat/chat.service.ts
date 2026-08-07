@@ -678,6 +678,8 @@ export class ChatService {
       readCursor,
       joinedAt: existing?.joinedAt ?? new Date().toISOString(),
     });
+    // Their other clients drop the unread dot the moment one of them reads.
+    this.bus.publish({ orgId: currentOrgId(), threadKey, kind: 'read', userId: actorId });
     return { readCursor };
   }
 

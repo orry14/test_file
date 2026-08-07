@@ -11,11 +11,16 @@ import type { ChatMessage } from './chat.types.js';
  */
 export interface ChatStreamEvent {
   orgId: string;
-  threadKey: string;
-  kind: 'message' | 'typing' | 'reaction';
+  /** Absent on `notification`. */
+  threadKey?: string;
+  kind: 'message' | 'typing' | 'reaction' | 'read' | 'notification';
   /** Present for `message`. The stream is an accelerator; REST stays canonical. */
   message?: ChatMessage;
-  /** Present for `typing` — who is typing. Never stored anywhere. */
+  /**
+   * `typing`: who is typing — never stored anywhere.
+   * `read` / `notification`: the ONE user the event is addressed to; the
+   * registry delivers on every connection they hold and to nobody else.
+   */
   userId?: string;
   /**
    * Present for `reaction`. Carries only the tally, never who reacted: the
@@ -23,6 +28,8 @@ export interface ChatStreamEvent {
    * it against its own state or the next read.
    */
   reaction?: { messageId: string; reactions: { emoji: string; count: number }[] };
+  /** Present for `notification` — the stored record, as the list endpoint returns it. */
+  notification?: unknown;
 }
 
 /**

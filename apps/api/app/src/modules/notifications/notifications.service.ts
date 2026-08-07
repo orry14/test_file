@@ -1,5 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
+import { currentOrgId } from '../../common/context/org-context.js';
+import { ChatStreamBus } from '../chat/chat-stream.bus.js';
 import {
   NOTIFICATION_PAGE_SIZE,
   NotificationsRepository,
@@ -47,10 +49,29 @@ export interface ListNotificationsOptions {
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
 
-  constructor(private readonly repo: NotificationsRepository) {}
+  constructor(
+    private readonly repo: NotificationsRepository,
+    // Optional so tests and seed tools can construct the service bare.
+    @Optional() private readonly stream?: ChatStreamBus,
+  ) {}
 
   private now(): string {
     return new Date().toISOString();
+  }
+
+  /**
+   * The bell learns over the stream; its poll is only a fallback. The event
+   * carries the org because rows are org-partitioned — the recipient's session
+   * in another org must not render (or count) what its REST reads cannot serve.
+   */
+  private push(saved: Notification): Notification {
+    this.stream?.publish({
+      orgId: currentOrgId(),
+      kind: 'notification',
+      userId: saved.recipientId,
+      notification: saved,
+    });
+    return saved;
   }
 
   async create(input: CreateNotificationInput): Promise<Notification> {
@@ -72,7 +93,7 @@ export class NotificationsService {
           read: false,
           createdAt: this.now(),
         };
-        return this.repo.create(resurfaced);
+        return this.push(await this.repo.create(resurfaced));
       }
     }
 
@@ -93,7 +114,7 @@ export class NotificationsService {
     };
     const saved = await this.repo.create(notification);
     this.logger.debug(`Notification ${saved.kind} → ${saved.recipientId}`);
-    return saved;
+    return this.push(saved);
   }
 
   /**

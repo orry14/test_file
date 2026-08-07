@@ -38,6 +38,6 @@ import { ThreadAccess } from './thread-access.js';
       inject: [AppConfigService, PostgresBaseRepository],
     },
   ],
-  exports: [ChatService, ThreadAccess, DigestAgentService],
+  exports: [ChatService, ThreadAccess, DigestAgentService, ChatStreamBus],
 })
 export class ChatModule {}

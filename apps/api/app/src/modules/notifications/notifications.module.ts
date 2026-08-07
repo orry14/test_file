@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { AppConfigService } from '../config/config.service.js';
+import { ChatModule } from '../chat/chat.module.js';
 import { TeamsModule } from '../teams/teams.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { NotificationsController } from './notifications.controller.js';
@@ -15,7 +16,8 @@ import { NotificationsService } from './notifications.service.js';
  * rows. Reads are served by the controller, always scoped to the caller.
  */
 @Module({
-  imports: [UsersModule, TeamsModule],
+  // ChatModule provides the stream bus the bell push rides on.
+  imports: [UsersModule, TeamsModule, ChatModule],
   controllers: [NotificationsController],
   providers: [
     NotificationsService,

@@ -134,6 +134,21 @@ export class ChatStreamRegistry implements OnModuleInit, OnModuleDestroy {
 
   /** Deliver one event to the subscribers who still pass the door for it. */
   private async fanOut(evt: ChatStreamEvent): Promise<void> {
+    // `read` and `notification` are addressed to one person, not a thread —
+    // there is no thread door to check because the event IS theirs. Still
+    // org-gated: user ids are global, and one human's org-A events must not
+    // reach their org-B session (rows are org-partitioned, and DM thread keys
+    // collide across orgs two people share).
+    if (evt.kind === 'read' || evt.kind === 'notification') {
+      for (const sub of this.subs) {
+        if (sub.userId !== evt.userId || sub.orgId !== evt.orgId) continue;
+        if (evt.kind === 'read') this.write(sub, 'read', { threadKey: evt.threadKey });
+        else this.write(sub, 'notification', { notification: evt.notification });
+      }
+      return;
+    }
+    const threadKey = evt.threadKey;
+    if (!threadKey) return;
     const candidates = [...this.subs].filter((s) => s.orgId === evt.orgId);
     if (!candidates.length) return;
     await Promise.all(
@@ -141,14 +156,14 @@ export class ChatStreamRegistry implements OnModuleInit, OnModuleDestroy {
         // Never tell the author their own typing; a message echo is harmless
         // and keeps the sender's view consistent without a special case.
         if (evt.kind === 'typing' && evt.userId === sub.userId) return;
-        const allowed = await this.mayAccess(sub, evt.threadKey);
+        const allowed = await this.mayAccess(sub, threadKey);
         if (!allowed) return;
         if (evt.kind === 'message') {
-          this.write(sub, 'message', { threadKey: evt.threadKey, message: evt.message });
+          this.write(sub, 'message', { threadKey, message: evt.message });
         } else if (evt.kind === 'reaction') {
-          this.write(sub, 'reaction', { threadKey: evt.threadKey, ...evt.reaction });
+          this.write(sub, 'reaction', { threadKey, ...evt.reaction });
         } else {
-          this.write(sub, 'typing', { threadKey: evt.threadKey, userId: evt.userId });
+          this.write(sub, 'typing', { threadKey, userId: evt.userId });
         }
       }),
     );

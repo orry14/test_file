@@ -118,6 +118,64 @@ describe('chat stream — delivery is gated, not merely routed', () => {
     now.mockRestore();
   });
 
+  it('delivers a read event to every same-org connection of its person, and nobody else', async () => {
+    // A 'read' is addressed, not broadcast: it exists so the same person's
+    // OTHER clients drop the unread dot. The thread door never runs — the
+    // event belongs to its target — but the org gate still does: user ids are
+    // global, DM thread keys collide across orgs two people share, and the
+    // same human's session in another org must not have its dots cleared.
+    const { bus, registry, access } = setup(() => false); // door would refuse everyone
+    const laptop = fakeClient();
+    const desktop = fakeClient();
+    const otherOrg = fakeClient();
+    const peer = fakeClient();
+    registry.add({ userId: 'u-1', orgId: ORG, emit: laptop.emit, close: laptop.close });
+    registry.add({ userId: 'u-1', orgId: ORG, emit: desktop.emit, close: desktop.close });
+    registry.add({ userId: 'u-1', orgId: OTHER, emit: otherOrg.emit, close: otherOrg.close });
+    registry.add({ userId: 'u-2', orgId: ORG, emit: peer.emit, close: peer.close });
+
+    bus.publish({ orgId: ORG, threadKey: 't-1', kind: 'read', userId: 'u-1' });
+    await flush();
+
+    expect(eventsIn(laptop)).toEqual(['read']);
+    expect(eventsIn(desktop)).toEqual(['read']);
+    expect(eventsIn(otherOrg)).toEqual([]);
+    expect(eventsIn(peer)).toEqual([]);
+    expect(access.assertCanAccess).not.toHaveBeenCalled();
+  });
+
+  it('delivers a notification only to its recipient in its org, payload intact', async () => {
+    const { bus, registry } = setup(() => false);
+    const mine = fakeClient();
+    const myOtherOrg = fakeClient();
+    const theirs = fakeClient();
+    const delivered: unknown[] = [];
+    registry.add({
+      userId: 'u-1',
+      orgId: ORG,
+      emit: (event, data) => {
+        mine.emit(event);
+        delivered.push(data);
+      },
+      close: mine.close,
+    });
+    registry.add({ userId: 'u-1', orgId: OTHER, emit: myOtherOrg.emit, close: myOtherOrg.close });
+    registry.add({ userId: 'u-2', orgId: ORG, emit: theirs.emit, close: theirs.close });
+
+    const notification = { id: 'n-1', recipientId: 'u-1', title: 'New action item' };
+    bus.publish({ orgId: ORG, kind: 'notification', userId: 'u-1', notification });
+    await flush();
+
+    expect(eventsIn(mine)).toEqual(['notification']);
+    // Rows are org-partitioned: the same human's other-org session cannot
+    // read this row over REST, so the stream must not hand it over either.
+    expect(eventsIn(myOtherOrg)).toEqual([]);
+    expect(eventsIn(theirs)).toEqual([]);
+    expect(delivered.filter((d) => (d as { notification?: unknown }).notification)).toEqual([
+      { notification },
+    ]);
+  });
+
   it('does not echo a typing signal back to the person typing', async () => {
     const { bus, registry } = setup(() => true);
     const mine = fakeClient();
