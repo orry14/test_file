@@ -254,6 +254,14 @@ function Row({ icon, label, preview, unread, active, onClick }) {
   );
 }
 
+// The edit box opens with the full message already in it, so it has to be
+// sized on mount, not just while typing. Cap matches the CSS max-height.
+function sizeEditBox(el) {
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+}
+
 export default function Chat({ initialArg }) {
   const [dir, setDir] = useState({ channels: [], people: [], sessions: [], me: null });
   // No hardcoded channel key: reserved channels are namespaced per org
@@ -946,6 +954,8 @@ export default function Chat({ initialArg }) {
                         rows={1}
                         value={editDraft}
                         autoFocus
+                        ref={sizeEditBox}
+                        onInput={(e) => sizeEditBox(e.target)}
                         onChange={(e) => setEditDraft(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' && !e.shiftKey) {
