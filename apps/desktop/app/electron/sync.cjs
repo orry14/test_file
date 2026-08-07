@@ -1252,14 +1252,16 @@ async function fetchTeamDigest({ settings, from, to, window } = {}) {
   return res && res.data !== undefined ? res.data : res;
 }
 
-// A report is cached per (member, window start), so `from` alone identifies one
-// — there is no window label to send.
-async function fetchWorkReport({ settings, memberId, from } = {}) {
+// A report is cached per (member, org window). The label names WHICH window —
+// the server resolves `from` to the org-timezone bucket, and without the label
+// a Monday read cannot tell Today from This Week.
+async function fetchWorkReport({ settings, memberId, from, window } = {}) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
   const body = {};
   if (memberId) body.memberId = memberId;
   if (from) body.from = from;
+  if (window) body.window = window;
   const { envelope, header } = makeEnvelope('query', body);
   const res = await postSigned(cfg.endpoint, '/report-cached', envelope, header);
   return res && res.data !== undefined ? res.data : res;

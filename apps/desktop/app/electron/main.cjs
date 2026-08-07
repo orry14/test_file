@@ -1061,10 +1061,9 @@ ipcMain.handle('sync:teamDigest', async (_e, { from, window } = {}) => {
     return null;
   }
 });
-// `window` rides in for call-site symmetry; report-cached keys off `from` alone.
-ipcMain.handle('sync:workReport', async (_e, { memberId, from } = {}) => {
+ipcMain.handle('sync:workReport', async (_e, { memberId, from, window } = {}) => {
   try {
-    return await syncClient.fetchWorkReport({ settings: store.getSettings(), memberId, from });
+    return await syncClient.fetchWorkReport({ settings: store.getSettings(), memberId, from, window });
   } catch (e) {
     console.warn('[main] workReport read failed:', e?.message || e);
     return null;
