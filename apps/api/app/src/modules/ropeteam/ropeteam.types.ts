@@ -475,6 +475,14 @@ export interface DevSnapshot {
     /** Its outcome: 'ok' | a skip reason | 'err:<reason>'. */
     lastOutcome: string;
   };
+  /**
+   * The zone this member's report days are measured in, reported by their
+   * device on its heartbeat and adopted with the sticky rule in
+   * member-timezone.ts. Absent until a device says — the org zone stands in.
+   */
+  timezone?: string;
+  /** A newly reported zone waiting out the sticky window before it is adopted. */
+  timezoneCandidate?: { zone: string; since: string };
   lastShot: LastShot | null;
   sessions: SessionSummary[];
   checkins: Checkin[];
@@ -695,6 +703,15 @@ export interface WorkReport {
   windowFrom: string;
   windowTo: string;
   windowLabel?: string;
+  /**
+   * Read-time decorations, attached by getReport and never stored: the zone
+   * whose clock defined this window, the business date it covers, and whether
+   * this is the most recent FINISHED period standing in for one whose report
+   * isn't written yet. They let a client name the day it is showing.
+   */
+  windowTz?: string;
+  windowDate?: string;
+  latest?: boolean;
   /** The one-paragraph read-this-first summary that opens the report. */
   headline: string;
   items: WorkItem[];

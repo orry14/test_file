@@ -20,6 +20,7 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { AVATAR_DATA_URL, AVATAR_MAX_LENGTH, NAME_MAX_LENGTH } from '../users/dto/update-me.dto.js';
 import { USER_EVENTS, type UserRenamedEvent } from '../users/users.events.js';
 import type { RopeSyncContext } from './device-signature.guard.js';
+import { nextTimezone } from './member-timezone.js';
 import { NapsterClient } from './napster-client.js';
 import { ShotStorageService } from './shot-storage.service.js';
 import { NapsterKbSyncService } from './napster-kb-sync.service.js';
@@ -1390,6 +1391,18 @@ export class RopeteamService {
             lastWindow: typeof rg.lastWindow === 'string' ? rg.lastWindow.slice(0, 40) : '',
             lastOutcome: typeof rg.lastOutcome === 'string' ? rg.lastOutcome.slice(0, 60) : '',
           };
+        }
+        // The zone this member's report days are measured in — adopted with
+        // the sticky rule so a layover doesn't reshuffle their buckets.
+        if (typeof body.timezone === 'string') {
+          const tz = nextTimezone(
+            { timezone: next.timezone, timezoneCandidate: next.timezoneCandidate },
+            body.timezone,
+            issuedAt,
+          );
+          next.timezone = tz.timezone;
+          if (tz.timezoneCandidate) next.timezoneCandidate = tz.timezoneCandidate;
+          else delete next.timezoneCandidate;
         }
         break;
       }
