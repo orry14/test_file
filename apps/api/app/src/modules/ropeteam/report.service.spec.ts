@@ -994,6 +994,123 @@ describe('ReportService — one digest bucket per org per week, whoever asks', (
   });
 });
 
+describe('ReportService — one report bucket per org window, whoever asks', () => {
+  // The digest bug, replayed on member reports: the member's device keyed
+  // "Today" to ITS midnight, every viewer read "Today" at THEIRS. Measured
+  // live: IST devices wrote 18:30Z buckets, a New York owner read 04:00Z ones
+  // — the whole team's reports existed and his screen said nobody had one.
+  let repo: RopeteamRepository;
+  let service: ReportService;
+
+  beforeEach(async () => {
+    const usersRepo = new UsersRepository();
+    const users = new UsersService(usersRepo, {} as AppConfigService);
+    const teams = new TeamsService(new TeamsRepository(), users);
+    const cfg = {
+      ropeteam: { titlingApiKey: '', historyFrom: '', storyApiKey: '' },
+      isStoryConfigured: () => false,
+    } as unknown as AppConfigService;
+    repo = new RopeteamRepository();
+    const ropeteam = new RopeteamService(
+      repo,
+      users,
+      teams,
+      new MailService({} as AppConfigService),
+      { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService,
+      {
+        env: () => ({ apiKey: '', companionId: '', voiceId: '', provider: '', functionIds: [] }),
+      } as unknown as NapsterClient,
+      cfg,
+      new ToolSessionStore(),
+      shotStorageStub,
+      invitesStub,
+      orgsStub,
+    );
+    service = new ReportService(
+      ropeteam,
+      repo,
+      new ReportLlmClient(cfg),
+      teams,
+      orgsRepo,
+      new EventEmitter2(),
+    );
+    await usersRepo.create(user('edo', { role: 'admin' }));
+    await usersRepo.create(user('abhi'));
+    await repo.saveSnapshot(snapshot('abhi', { name: 'Abhi' }));
+  });
+
+  const pushFromIstLaptop = () =>
+    inOrg('abhi', 'member', () =>
+      service.saveReport(
+        'abhi',
+        'abhi',
+        // An IST laptop's Today begins 18:30Z the evening before. The test
+        // org is unknown to the orgs repo, so its canonical zone is UTC.
+        { from: '2026-07-28T18:30:00.000Z', label: 'Today' },
+        REPORT_PAYLOAD,
+      ),
+    );
+
+  it('a device pushing its local Today still writes the org bucket', async () => {
+    await pushFromIstLaptop();
+    expect(await repo.getReport('abhi', '2026-07-28T18:30:00.000Z', 'Today')).toBeNull();
+    expect(await repo.getReport('abhi', '2026-07-29T00:00:00.000Z', 'Today')).not.toBeNull();
+  });
+
+  it('a pushed Today report is readable back — it used to be write-only', async () => {
+    // saveReport keyed non-week labels into a suffixed id that getReport never
+    // consulted, so every device-generated Today/Month/Quarter report was
+    // stored and found by nobody — the read missed, and the server paid to
+    // regenerate what the member's own machine had already produced.
+    await pushFromIstLaptop();
+    const read = await inOrg('abhi', 'member', () =>
+      service.getReport('abhi', 'abhi', undefined, { label: 'Today' }),
+    );
+    expect(read?.headline).toBe(REPORT_PAYLOAD.headline);
+  });
+
+  it('a viewer in another timezone finds the bucket the device wrote', async () => {
+    await pushFromIstLaptop();
+    const read = await inOrg('edo', 'admin', () =>
+      service.getReport('edo', 'abhi', '2026-07-29T04:00:00.000Z', {
+        from: '2026-07-29T04:00:00.000Z',
+        label: 'Today',
+      }),
+    );
+    expect(read?.headline).toBe(REPORT_PAYLOAD.headline);
+  });
+
+  it('an old build that drops the label still lands by nearness', async () => {
+    await pushFromIstLaptop();
+    const read = await inOrg('edo', 'admin', () =>
+      service.getReport('edo', 'abhi', '2026-07-29T04:00:00.000Z', {}),
+    );
+    expect(read?.headline).toBe(REPORT_PAYLOAD.headline);
+  });
+
+  it('prepares evidence for the canonical window, not the caller clock', async () => {
+    const prep = await inOrg('abhi', 'member', () =>
+      service.prepareReport('abhi', 'abhi', {
+        from: '2026-07-29T04:00:00.000Z',
+        label: 'Today',
+      }),
+    );
+    // No sessions on the fixture snapshot, so 'insufficient' — the point is
+    // the bucket the up-to-date check just consulted, which saveReport proves:
+    expect(prep.status).toBe('insufficient');
+    await pushFromIstLaptop();
+    const again = await inOrg('abhi', 'member', () =>
+      service.prepareReport('abhi', 'abhi', {
+        from: '2026-07-29T04:00:00.000Z',
+        label: 'Today',
+      }),
+    );
+    // The fixture's lastActivity predates the pushed report, so the report the
+    // IST laptop wrote is exactly what a differently-zoned caller is handed.
+    expect(again.status).toBe('up_to_date');
+  });
+});
+
 describe('ReportService — a digest item belongs to whoever did the work', () => {
   // Measured in production before this fix: 4 of 24 items filed under the wrong
   // person, because the digest flattens everyone's items into one list and asked

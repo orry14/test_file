@@ -176,15 +176,29 @@ export class RopeteamRepository {
   }
 
   // ── work reports (structured, rubric-scored — the story's successor) ──────
-  async getReport(memberId: string, windowFrom: string): Promise<WorkReport | null> {
-    return this.reports.get(`${memberId}:${windowFrom}`) ?? null;
+  // Non-week labels get their own key — see the postgres twin. The label used
+  // to be part of the SAVE key only, which made every Today/Month/Quarter push
+  // write-only: saved suffixed, read unsuffixed, found by nobody.
+  private reportKey(memberId: string, windowFrom: string, windowLabel?: string): string {
+    const suffix = windowLabel && windowLabel !== 'This Week' ? `:${windowLabel}` : '';
+    return `${memberId}:${windowFrom}${suffix}`;
+  }
+
+  async getReport(
+    memberId: string,
+    windowFrom: string,
+    windowLabel?: string,
+  ): Promise<WorkReport | null> {
+    return (
+      this.reports.get(this.reportKey(memberId, windowFrom, windowLabel)) ??
+      // Rows from before the label joined the read key live unsuffixed.
+      this.reports.get(this.reportKey(memberId, windowFrom)) ??
+      null
+    );
   }
 
   async saveReport(report: WorkReport): Promise<WorkReport> {
-    // Non-week labels get their own key — see the postgres twin.
-    const suffix =
-      report.windowLabel && report.windowLabel !== 'This Week' ? `:${report.windowLabel}` : '';
-    this.reports.set(`${report.memberId}:${report.windowFrom}${suffix}`, report);
+    this.reports.set(this.reportKey(report.memberId, report.windowFrom, report.windowLabel), report);
     return report;
   }
 
@@ -227,8 +241,11 @@ export class RopeteamRepository {
     return [...this.reports.values()].filter((r) => r.memberId === memberId);
   }
 
-  async deleteReport(memberId: string, windowFrom: string): Promise<void> {
-    this.reports.delete(`${memberId}:${windowFrom}`);
+  async deleteReport(memberId: string, windowFrom: string, windowLabel?: string): Promise<void> {
+    // Both keys: a retraction that misses the suffixed row would leave the
+    // retracted session cited in a report anyone with the label can read.
+    this.reports.delete(this.reportKey(memberId, windowFrom, windowLabel));
+    this.reports.delete(this.reportKey(memberId, windowFrom));
   }
 
   /** Every stored report — the history the scoping reference is built from. */

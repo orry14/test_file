@@ -276,12 +276,28 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
     return `report:${memberId}:${windowFrom}${suffix}`;
   }
 
-  override async getReport(memberId: string, windowFrom: string): Promise<WorkReport | null> {
-    const doc = await this.base.pointRead<WorkReport>(
-      DOC_TYPE.ROPE_REPORT,
-      this.reportDocId(memberId, windowFrom),
-      memberId,
-    );
+  override async getReport(
+    memberId: string,
+    windowFrom: string,
+    windowLabel?: string,
+  ): Promise<WorkReport | null> {
+    // The label used to be part of the SAVE key only, which made every
+    // Today/Month/Quarter push write-only: saved suffixed, read unsuffixed,
+    // found by nobody. The unsuffixed retry keeps rows from before the label
+    // joined the read key (server fallbacks, old builds) reachable.
+    const doc =
+      (await this.base.pointRead<WorkReport>(
+        DOC_TYPE.ROPE_REPORT,
+        this.reportDocId(memberId, windowFrom, windowLabel),
+        memberId,
+      )) ??
+      (windowLabel && windowLabel !== 'This Week'
+        ? await this.base.pointRead<WorkReport>(
+            DOC_TYPE.ROPE_REPORT,
+            this.reportDocId(memberId, windowFrom),
+            memberId,
+          )
+        : null);
     return doc ? { ...doc, id: `${memberId}:${windowFrom}` } : null;
   }
 
@@ -344,7 +360,18 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
     return docs.map((d) => ({ ...d, id: `${d.memberId}:${d.windowFrom}` }));
   }
 
-  override async deleteReport(memberId: string, windowFrom: string): Promise<void> {
+  override async deleteReport(
+    memberId: string,
+    windowFrom: string,
+    windowLabel?: string,
+  ): Promise<void> {
+    // Both keys: a retraction that misses the suffixed row would leave the
+    // retracted session cited in a report anyone with the label can read.
+    await this.base.pointDelete(
+      DOC_TYPE.ROPE_REPORT,
+      this.reportDocId(memberId, windowFrom, windowLabel),
+      memberId,
+    );
     await this.base.pointDelete(
       DOC_TYPE.ROPE_REPORT,
       this.reportDocId(memberId, windowFrom),

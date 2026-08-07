@@ -14,6 +14,7 @@ import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { currentOrgContextOrNull, currentOrgId } from '../../common/context/org-context.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
 import { digestWindowFrom } from './digest-window.js';
+import { resolveReportWindow, type ResolvedReportWindow } from './report-window.js';
 import { buildDaySpine } from './day-spine.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { buildInsights, buildOnePager } from './insights.js';
@@ -565,6 +566,18 @@ export class ReportService {
     return digestWindowFrom(org?.timezone);
   }
 
+  /**
+   * The bucket a member report lives in — the report-layer twin of
+   * `digestWindow()`, six windows instead of one (see report-window.ts).
+   * Every read, save and prepare resolves through this, so an IST device and
+   * a New York manager land on the same key instead of each keying off their
+   * own midnight. The label comes back canonicalized because it is part of
+   * the storage key too.
+   */
+  private async resolveWindow(window: ReportWindow): Promise<ResolvedReportWindow> {
+    return resolveReportWindow(window, await this.orgTimeZone());
+  }
+
   // ── member work report ────────────────────────────────────────────────────
 
   /**
@@ -578,10 +591,10 @@ export class ReportService {
     window: ReportWindow,
   ): Promise<ReportPreparation> {
     const snap = await this.ropeteam.getMemberSnapshot(actorId, memberId);
-    const from = window.from || EPOCH;
+    const { from, label } = await this.resolveWindow(window);
     const to = window.to || new Date().toISOString();
 
-    const cached = await this.repo.getReport(memberId, from);
+    const cached = await this.repo.getReport(memberId, from, label);
     if (cached && !hasActivitySince(cached.createdAt, snap)) {
       return { status: 'up_to_date', report: cached };
     }
@@ -603,13 +616,13 @@ export class ReportService {
       status: 'ok',
       prompt: this.llm.buildReportPrompt({
         personName: name,
-        timeframe: window.label ? `${window.label} (${timeframe})` : timeframe,
+        timeframe: from === EPOCH ? timeframe : `${label} (${timeframe})`,
         evidence: text,
       }),
       model: this.llm.model,
       from,
       to,
-      windowLabel: window.label,
+      windowLabel: label,
       evidence: counts,
     };
   }
@@ -626,7 +639,7 @@ export class ReportService {
     // The snapshot was already being fetched here purely as an authorization
     // check; its sessions are what let us name each item's project ourselves.
     const snap = await this.ropeteam.getMemberSnapshot(actorId, memberId);
-    const from = window.from || EPOCH;
+    const { from, label } = await this.resolveWindow(window);
     const to = window.to || new Date().toISOString();
     const body = (payload ?? {}) as Record<string, unknown>;
     const headline = str(body.headline, 2000);
@@ -650,7 +663,7 @@ export class ReportService {
       memberId,
       windowFrom: from,
       windowTo: to,
-      windowLabel: window.label,
+      windowLabel: label,
       headline,
       items,
       model: str(model, 60) || `${this.llm.model} (member device)`,
@@ -667,8 +680,8 @@ export class ReportService {
     window: ReportWindow = {},
   ): Promise<WorkReport | null> {
     const snap = await this.ropeteam.getMemberSnapshot(actorId, memberId);
-    const resolvedFrom = from || EPOCH;
-    const cached = await this.repo.getReport(memberId, resolvedFrom);
+    const resolved = await this.resolveWindow({ ...window, from: from ?? window.from });
+    const cached = await this.repo.getReport(memberId, resolved.from, resolved.label);
 
     // Fall back to the server when the member's own machine hasn't produced one.
     // Progress stories already had this; reports did not, which is why a story
@@ -678,7 +691,8 @@ export class ReportService {
     if (!cached || hasActivitySince(cached.createdAt, snap)) {
       void this.refreshReportInBackground(actorId, memberId, {
         ...window,
-        from: resolvedFrom,
+        from: resolved.from,
+        label: resolved.label,
       });
     }
     return cached;
@@ -695,26 +709,40 @@ export class ReportService {
     actorId: string,
     memberId: string,
     window: ReportWindow,
-  ): Promise<void> {
-    if (!this.llm.isConfigured()) return;
-    const key = `report:${memberId}:${window.from ?? EPOCH}`;
-    if (this.digestInFlight.has(key)) return;
+  ): Promise<boolean> {
+    if (!this.llm.isConfigured()) return false;
+    // The label is part of the key: on a Monday, Today and This Week share a
+    // windowFrom and are still two different generations.
+    const key = `report:${memberId}:${window.from ?? EPOCH}:${window.label ?? ''}`;
+    if (this.digestInFlight.has(key)) return false;
     this.digestInFlight.add(key);
     try {
       const prep = await this.prepareReport(actorId, memberId, window);
-      if (prep.status !== 'ok') return;
+      if (prep.status !== 'ok') return false;
       const json = await this.llm.generateJson(prep.prompt, this.llm.reportMaxTokens);
       await this.saveReport(actorId, memberId, window, json, undefined, 'server');
       this.logger.log(`Work report regenerated server-side for ${memberId} (${window.from})`);
+      return true;
     } catch (err) {
       // The caller already has whatever was cached; a failed refresh is not their
       // problem and must never surface as an error on the page.
       this.logger.warn(
         `Server-side report refresh failed for ${memberId}: ${err instanceof Error ? err.message : String(err)}`,
       );
+      return false;
     } finally {
       this.digestInFlight.delete(key);
     }
+  }
+
+  /**
+   * The sweep's entry (see report-sweep.service.ts): same generation path a
+   * read-miss takes, awaited so the sweep paces itself instead of firing the
+   * whole roster at the model at once. The member acts as themself — the sweep
+   * holds no reader's scope and must not need one.
+   */
+  async refreshReportForSweep(memberId: string, window: ReportWindow): Promise<boolean> {
+    return this.refreshReportInBackground(memberId, memberId, window);
   }
 
   // ── team digest ───────────────────────────────────────────────────────────

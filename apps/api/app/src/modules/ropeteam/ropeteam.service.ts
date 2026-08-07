@@ -1435,7 +1435,7 @@ export class RopeteamService {
       );
       if (cited.length === 0) continue;
       for (const item of cited) titles.add(item.title);
-      await this.repo.deleteReport(memberId, report.windowFrom);
+      await this.repo.deleteReport(memberId, report.windowFrom, report.windowLabel);
       this.logger.log(
         `Dropped ${memberId}'s work report for ${report.windowFrom} — it cited a session now marked private`,
       );

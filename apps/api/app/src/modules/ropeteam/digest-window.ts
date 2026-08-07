@@ -57,7 +57,10 @@ function zoneOffsetMs(at: Date, timeZone: string): number {
 }
 
 /** The calendar date, and weekday, as seen in `timeZone`. */
-function zonedParts(at: Date, timeZone: string): { y: number; m: number; d: number; dow: number } {
+export function zonedParts(
+  at: Date,
+  timeZone: string,
+): { y: number; m: number; d: number; dow: number } {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
     weekday: 'short',
@@ -84,14 +87,14 @@ function zonedParts(at: Date, timeZone: string): { y: number; m: number; d: numb
  * enough for the correction to cross a DST boundary in a way a second pass
  * would fix.
  */
-function zonedMidnightUtc(y: number, m: number, d: number, timeZone: string): Date {
+export function zonedMidnightUtc(y: number, m: number, d: number, timeZone: string): Date {
   const guess = Date.UTC(y, m - 1, d, 0, 0, 0, 0);
   const offset = zoneOffsetMs(new Date(guess), timeZone);
   return new Date(guess - offset);
 }
 
 /** Is this a zone the platform recognises? */
-function usableZone(timeZone: string | undefined | null): string {
+export function usableZone(timeZone: string | undefined | null): string {
   if (!timeZone) return 'UTC';
   try {
     new Intl.DateTimeFormat('en-US', { timeZone }).format(new Date(0));
