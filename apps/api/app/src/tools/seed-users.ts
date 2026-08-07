@@ -36,6 +36,7 @@ import { AppModule } from '../app.module.js';
 import { UsersService } from '../modules/users/users.service.js';
 import { AppConfigService } from '../modules/config/config.service.js';
 import { parseRosterCsv } from '../modules/users/roster-import.js';
+import { displayNameFrom } from '../modules/ropeteam/display-name.js';
 
 /** One person to seed, however they arrived (sample list, CSV, demo cast). */
 interface SeedPerson {
@@ -62,7 +63,7 @@ interface SamplePerson {
  * Deliberately the cast every security example uses — nobody will mistake
  * "alice" and "mallory" for real teammates, and nobody will be tempted to email
  * them. The `-int` tag on the last few mirrors the employment tag a real roster
- * carries in the local-part, which is what {@link nameFromEmail} strips and what
+ * carries in the local-part, which is what {@link displayNameFrom} strips and what
  * org-lines.ts keys the intern reporting line off.
  */
 const SAMPLE_TEAM: SamplePerson[] = [
@@ -104,17 +105,6 @@ const DEMO_TEAM_EMAILS = [
   'radia.perlman@napster.com',
 ];
 
-/** "sybil-int@…" → "Sybil"; the "-int" suffix is an employment tag, not a name part. */
-function nameFromEmail(email: string): string {
-  const local = email.split('@')[0] ?? email;
-  return local
-    .replace(/-int$/, '')
-    .split(/[._-]+/)
-    .filter(Boolean)
-    .map((w) => w[0].toUpperCase() + w.slice(1))
-    .join(' ');
-}
-
 /**
  * `--csv <path>` / `--csv=<path>`, or undefined when the flag is absent. A bare
  * `--csv` followed by another flag is a typo, not a path called "--confirm-real"
@@ -146,7 +136,7 @@ function sampleRoster(allowedDomains: string[]): SeedPerson[] {
   const secondary = allowedDomains[1] ?? primary;
   return SAMPLE_TEAM.map((p) => {
     const email = `${p.local}@${p.secondaryDomain ? secondary : primary}`;
-    return { email, name: nameFromEmail(email), ...(p.role ? { role: p.role } : {}) };
+    return { email, name: displayNameFrom(null, email), ...(p.role ? { role: p.role } : {}) };
   });
 }
 
@@ -165,7 +155,7 @@ function rosterFromCsv(path: string): { people: SeedPerson[]; badRows: number } 
   return {
     people: rows.map((r) => ({
       email: r.email,
-      name: r.name?.trim() || nameFromEmail(r.email),
+      name: displayNameFrom(r.name, r.email),
       ...(r.role ? { role: r.role } : {}),
       ...(r.manager ? { manager: r.manager } : {}),
     })),
@@ -193,7 +183,7 @@ async function main(): Promise<void> {
     ({ people: roster, badRows } = rosterFromCsv(csvPath));
     source = `CSV ${csvPath}`;
   } else if (config.isDemo) {
-    roster = DEMO_TEAM_EMAILS.map((email) => ({ email, name: nameFromEmail(email) }));
+    roster = DEMO_TEAM_EMAILS.map((email) => ({ email, name: displayNameFrom(null, email) }));
     source = 'demo cast';
   } else {
     roster = sampleRoster(config.auth.allowedEmailDomains);

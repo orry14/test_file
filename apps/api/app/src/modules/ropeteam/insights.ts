@@ -6,6 +6,7 @@ import type {
   TeamInsights,
   WorkReport,
 } from './ropeteam.types.js';
+import { displayNameFrom } from './display-name.js';
 
 /**
  * Deterministic pattern detection over stored reports — the half of the digest
@@ -518,11 +519,12 @@ export function detectRamping(
 
     const theirs = items.filter((i) => i.memberId === snap.id);
     const shipped = theirs.filter((i) => i.status === 'shipped').length;
+    const name = displayNameFrom(snap.name, snap.email) || snap.id;
     out.push({
       kind: 'ramping',
       key: `ramping:${snap.id}`,
       severity: 'medium',
-      title: `${snap.name ?? snap.id} is ${Math.max(1, Math.round(daysTracked))} days in`,
+      title: `${name} is ${Math.max(1, Math.round(daysTracked))} days in`,
       detail:
         shipped > 0
           ? `${shipped} item${shipped === 1 ? '' : 's'} shipped already. Read their numbers as a ramp, not a baseline.`
@@ -568,7 +570,7 @@ export function buildInsights(input: {
     }
   }
 
-  const nameOf = new Map(snapshots.map((s) => [s.id, s.name ?? s.id]));
+  const nameOf = new Map(snapshots.map((s) => [s.id, displayNameFrom(s.name, s.email) || s.id]));
   const insights = [
     ...detectAgingBlockers(digest.items, now),
     ...detectRepeatBlockers(digest.items, previous?.items ?? null),

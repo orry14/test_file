@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { TeamsService } from '../teams/teams.service.js';
 import { UsersService } from '../users/users.service.js';
+import { displayNameFrom } from '../ropeteam/display-name.js';
 import { TASK_EVENTS, type TaskEventPayload } from '../tasks/tasks.events.js';
 import { NotificationsService } from './notifications.service.js';
 
@@ -27,7 +28,7 @@ export class NotificationsListener {
 
   private async displayName(userId: string): Promise<string> {
     const user = await this.users.findByIdOrNull(userId);
-    return user?.name ?? user?.email ?? 'Someone';
+    return displayNameFrom(user?.name, user?.email) || 'Someone';
   }
 
   private link(taskId: string): string {

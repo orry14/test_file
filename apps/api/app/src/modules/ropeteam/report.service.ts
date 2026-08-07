@@ -10,6 +10,7 @@ import { ReportLlmClient } from './report-llm.client.js';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { REPORT_EVENTS, type DigestSavedEvent } from './report.events.js';
 import { TeamsService } from '../teams/teams.service.js';
+import { UsersService } from '../users/users.service.js';
 import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { currentOrgContextOrNull, currentOrgId } from '../../common/context/org-context.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
@@ -18,6 +19,7 @@ import { resolveReportWindow, type ResolvedReportWindow } from './report-window.
 import { buildDaySpine } from './day-spine.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { buildInsights, buildOnePager } from './insights.js';
+import { displayNameFrom } from './display-name.js';
 import type {
   Checkin,
   DevSnapshot,
@@ -503,22 +505,6 @@ function hasActivitySince(createdAt: string, snap: DevSnapshot): boolean {
   return last > made;
 }
 
-function displayName(snap: DevSnapshot): string {
-  const raw = (snap.name ?? '').trim();
-  if (raw && !raw.includes('@')) return raw;
-  const email = (snap.email ?? raw ?? '').trim();
-  if (email.includes('@')) {
-    const pretty = email
-      .split('@')[0]
-      .split(/[._+-]+/)
-      .filter(Boolean)
-      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-      .join(' ');
-    if (pretty) return pretty;
-  }
-  return raw || 'This contributor';
-}
-
 /**
  * Builds the structured work report for one member, and the team digest that
  * re-scores every member's items on one scale.
@@ -543,7 +529,23 @@ export class ReportService {
     private readonly teams: TeamsService,
     private readonly orgs: OrgsRepository,
     private readonly events: EventEmitter2,
+    private readonly users: UsersService,
   ) {}
+
+  /**
+   * Raw snapshots carry the name they froze at creation — and no email at all.
+   * Overlay the current User record on each, the same read-time healing
+   * getTeamSnapshot does, so a rename shows up here without waiting for the
+   * member's next sync.
+   */
+  private async withCurrentNames(snapshots: DevSnapshot[]): Promise<DevSnapshot[]> {
+    return Promise.all(
+      snapshots.map(async (snap) => {
+        const user = await this.users.findByIdOrNull(snap.id);
+        return user ? { ...snap, name: user.name ?? user.email, email: user.email } : snap;
+      }),
+    );
+  }
 
   /**
    * The bucket THIS org's digest lives in — see `digest-window.ts`.
@@ -599,7 +601,7 @@ export class ReportService {
       return { status: 'up_to_date', report: cached };
     }
 
-    const name = displayName(snap);
+    const name = displayNameFrom(snap.name, snap.email) || 'This contributor';
     const { text, counts } = this.buildReportEvidence(
       snap,
       name,
@@ -774,9 +776,20 @@ export class ReportService {
     // a blocker ages, work goes quiet, and a manager acknowledges a win long
     // after the model last ran. Recomputing costs nothing and is always current.
     const adjustments = await this.repo.listAdjustments();
-    const withOverrides = this.applyAdjustments(cached, adjustments);
+    const adjusted = this.applyAdjustments(cached, adjustments);
     const previous = await this.repo.getDigest(previousWindowFrom(from, cached.windowTo));
-    const snapshots = await this.repo.listAllSnapshots();
+    const snapshots = await this.withCurrentNames(await this.repo.listAllSnapshots());
+    // Item names were baked in at generation time, so a member renamed since
+    // then would still read under the old one. Re-resolve from the healed
+    // snapshots; the baked string survives only when the member no longer does.
+    const nameOf = new Map(snapshots.map((s) => [s.id, displayNameFrom(s.name, s.email)]));
+    const withOverrides = {
+      ...adjusted,
+      items: adjusted.items.map((i) => {
+        const current = nameOf.get(i.memberId);
+        return current ? { ...i, memberName: current } : i;
+      }),
+    };
     const visible = await this.visibleMemberIds(actorId, actorRole);
     const allReports = (await this.repo.listAllReports()).filter(
       (r) => !visible || visible.includes(r.memberId),
@@ -886,7 +899,7 @@ export class ReportService {
     // like the digest. Serve whatever we have rather than nothing.
     if (!this.llm.isConfigured()) return cached;
 
-    const name = displayName(snap);
+    const name = displayNameFrom(snap.name, snap.email) || 'This contributor';
     const to = window.to || new Date().toISOString();
     const { text } = this.buildReportEvidence(snap, name, from, to, await this.orgTimeZone());
     try {
@@ -943,7 +956,7 @@ export class ReportService {
     const from = window.from || EPOCH;
     const to = window.to || new Date().toISOString();
     const visible = await this.visibleMemberIds(actorId, actorRole);
-    const snapshots = (await this.repo.listAllSnapshots()).filter(
+    const snapshots = (await this.withCurrentNames(await this.repo.listAllSnapshots())).filter(
       (s) => !visible || visible.includes(s.id),
     );
 
@@ -952,7 +965,7 @@ export class ReportService {
       if (snap.id === actorId) continue;
       const cached = await this.repo.getPrep(snap.id, from);
       if (cached && !hasActivitySince(cached.createdAt, snap)) continue;
-      const name = displayName(snap);
+      const name = displayNameFrom(snap.name, snap.email) || 'This contributor';
       const { text, counts } = this.buildReportEvidence(
         snap,
         name,
@@ -1186,8 +1199,10 @@ export class ReportService {
     const reports = await this.repo.listReportsForWindow(from);
     if (reports.length === 0) return null;
 
-    const snapshots = await this.repo.listAllSnapshots();
-    const nameOf = new Map(snapshots.map((s) => [s.id, displayName(s)]));
+    const snapshots = await this.withCurrentNames(await this.repo.listAllSnapshots());
+    const nameOf = new Map(
+      snapshots.map((s) => [s.id, displayNameFrom(s.name, s.email) || 'This contributor']),
+    );
 
     // Only the fields the grader needs — no raw prompts, no transcripts.
     //
@@ -1290,8 +1305,10 @@ export class ReportService {
     const body = (payload ?? {}) as Record<string, unknown>;
     const headline = str(body.headline, 3000);
     const rawItems = Array.isArray(body.items) ? body.items : [];
-    const snapshots = await this.repo.listAllSnapshots();
-    const nameOf = new Map(snapshots.map((s) => [s.id, displayName(s)]));
+    const snapshots = await this.withCurrentNames(await this.repo.listAllSnapshots());
+    const nameOf = new Map(
+      snapshots.map((s) => [s.id, displayNameFrom(s.name, s.email) || 'This contributor']),
+    );
     // One map across the whole team: a digest item names a member, but its
     // cited session ids are unique platform-wide, so they resolve without
     // needing to know whose they are.

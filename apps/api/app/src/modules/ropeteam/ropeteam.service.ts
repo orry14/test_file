@@ -689,7 +689,9 @@ export class RopeteamService {
           name = user.name ?? '';
           email = user.email;
           const typed = (input.displayName ?? '').trim().slice(0, NAME_MAX_LENGTH);
-          if (!name && typed) {
+          // An address is not a typed name — older desktops sent one here, and
+          // seeding it would freeze the email as the roster name everywhere.
+          if (!name && typed && !typed.includes('@')) {
             name = typed;
             await this.users.updateProfile(record.memberId, { name });
           }

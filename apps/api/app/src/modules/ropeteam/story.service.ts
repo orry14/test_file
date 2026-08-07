@@ -2,6 +2,7 @@ import { Injectable, UnprocessableEntityException } from '@nestjs/common';
 import { RopeteamRepository } from './ropeteam.repository.js';
 import { RopeteamService } from './ropeteam.service.js';
 import { StoryLlmClient } from './story-llm.client.js';
+import { displayNameFrom } from './display-name.js';
 import type {
   Checkin,
   CheckinCall,
@@ -61,27 +62,6 @@ const REFUSAL_RE =
   /\b(i (?:can(?:'|’)?t|cannot|am unable to|won(?:'|’)?t) (?:write|produce|generate|create)|without inventing|the instructions (?:prohibit|forbid)|if you can (?:supply|provide)|no in-period activity to report|i(?:'|’)ll produce the)/i;
 
 export const looksLikeRefusal = (text: string): boolean => REFUSAL_RE.test(text || '');
-
-/**
- * A human display name for the member — never an email address. Prefers the
- * roster name; if that's missing or is itself an email, prettifies the email
- * local part ("renisha.gillus-int" → "Renisha Gillus Int").
- */
-function displayName(snap: DevSnapshot): string {
-  const raw = (snap.name ?? '').trim();
-  if (raw && !raw.includes('@')) return raw;
-  const email = (snap.email ?? raw ?? '').trim();
-  if (email.includes('@')) {
-    const pretty = email
-      .split('@')[0]
-      .split(/[._+-]+/)
-      .filter(Boolean)
-      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-      .join(' ');
-    if (pretty) return pretty;
-  }
-  return raw || 'This contributor';
-}
 
 /**
  * Whether the member has any activity after the given timestamp — i.e. the
@@ -186,7 +166,7 @@ export class StoryService {
       );
     }
 
-    const name = displayName(snap);
+    const name = displayNameFrom(snap.name, snap.email) || 'This contributor';
     const { text, counts } = this.buildEvidence(snap, name, from, to);
     if (counts.sessions === 0 && counts.checkins === 0 && counts.checkinCalls === 0) {
       throw new UnprocessableEntityException(
@@ -252,7 +232,7 @@ export class StoryService {
       return { status: 'up_to_date', story: cached };
     }
 
-    const name = displayName(snap);
+    const name = displayNameFrom(snap.name, snap.email) || 'This contributor';
     const { text, counts } = this.buildEvidence(snap, name, from, to);
     if (counts.sessions === 0 && counts.checkins === 0 && counts.checkinCalls === 0) {
       return { status: 'insufficient' };
