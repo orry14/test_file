@@ -50,6 +50,36 @@ function score(n) {
   return Math.max(0, Math.min(5, v));
 }
 
+// The viewer's own calendar date — what a click on "Today" is actually asking
+// about. The server maps it to the member's matching day, so a manager whose
+// clock still says Thursday reads the member's Thursday.
+function localDate(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+// One date back, in pure date arithmetic — no timezone may touch this.
+function dayBefore(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d) - 86400000);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${t.getUTCFullYear()}-${p(t.getUTCMonth() + 1)}-${p(t.getUTCDate())}`;
+}
+
+// "Thu 7 Aug" from a YYYY-MM-DD business date. Formatted as UTC on purpose:
+// the string already IS the member's calendar date, and letting the viewer's
+// zone reinterpret it would shift exactly the day this label exists to name.
+function fmtBusinessDate(dateStr) {
+  const [y, m, d] = (dateStr || '').split('-').map(Number);
+  if (!y || !m || !d) return '';
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+}
+
 // Coarse age of a timestamp — hours for the first couple of days, then days.
 // Precision beyond that is noise for a blocker a manager is about to unblock.
 function fmtAge(iso) {
@@ -229,9 +259,14 @@ export default function WorkReport({
   const [status, setStatus] = useState('loading'); // loading | done | empty | error
   const [report, setReport] = useState(null);
   const [nonce, setNonce] = useState(0);
+  // Flipped back one day from whatever "Today" resolved to. Offered only on
+  // the Today window — the other windows change too slowly to want it.
+  const [shownDate, setShownDate] = useState(null);
   // A late response from a superseded run (member or window changed mid-flight)
   // must not overwrite the current one.
   const runRef = useRef(0);
+
+  useEffect(() => { setShownDate(null); }, [memberId, windowLabel]);
 
   useEffect(() => {
     if (!memberId) { setReport(null); setStatus('empty'); return undefined; }
@@ -239,6 +274,12 @@ export default function WorkReport({
     const myRun = ++runRef.current;
     setReport(null);
     setStatus('loading');
+
+    // What this run is asking about. For Today that is the VIEWER's calendar
+    // date (the server maps it to the member's matching day); a flip asks for
+    // an explicit earlier date instead.
+    const isDay = windowLabel === 'Today';
+    const askDate = shownDate || (isDay ? localDate() : undefined);
 
     // A miss is not necessarily "there is nothing" — the server kicks off a
     // generation on the way out and expects "the next poll" to collect it.
@@ -248,7 +289,7 @@ export default function WorkReport({
     // back. Ask again a few times, then stop and mean it.
     let timer = null;
     const attempt = (tries) => {
-      Promise.resolve(window.tokenAPI.workReport({ memberId, from, window: windowLabel }))
+      Promise.resolve(window.tokenAPI.workReport({ memberId, from, window: windowLabel, date: askDate }))
         .then((res) => {
           if (runRef.current !== myRun) return; // superseded
           if (res && res.error) { setStatus('error'); return; }
@@ -278,7 +319,7 @@ export default function WorkReport({
     return () => {
       if (timer) clearTimeout(timer);
     };
-  }, [memberId, from, windowLabel, nonce]);
+  }, [memberId, from, windowLabel, shownDate, nonce]);
 
   // Busiest project first — that is where the window actually went.
   const groups = useMemo(() => {
@@ -311,7 +352,29 @@ export default function WorkReport({
           <p className="panel-title">Work report</p>
           <p className="panel-sub wr-sub">Judged on what shipped, with the receipts attached</p>
         </div>
-        <span className="wr-window">{windowLabel}</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          {windowLabel === 'Today' && (
+            <button
+              type="button"
+              className="wr-link"
+              title="The day before"
+              onClick={() => setShownDate(dayBefore(report?.windowDate || shownDate || localDate()))}
+            >
+              ‹ back
+            </button>
+          )}
+          {/* The chip names the DAY, not just the word: "Today" in two cities
+              is two different dates, and an unlabeled card reads as a bug. */}
+          <span className="wr-window">
+            {report?.latest ? 'Latest' : windowLabel}
+            {report?.windowDate ? ` · ${fmtBusinessDate(report.windowDate)}` : ''}
+          </span>
+          {shownDate && (
+            <button type="button" className="wr-link" onClick={() => setShownDate(null)}>
+              today ›
+            </button>
+          )}
+        </span>
       </div>
 
       {(status === 'loading' || status === 'generating') && (
@@ -334,12 +397,18 @@ export default function WorkReport({
 
       {status === 'empty' && (
         <p className="ps-status">
-          No report for {windowLabel} yet — one appears once they’ve synced some work.
+          No report for {shownDate ? fmtBusinessDate(shownDate) : windowLabel} yet — one appears
+          once they’ve synced some work.
         </p>
       )}
 
       {status === 'done' && report && (
         <>
+          {report.latest && (
+            <p className="panel-sub wr-sub">
+              Today’s report isn’t written yet — this is their most recent day.
+            </p>
+          )}
           {report.headline && <p className="wr-headline">{report.headline}</p>}
 
           <div className="wr-tiles">
