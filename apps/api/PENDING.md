@@ -134,6 +134,31 @@ Ordered roughly by what blocks whom.
 - [ ] Observability: no Sentry, no metrics, no structured JSON logs (35 `Logger` instances).
 - [ ] Railway Postgres backups — the `documents` table is the entire product state.
 
+## Realtime — where the polling line sits now
+
+- [x] **Everything chat-shaped rides the socket** (shipped 2026-08-07): sidebar unread
+      dots/previews patch in place from the message event, mark-read syncs across a member's
+      clients over a per-user `read` event, the web bell gets pushed `notification` events.
+      Per-user events are org-gated in the fan-out — one human's org-A events never reach
+      their org-B session. The old polls remain only as 5-minute fallbacks plus a full
+      re-sync on reconnect: REST is canonical, the stream accelerates.
+
+Still polled, deliberately — do not "fix" these without reading why:
+
+- **Team telemetry / snapshot views** (web org pages 30s, TeamAnalytics 60s, desktop Team
+  tab 30s). The source data only arrives when desktops heartbeat (~45s) and batch-sync
+  (~3min), so pushing cannot make these fresher — the poll cadence already matches the
+  data's ceiling.
+- **Desktop role/enrollment check** (60s, tiny signed request). Deliberate: a promotion or
+  revocation lands without an app restart. Converting it buys almost nothing.
+- **Local-only tickers** (usage reload, clocks, "updated Xs ago") — no network at all.
+- **The desktop sync loop** (heartbeat 45s / batch 3min) — that's the app UPLOADING
+  telemetry, inherently periodic, not display polling.
+
+- [ ] **Twin page still tail-polls every 8s** — its messages don't go through the chat
+      stream bus. The only remaining chatty poll; route twin replies through the bus with a
+      per-user event (the org-gated plumbing now exists) if the Twin gets real use.
+
 ## Legal / brand
 
 - [ ] Avantt fonts were deleted from the repos; confirm nothing else depends on that licence.
