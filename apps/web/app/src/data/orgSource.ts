@@ -37,7 +37,13 @@ import { NODES, ROOT_ID, type OrgNode } from '@data/orgHierarchy';
 import { buildMembers, type Member } from '@components/Dashboard/TeamOverviewGraph';
 import { ANALYTICS_MEMBERS, type AnalyticsMember } from '@data/analyticsMembers';
 import { belayStatus, closurePct } from '@data/ropeteamDerive';
-import { ApiError, ropeteamApi, type ApiTeamSnapshot, type ApiDevSnapshot } from '@services/api';
+import {
+  ApiError,
+  displayNameOf,
+  ropeteamApi,
+  type ApiTeamSnapshot,
+  type ApiDevSnapshot,
+} from '@services/api';
 
 /** How often the Ropeteam snapshot is re-read. The desktop app syncs on its own
  *  cadence, so a page held open all day showed the telemetry it had at load and
@@ -121,16 +127,6 @@ const initialsOf = (name: string): string =>
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase() ?? '')
     .join('') || '?';
-
-/** "jordan.lee-int@example.com" → "Jordan Lee". `-int` is an employment
- *  tag (intern), not part of anyone's name — same rule the API seeder uses. */
-const nameFromEmail = (email: string): string =>
-  (email.split('@')[0] ?? email)
-    .replace(/-int$/, '')
-    .split(/[._-]+/)
-    .filter(Boolean)
-    .map((w) => w[0].toUpperCase() + w.slice(1))
-    .join(' ');
 
 /**
  * Whether this member has a real, synced check-in from today (local calendar
@@ -258,7 +254,7 @@ export const useOrgSource = (): OrgSource => {
     // /api/users is the assignable roster (active + invited) — deactivated people
     // are already excluded upstream, so there's nothing to filter out here.
     const nodes: OrgNode[] = roster.map((u) => {
-      const name = u.name?.trim() || nameFromEmail(u.email);
+      const name = displayNameOf(u.name, u.email);
       const myTeams = teamOf.get(u.id) ?? [];
       const dev = devices[u.id];
       const { blocked, reason } = belayStatus(dev);

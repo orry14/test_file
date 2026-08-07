@@ -1124,6 +1124,9 @@ export interface ApiRopeStoryGen {
 export interface ApiDevSnapshot {
   id: string;
   name: string;
+  /** Sent on reads so a stale stored `name` (possibly a raw email) can be
+   *  re-derived client-side. */
+  email?: string;
   role: string;
   initials: string;
   /** Profile photo (base64 data URL), refreshed from the User record server-side.
@@ -1400,9 +1403,22 @@ export interface ApiRopeDevice {
   deviceInfo?: { hostname?: string; os?: string; appVersion?: string };
 }
 
+/** Snapshot names are computed server-side and can go stale (or be a raw
+ *  email); re-derive them at the boundary so no page renders one verbatim. */
+const withDisplayName = (dev: ApiDevSnapshot): ApiDevSnapshot => ({
+  ...dev,
+  name: displayNameOf(dev.name, dev.email),
+});
+
 export const ropeteamApi = {
   /** The manager Overview page's read — admins and team managers only. */
-  snapshot: () => request<ApiTeamSnapshot>('/api/ropeteam/snapshot'),
+  snapshot: () =>
+    request<ApiTeamSnapshot>('/api/ropeteam/snapshot').then((s) => ({
+      ...s,
+      team: Object.fromEntries(
+        Object.entries(s.team ?? {}).map(([id, dev]) => [id, withDisplayName(dev)]),
+      ),
+    })),
   /**
    * Delete a member's synced activity by project and/or date. Admin-only,
    * enforced server-side. A project purge also keeps that project out of future
@@ -1421,7 +1437,8 @@ export const ropeteamApi = {
       windowsStale: boolean;
     }>('/api/ropeteam/admin/purge', { method: 'POST', body }),
   /** One member's snapshot — admin/manager, or the member themself. */
-  member: (userId: string) => request<ApiDevSnapshot>(`/api/ropeteam/members/${userId}`),
+  member: (userId: string) =>
+    request<ApiDevSnapshot>(`/api/ropeteam/members/${userId}`).then(withDisplayName),
   /** Mint a one-time enrollment token to paste into the Ropeteam desktop app. Self-service by
    * default; an admin may pass `userId` to mint one on behalf of someone who never logs
    * into this site themselves — that's the enrollment page's whole reason to exist. The
@@ -1516,16 +1533,25 @@ export const teamsApi = {
 export const nameFromEmail = (email: string): string => {
   const local = (email.split('@')[0] ?? email).replace(/-int$/, '');
   return local
-    .split(/[._-]+/)
+    .split(/[._+-]+/)
     .filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(' ');
 };
 
+/** The one display-name rule: a real stored name wins verbatim; a missing or
+ *  email-shaped one is derived from the email (or from the name itself). */
+export const displayNameOf = (name?: string | null, email?: string | null): string => {
+  const trimmed = name?.trim() ?? '';
+  if (trimmed && !trimmed.includes('@')) return trimmed;
+  const source = email?.trim() || (trimmed.includes('@') ? trimmed : '');
+  return source ? nameFromEmail(source) : trimmed;
+};
+
 /** Map the API's user shape onto the UI's {@link AuthUser}. */
 export const toAuthUser = (u: ApiUser): AuthUser => ({
   id: u.id,
-  name: u.name?.trim() || nameFromEmail(u.email),
+  name: displayNameOf(u.name, u.email),
   email: u.email,
   role: u.role,
   avatarUrl: u.avatarDataUrl ?? '',

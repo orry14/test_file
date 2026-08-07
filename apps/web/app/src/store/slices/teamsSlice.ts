@@ -5,7 +5,7 @@ import type { Team, TeamMember, TeamRole } from '@appTypes/models';
 import {
   teamsApi,
   usersApi,
-  nameFromEmail,
+  displayNameOf,
   type ApiTeam,
   type ApiUser,
 } from '@services/api';
@@ -37,7 +37,7 @@ export const toTeam = (t: ApiTeam): Team => ({
  */
 export const toTeamMember = (u: ApiUser): TeamMember => ({
   id: u.id,
-  name: u.name?.trim() || nameFromEmail(u.email),
+  name: displayNameOf(u.name, u.email),
   email: u.email,
   avatarUrl: u.avatarDataUrl ?? '',
   role: u.role === 'admin' ? 'Admin' : 'Member',

@@ -26,7 +26,8 @@ export const nodeToDrawerMember = (
   ctx?: { isReal?: boolean; dev?: ApiDevSnapshot },
 ): DrawerMember => {
   if (ctx?.isReal) {
-    if (ctx.dev) return devToDrawerMember(ctx.dev, node.cluster);
+    // The roster name is canonical — the snapshot's copy can be stale.
+    if (ctx.dev) return { ...devToDrawerMember(ctx.dev, node.cluster), name: node.name };
     // A real person with no device enrolled has reported no work. The card says
     // so — MemberDetailContent already renders "No tasks extracted yet" and
     // hides the project/usage tiles — rather than inventing a plausible day.

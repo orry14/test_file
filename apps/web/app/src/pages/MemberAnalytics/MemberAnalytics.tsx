@@ -841,6 +841,8 @@ export const MemberAnalytics: React.FC = () => {
 
   const w: ApiRopeUsageWindow | undefined = windowFor(snap?.windows, win);
   const winLabel = WINDOWS.find((o) => o.k === win)?.label ?? '';
+  // The roster (or nav-state) name wins — the snapshot's copy can be stale.
+  const memberName = passedName ?? snap?.name;
   const chartBucketLabel = usesDailyTrail ? 'bucketed daily' : 'bucketed hourly';
 
   // Today's work line for the Recent card — the live sitting when there is
@@ -903,11 +905,11 @@ export const MemberAnalytics: React.FC = () => {
           </button>
         )}
         <div className="flex flex-wrap items-center gap-4">
-          <UserAvatar name={snap?.name ?? passedName ?? '—'} avatarUrl={snap?.avatarDataUrl} size={56} />
+          <UserAvatar name={memberName ?? '—'} avatarUrl={snap?.avatarDataUrl} size={56} />
           <div>
             <p className="eyebrow">Analytics</p>
             <h1 className="mt-1.5 h-title text-text-primary">
-              {snap?.name ?? 'Member'}
+              {memberName ?? 'Member'}
               {snap?.role ? <span className="n-p2 text-text-muted"> · {snap.role}</span> : null}
             </h1>
             <p className="n-p3 mt-0.5 text-text-secondary">
@@ -1035,7 +1037,7 @@ export const MemberAnalytics: React.FC = () => {
           {!isSample && isAdmin && userId !== currentUserId && (
             <OneOnOneCard
               memberId={userId}
-              memberName={snap?.name}
+              memberName={memberName}
               from={storyFrom}
               windowLabel={winLabel}
             />
@@ -1044,7 +1046,7 @@ export const MemberAnalytics: React.FC = () => {
           {!isSample && (
             <ProgressStoryCard
               memberId={userId}
-              memberName={snap.name}
+              memberName={memberName}
               from={storyFrom}
               windowLabel={winLabel}
               lastActivity={snap.lastActivity}
@@ -1774,7 +1776,7 @@ export const MemberAnalytics: React.FC = () => {
 
       {activitiesOpen && (
         <ActivitiesDialog
-          name={snap?.name ?? passedName ?? 'Member'}
+          name={memberName ?? 'Member'}
           windowLabel={winLabel}
           sessions={sessions}
           undated={undated}
