@@ -1019,6 +1019,7 @@ const DIGEST_FIELDS = [
   'narrative',
   'evidence',
   'avatarDataUrl',
+  'name',
 ] as const;
 
 /** How much of one field there was; null when it wasn't there in a countable form. */

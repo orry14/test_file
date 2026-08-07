@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from '@jest/globals';
+import { BadRequestException } from '@nestjs/common';
 import { runInOrg } from '../../common/context/org-context.js';
 import type { AppConfigService } from '../config/config.service.js';
 import { MailService } from '../mail/mail.service.js';
@@ -1302,6 +1303,84 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
 
       expect(ack).toEqual({ accepted: true, seq: 1 });
       expect(await repo.findEvent('abhi', 'abhi-device', 1)).toEqual(first);
+    });
+  });
+
+  describe('profile sync — a rename on the desktop reaches every name copy', () => {
+    const accept = (seq: number, body: Record<string, unknown>) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'profile',
+        body,
+        contentHash: `hash-${seq}`,
+      });
+
+    it('updates the User record and the snapshot name copy reports read', async () => {
+      await service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 1,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions: [], windows: {} },
+        contentHash: 'hash-1',
+      });
+
+      await accept(2, { name: '  Abhijith Babu  ' });
+
+      expect((await usersRepo.findById('abhi'))?.name).toBe('Abhijith Babu');
+      const snap = (await repo.getSnapshot('abhi'))!;
+      expect(snap.name).toBe('Abhijith Babu');
+      expect(snap.initials).toBe('AB');
+    });
+
+    it('keeps the avatar when the payload only renames', async () => {
+      const avatarDataUrl = `data:image/png;base64,${'A'.repeat(64)}`;
+      await accept(1, { avatarDataUrl });
+      await accept(2, { name: 'Abhijith Babu' });
+
+      const stored = await usersRepo.findById('abhi');
+      expect(stored?.name).toBe('Abhijith Babu');
+      expect(stored?.avatarDataUrl).toBe(avatarDataUrl);
+    });
+
+    it('rejects an empty or oversized name instead of clearing one', async () => {
+      await usersRepo.update('abhi', { name: 'Abhijith' });
+      await expect(accept(1, { name: '   ' })).rejects.toThrow(BadRequestException);
+      await expect(accept(2, { name: 'x'.repeat(81) })).rejects.toThrow(BadRequestException);
+      expect((await usersRepo.findById('abhi'))?.name).toBe('Abhijith');
+    });
+
+    it('converges a snapshot name frozen before a rename on the next batch', async () => {
+      await service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 1,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions: [], windows: {} },
+        contentHash: 'hash-1',
+      });
+      // Renamed through a door that never touches the snapshot (web PATCH /me).
+      await usersRepo.update('abhi', { name: 'Abhijith Babu' });
+      expect((await repo.getSnapshot('abhi'))!.name).not.toBe('Abhijith Babu');
+
+      await service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 2,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'heartbeat',
+        body: {},
+        contentHash: 'hash-2',
+      });
+
+      const snap = (await repo.getSnapshot('abhi'))!;
+      expect(snap.name).toBe('Abhijith Babu');
+      expect(snap.initials).toBe('AB');
     });
   });
 

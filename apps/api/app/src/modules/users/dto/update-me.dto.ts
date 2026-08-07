@@ -8,6 +8,8 @@ import { IsOptional, IsString, Matches, MaxLength, MinLength, ValidateIf } from 
 export const AVATAR_DATA_URL = /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/]+=*$/;
 /** ~1 MB of base64 — far above a 256px avatar, comfortably below body/doc limits. */
 export const AVATAR_MAX_LENGTH = 1_400_000;
+/** Display-name cap, shared with the device-signed profile sync path. */
+export const NAME_MAX_LENGTH = 80;
 
 /**
  * Body accepted by PATCH /api/me. Every field is optional — the user sends
@@ -20,7 +22,7 @@ export class UpdateMeDto {
   @IsOptional()
   @IsString()
   @MinLength(1)
-  @MaxLength(80)
+  @MaxLength(NAME_MAX_LENGTH)
   name?: string;
 
   /**

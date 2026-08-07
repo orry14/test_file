@@ -6,6 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { v5 as uuidv5 } from 'uuid';
 import { currentOrgContextOrNull, GLOBAL_ORG } from '../../common/context/org-context.js';
 import { AppConfigService } from '../config/config.service.js';
@@ -15,6 +16,7 @@ import { OrgsRepository } from '../orgs/orgs.repository.js';
 import type { OrgMembership } from '../orgs/orgs.types.js';
 import { seatLimitMessage, seatUsage, type SeatUsage } from '../orgs/seats.js';
 import type { RosterImportResult, RosterRow } from './roster-import.js';
+import { USER_EVENTS, type UserRenamedEvent } from './users.events.js';
 import { UsersRepository } from './users.repository.js';
 import type { User, UserRole } from './users.types.js';
 
@@ -55,6 +57,7 @@ export class UsersService {
     @Optional() private readonly memberships?: MembershipsRepository,
     @Optional() private readonly invites?: InvitesRepository,
     @Optional() private readonly orgs?: OrgsRepository,
+    @Optional() private readonly events?: EventEmitter2,
   ) {}
 
   /**
@@ -528,6 +531,14 @@ export class UsersService {
     }
     const updated = await this.repo.update(id, cleaned);
     if (!updated) throw new NotFoundException(`User ${id} not found`);
+    if (cleaned.name) {
+      // Ropeteam keeps a denormalized name copy on the member snapshot —
+      // announce the rename so it converges no matter which door it came in.
+      this.events?.emit(USER_EVENTS.RENAMED, {
+        userId: id,
+        name: cleaned.name,
+      } satisfies UserRenamedEvent);
+    }
     return updated;
   }
 

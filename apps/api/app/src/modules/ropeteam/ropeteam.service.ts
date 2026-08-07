@@ -16,7 +16,9 @@ import { UsersService } from '../users/users.service.js';
 import { buildRosterTemplateCsv, parseRosterCsv } from '../users/roster-import.js';
 import { InvitesService } from '../invites/invites.service.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
-import { AVATAR_DATA_URL, AVATAR_MAX_LENGTH } from '../users/dto/update-me.dto.js';
+import { OnEvent } from '@nestjs/event-emitter';
+import { AVATAR_DATA_URL, AVATAR_MAX_LENGTH, NAME_MAX_LENGTH } from '../users/dto/update-me.dto.js';
+import { USER_EVENTS, type UserRenamedEvent } from '../users/users.events.js';
 import type { RopeSyncContext } from './device-signature.guard.js';
 import { NapsterClient } from './napster-client.js';
 import { ShotStorageService } from './shot-storage.service.js';
@@ -676,21 +678,31 @@ export class RopeteamService {
         };
         await this.repo.saveDevice(device);
         await this.repo.markEnrollTokenUsed(input.enrollToken, new Date().toISOString());
-        await this.ensureSnapshot(record.memberId);
-        this.logger.log(
-          `Device ${deviceId} enrolled for member ${record.memberId} in org ${record.orgId}`,
-        );
         // Hand the roster identity back so the desktop can default the member's
         // display name from the server's record instead of asking them to type it.
+        // A member invited without a name gets the one they typed at enrollment,
+        // so team views show it instead of a prettified email.
         let name = '';
         let email = '';
         try {
           const user = await this.users.findById(record.memberId);
           name = user.name ?? '';
           email = user.email;
+          const typed = (input.displayName ?? '').trim().slice(0, NAME_MAX_LENGTH);
+          if (!name && typed) {
+            name = typed;
+            await this.users.updateProfile(record.memberId, { name });
+          }
         } catch {
           /* member deleted between mint and redeem — enrollment still stands */
         }
+        await this.ensureSnapshot(record.memberId);
+        // A re-enrolling member may carry a snapshot whose name froze before
+        // they had one — heal it here rather than waiting for the next batch.
+        if (name) await this.refreshSnapshotName(record.memberId, name);
+        this.logger.log(
+          `Device ${deviceId} enrolled for member ${record.memberId} in org ${record.orgId}`,
+        );
         return { memberId: record.memberId, orgId: record.orgId, deviceId, name, email };
       },
     );
@@ -970,9 +982,10 @@ export class RopeteamService {
     };
     await this.repo.appendEvent(event);
     await this.repo.setLastSeq(envelope.memberId, envelope.deviceId, envelope.seq);
-    // 'profile' writes the User record (avatar), not the materialized snapshot
-    // the manager dashboard reads — the web app renders the avatar off the User
-    // row (u.avatarDataUrl), so no snapshot mutation is needed.
+    // 'profile' writes the User record (avatar + display name), not the
+    // periodic snapshot merge below — the web app renders both off the User
+    // row. A rename additionally lands on the snapshot's own name copy inside
+    // applyProfile, because reports and stories read that.
     if (envelope.payloadType === 'profile') {
       await this.applyProfile(envelope.memberId, envelope.body);
     } else {
@@ -988,23 +1001,66 @@ export class RopeteamService {
   }
 
   /**
-   * Apply a `profile` sync payload: set (or clear) the member's avatar on their
-   * User record. The device-signed path can't reuse PATCH /me's DTO validation,
-   * so we re-check the same constraints here — an empty string clears the photo,
-   * anything else must be a base64 image data URL under the size cap.
+   * Apply a `profile` sync payload: set the member's display name and/or set
+   * (or clear) their avatar on their User record. The device-signed path can't
+   * reuse PATCH /me's DTO validation, so we re-check the same constraints here —
+   * an empty avatar string clears the photo, anything else must be a base64
+   * image data URL under the size cap; a name must be non-empty and within the
+   * same length cap PATCH /me accepts (a rename never clears — the desktop
+   * falls back locally instead of sending an empty name).
    */
   private async applyProfile(memberId: string, body: Record<string, unknown>): Promise<void> {
+    const patch: { name?: string; avatarDataUrl?: string } = {};
     const avatarDataUrl = body.avatarDataUrl;
-    if (typeof avatarDataUrl !== 'string') return; // nothing to change
-    if (
-      avatarDataUrl !== '' &&
-      (avatarDataUrl.length > AVATAR_MAX_LENGTH || !AVATAR_DATA_URL.test(avatarDataUrl))
-    ) {
-      throw new BadRequestException(
-        'avatarDataUrl must be a base64 data URL for a png, jpeg, gif, or webp image under the size limit',
-      );
+    if (typeof avatarDataUrl === 'string') {
+      if (
+        avatarDataUrl !== '' &&
+        (avatarDataUrl.length > AVATAR_MAX_LENGTH || !AVATAR_DATA_URL.test(avatarDataUrl))
+      ) {
+        throw new BadRequestException(
+          'avatarDataUrl must be a base64 data URL for a png, jpeg, gif, or webp image under the size limit',
+        );
+      }
+      patch.avatarDataUrl = avatarDataUrl;
     }
-    await this.users.updateProfile(memberId, { avatarDataUrl });
+    if (typeof body.name === 'string') {
+      const name = body.name.trim();
+      if (!name || name.length > NAME_MAX_LENGTH) {
+        throw new BadRequestException(
+          `name must be a non-empty string of at most ${NAME_MAX_LENGTH} characters`,
+        );
+      }
+      patch.name = name;
+    }
+    if (patch.name === undefined && patch.avatarDataUrl === undefined) return; // nothing to change
+    await this.users.updateProfile(memberId, patch);
+    if (patch.name) await this.refreshSnapshotName(memberId, patch.name);
+  }
+
+  /**
+   * Persist a rename onto the member's snapshot — reports, 1:1 preps and the
+   * team digest render the snapshot's own name copy, not the User record, so
+   * a rename has to land there too.
+   */
+  private async refreshSnapshotName(memberId: string, name: string): Promise<void> {
+    const snap = await this.repo.getSnapshot(memberId);
+    if (snap && snap.name !== name) {
+      await this.repo.saveSnapshot({ ...snap, name, initials: initialsOf(name) });
+    }
+  }
+
+  /**
+   * Renames arriving through doors this module never sees (web PATCH /me)
+   * still have to reach the snapshot — a member whose device stopped syncing
+   * keeps appearing in reports and the digest under their snapshot name.
+   */
+  @OnEvent(USER_EVENTS.RENAMED)
+  async onUserRenamed(ev: UserRenamedEvent): Promise<void> {
+    try {
+      await this.refreshSnapshotName(ev.userId, ev.name);
+    } catch {
+      /* best-effort — the next ingest batch converges it anyway */
+    }
   }
 
   private async ensureSnapshot(memberId: string): Promise<DevSnapshot> {
@@ -1342,6 +1398,17 @@ export class RopeteamService {
     // its own aggregates re-uploads pre-floor spend on every heartbeat, so without
     // this the rows come straight back after a purge.
     next.windows = this.windowsAboveHistoryFloor(next.windows);
+    // The stored name copy converges to the User record on every batch, so a
+    // rename from any door (device profile push, web PATCH /me) eventually
+    // reaches the raw-snapshot readers (reports, preps, digest) instead of
+    // staying frozen at snapshot creation.
+    try {
+      const user = await this.users.findById(memberId);
+      next.name = user.name ?? user.email;
+      next.initials = initialsOf(next.name);
+    } catch {
+      /* user deleted — keep the stored name */
+    }
     await this.repo.saveSnapshot(next);
   }
 
@@ -1586,10 +1653,14 @@ export class RopeteamService {
       live,
       status: statusFromLastActivity(snap.lastActivity, live),
     });
-    // Refresh the avatar from the User record too, so a direct member fetch
-    // shows the same photo as the team-snapshot cards.
+    // Refresh the name and avatar from the User record too, so a direct member
+    // fetch — and the stories/reports built on it — matches the team-snapshot
+    // cards instead of the name the snapshot froze at creation.
     try {
-      refreshed.avatarDataUrl = (await this.users.findById(userId)).avatarDataUrl;
+      const user = await this.users.findById(userId);
+      refreshed.name = user.name ?? user.email;
+      refreshed.email = user.email;
+      refreshed.avatarDataUrl = user.avatarDataUrl;
     } catch {
       /* user deleted — keep whatever the snapshot had */
     }
