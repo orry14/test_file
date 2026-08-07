@@ -58,6 +58,14 @@ function withEmoji(text: string): string {
   return out;
 }
 
+// The edit box opens with the full message already in it, so it has to be
+// sized on mount, not just while typing. Cap matches max-h-32.
+function sizeEditBox(el: HTMLTextAreaElement | null): void {
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+}
+
 const COMPOSE_EMOJI = [
   '\u{1F642}', '\u{1F604}', '\u{1F609}', '\u{1F605}', '\u{1F641}', '\u{1F62E}', '\u{1F622}', '\u{1F914}',
   '\u{1F44D}', '\u{1F64F}', '\u{1F44F}', '\u{1F389}', '\u{1F525}', '\u{1F680}', '\u2705', '\u274C',
@@ -840,6 +848,8 @@ export function Chat(): React.ReactElement {
                       rows={1}
                       autoFocus
                       value={editDraft}
+                      ref={sizeEditBox}
+                      onInput={(e) => sizeEditBox(e.currentTarget)}
                       onChange={(e) => setEditDraft(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey) {
