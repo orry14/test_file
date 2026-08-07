@@ -1450,16 +1450,76 @@ async function syncCheckinCallsNow({ settings, calls }) {
   return sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(calls));
 }
 
-// Push the member's own profile avatar to the backend, which writes it to
-// their User record — the manager web app renders avatars off that record, so
-// this is all it takes to show up there. `avatarDataUrl` is a 256px base64
-// image the renderer produced (Settings), or '' to clear the photo. Best-effort:
-// no-op when sync is off / not enrolled.
-async function syncProfileNow({ settings, avatarDataUrl }) {
+// Push the member's own profile (avatar + display name) to the backend, which
+// writes it to their User record — roster, chat and direct reports all render
+// off that record, so this is all it takes to show up there. `avatarDataUrl`
+// is a 256px base64 image the renderer produced (Settings), or '' to clear
+// the photo; `name` is the TYPED display name (never sent empty — clearing
+// the Settings field falls back locally, it doesn't erase the roster name).
+// Best-effort: no-op when sync is off / not enrolled.
+const NAME_MAX_LENGTH = 80; // server rejects longer (PATCH /me cap) — clamp, don't loop on 400s
+let lastNamePushAt = 0;
+
+async function syncProfileNow({ settings, avatarDataUrl, name }) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return { skipped: 'sync disabled or not enrolled' };
-  if (typeof avatarDataUrl !== 'string') return { skipped: 'no avatar' };
-  return sendPayload(cfg.endpoint, 'profile', { avatarDataUrl });
+  const body = {};
+  if (typeof avatarDataUrl === 'string') body.avatarDataUrl = avatarDataUrl;
+  if (typeof name === 'string' && name.trim()) body.name = name.trim().slice(0, NAME_MAX_LENGTH).trim();
+  if (Object.keys(body).length === 0) return { skipped: 'nothing to send' };
+  if (body.name) {
+    // Pushing a name is explicit intent — un-retire whatever the drift loop
+    // set aside, so a failed send can still be retried on later passes.
+    const ident = getIdentity();
+    if (ident && ident.retiredName) setIdentity({ ...ident, retiredName: undefined });
+  }
+  const res = await sendPayload(cfg.endpoint, 'profile', body);
+  if (body.name) {
+    // Identity keeps the last name the server confirmed — the convergence
+    // check in the sync loop compares against it, so recording the push is
+    // what stops the loop re-sending (and a stale value from reverting a
+    // rename made on another device).
+    lastNamePushAt = Date.now();
+    const ident = getIdentity();
+    if (ident) setIdentity({ ...ident, name: body.name });
+  }
+  return res;
+}
+
+// A rename that never reached the server — made while sync was off, on an app
+// version without the profile push, or during an outage — converges here: the
+// TYPED display name is pushed when it differs from the last name the server
+// confirmed (enrollment, or a previous push). Riding the sync pass means it
+// retries until it lands. Only a typed name ever goes up: a machine-derived
+// fallback must not overwrite a name someone set on the web.
+async function syncNameIfDrifted(settings) {
+  const cfg = settings && settings.sync;
+  const ident = getIdentity();
+  const typed = String((cfg && cfg.typedName) || '').trim().slice(0, NAME_MAX_LENGTH).trim();
+  if (!ident || !typed || typed === String(ident.name || '').trim()) return null;
+  if (typed === String(ident.retiredName || '').trim()) return null;
+  // A Settings save may have pushed mid-pass with fresher values than this
+  // pass's settings snapshot — sit this one out rather than re-assert them.
+  if (Date.now() - lastNamePushAt < BATCH_THROTTLE_MS) return null;
+  if (!String(ident.name || '').trim()) {
+    // Enrolled before the roster had a name for this member. If one was set
+    // since (web, admin import), adopt it instead of pushing over it — the
+    // local value may predate it and may never have been typed at all
+    // (Settings pins the auto-resolved fallback on save). Retire that value
+    // so the loop never re-asserts it; an explicit Settings rename still
+    // wins later via its own push.
+    try {
+      const me = await fetchMyRole({ settings });
+      const serverName = String((me && me.name) || '').trim();
+      if (serverName) {
+        setIdentity({ ...getIdentity(), name: serverName, retiredName: typed });
+        return null;
+      }
+    } catch {
+      return null; // can't tell what the server has — never risk a clobber
+    }
+  }
+  return syncProfileNow({ settings, name: typed });
 }
 
 // One full sync pass: session summaries + check-ins + heartbeat. No-op
@@ -1506,6 +1566,8 @@ async function syncOnce({ settings, sessions, checkins, checkinCalls, records, i
     'heartbeat',
     heartbeatWithTrail(open.sessions, open.records, open.inputs, settings, { forceFull: true }),
   ));
+  const nameSync = await syncNameIfDrifted(settings);
+  if (nameSync) results.push(nameSync);
   return { sent: results };
 }
 
@@ -1558,6 +1620,8 @@ async function trySync({ settings, sessions, checkins, checkinCalls, records, in
         results.push(await sendPayload(cfg.endpoint, 'signals', signals));
         lastSignalsJson = signalsJson; // only after the server took it
       }
+      const nameSync = await syncNameIfDrifted(settings);
+      if (nameSync) results.push(nameSync);
     }
     return { sent: results };
   } finally {

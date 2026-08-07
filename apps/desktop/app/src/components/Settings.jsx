@@ -193,6 +193,11 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
     if (!dirty || phase === 'saving') return;
     setPhase('saving');
     const avatarChanged = saved?.avatarDataUrl !== draft.avatarDataUrl;
+    // Developer name only counts when there is no Display name — it's the
+    // fallback for the team-facing name, but on its own it's just narration.
+    const nameChanged =
+      saved?.syncDisplayName !== draft.syncDisplayName.trim() ||
+      (saved?.developerName !== draft.developerName.trim() && !draft.syncDisplayName.trim());
     primeShowCost(draft.showCost);
     const merged = await window.tokenAPI.setSettings({
       autostart: draft.autostart,
@@ -206,11 +211,18 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
       developerName: draft.developerName.trim(),
       avatarDataUrl: draft.avatarDataUrl,
     });
-    // Push the (now-persisted) photo to the backend so the manager web app
-    // renders it. Best-effort — a sync failure shouldn't block saving locally.
-    if (avatarChanged) {
+    // Push the (now-persisted) photo and display name to the backend so the
+    // team views render them. Best-effort — a sync failure shouldn't block
+    // saving locally.
+    if (avatarChanged || nameChanged) {
       try {
-        const r = await window.tokenAPI.syncProfile();
+        // Only the fields that actually changed go up — see the sync:profile
+        // handler. A cleared name is not pushed: it falls back locally instead
+        // of overwriting the roster name with the fallback.
+        const r = await window.tokenAPI.syncProfile({
+          avatar: avatarChanged,
+          name: nameChanged && !!(draft.syncDisplayName.trim() || draft.developerName.trim()),
+        });
         if (r && r.error) setAvatarErr(`Saved locally, but couldn't sync to the team: ${r.error}`);
       } catch (err) {
         setAvatarErr(`Saved locally, but couldn't sync to the team: ${String(err.message || err)}`);
@@ -412,6 +424,7 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
           <input
             type="text"
             placeholder="Your name as teammates see it"
+            maxLength={80}
             value={draft.syncDisplayName}
             onChange={(e) => edit({ syncDisplayName: e.target.value })}
           />
@@ -519,6 +532,7 @@ export default function Settings({ onLoggedOut, aiAvailable }) {
           <input
             type="text"
             placeholder="auto-detected"
+            maxLength={80}
             value={draft.developerName}
             onChange={(e) => edit({ developerName: e.target.value })}
           />

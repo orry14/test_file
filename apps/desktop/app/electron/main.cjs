@@ -1098,14 +1098,22 @@ ipcMain.handle('sync:adjustItem', async (_e, { memberId, itemTitle, insightKey, 
   }
 });
 
-// Profile avatar: the photo is already persisted locally (settings:set) before
-// this fires — here we push it to the backend's User record so the manager web
-// app renders it. Syncs exactly what was saved (no arg → one source of truth).
-// Best-effort: returns { skipped | error } rather than throwing.
-ipcMain.handle('sync:profile', async () => {
+// Profile: the photo and display name are already persisted locally
+// (settings:set) before this fires — here we push them to the backend's User
+// record so the team views render them. Values come from what was saved (one
+// source of truth), but only the fields the renderer says CHANGED go up: an
+// unchanged local avatar ('' on a second machine) must not clear the photo
+// another device set, and an unchanged fallback name must not revert a rename
+// made elsewhere. Best-effort: returns { skipped | error } rather than throwing.
+ipcMain.handle('sync:profile', async (_e, changed) => {
   try {
     const settings = store.getSettings();
-    return await syncClient.syncProfileNow({ settings, avatarDataUrl: settings.avatarDataUrl || '' });
+    const c = changed || {};
+    return await syncClient.syncProfileNow({
+      settings,
+      avatarDataUrl: c.avatar ? settings.avatarDataUrl || '' : undefined,
+      name: c.name ? (settings.sync && settings.sync.typedName) || '' : undefined,
+    });
   } catch (e) {
     return { error: String(e.message || e) };
   }

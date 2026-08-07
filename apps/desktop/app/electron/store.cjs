@@ -205,6 +205,10 @@ function getSettings() {
         enabled: s.sync.enabled || !!rs.enabled || !!cs.enabled,
         // Enrollment display name falls back to the same auto-resolved name.
         displayName: firstFilled(s.sync.displayName, developerName),
+        // What the user actually TYPED (either field), before any machine
+        // fallback — the only name ever pushed to the server, so a Claude
+        // account or OS-username guess can never overwrite a roster name.
+        typedName: firstFilled(s.sync.displayName, s.developerName),
         // Team-wide history floor for the activity backfill (config-managed).
         historyFrom: firstFilled(rs.historyFrom, cs.historyFrom, s.sync.historyFrom),
         // Org-level and server-served: a member cannot switch this on for
