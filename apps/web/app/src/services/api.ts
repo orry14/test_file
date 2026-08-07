@@ -1235,6 +1235,14 @@ export interface ApiWorkReport {
   windowFrom: string;
   windowTo: string;
   windowLabel?: string;
+  /**
+   * Read-time decorations: the zone whose clock defined this window, the
+   * business date it covers (YYYY-MM-DD), and whether this is the most recent
+   * FINISHED period standing in for one whose report isn't written yet.
+   */
+  windowTz?: string;
+  windowDate?: string;
+  latest?: boolean;
   headline: string;
   items: ApiWorkItem[];
   /** The day spine. Absent on reports stored before it existed. */
@@ -1469,7 +1477,7 @@ export const ropeteamApi = {
    * One member's structured work report. Null until their machine has produced
    * one — the server never generates a member report itself.
    */
-  report: (body: { memberId: string; from?: string; to?: string; window?: string }) =>
+  report: (body: { memberId: string; from?: string; to?: string; window?: string; date?: string }) =>
     request<ApiWorkReport | null>('/api/ropeteam/report', { body }),
   /**
    * The team digest. Admin or team manager only. Returns the cached digest

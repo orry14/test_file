@@ -78,6 +78,36 @@ const fmtAge = (iso: string): string => {
   return `${Math.round(hours / 24)}d`;
 };
 
+/** The viewer's own calendar date — what a click on "Today" is asking about. */
+const localDate = (d = new Date()): string => {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+
+/** One date back, in pure date arithmetic — no timezone may touch this. */
+const dayBefore = (dateStr: string): string => {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d) - 86400000);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${t.getUTCFullYear()}-${p(t.getUTCMonth() + 1)}-${p(t.getUTCDate())}`;
+};
+
+/**
+ * "Thu 7 Aug" from a YYYY-MM-DD business date. Formatted as UTC on purpose:
+ * the string already IS the member's calendar date, and letting the viewer's
+ * zone reinterpret it would shift exactly the day this label exists to name.
+ */
+const fmtBusinessDate = (dateStr?: string): string => {
+  const [y, m, d] = (dateStr ?? '').split('-').map(Number);
+  if (!y || !m || !d) return '';
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+};
+
 /**
  * One work item: what was done, the receipts, and the rubric beside it.
  *
@@ -236,14 +266,26 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
   const [state, setState] = useState<ReportState>('loading');
   const [report, setReport] = useState<ApiWorkReport | null>(null);
   const [errorText, setErrorText] = useState('');
+  // Flipped back one day from whatever "Today" resolved to. Offered only on
+  // the Today window — the other windows change too slowly to want it.
+  const [shownDate, setShownDate] = useState<string | null>(null);
   // A late response from a superseded run must not overwrite the current one.
   const runRef = useRef(0);
+
+  useEffect(() => {
+    setShownDate(null);
+  }, [memberId, windowLabel]);
 
   useEffect(() => {
     if (!memberId) return undefined;
     const run = ++runRef.current;
     setState('loading');
     setReport(null);
+
+    // What this run asks about. For Today that is the VIEWER's calendar date
+    // (the server maps it to the member's matching day); a flip asks for an
+    // explicit earlier date instead.
+    const askDate = shownDate ?? (windowLabel === 'Today' ? localDate() : undefined);
 
     // A miss is not necessarily "there is nothing": the server starts a
     // generation on the way out and expects the next poll to collect it. There
@@ -252,7 +294,12 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
     let timer: number | null = null;
     const attempt = (tries: number): void => {
     ropeteamApi
-      .report({ memberId, ...(from ? { from } : {}), window: windowLabel })
+      .report({
+        memberId,
+        ...(from ? { from } : {}),
+        window: windowLabel,
+        ...(askDate ? { date: askDate } : {}),
+      })
       .then((res) => {
         if (runRef.current !== run) return;
         if (!res || (!res.headline && (res.items?.length ?? 0) === 0)) {
@@ -286,7 +333,7 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
     return () => {
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [memberId, from, windowLabel]);
+  }, [memberId, from, windowLabel, shownDate]);
 
   const grouped = useMemo(() => {
     const by = new Map<string, ApiWorkItem[]>();
@@ -310,7 +357,35 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
     <section className="glass flex flex-col gap-4 rounded-2xl p-5 md:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="eyebrow">Work report</p>
-        <span className="n-label-medium text-text-muted">{windowLabel}</span>
+        <span className="inline-flex items-center gap-2">
+          {windowLabel === 'Today' && (
+            <button
+              type="button"
+              title="The day before"
+              onClick={() =>
+                setShownDate(dayBefore(report?.windowDate ?? shownDate ?? localDate()))
+              }
+              className="n-label-medium text-text-muted transition-colors hover:text-text-primary"
+            >
+              ‹ back
+            </button>
+          )}
+          {/* The chip names the DAY, not just the word: "Today" in two cities
+              is two different dates, and an unlabeled card reads as a bug. */}
+          <span className="n-label-medium text-text-muted">
+            {report?.latest ? 'Latest' : windowLabel}
+            {report?.windowDate ? ` · ${fmtBusinessDate(report.windowDate)}` : ''}
+          </span>
+          {shownDate && (
+            <button
+              type="button"
+              onClick={() => setShownDate(null)}
+              className="n-label-medium text-text-muted transition-colors hover:text-text-primary"
+            >
+              today ›
+            </button>
+          )}
+        </span>
       </div>
 
       {(state === 'loading' || state === 'generating') && (
@@ -332,6 +407,11 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
 
       {state === 'done' && report && (
         <>
+          {report.latest && (
+            <p className="n-p3 text-text-muted">
+              Today’s report isn’t written yet — this is their most recent day.
+            </p>
+          )}
           {report.headline && (
             <p className="n-p2 whitespace-pre-line text-text-primary">{report.headline}</p>
           )}
