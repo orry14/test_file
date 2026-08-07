@@ -4,6 +4,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -35,6 +36,15 @@ export class ReportRequestDto {
   @IsString()
   @MaxLength(60)
   window?: string;
+
+  /**
+   * The business date being asked about (YYYY-MM-DD) — the caller's own
+   * calendar date. The server maps it to the member's matching day, so a
+   * viewer whose clock still says Thursday reads the member's Thursday.
+   */
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  date?: string;
 }
 
 /**

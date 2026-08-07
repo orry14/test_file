@@ -15,7 +15,11 @@ import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { currentOrgContextOrNull, currentOrgId } from '../../common/context/org-context.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
 import { digestWindowFrom } from './digest-window.js';
-import { resolveReportWindow, type ResolvedReportWindow } from './report-window.js';
+import {
+  previousReportWindow,
+  resolveReportWindow,
+  type ResolvedReportWindow,
+} from './report-window.js';
 import { buildDaySpine } from './day-spine.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { buildInsights, buildOnePager } from './insights.js';
@@ -43,6 +47,8 @@ export interface ReportWindow {
   from?: string;
   to?: string;
   label?: string;
+  /** The business date being asked about (YYYY-MM-DD) — see report-window.ts. */
+  date?: string;
 }
 
 /**
@@ -506,6 +512,27 @@ function hasActivitySince(createdAt: string, snap: DevSnapshot): boolean {
 }
 
 /**
+ * Staleness, scoped to the window. Activity after a span ENDED cannot change
+ * a finished window's report — without this, every read of Yesterday would
+ * regenerate a completed day for as long as its member keeps working.
+ */
+function windowIsStale(createdAt: string, snap: DevSnapshot, win: ResolvedReportWindow): boolean {
+  if (!hasActivitySince(createdAt, snap)) return false;
+  if (!win.to) return true;
+  const last = snap.lastActivity ? Date.parse(snap.lastActivity) : NaN;
+  return Number.isNaN(last) ? false : last < Date.parse(win.to);
+}
+
+/**
+ * The evidence window's end: a finished span is capped at its own boundary
+ * (Yesterday's report must not read today's sessions), a running one at now.
+ */
+function windowEnd(win: ResolvedReportWindow, requested?: string): string {
+  if (win.to && Date.parse(win.to) < Date.now()) return win.to;
+  return requested || new Date().toISOString();
+}
+
+/**
  * Builds the structured work report for one member, and the team digest that
  * re-scores every member's items on one scale.
  *
@@ -569,15 +596,12 @@ export class ReportService {
   }
 
   /**
-   * The bucket a member report lives in — the report-layer twin of
-   * `digestWindow()`, six windows instead of one (see report-window.ts).
-   * Every read, save and prepare resolves through this, so an IST device and
-   * a New York manager land on the same key instead of each keying off their
-   * own midnight. The label comes back canonicalized because it is part of
-   * the storage key too.
+   * The zone whose clock defines this member's report spans: theirs when a
+   * device has reported one, the org's until then (see docs/report-windows.md
+   * — worker clock for spans, date for the key, viewer clock for selection).
    */
-  private async resolveWindow(window: ReportWindow): Promise<ResolvedReportWindow> {
-    return resolveReportWindow(window, await this.orgTimeZone());
+  private async memberZone(snap: DevSnapshot): Promise<string> {
+    return snap.timezone || this.orgTimeZone();
   }
 
   // ── member work report ────────────────────────────────────────────────────
@@ -593,22 +617,18 @@ export class ReportService {
     window: ReportWindow,
   ): Promise<ReportPreparation> {
     const snap = await this.ropeteam.getMemberSnapshot(actorId, memberId);
-    const { from, label } = await this.resolveWindow(window);
-    const to = window.to || new Date().toISOString();
+    const zone = await this.memberZone(snap);
+    const win = resolveReportWindow(window, zone);
+    const { from, label } = win;
+    const to = windowEnd(win, window.to);
 
     const cached = await this.repo.getReport(memberId, from, label);
-    if (cached && !hasActivitySince(cached.createdAt, snap)) {
+    if (cached && !windowIsStale(cached.createdAt, snap, win)) {
       return { status: 'up_to_date', report: cached };
     }
 
     const name = displayNameFrom(snap.name, snap.email) || 'This contributor';
-    const { text, counts } = this.buildReportEvidence(
-      snap,
-      name,
-      from,
-      to,
-      await this.orgTimeZone(),
-    );
+    const { text, counts } = this.buildReportEvidence(snap, name, from, to, zone);
     if (counts.sessions === 0 && counts.checkins === 0 && counts.checkinCalls === 0) {
       return { status: 'insufficient' };
     }
@@ -641,8 +661,10 @@ export class ReportService {
     // The snapshot was already being fetched here purely as an authorization
     // check; its sessions are what let us name each item's project ourselves.
     const snap = await this.ropeteam.getMemberSnapshot(actorId, memberId);
-    const { from, label } = await this.resolveWindow(window);
-    const to = window.to || new Date().toISOString();
+    const zone = await this.memberZone(snap);
+    const win = resolveReportWindow(window, zone);
+    const { from, label } = win;
+    const to = windowEnd(win, window.to);
     const body = (payload ?? {}) as Record<string, unknown>;
     const headline = str(body.headline, 2000);
     const items = normalizeItems(
@@ -653,7 +675,7 @@ export class ReportService {
     // The spine is rebuilt here rather than taken from the reply: days, bands,
     // projects and ids are facts, and the model is only allowed to describe
     // them. A block id it invented matches nothing and is dropped.
-    const { spine } = this.buildReportEvidence(snap, '', from, to, await this.orgTimeZone());
+    const { spine } = this.buildReportEvidence(snap, '', from, to, zone);
     const days = mergeSpineProse(spine, body.blocks, items, body.days);
     if (!headline && items.length === 0) {
       throw new UnprocessableEntityException('Pushed report has neither a headline nor items.');
@@ -682,7 +704,8 @@ export class ReportService {
     window: ReportWindow = {},
   ): Promise<WorkReport | null> {
     const snap = await this.ropeteam.getMemberSnapshot(actorId, memberId);
-    const resolved = await this.resolveWindow({ ...window, from: from ?? window.from });
+    const zone = await this.memberZone(snap);
+    const resolved = resolveReportWindow({ ...window, from: from ?? window.from }, zone);
     const cached = await this.repo.getReport(memberId, resolved.from, resolved.label);
 
     // Fall back to the server when the member's own machine hasn't produced one.
@@ -690,14 +713,25 @@ export class ReportService {
     // could appear while the report above it stayed empty. It also matters for
     // the long game: if generation ever moves off member machines entirely, this
     // is the path that has to already work.
-    if (!cached || hasActivitySince(cached.createdAt, snap)) {
+    if (!cached || windowIsStale(cached.createdAt, snap, resolved)) {
       void this.refreshReportInBackground(actorId, memberId, {
         ...window,
         from: resolved.from,
         label: resolved.label,
+        date: resolved.date,
       });
     }
-    return cached;
+    // windowTz/windowDate ride on the response so a client can say WHICH day
+    // this is without knowing the member's zone — "Today" in two cities is
+    // two different dates, and an unlabeled card reads as a bug.
+    if (cached) return { ...cached, windowTz: zone, windowDate: resolved.date };
+
+    // The period is young and its report isn't written yet — serve the most
+    // recent finished one, marked as such, rather than a blank panel. Display
+    // logic only: the current period's generation was already kicked above.
+    const prev = previousReportWindow(resolved, zone);
+    const latest = prev ? await this.repo.getReport(memberId, prev.from, prev.label) : null;
+    return latest ? { ...latest, windowTz: zone, windowDate: prev?.date, latest: true } : null;
   }
 
   /**

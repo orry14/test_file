@@ -348,6 +348,7 @@ export class RopeteamController {
       from: dto.from,
       to: dto.to,
       label: dto.window,
+      date: dto.date,
     });
   }
 
@@ -599,6 +600,7 @@ export class RopeteamController {
         from: typeof b.from === 'string' ? b.from : undefined,
         to: typeof b.to === 'string' ? b.to : undefined,
         label: typeof b.window === 'string' ? b.window : undefined,
+        date: typeof b.date === 'string' ? b.date : undefined,
       },
     );
   }

@@ -125,7 +125,10 @@ export class ReportSweepService {
       // gets the first claim on that pause.
       if (idleFor > RECENT_ACTIVITY_MS || idleFor < DEVICE_GRACE_MS) continue;
       for (const label of SWEEP_WINDOWS) {
-        const { from } = resolveReportWindow({ label }, timezone);
+        // The member's own clock when their device has reported one — the
+        // same zone every read resolves against, so the sweep fills the
+        // buckets that are actually read.
+        const { from } = resolveReportWindow({ label }, snap.timezone || timezone);
         const cached = await this.repo.getReport(snap.id, from, label);
         if (cached) {
           const made = Date.parse(cached.createdAt);

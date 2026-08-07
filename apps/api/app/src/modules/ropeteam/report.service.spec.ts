@@ -1113,6 +1113,51 @@ describe('ReportService — one report bucket per org window, whoever asks', () 
     // IST laptop wrote is exactly what a differently-zoned caller is handed.
     expect(again.status).toBe('up_to_date');
   });
+
+  it("serves the freshest finished day while today's is still unwritten", async () => {
+    await inOrg('abhi', 'member', () =>
+      service.saveReport('abhi', 'abhi', { label: 'Yesterday' }, REPORT_PAYLOAD),
+    );
+    const read = await inOrg('edo', 'admin', () =>
+      service.getReport('edo', 'abhi', undefined, { label: 'Today' }),
+    );
+    expect(read?.headline).toBe(REPORT_PAYLOAD.headline);
+    expect(read?.latest).toBe(true);
+    expect(read?.windowDate).toBe('2026-07-28');
+  });
+
+  it("a Yesterday ask reads yesterday's ordinary day bucket", async () => {
+    await inOrg('abhi', 'member', () =>
+      service.saveReport('abhi', 'abhi', { date: '2026-07-28' }, REPORT_PAYLOAD),
+    );
+    const read = await inOrg('edo', 'admin', () =>
+      service.getReport('edo', 'abhi', undefined, { label: 'Yesterday' }),
+    );
+    expect(read?.headline).toBe(REPORT_PAYLOAD.headline);
+    expect(read?.windowDate).toBe('2026-07-28');
+    expect(read?.latest).toBeUndefined();
+  });
+
+  it('a finished day never counts as stale for work done after it', async () => {
+    // The member worked TODAY at 09:00; yesterday's report was written at
+    // 05:00. Global staleness would regenerate the finished day on every
+    // read, for as long as they keep working.
+    await repo.saveSnapshot(
+      snapshot('abhi', { name: 'Abhi', lastActivity: '2026-07-29T09:00:00.000Z' }),
+    );
+    await inOrg('abhi', 'member', () =>
+      service.saveReport('abhi', 'abhi', { label: 'Yesterday' }, REPORT_PAYLOAD),
+    );
+    const stored = await repo.getReport('abhi', '2026-07-28T00:00:00.000Z', 'Today');
+    await repo.saveReport({
+      ...(stored as NonNullable<typeof stored>),
+      createdAt: '2026-07-29T05:00:00.000Z',
+    });
+    const prep = await inOrg('abhi', 'member', () =>
+      service.prepareReport('abhi', 'abhi', { label: 'Yesterday' }),
+    );
+    expect(prep.status).toBe('up_to_date');
+  });
 });
 
 describe('ReportService — a digest item belongs to whoever did the work', () => {
