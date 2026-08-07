@@ -364,10 +364,16 @@ export default function WorkReport({
             </button>
           )}
           {/* The chip names the DAY, not just the word: "Today" in two cities
-              is two different dates, and an unlabeled card reads as a bug. */}
+              is two different dates, and an unlabeled card reads as a bug.
+              A flipped-back view is a specific date, never "Today" — and it
+              says so from the click, not only once the report has loaded. */}
           <span className="wr-window">
-            {report?.latest ? 'Latest' : windowLabel}
-            {report?.windowDate ? ` · ${fmtBusinessDate(report.windowDate)}` : ''}
+            {(() => {
+              const day = fmtBusinessDate(report?.windowDate || shownDate);
+              if (report?.latest) return day ? `Latest · ${day}` : 'Latest';
+              if (shownDate) return day || windowLabel;
+              return day ? `${windowLabel} · ${day}` : windowLabel;
+            })()}
           </span>
           {shownDate && (
             <button type="button" className="wr-link" onClick={() => setShownDate(null)}>
