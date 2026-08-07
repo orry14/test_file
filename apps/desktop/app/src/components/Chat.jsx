@@ -12,7 +12,8 @@
  * on and people from who you may message, so both lists are populated before
  * anyone has posted anything. An inbox alone would show an empty app forever.
  *
- * Poll cadences match the web: 8s on the open thread, 30s on the directory.
+ * Delivery is the socket; the thread and directory polls underneath are slow
+ * safety nets for a stream that dies quietly, matching the web.
  *
  * Usage: <Chat initialArg={nav.arg} />
  */
@@ -203,7 +204,8 @@ const STREAM_FALLBACK_MS = 60000;
 /** A typing bubble fades on its own; no 'stopped' signal is trusted. */
 const TYPING_TTL_MS = 4000;
 const TYPING_PING_MS = 2500;
-const DIRECTORY_POLL_MS = 30000;
+/** The stream patches the sidebar now; this only catches a silent stream death. */
+const DIRECTORY_POLL_MS = 300000;
 /** Told to the shell so the dock and rail badges drop at the same moment. */
 const READ_EVENT = 'ropeteam:chat-read';
 /** Consecutive messages from one person within this window share a header. */
@@ -296,6 +298,57 @@ export default function Chat({ initialArg }) {
     activeRef.current = active;
   }, [active]);
 
+  const dirRef = useRef(dir);
+  useEffect(() => {
+    dirRef.current = dir;
+  }, [dir]);
+
+  // The stream carries the message, so the sidebar patches itself instead of
+  // re-fetching the whole directory (avatars and all) on every arrival. The
+  // preview mirrors the server's cut. A thread the directory has no row for
+  // yet still needs the full fetch.
+  const patchDirectory = useCallback((threadKey, message) => {
+    // Edits and delete-tombstones are republished as 'message' but never move
+    // the thread header server-side — they are not new activity, and treating
+    // them as such flips read threads back to unread.
+    if (message.editedAt || message.deletedAt) return;
+    const cur = dirRef.current;
+    const known =
+      cur.channels.some((c) => c.threadKey === threadKey) ||
+      cur.people.some((p) => p.threadKey === threadKey) ||
+      cur.sessions.some((s) => s.threadKey === threadKey);
+    if (!known) {
+      dirReloadRef.current?.();
+      return;
+    }
+    const mine = !!meRef.current && message.fromId === meRef.current;
+    const unread = !mine && threadKey !== activeRef.current;
+    const preview = String(message.text || '').slice(0, 140);
+    const patchRow = (row) =>
+      row.threadKey === threadKey
+        ? { ...row, unread, preview, lastMessageAt: message.createdAt }
+        : row;
+    setDir((prev) => ({
+      ...prev,
+      channels: prev.channels.map(patchRow),
+      // Most recent first, mirroring the server's sort — the conversation you
+      // are having floats up the moment the message lands.
+      people: prev.people.map(patchRow).sort((a, b) => {
+        if (a.lastMessageAt && b.lastMessageAt) return b.lastMessageAt.localeCompare(a.lastMessageAt);
+        if (a.lastMessageAt) return -1;
+        if (b.lastMessageAt) return 1;
+        return String(a.name || '').localeCompare(String(b.name || ''));
+      }),
+      // Session rows keep their unread flag: nothing clears it locally, so
+      // setting it here would light a dot that never goes out.
+      sessions: prev.sessions.map((s) =>
+        s.threadKey === threadKey
+          ? { ...s, preview, lastMessageAt: message.createdAt }
+          : s,
+      ),
+    }));
+  }, []);
+
   // Who am I — so my own messages can read as mine.
   useEffect(() => {
     if (!window.tokenAPI || !window.tokenAPI.syncStatus) return undefined;
@@ -378,7 +431,8 @@ export default function Chat({ initialArg }) {
       channels: prev.channels.map((c) => (c.threadKey === threadKey ? { ...c, unread: false } : c)),
       people: prev.people.map((p) => (p.threadKey === threadKey ? { ...p, unread: false } : p)),
     }));
-    window.dispatchEvent(new Event(READ_EVENT));
+    // The shell drops this thread from its badge without a refetch.
+    window.dispatchEvent(new CustomEvent(READ_EVENT, { detail: { threadKey } }));
   };
 
   const tail = (first) => {
@@ -416,13 +470,18 @@ export default function Chat({ initialArg }) {
     // still what fetches, so a dropped frame costs nothing. The slow interval
     // is a safety net for a socket that dies quietly, not the delivery path.
     const unsubscribe = subscribeChat({
-      onReady: () => tail(false),
-      onMessage: (threadKey) => {
-        if (threadKey === activeRef.current) tail(false);
-        // The DM order and the unread dots both come from the directory, which
-        // otherwise only moved on its 30s timer — so a message that had already
-        // arrived left the list looking stale for up to half a minute.
+      // Reconnect means missed events — re-read the thread AND the sidebar.
+      onReady: () => {
+        tail(false);
         dirReloadRef.current?.();
+      },
+      onMessage: (threadKey, message) => {
+        if (threadKey === activeRef.current) tail(false);
+        // The event carries the message, so unread dots, previews and
+        // timestamps patch in place — the full directory fetch is only for
+        // older servers that send the key alone.
+        if (message) patchDirectory(threadKey, message);
+        else dirReloadRef.current?.();
         // A reply lands in the pane, not the main list, so the tail above will
         // not surface it. Re-read the open thread.
         const parent = threadParentRef.current;
@@ -447,6 +506,18 @@ export default function Chat({ initialArg }) {
       onReaction: (threadKey, messageId, tally) => {
         if (threadKey !== activeRef.current || !messageId) return;
         applyTally(messageId, tally, null);
+      },
+      // I read it somewhere else (the web, another machine) — drop the dot.
+      onRead: (threadKey) => {
+        setDir((prev) => ({
+          ...prev,
+          channels: prev.channels.map((c) =>
+            c.threadKey === threadKey ? { ...c, unread: false } : c,
+          ),
+          people: prev.people.map((p) =>
+            p.threadKey === threadKey ? { ...p, unread: false } : p,
+          ),
+        }));
       },
     });
     timer = setInterval(() => tail(false), STREAM_FALLBACK_MS);
@@ -693,13 +764,6 @@ export default function Chat({ initialArg }) {
   useEffect(() => {
     if (active) composerRef.current?.focus();
   }, [active]);
-
-  useEffect(() => {
-    if (!window.tokenAPI?.chatBadge) return;
-    const n =
-      dir.channels.filter((c) => c.unread).length + dir.people.filter((p) => p.unread).length;
-    window.tokenAPI.chatBadge(n);
-  }, [dir]);
 
   const activePerson = useMemo(
     () => dir.people.find((p) => p.threadKey === active) || null,

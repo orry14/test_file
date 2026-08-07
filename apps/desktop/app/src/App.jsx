@@ -2650,37 +2650,80 @@ export default function App() {
   useEffect(() => {
     if (!enrolled) return undefined;
 
+    // The badge is a SET of unread threads kept in step by the stream — a
+    // message adds its thread, a read (from any of my clients) removes it.
+    // The directory is fetched once to seed it, on reconnect (missed events),
+    // and on a slow timer as the safety net; it no longer rides every event.
+    const unreadKeys = new Set();
+    // Bumped on every stream mutation; a directory answer that raced one is
+    // stale the moment it lands, so it is dropped instead of clobbering the
+    // set — the next reseed (reconnect or timer) trues it up.
+    let gen = 0;
+    const applyBadge = () => {
+      setUnread(unreadKeys.size);
+      window.tokenAPI?.chatBadge?.(unreadKeys.size);
+    };
     const refreshUnread = () => {
+      const genAtSend = gen;
       window.tokenAPI
         ?.chatDirectory?.()
         .then((d) => {
           if (!d || !Array.isArray(d.channels)) return;
-          const n =
-            d.channels.filter((c) => c.unread).length +
-            (Array.isArray(d.people) ? d.people.filter((p) => p.unread).length : 0);
-          setUnread(n);
-          window.tokenAPI?.chatBadge?.(n);
+          // The directory read doubles as identity self-heal: the one-shot
+          // fetch above can fail and my own messages would chime forever.
+          if (d.me?.userId) meIdRef.current = d.me.userId;
+          if (gen !== genAtSend) return;
+          unreadKeys.clear();
+          for (const c of d.channels) if (c.unread) unreadKeys.add(c.threadKey);
+          if (Array.isArray(d.people)) {
+            for (const p of d.people) if (p.unread) unreadKeys.add(p.threadKey);
+          }
+          applyBadge();
         })
         .catch(() => {});
     };
 
     const unsubscribe = subscribeChat({
+      onReady: refreshUnread,
       onMessage: (threadKey, message) => {
-        refreshUnread();
-        // Never announce my own message. `fromId` is absent on older servers,
-        // in which case staying quiet is the safer default.
-        if (!message || !message.fromId || message.fromId === meIdRef.current) return;
+        // `fromId` is absent on older servers — fall back to the full count
+        // and stay quiet, announcing my own message is worse than no chime.
+        if (!message || !message.fromId) {
+          refreshUnread();
+          return;
+        }
+        // Edits and delete-tombstones are not new activity — the server never
+        // moves the thread header for them, so neither badge nor chime should.
+        if (message.editedAt || message.deletedAt) return;
+        if (message.fromId === meIdRef.current) {
+          // My message from another client marks the thread read server-side.
+          gen += 1;
+          if (unreadKeys.delete(threadKey)) applyBadge();
+          return;
+        }
+        gen += 1;
+        unreadKeys.add(threadKey);
+        applyBadge();
         chime();
         notify(message);
+      },
+      onRead: (threadKey) => {
+        gen += 1;
+        if (unreadKeys.delete(threadKey)) applyBadge();
       },
     });
 
     refreshUnread();
     // Chat clears a thread locally the moment it is opened; this is how the
-    // dock and rail badges learn about it without waiting for a poll.
-    const onRead = () => refreshUnread();
+    // dock and rail badges learn about it without a round-trip.
+    const onRead = (e) => {
+      const threadKey = e?.detail?.threadKey;
+      if (!threadKey) return refreshUnread();
+      gen += 1;
+      if (unreadKeys.delete(threadKey)) applyBadge();
+    };
     window.addEventListener('ropeteam:chat-read', onRead);
-    const timer = setInterval(refreshUnread, 60000);
+    const timer = setInterval(refreshUnread, 300000);
     return () => {
       window.removeEventListener('ropeteam:chat-read', onRead);
       clearInterval(timer);

@@ -75,6 +75,7 @@ const fanOutHandlers = {
   },
   onReaction: (threadKey, messageId, reactions) =>
     fanOut('onReaction', threadKey, messageId, reactions),
+  onRead: (threadKey) => fanOut('onRead', threadKey),
 };
 
 export function openChatSocket(handlers = {}) {
@@ -103,6 +104,8 @@ export function openChatSocket(handlers = {}) {
     socket.on('reaction', (d) =>
       handlers.onReaction?.(d?.threadKey, d?.messageId, d?.reactions ?? []),
     );
+    // My own read, from another client — the unread dot drops everywhere.
+    socket.on('read', (d) => d?.threadKey && handlers.onRead?.(d.threadKey));
     // A ticket outlives the handshake but not the session, so a reconnect needs
     // a fresh one — tear down and start over rather than retry a dead ticket.
     socket.on('disconnect', (reason) => {
