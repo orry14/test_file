@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { useTeamSnapshot } from '../lib/use-team-snapshot.js';
-import { belayStatus, closurePct } from '../lib/devshape.js';
+import { belayStatus, closurePct, displayIdentity } from '../lib/devshape.js';
 
 // Faithful port of the web's ClimbFloors: numbered rail with a dashed
 // connector, avatar chips inside a framed well, two-column Needs attention.
@@ -60,18 +60,21 @@ export default function ClimbPanel({ goto, myId }) {
                   <p className="clb-nobody">Nobody here yet.</p>
                 ) : (
                   <div className="clb-well">
-                    {ppl.map((d) => (
-                      <button key={d.id} type="button" className="clb-person" title={d.name}
-                        onClick={() => goto && goto('dashboard', d.id, 'teams2')}>
-                        <span className={'clb-chip' + (belayStatus(d).blocked ? ' blocked' : '')}>
-                          {d.avatarDataUrl
-                            ? <img src={d.avatarDataUrl} alt="" />
-                            : (d.name || '?').slice(0, 1).toUpperCase()}
-                        </span>
-                        <span className="clb-first">{(d.name || '').split(' ')[0]}</span>
-                        {d.id === myId && <span className="clb-you">YOU</span>}
-                      </button>
-                    ))}
+                    {ppl.map((d) => {
+                      const name = displayIdentity(d).name;
+                      return (
+                        <button key={d.id} type="button" className="clb-person" title={name}
+                          onClick={() => goto && goto('dashboard', d.id, 'teams2')}>
+                          <span className={'clb-chip' + (belayStatus(d).blocked ? ' blocked' : '')}>
+                            {d.avatarDataUrl
+                              ? <img src={d.avatarDataUrl} alt="" />
+                              : name.slice(0, 1).toUpperCase()}
+                          </span>
+                          <span className="clb-first">{name.split(' ')[0]}</span>
+                          {d.id === myId && <span className="clb-you">YOU</span>}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -89,19 +92,22 @@ export default function ClimbPanel({ goto, myId }) {
           <div className="clb-cols">
             <div className="clb-col">
               <h4 className="clb-colh coral">Needs help · {needsHelp.length}</h4>
-              {needsHelp.map((d) => (
-                <button key={d.id} type="button" className="clb-card" onClick={() => goto && goto('dashboard', d.id, 'teams2')}>
-                  <span className="clb-chip sm">
-                    {d.avatarDataUrl ? <img src={d.avatarDataUrl} alt="" /> : (d.name || '?').slice(0, 1).toUpperCase()}
-                  </span>
-                  <span className="clb-card-body">
-                    <span className="clb-card-name">{d.name}</span>
-                    <span className="clb-card-reason">{belayStatus(d).reason}</span>
-                    <span className="clb-card-closure">{closurePct(d)}% closure</span>
-                  </span>
-                  <span className="clb-chev">›</span>
-                </button>
-              ))}
+              {needsHelp.map((d) => {
+                const name = displayIdentity(d).name;
+                return (
+                  <button key={d.id} type="button" className="clb-card" onClick={() => goto && goto('dashboard', d.id, 'teams2')}>
+                    <span className="clb-chip sm">
+                      {d.avatarDataUrl ? <img src={d.avatarDataUrl} alt="" /> : name.slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className="clb-card-body">
+                      <span className="clb-card-name">{name}</span>
+                      <span className="clb-card-reason">{belayStatus(d).reason}</span>
+                      <span className="clb-card-closure">{closurePct(d)}% closure</span>
+                    </span>
+                    <span className="clb-chev">›</span>
+                  </button>
+                );
+              })}
             </div>
             <div className="clb-col">
               <h4 className="clb-colh">Needs input · 0</h4>

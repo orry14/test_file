@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { AlertTriangle, ChevronRight, GitCommitHorizontal, MessageSquare, Trophy } from 'lucide-react';
 import { fmtTokens, fmtUSD } from '../lib/aggregate.js';
 import { useShowCost } from '../lib/cost.js';
+import { displayIdentity } from '../lib/devshape.js';
 
 /**
  * The whole team's activity in one stream — the desktop twin of the web's
@@ -69,7 +70,7 @@ export default function TeamFeed({ team, onOpenMember }) {
   const entries = useMemo(() => {
     const out = [];
     for (const [id, dev] of Object.entries(team || {})) {
-      const name = dev.name || id;
+      const name = (dev.name || dev.email) ? displayIdentity(dev).name : id;
       const initials = dev.initials || name.slice(0, 2).toUpperCase();
 
       const avatar = dev.avatarDataUrl || null;

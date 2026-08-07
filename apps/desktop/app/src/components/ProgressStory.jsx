@@ -12,6 +12,7 @@
 // finished text. Nothing about other members' data is needed on this machine.
 import React, { useEffect, useRef, useState } from 'react';
 import { WINDOWS, windowStart } from '../lib/aggregate.js';
+import { displayIdentity } from '../lib/devshape.js';
 import ShotStrip from './ShotStrip.jsx';
 
 // The story's timeframe chips use the SAME window set as the app-wide analytics
@@ -33,7 +34,9 @@ const LOADING_PHRASES = [
 ];
 
 function personNameOf(dev) {
-  return (dev?.name || dev?.developerName || '').trim();
+  if (!dev) return '';
+  if (dev.name || dev.email) return displayIdentity(dev).name.trim();
+  return (dev.developerName || '').trim();
 }
 
 // Short "Mon D, h:mm AM" stamp for when the story was generated.

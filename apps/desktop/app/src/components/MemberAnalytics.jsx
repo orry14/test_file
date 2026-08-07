@@ -516,7 +516,7 @@ export default function MemberAnalytics({ memberId, goto, backTo, isAdmin, myId,
 
         {/* Only for someone else's page — you don't prep a 1:1 with yourself. */}
         {isAdmin && memberId !== myId && (
-          <OneOnOne memberId={memberId} memberName={dev.displayName} from={storyFrom} windowLabel={winLabel} />
+          <OneOnOne memberId={memberId} memberName={name} from={storyFrom} windowLabel={winLabel} />
         )}
 
         <ProgressStory dev={dev} hostWindow={{ from: storyFrom, label: winLabel }} />

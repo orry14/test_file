@@ -966,7 +966,9 @@ ipcMain.handle('sync:enroll', async (_e, { enrollToken, displayName }) => {
     const identity = await syncClient.enroll({
       endpoint: settings.sync.endpoint,
       enrollToken,
-      displayName: displayName || settings.sync.displayName,
+      // typedName, not displayName: only a human-typed name may seed the
+      // roster — displayName backfills with a machine-derived guess.
+      displayName: displayName || settings.sync.typedName,
       deviceInfo: { hostname: require('os').hostname(), os: process.platform, appVersion: app.getVersion() },
     });
     // Now that we're enrolled, pull the shared companion config right away so
@@ -1003,7 +1005,7 @@ ipcMain.handle('auth:enrollWithOtp', async (_e, { email, otp }) => {
       endpoint: settings.sync.endpoint,
       email,
       otp,
-      displayName: settings.sync.displayName,
+      displayName: settings.sync.typedName,
       deviceInfo: { hostname: require('os').hostname(), os: process.platform, appVersion: app.getVersion() },
     });
     // Enrolled — pull the shared companion config right away so the check-in

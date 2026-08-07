@@ -1036,6 +1036,12 @@ async function fetchMyRole({ settings }) {
   try {
     if (res && res.email && res.email !== ident.email) {
       setIdentity({ ...ident, email: res.email, name: res.name || ident.name || '' });
+    } else if (res && String(res.name || '').trim() && res.name !== ident.name) {
+      // A rename made on the web only ever lands here — the server's name is
+      // canonical, so adopt it, and retire the locally-typed value so the
+      // drift loop can't push the old name back over the rename.
+      const typed = String((cfg && cfg.typedName) || '').trim().slice(0, NAME_MAX_LENGTH).trim();
+      setIdentity({ ...ident, name: res.name, retiredName: typed || ident.retiredName });
     }
   } catch { /* identity refresh is best-effort — never break the role read */ }
   return res;

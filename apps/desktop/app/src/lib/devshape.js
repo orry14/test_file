@@ -10,18 +10,20 @@ export const EMPTY_WIN = { cost: 0, tokens: 0, requests: 0, words: 0, prompts: 0
 
 // Members who never set a display name sync their email AS the name — split
 // that into a readable name (big) + the email (small): "rajeesh.kr@…" →
-// "Rajeesh Kr". A real name from the roster is used as-is.
+// "Rajeesh Kr", dropping the "-int" employment tag. A real name from the
+// roster is used as-is. Must match the web dashboard's nameFromEmail exactly.
 export const looksLikeEmail = (s) => /\S+@\S+\.\S+/.test(String(s || ''));
 
 export const nameFromEmail = (email) =>
-  String(email).split('@')[0].split(/[._-]+/).filter(Boolean)
+  String(email).split('@')[0].replace(/-int$/, '').split(/[._+-]+/).filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 
 export function displayIdentity(dev) {
-  const email = dev.email || (looksLikeEmail(dev.name) ? dev.name : '');
-  const name = dev.name && !looksLikeEmail(dev.name)
-    ? dev.name
-    : (email ? nameFromEmail(email) : dev.name || '?');
+  const raw = String(dev.name || '').trim();
+  const email = dev.email || (looksLikeEmail(raw) ? raw : '');
+  const name = raw && !raw.includes('@')
+    ? raw
+    : (email || raw.includes('@') ? nameFromEmail(email || raw) : raw || '?');
   return { name, email };
 }
 

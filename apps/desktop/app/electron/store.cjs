@@ -121,11 +121,12 @@ const firstFilled = (...vals) => {
 //   3. the OS username
 // A Settings value always wins over all of these.
 
-/** "rajeesh.kr@napster.com" → "Rajeesh Kr" */
+/** "rajeesh.kr-int@napster.com" → "Rajeesh Kr" — same rule as the web's nameFromEmail. */
 function prettyFromEmail(email) {
   return String(email || '')
     .split('@')[0]
-    .split(/[._-]+/)
+    .replace(/-int$/, '')
+    .split(/[._+-]+/)
     .filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(' ');
@@ -139,7 +140,8 @@ function claudeAccountName() {
   try {
     const j = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8'));
     const oa = j.oauthAccount || {};
-    cachedClaudeName = String(oa.displayName || '').trim() || prettyFromEmail(oa.emailAddress);
+    const typed = String(oa.displayName || '').trim();
+    cachedClaudeName = typed && !typed.includes('@') ? typed : prettyFromEmail(oa.emailAddress || typed);
   } catch { /* no Claude account info */ }
   return cachedClaudeName;
 }
@@ -149,7 +151,9 @@ function defaultDeveloperName() {
   // takes effect without a restart.
   try {
     const ident = JSON.parse(fs.readFileSync(path.join(dataDir, 'sync-identity.json'), 'utf8'));
-    if (String(ident.name || '').trim()) return ident.name.trim();
+    const rosterName = String(ident.name || '').trim();
+    // A member who never set a name carries their email AS the roster name.
+    if (rosterName) return rosterName.includes('@') ? prettyFromEmail(rosterName) : rosterName;
   } catch { /* not enrolled */ }
   const fromClaude = claudeAccountName();
   if (fromClaude) return fromClaude;
