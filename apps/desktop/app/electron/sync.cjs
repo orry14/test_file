@@ -947,11 +947,19 @@ const FULL_TRAIL_INTERVAL_MS = 6 * 3600e3;
 const INCREMENTAL_TRAIL_MS = 48 * 3600e3;
 let lastFullTrailAt = 0;
 
-function heartbeatWithTrail(sessions, records, inputs, settings, { forceFull = false, storyGen = null } = {}) {
+function heartbeatWithTrail(sessions, records, inputs, settings, { forceFull = false, storyGen = null, reportGen = null } = {}) {
   const now = Date.now();
   const body = { ...buildHeartbeat(sessions, privateIdsFrom(settings)) };
   // Generator health (binary found? last outcome?) — tiny, for manager diagnostics.
   if (storyGen) body.storyGen = storyGen;
+  if (reportGen) body.reportGen = reportGen;
+  // The zone this machine's days are measured in — the server keys the
+  // member's report windows to it (adopted with a sticky rule server-side,
+  // so a laptop passing through an airport changes nothing).
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (zone) body.timezone = zone;
+  } catch { /* no zone info — the org timezone stands in server-side */ }
   const series = buildHourlyTrail(records, inputs, settings);
   const isFull = forceFull || now - lastFullTrailAt >= FULL_TRAIL_INTERVAL_MS;
   if (isFull) {
@@ -1258,16 +1266,19 @@ async function fetchTeamDigest({ settings, from, to, window } = {}) {
   return res && res.data !== undefined ? res.data : res;
 }
 
-// A report is cached per (member, org window). The label names WHICH window —
-// the server resolves `from` to the org-timezone bucket, and without the label
-// a Monday read cannot tell Today from This Week.
-async function fetchWorkReport({ settings, memberId, from, window } = {}) {
+// A report is cached per (member, window). The label names WHICH kind, and
+// `date` names the business date being asked about — the server maps it to
+// the member's matching day, so a viewer whose clock still says Thursday
+// reads the member's Thursday. `from` remains for the server's fallback
+// inference on older builds.
+async function fetchWorkReport({ settings, memberId, from, window, date } = {}) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
   const body = {};
   if (memberId) body.memberId = memberId;
   if (from) body.from = from;
   if (window) body.window = window;
+  if (date) body.date = date;
   const { envelope, header } = makeEnvelope('query', body);
   const res = await postSigned(cfg.endpoint, '/report-cached', envelope, header);
   return res && res.data !== undefined ? res.data : res;

@@ -1063,9 +1063,9 @@ ipcMain.handle('sync:teamDigest', async (_e, { from, window } = {}) => {
     return null;
   }
 });
-ipcMain.handle('sync:workReport', async (_e, { memberId, from, window } = {}) => {
+ipcMain.handle('sync:workReport', async (_e, { memberId, from, window, date } = {}) => {
   try {
-    return await syncClient.fetchWorkReport({ settings: store.getSettings(), memberId, from, window });
+    return await syncClient.fetchWorkReport({ settings: store.getSettings(), memberId, from, window, date });
   } catch (e) {
     console.warn('[main] workReport read failed:', e?.message || e);
     return null;
