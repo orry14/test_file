@@ -1,5 +1,6 @@
 import { io, type Socket } from 'socket.io-client';
 import { config } from '../config';
+import type { ApiChatMessage, ApiNotification } from './api';
 import { loadStoredToken } from './authStorage';
 
 /**
@@ -18,7 +19,8 @@ import { loadStoredToken } from './authStorage';
 export interface ChatSocketHandlers {
   /** Fired on connect AND every reconnect — the caller should re-read. */
   onReady?: () => void;
-  onMessage?: (threadKey: string) => void;
+  /** The message rides along so the sidebar can patch itself without a fetch. */
+  onMessage?: (threadKey: string, message?: ApiChatMessage) => void;
   onTyping?: (threadKey: string, userId: string) => void;
   onPresence?: (online: string[]) => void;
   /** Counts only — `mine` is per reader and the server cannot broadcast it. */
@@ -27,6 +29,10 @@ export interface ChatSocketHandlers {
     messageId: string,
     reactions: { emoji: string; count: number }[],
   ) => void;
+  /** Another of MY clients read this thread — drop its unread dot here too. */
+  onRead?: (threadKey: string) => void;
+  /** A notification for me was just created — the bell learns without a poll. */
+  onNotification?: (notification: ApiNotification) => void;
 }
 
 export interface ChatSocket {
@@ -65,7 +71,7 @@ const fanOut = <K extends keyof ChatSocketHandlers>(
 
 const fanOutHandlers: ChatSocketHandlers = {
   onReady: () => fanOut('onReady'),
-  onMessage: (threadKey) => fanOut('onMessage', threadKey),
+  onMessage: (threadKey, message) => fanOut('onMessage', threadKey, message),
   onTyping: (threadKey, userId) => fanOut('onTyping', threadKey, userId),
   onPresence: (ids) => {
     lastPresence = ids;
@@ -73,6 +79,8 @@ const fanOutHandlers: ChatSocketHandlers = {
   },
   onReaction: (threadKey, messageId, reactions) =>
     fanOut('onReaction', threadKey, messageId, reactions),
+  onRead: (threadKey) => fanOut('onRead', threadKey),
+  onNotification: (notification) => fanOut('onNotification', notification),
 };
 
 /** Subscribe to the shared socket, opening it if this is the first caller. */
@@ -104,8 +112,14 @@ export function openChatSocket(handlers: ChatSocketHandlers): ChatSocket {
   });
 
   socket.on('connect', () => handlers.onReady?.());
-  socket.on('message', (d: { threadKey?: string }) => {
-    if (d?.threadKey) handlers.onMessage?.(d.threadKey);
+  socket.on('message', (d: { threadKey?: string; message?: ApiChatMessage }) => {
+    if (d?.threadKey) handlers.onMessage?.(d.threadKey, d.message);
+  });
+  socket.on('read', (d: { threadKey?: string }) => {
+    if (d?.threadKey) handlers.onRead?.(d.threadKey);
+  });
+  socket.on('notification', (d: { notification?: ApiNotification }) => {
+    if (d?.notification) handlers.onNotification?.(d.notification);
   });
   socket.on('typing', (d: { threadKey?: string; userId?: string }) => {
     if (d?.threadKey && d.userId) handlers.onTyping?.(d.threadKey, d.userId);

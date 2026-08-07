@@ -20,10 +20,12 @@ import {
   fetchUnreadCount,
   markAllNotificationsRead,
   markNotificationRead,
+  notificationArrived,
   selectNotifications,
   selectNotificationsStatus,
   selectUnreadCount,
 } from '@store/slices/notificationsSlice';
+import { subscribeChat } from '@services/chatSocket';
 import type { ApiNotification, ApiNotificationKind } from '@services/api';
 
 /* ------------------------------------------------------------ types ------ */
@@ -179,8 +181,8 @@ const MEMBER_NOTIFICATIONS: BellItem[] = [
 
 /* --------------------------------------------------------- component ----- */
 
-/** How often the unread badge polls the backend while mounted. */
-const POLL_MS = 30_000;
+/** The stream delivers the badge now; this poll only catches a dead stream. */
+const POLL_MS = 300_000;
 
 /**
  * Notification bell for the TopBar — sits beside the theme toggle. Role-aware:
@@ -218,12 +220,28 @@ export const NotificationBell: React.FC = () => {
     setDemoItems(isAdmin ? ADMIN_NOTIFICATIONS : MEMBER_NOTIFICATIONS);
   }, [isAdmin, isDemo]);
 
-  // Real mode: poll the unread badge while mounted (even with the panel closed).
+  // Real mode: the badge rides the chat stream — each pushed notification
+  // lands in the slice as it happens; a reconnect re-reads the count in case
+  // events were missed while the socket was down. The slow poll underneath is
+  // only for a stream that dies without saying so.
   useEffect(() => {
     if (isDemo || !currentUser) return;
     dispatch(fetchUnreadCount());
+    const unsubscribe = subscribeChat({
+      onNotification: (n) => {
+        dispatch(notificationArrived(n));
+        // A dedupe-resurfaced item may already be in the server's count while
+        // absent from the (lazily loaded) list — the cheap count read keeps
+        // the badge authoritative instead of guessing.
+        dispatch(fetchUnreadCount());
+      },
+      onReady: () => dispatch(fetchUnreadCount()),
+    });
     const id = setInterval(() => dispatch(fetchUnreadCount()), POLL_MS);
-    return () => clearInterval(id);
+    return () => {
+      unsubscribe();
+      clearInterval(id);
+    };
   }, [dispatch, isDemo, currentUser]);
 
   // Real mode: load the full list whenever the dropdown opens.

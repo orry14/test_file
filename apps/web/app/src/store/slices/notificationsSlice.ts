@@ -1,4 +1,4 @@
-import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
+import { createAsyncThunk, createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import { createSelector } from 'reselect';
 import type { RootState } from '../store';
 import { notificationsApi, type ApiNotification, type NotificationListQuery } from '@services/api';
@@ -61,6 +61,19 @@ const notificationsSlice = createSlice({
     clearNotificationsError(state) {
       state.error = null;
     },
+    /**
+     * One arrived over the stream. Upsert by id, never blindly prepend: the
+     * server dedupes by entity and re-surfaces an EXISTING row (same id, new
+     * timestamp, unread again), so a repeat must not stack or double-count.
+     */
+    notificationArrived(state, action: PayloadAction<ApiNotification>) {
+      const n = action.payload;
+      const existing = state.items.find((i) => i.id === n.id);
+      const wasUnread = existing ? !existing.read : false;
+      if (existing) Object.assign(existing, n);
+      else state.items.unshift(n);
+      if (!n.read && !wasUnread) state.unreadCount += 1;
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -94,7 +107,7 @@ const notificationsSlice = createSlice({
   },
 });
 
-export const { clearNotificationsError } = notificationsSlice.actions;
+export const { clearNotificationsError, notificationArrived } = notificationsSlice.actions;
 
 const selectNotificationsState = (state: RootState) => state.notifications;
 export const selectNotifications = createSelector(selectNotificationsState, (s) => s.items);

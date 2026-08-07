@@ -29,7 +29,8 @@ const STREAM_FALLBACK_MS = 60_000;
 const TYPING_TTL_MS = 4_000;
 /** At most one typing ping per this interval, however fast someone types. */
 const TYPING_PING_MS = 2_500;
-const INBOX_POLL_MS = 30_000;
+/** The stream patches the sidebar now; this only catches a silent stream death. */
+const INBOX_POLL_MS = 300_000;
 
 const EMPTY_DIRECTORY: ApiChatDirectory = { channels: [], people: [], sessions: [] };
 
@@ -233,6 +234,64 @@ export function Chat(): React.ReactElement {
     }));
   }, []);
   const dirReloadRef = useRef<(() => void) | null>(null);
+  // Mirrors for socket callbacks that must not act on stale state.
+  const dirRef = useRef(dir);
+  dirRef.current = dir;
+  const meIdRef = useRef<string | undefined>(undefined);
+  meIdRef.current = dir.me?.userId ?? me?.id;
+
+  /**
+   * The stream carries the message, so the sidebar patches itself instead of
+   * re-fetching the whole directory (avatars and all) on every arrival. The
+   * preview mirrors the server's cut. A thread the directory has no row for
+   * yet still needs the full fetch.
+   */
+  const patchDirectory = useCallback((threadKey: string, message: ApiChatMessage) => {
+    // Edits and delete-tombstones are republished as 'message' but never move
+    // the thread header server-side — they are not new activity, and treating
+    // them as such flips read threads back to unread.
+    if (message.editedAt || message.deletedAt) return;
+    const cur = dirRef.current;
+    const known =
+      cur.channels.some((c) => c.threadKey === threadKey) ||
+      cur.people.some((p) => p.threadKey === threadKey) ||
+      cur.sessions.some((s) => s.threadKey === threadKey);
+    if (!known) {
+      dirReloadRef.current?.();
+      return;
+    }
+    const mine = !!meIdRef.current && message.fromId === meIdRef.current;
+    const unread = !mine && threadKey !== activeRef.current;
+    const preview = (message.text || '').slice(0, 140);
+    const at = message.createdAt;
+    setDir((prev) => ({
+      ...prev,
+      channels: prev.channels.map((c) =>
+        c.threadKey === threadKey ? { ...c, unread, preview, lastMessageAt: at } : c,
+      ),
+      // Most recent first, mirroring the server's sort — the conversation you
+      // are having floats up the moment the message lands, like the full
+      // fetch used to make it.
+      people: prev.people
+        .map((p) => (p.threadKey === threadKey ? { ...p, unread, preview, lastMessageAt: at } : p))
+        .sort((a, b) => {
+          if (a.lastMessageAt && b.lastMessageAt) {
+            return b.lastMessageAt.localeCompare(a.lastMessageAt);
+          }
+          if (a.lastMessageAt) return -1;
+          if (b.lastMessageAt) return 1;
+          return a.name.localeCompare(b.name);
+        }),
+      // Session rows keep their unread flag: nothing clears it locally, so
+      // setting it here would light a dot that never goes out.
+      sessions: prev.sessions.map((s) =>
+        s.threadKey === threadKey
+          ? { ...s, preview, lastMessageAt: at, lastMessageFrom: message.fromId }
+          : s,
+      ),
+    }));
+  }, []);
+
   // Read through a ref so the socket effect does not resubscribe whenever a
   // thread opens.
   const threadParentRef = useRef<ApiChatMessage | null>(null);
@@ -468,14 +527,18 @@ export function Chat(): React.ReactElement {
     // event or reconnect picks it up. The slow interval underneath is a safety
     // net for a stream that dies without telling us, not the delivery path.
     const unsubscribe = subscribeChat({
-      onReady: () => tail(false),
-      onMessage: (threadKey) => {
-        if (threadKey === activeRef.current) tail(false);
-        // DM order, unread dots and previews all come from the directory. The
-        // socket never touched it, so the sidebar reached you only on the
-        // fallback poll — websockets everywhere except the part that looked
-        // stalest.
+      // Reconnect means missed events — re-read the thread AND the sidebar.
+      onReady: () => {
+        tail(false);
         dirReloadRef.current?.();
+      },
+      onMessage: (threadKey, message) => {
+        if (threadKey === activeRef.current) tail(false);
+        // The event carries the message, so unread dots, previews and
+        // timestamps patch in place — the full directory fetch is only for
+        // older servers that send the key alone.
+        if (message) patchDirectory(threadKey, message);
+        else dirReloadRef.current?.();
         // A reply lands in the pane, not the main list, so the tail above will
         // not surface it. Re-read the open thread.
         const parent = threadParentRef.current;
@@ -485,6 +548,18 @@ export function Chat(): React.ReactElement {
             .then(setReplies)
             .catch(() => {});
         }
+      },
+      // I read it somewhere else (other tab, the desktop app) — drop the dot.
+      onRead: (threadKey) => {
+        setDir((prev) => ({
+          ...prev,
+          channels: prev.channels.map((c) =>
+            c.threadKey === threadKey ? { ...c, unread: false } : c,
+          ),
+          people: prev.people.map((p) =>
+            p.threadKey === threadKey ? { ...p, unread: false } : p,
+          ),
+        }));
       },
       onTyping: (threadKey, userId) => {
         if (threadKey !== activeRef.current) return;
