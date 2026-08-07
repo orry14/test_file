@@ -47,8 +47,13 @@ function reportWindows() {
   ];
 }
 
-// Don't compete with the member's real work — sweep only while they're idle.
+// Don't compete with the member's real work — the full sweep waits for idle.
 const IDLE_GAP_MS = 5 * 60 * 1000;
+// Mid-work, only Today is kept fresh, and only this often. These runs spend
+// the member's own subscription — the same quota they code with — so one
+// small window per interval is the ceiling a workday can absorb. The other
+// windows catch up on the idle sweep.
+const ACTIVE_REFRESH_GAP_MS = 10 * 60 * 1000;
 // One window per step, spread across ticks rather than fired as a batch.
 const PER_WINDOW_GAP_MS = 30 * 1000;
 // A report is bigger than a story, and bigger again since it became a day
@@ -73,6 +78,7 @@ const PREP_TIMEOUT_MS = 120 * 1000;
 let inFlight = false;
 let windowCursor = 0;
 let lastStepAt = 0;
+let lastActiveRefreshAt = 0;
 let coveredActivityMs = 0;
 let lastDigestAt = 0;
 let lastPrepAt = 0;
@@ -200,7 +206,28 @@ async function refreshReports({ settings, lastActivityMs } = {}) {
   const now = Date.now();
   const activity = typeof lastActivityMs === 'number' ? lastActivityMs : 0;
 
-  if (activity && now - activity < IDLE_GAP_MS) return { skipped: 'active' };
+  if (activity && now - activity < IDLE_GAP_MS) {
+    // Working right now. Skipping entirely meant a manager reading in the
+    // afternoon saw the morning's last pause — so Today stays fresh on a slow
+    // cadence instead. The server answers up_to_date when nothing new has
+    // synced since the last run, so a quiet stretch costs one round-trip.
+    if (now - lastActiveRefreshAt < ACTIVE_REFRESH_GAP_MS) return { skipped: 'active' };
+    const today = reportWindows().find((w) => w.label === 'Today');
+    inFlight = true;
+    lastStepAt = now;
+    lastActiveRefreshAt = now;
+    try {
+      const r = await generateReportForWindow({ settings, from: today.from, window: today.label });
+      const outcome = r && r.report ? 'ok' : r && r.error ? `err:${r.error}` : (r && r.skipped) || 'none';
+      lastStatus = { at: now, window: today.label, outcome };
+      return { window: today.label, generated: !!(r && r.report) };
+    } catch (e) {
+      lastStatus = { at: now, window: today.label, outcome: `err:${e && e.message ? e.message : e}` };
+      return { skipped: `error:${e && e.message ? e.message : e}` };
+    } finally {
+      inFlight = false;
+    }
+  }
   if (now - lastStepAt < PER_WINDOW_GAP_MS) return { skipped: 'paced' };
 
   const windows = reportWindows();
