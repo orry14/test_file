@@ -200,6 +200,11 @@ function snapshotFromLocal(records, sessions, inputs, name) {
       endedAt: s.lastTs,
       tokens: { total: s.tokens },
       costUsd: Number(s.cost.toFixed(2)),
+      // The build shot attachSyncShots decorated (newest per session, ≤8
+      // sessions). The web reads the synced copy of this same field; without
+      // it the OWN report and story showed no screenshots while the manager's
+      // web view of the same member did.
+      shot: s.shot,
     }));
 
   return {
