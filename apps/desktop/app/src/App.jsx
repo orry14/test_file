@@ -6,10 +6,10 @@ import {
 import { WINDOWS, windowStart, aggregate, aggregateTrail, bucketLabel, granularityMs, fmtUSD, fmtTokens, fmtInt, fmtDuration } from './lib/aggregate.js';
 import { REFRESH_MS, useTeamSnapshot } from './lib/use-team-snapshot.js';
 import { primeShowCost, useShowCost } from './lib/cost.js';
-import { displayIdentity, toDevCardShape, devClock, devWhen, belayStatus, closurePct, headlineFor } from './lib/devshape.js';
+import { displayIdentity, toDevCardShape, devClock, devWhen, timeAgo, belayStatus, closurePct, headlineFor } from './lib/devshape.js';
 import { useAppIcon } from './lib/brand.js';
 import Feed from './components/Feed.jsx';
-import SidePanel, { useTypedText } from './components/SidePanel.jsx';
+import SidePanel from './components/SidePanel.jsx';
 import Settings from './components/Settings.jsx';
 import Home from './components/Home.jsx';
 import EdoBot from './components/EdoBot.jsx';
@@ -578,17 +578,17 @@ function DevAvatar({ dev, className = 'dev-avatar', style }) {
 /** Local calendar-day key, e.g. "2026-07-15" — buckets trail points per day. */
 const dayKeyOf = (d) => new Date(d).toLocaleDateString('en-CA');
 
-// Uniform summary card: header, narrative (clamped), live meta, input row,
-// activity chart (fixed slot — placeholder until enough trail accumulates),
-// window tiles. Everything variable-height (live crumbs, session list,
-// screenshot) lives on the member's analytics page the card clicks through
-// to, so every card in the grid is the same size.
+// Uniform summary card mirroring the web's TeamAnalytics DevCard: header,
+// narrative (clamped), session meta row, activity panel (fixed slot —
+// placeholder until enough trail accumulates), window tiles, Full-analytics
+// button. Everything variable-height (live crumbs, session list, screenshot)
+// lives on the member's analytics page the card clicks through to, so every
+// card in the grid is the same size.
 function DevCard({ dev, liveText, onSelect, peers }) {
-  const showCost = useShowCost();
   // A stale live sitting (member's app stopped syncing mid-session) must not
-  // read as "working on X" with a blinking cursor a day later.
+  // read as "working on X" long after they've actually stopped.
   const live = dev.status === 'away' ? null : dev.live;
-  const { shown, editing } = useTypedText(headlineFor(dev, liveText));
+  const headline = headlineFor(dev, liveText);
 
   // Per-day graph: the synced trail carries up to 7 days of hourly points, so
   // the card offers a day picker (defaults to today) scoping the chart.
@@ -632,7 +632,8 @@ function DevCard({ dev, liveText, onSelect, peers }) {
   }, [dev.trail, day]);
 
   const W = dev.windows || {};
-  const tiles = [['Today', W.today], ['Yesterday', W.yesterday], ['7 days', W.week], ['30 days', W.month]];
+  const dur = live ? fmtDuration(live.startTs, live.endTs) : null;
+  const tiles = [['Today', W.today], ['Yest', W.yesterday], ['7 days', W.week], ['30 days', W.month]];
 
   return (
     <div
@@ -644,94 +645,92 @@ function DevCard({ dev, liveText, onSelect, peers }) {
       <div className="dev-head">
         <DevAvatar dev={dev} />
         <div className="dev-id">
-          <div className="dev-name">
-            {displayIdentity(dev).name}
-            {displayIdentity(dev).email && <span className="dev-mail">{displayIdentity(dev).email}</span>}
-          </div>
+          <div className="dev-name">{displayIdentity(dev).name}</div>
           <div className="dev-sub">
-            {dev.status === 'active' && live ? <>working in <b>{live.project}</b></>
-              : dev.status === 'idle' ? 'recently active' : 'away'}
-            {dev.updatedAt ? <> · updated {devWhen(dev.updatedAt)}</> : null}
+            {live?.project ? <>working in <b>{live.project}</b> · </> : null}
+            updated {timeAgo(dev.updatedAt)}
           </div>
         </div>
         <span className={'dev-dot ' + dev.status} title={dev.status} />
       </div>
 
-      <div className="dev-now">
-        {shown}
-        {(editing || dev.status === 'active') && <span className="sp-cursor" />}
+      <div className="dev-now">{headline}</div>
+
+      <div className="dev-meta">
+        {dur ? <>session {dur} · </> : null}
+        {fmtTokens(W.today?.tokens || 0)} tok today · {fmtInt(W.today?.prompts || 0)} prompts
+        {(W.today?.words || 0) > 0 ? <> · {fmtInt(W.today.words)} words</> : null}
       </div>
 
-      <div className="dev-livemeta">
-        {live
-          ? <>session {fmtDuration(live.startTs, live.endTs) || '—'} · {fmtTokens(live.tokens)} tok{showCost ? ` · ${fmtUSD(live.cost)}` : ''}</>
-          : ' ' /* keep the row so every card lines up */}
-      </div>
-      <div className="dev-inputrow">
-        <span>✍ <b>{fmtInt(W.today?.words || 0)}</b> words typed today</span>
-        <span><b>{fmtInt(W.today?.prompts || 0)}</b> prompts</span>
-      </div>
-
-      <div className="dev-chart-head" onClick={(e) => e.stopPropagation()}>
-        <span className="dc-title">Activity</span>
-        <select value={day} onChange={(e) => setDay(e.target.value)} aria-label="Graph day">
-          {days.map((k) => <option key={k} value={k}>{dayLabel(k)}</option>)}
-        </select>
-      </div>
-      <div className="dev-chart">
-        {!chart ? (
-          <div className="dev-chart-empty">
-            {day === todayKey
-              ? 'No activity yet today — the graph fills in as they work.'
-              : 'No recorded activity on this day.'}
-          </div>
-        ) : (
-          <ResponsiveContainer width="100%" height={84}>
-            {/* The right margin holds the band labels — clipped, a dashed team
-                line reads as this person's own range. */}
-            <AreaChart data={chart} margin={{ top: 4, right: 52, left: 4, bottom: 0 }}>
-              <XAxis
-                dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']}
-                tickFormatter={(v) => devClock(v)}
-                tick={{ fill: 'var(--text-faint)', fontSize: 9 }} tickLine={false} axisLine={false} minTickGap={70} height={14}
-              />
-              <YAxis hide domain={[0, 'dataMax']} />
-              <Tooltip content={({ active, payload }) => {
-                if (!active || !payload?.length) return null;
-                const p = payload[0].payload;
-                return (
-                  <div className="tooltip" style={{ maxWidth: 260 }}>
-                    <div className="tt-b">{devClock(p.ts)} · {fmtTokens(p.tok)} tok</div>
-                    {p.top?.label && <div className="tt-row">“{p.top.label}”</div>}
-                  </div>
-                );
-              }} />
-              {teamBand && [
-                { y: teamBand.p90, label: 'team top', op: 0.5 },
-                { y: teamBand.p50, label: 'team median', op: 0.45 },
-                { y: teamBand.p10, label: 'team low', op: 0.3 },
-              ].map((l) => (
-                <ReferenceLine
-                  key={l.label}
-                  y={l.y}
-                  // Recharts discards a line above the plotted day's max, which
-                  // drops the band from exactly the quiet days it explains.
-                  ifOverflow="extendDomain"
-                  stroke="var(--text-faint)"
-                  strokeDasharray="4 4"
-                  strokeOpacity={l.op}
-                  label={{ value: l.label, position: 'right', fill: 'var(--text-faint)', fontSize: 8 }}
+      <div className="dev-trail">
+        <div className="dev-chart-head" onClick={(e) => e.stopPropagation()}>
+          <span className="dc-title">Activity</span>
+          <select value={day} onChange={(e) => setDay(e.target.value)} aria-label="Graph day">
+            {days.map((k) => <option key={k} value={k}>{dayLabel(k)}</option>)}
+          </select>
+        </div>
+        <div className="dev-chart">
+          {!chart ? (
+            <div className="dev-chart-empty">
+              {day === todayKey
+                ? 'No activity yet today — the graph fills in as they work.'
+                : 'No recorded activity on this day.'}
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              {/* The right margin holds the band labels — clipped, a dashed team
+                  line reads as this person's own range. */}
+              <AreaChart data={chart} margin={{ top: 4, right: 52, left: 4, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="gDevTrail" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" style={{ stopColor: 'var(--accent)', stopOpacity: 0.35 }} />
+                    <stop offset="100%" style={{ stopColor: 'var(--accent)', stopOpacity: 0 }} />
+                  </linearGradient>
+                </defs>
+                <XAxis dataKey="ts" type="number" scale="time" domain={['dataMin', 'dataMax']} hide />
+                <Tooltip content={({ active, payload }) => {
+                  if (!active || !payload?.length) return null;
+                  const p = payload[0].payload;
+                  return (
+                    <div className="tooltip" style={{ maxWidth: 260 }}>
+                      <div className="tt-b">{devClock(p.ts)} · {fmtTokens(p.tok)} tok</div>
+                      {p.top?.label && <div className="tt-row">“{p.top.label}”</div>}
+                    </div>
+                  );
+                }} />
+                {teamBand && [
+                  { y: teamBand.p90, label: 'team top', op: 0.5 },
+                  { y: teamBand.p50, label: 'team median', op: 0.45 },
+                  { y: teamBand.p10, label: 'team low', op: 0.3 },
+                ].map((l) => (
+                  <ReferenceLine
+                    key={l.label}
+                    y={l.y}
+                    // Recharts discards a line above the plotted day's max, which
+                    // drops the band from exactly the quiet days it explains.
+                    ifOverflow="extendDomain"
+                    stroke="var(--text-faint)"
+                    strokeDasharray="4 4"
+                    strokeOpacity={l.op}
+                    label={{ value: l.label, position: 'right', fill: 'var(--text-faint)', fontSize: 8 }}
+                  />
+                ))}
+                <Area
+                  type="monotone" dataKey="tok" stroke="var(--accent)" strokeWidth={1.5}
+                  // Sparse days: draw visible dots so one or two buckets read as
+                  // activity rather than an invisible speck.
+                  dot={chart.length <= 4 ? { r: 2.5, fill: 'var(--accent)', strokeWidth: 0 } : false}
+                  fill="url(#gDevTrail)"
                 />
-              ))}
-              <Area
-                type="monotone" dataKey="tok" stroke="#adadad" strokeWidth={1.5}
-                // Sparse days: draw visible dots so one or two buckets read as
-                // activity rather than an invisible speck.
-                dot={chart.length <= 4 ? { r: 2.5, fill: '#adadad', strokeWidth: 0 } : false}
-                fill="#adadad22"
-              />
-            </AreaChart>
-          </ResponsiveContainer>
+              </AreaChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+        {chart && (
+          <div className="dev-trail-times">
+            <span>{devClock(chart[0].ts)}</span>
+            <span>{devClock(chart[chart.length - 1].ts)}</span>
+          </div>
         )}
       </div>
 
@@ -739,12 +738,23 @@ function DevCard({ dev, liveText, onSelect, peers }) {
         {tiles.map(([k, w]) => (
           <div className="dev-tile" key={k}>
             <div className="dt-v">{fmtTokens(w?.tokens || 0)}</div>
-            <div className="dt-t">tok{showCost ? ` · ${fmtUSD(w?.cost || 0)}` : ''}</div>
-            <div className="dt-w">✍ {fmtInt(w?.words || 0)}</div>
+            <div className="dt-t">tokens</div>
+            <div className="dt-p">↳ {fmtInt(w?.prompts || 0)}</div>
             <div className="dt-k">{k}</div>
           </div>
         ))}
       </div>
+
+      {onSelect && (
+        <button
+          type="button"
+          className="dev-analytics-btn"
+          onClick={(e) => { e.stopPropagation(); onSelect(); }}
+        >
+          <BarChart3 size={13} />
+          Full analytics
+        </button>
+      )}
     </div>
   );
 }
