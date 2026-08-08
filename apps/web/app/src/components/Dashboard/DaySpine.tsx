@@ -54,7 +54,10 @@ export const DaySpine: React.FC<{ days: ApiWorkDay[] }> = ({ days }) => {
       {days.map((day) => (
         <section key={day.date} className="flex flex-col gap-3">
           <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h3 className="n-p2-medium text-text-primary">{dayLabel(day.date)}</h3>
+            {/* n-h4, the section-heading class every Dashboard card uses —
+                the previous class did not exist in the stylesheet, so day
+                headings rendered as unweighted body text. */}
+            <h3 className="n-h4 text-text-primary">{dayLabel(day.date)}</h3>
             <span className="n-label-regular tabular-nums text-text-dim">
               {/* Omit rather than print "0 tok": day effort comes only from the
                   member's own daily buckets, so an uncovered day is unmeasured,
