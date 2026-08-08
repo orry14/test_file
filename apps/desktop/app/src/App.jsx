@@ -585,6 +585,7 @@ const dayKeyOf = (d) => new Date(d).toLocaleDateString('en-CA');
 // lives on the member's analytics page the card clicks through to, so every
 // card in the grid is the same size.
 function DevCard({ dev, liveText, onSelect, peers }) {
+  const showCost = useShowCost();
   // A stale live sitting (member's app stopped syncing mid-session) must not
   // read as "working on X" long after they've actually stopped.
   const live = dev.status === 'away' ? null : dev.live;
@@ -632,8 +633,7 @@ function DevCard({ dev, liveText, onSelect, peers }) {
   }, [dev.trail, day]);
 
   const W = dev.windows || {};
-  const dur = live ? fmtDuration(live.startTs, live.endTs) : null;
-  const tiles = [['Today', W.today], ['Yest', W.yesterday], ['7 days', W.week], ['30 days', W.month]];
+  const tiles = [['Today', W.today], ['Yesterday', W.yesterday], ['7 days', W.week], ['30 days', W.month]];
 
   return (
     <div
@@ -656,10 +656,14 @@ function DevCard({ dev, liveText, onSelect, peers }) {
 
       <div className="dev-now">{headline}</div>
 
-      <div className="dev-meta">
-        {dur ? <>session {dur} · </> : null}
-        {fmtTokens(W.today?.tokens || 0)} tok today · {fmtInt(W.today?.prompts || 0)} prompts
-        {(W.today?.words || 0) > 0 ? <> · {fmtInt(W.today.words)} words</> : null}
+      <div className="dev-livemeta">
+        {live
+          ? <>session {fmtDuration(live.startTs, live.endTs) || '—'} · {fmtTokens(live.tokens)} tok{showCost ? ` · ${fmtUSD(live.cost)}` : ''}</>
+          : ' ' /* keep the row so every card lines up */}
+      </div>
+      <div className="dev-inputrow">
+        <span>✍ <b>{fmtInt(W.today?.words || 0)}</b> words typed today</span>
+        <span><b>{fmtInt(W.today?.prompts || 0)}</b> prompts</span>
       </div>
 
       <div className="dev-trail">
@@ -738,8 +742,8 @@ function DevCard({ dev, liveText, onSelect, peers }) {
         {tiles.map(([k, w]) => (
           <div className="dev-tile" key={k}>
             <div className="dt-v">{fmtTokens(w?.tokens || 0)}</div>
-            <div className="dt-t">tokens</div>
-            <div className="dt-p">↳ {fmtInt(w?.prompts || 0)}</div>
+            <div className="dt-t">tok{showCost ? ` · ${fmtUSD(w?.cost || 0)}` : ''}</div>
+            <div className="dt-w">✍ {fmtInt(w?.words || 0)}</div>
             <div className="dt-k">{k}</div>
           </div>
         ))}

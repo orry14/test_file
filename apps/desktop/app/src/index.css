@@ -1212,7 +1212,9 @@ img.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
   overflow: hidden; height: 4.65em;
 }
-.dev-meta { font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; margin-bottom: 10px; }
+.dev-livemeta { font-family: var(--mono); font-size: 10px; color: var(--text-faint); margin-bottom: 6px; }
+.dev-inputrow { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; color: var(--text-dim); background: color-mix(in oklab, var(--green) 6%, transparent); border: 1px solid color-mix(in oklab, var(--green) 20%, transparent); border-radius: 8px; padding: 6px 10px; margin-bottom: 10px; }
+.dev-inputrow b { color: var(--green); font-variant-numeric: tabular-nums; }
 /* Chart panel carries the margin-top:auto that pins the chart+tiles block
    to the card bottom, keeping all cards uniform. */
 .dev-trail {
@@ -1271,11 +1273,11 @@ img.dev-avatar:hover { transform: scale(3); z-index: 40; transition: transform 0
 .md-checkin-type.win { background: color-mix(in oklab, var(--green) 14%, transparent); color: var(--green); }
 .md-checkin-type.doing { background: var(--accent-soft); color: var(--accent-text); }
 .md-checkin-text { font-size: 12.5px; flex: 1; min-width: 0; }
-.dev-tile { background: rgba(var(--tint-rgb),0.03); border: 1px solid rgba(var(--tint-rgb),0.07); border-radius: 9px; padding: 8px 10px; text-align: left; }
-.dt-v { font-size: 14px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-.dt-t { font-size: 10px; color: var(--text-faint); margin-top: 2px; }
-.dt-p { font-size: 10px; color: var(--text-faint); font-variant-numeric: tabular-nums; margin-top: 1px; }
-.dt-k { font-size: 9px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.7px; margin-top: 4px; }
+.dev-tile { background: rgba(var(--tint-rgb),0.03); border: 1px solid rgba(var(--tint-rgb),0.07); border-radius: 9px; padding: 8px 6px; text-align: center; }
+.dt-v { font-size: 14px; font-weight: 750; color: var(--green); font-variant-numeric: tabular-nums; }
+.dt-t { font-size: 9.5px; color: var(--text-dim); font-family: var(--mono); margin-top: 2px; }
+.dt-w { font-size: 9px; color: color-mix(in oklab, var(--green) 60%, transparent); font-family: var(--mono); margin-top: 1px; }
+.dt-k { font-size: 9px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.7px; margin-top: 3px; }
 .dev-sess { border-top: 1px solid rgba(var(--tint-rgb),0.06); padding-top: 8px; margin-bottom: 8px; }
 .ds-h { font-family: var(--mono); font-size: 9.5px; letter-spacing: 1px; text-transform: uppercase; color: var(--text-faint); margin-bottom: 6px; }
 .ds-row { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; min-width: 0; }
