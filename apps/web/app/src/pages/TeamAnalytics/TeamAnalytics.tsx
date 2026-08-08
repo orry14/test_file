@@ -71,12 +71,10 @@ const sessionDuration = (dev: ApiDevSnapshot): string | null => {
  * is the one honest place for a figure on this screen, and it is gated.
  */
 const WindowTile: React.FC<{ label: string; win: ApiRopeUsageWindow }> = ({ label, win }) => (
-  <div className="flex flex-col gap-0.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2.5 py-2">
-    <span className="text-sm font-medium tabular-nums text-text-primary">
-      {fmtTokens(win.tokens)}
-    </span>
-    <span className="text-xs text-text-dim">tokens</span>
-    <span className="text-xs tabular-nums text-text-dim">↳ {win.prompts}</span>
+  <div className="flex flex-col items-center gap-0.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2 py-2 text-center">
+    <span className="text-sm font-bold tabular-nums text-success">{fmtTokens(win.tokens)}</span>
+    <span className="text-xs text-text-dim">tok</span>
+    <span className="text-xs tabular-nums text-success/70">✍ {win.words.toLocaleString()}</span>
     <span className="mt-0.5 text-xs uppercase tracking-wide text-text-muted">{label}</span>
   </div>
 );
@@ -310,19 +308,26 @@ const DevCard: React.FC<{ dev: ApiDevSnapshot; baseline: EffortBaseline | null }
       {/* Live line */}
       <p className="line-clamp-3 text-sm text-text-secondary">{liveText}</p>
 
-      {/* session meta */}
+      {/* session meta — the live sitting; today's effort lives in the pill below */}
       <div className="flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-text-dim">
-        {dur && <span>session {dur}</span>}
-        {dur && <span>·</span>}
-        <span>{fmtTokens(w.today.tokens)} tok today</span>
-        <span>·</span>
-        <span>{w.today.prompts} prompts</span>
-        {w.today.words > 0 && (
-          <>
-            <span>·</span>
-            <span>{w.today.words.toLocaleString()} words</span>
-          </>
+        {dur ? (
+          <span>
+            session {dur}
+            {typeof dev.live?.tokens === 'number' ? ` · ${fmtTokens(dev.live.tokens)} tok` : ''}
+          </span>
+        ) : (
+          <span>{fmtTokens(w.today.tokens)} tok today</span>
         )}
+      </div>
+
+      {/* Words typed today — the green effort pill, same as the desktop card */}
+      <div className="flex items-center justify-between gap-2 rounded-lg border border-success-border bg-success-bg px-3 py-1.5 text-xs text-text-secondary">
+        <span>
+          ✍ <b className="tabular-nums text-success">{w.today.words.toLocaleString()}</b> words typed today
+        </span>
+        <span>
+          <b className="tabular-nums text-success">{w.today.prompts}</b> prompts
+        </span>
       </div>
 
       {/* Trail */}
@@ -331,7 +336,7 @@ const DevCard: React.FC<{ dev: ApiDevSnapshot; baseline: EffortBaseline | null }
       {/* Four windows */}
       <div className="grid grid-cols-4 gap-1.5">
         <WindowTile label="Today" win={w.today} />
-        <WindowTile label="Yest" win={w.yesterday} />
+        <WindowTile label="Yesterday" win={w.yesterday} />
         <WindowTile label="7 days" win={w.week} />
         <WindowTile label="30 days" win={w.month} />
       </div>
