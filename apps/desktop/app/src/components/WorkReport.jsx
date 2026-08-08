@@ -29,7 +29,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 // long enough to catch most of them without spinning for ever.
 const REPORT_BACKOFF_MS = [2000, 3000, 5000, 8000, 12000, 15000, 20000, 25000];
 import { AlertTriangle, CheckCircle2, CircleDashed } from 'lucide-react';
-import { fmtInt } from '../lib/aggregate.js';
+import { fmtInt, fmtTokens } from '../lib/aggregate.js';
 import DaySpine from './DaySpine.jsx';
 import ShotStrip from './ShotStrip.jsx';
 
@@ -206,7 +206,7 @@ function ItemRow({ item, memberId, windowFrom, canAdjust, onOpenSessions, shots 
           )}
           {evidence.files > 0 && <>{fmtInt(evidence.files)} files · </>}
           {evidence.commands > 0 && <>{fmtInt(evidence.commands)} commands · </>}
-          {fmtInt(evidence.tokens || 0)} tok
+          {fmtTokens(evidence.tokens || 0)} tok
           {onOpenSessions && sessionIds.length > 0 && (
             <>
               {' · '}
@@ -430,7 +430,9 @@ export default function WorkReport({
               <p className="wr-tile-k">{tiles.blocked ? 'needs you' : 'blockers'}</p>
             </div>
             <div className="wr-tile">
-              <p className="wr-tile-v">{fmtInt(tiles.tokens)}</p>
+              {/* Abbreviated like the web tile and the day spine — a full
+                  eleven-digit figure makes the reader count digits. */}
+              <p className="wr-tile-v">{fmtTokens(tiles.tokens)}</p>
               <p className="wr-tile-k">tokens on this work</p>
             </div>
             <div className="wr-tile">
@@ -457,7 +459,7 @@ export default function WorkReport({
                 <span className="chip">{project}</span>
                 <span className="wr-group-meta">
                   {fmtInt(items.length)} item{items.length === 1 ? '' : 's'} ·{' '}
-                  {fmtInt(items.reduce((s, i) => s + ((i.evidence && i.evidence.tokens) || 0), 0))} tok
+                  {fmtTokens(items.reduce((s, i) => s + ((i.evidence && i.evidence.tokens) || 0), 0))} tok
                 </span>
               </div>
               {items.map((item, i) => (
