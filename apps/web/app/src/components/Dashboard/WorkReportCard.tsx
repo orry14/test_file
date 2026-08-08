@@ -150,9 +150,8 @@ const ItemRow: React.FC<{
     <div className="grid gap-4 border-t border-white/[0.06] py-4 md:grid-cols-[minmax(0,1fr)_260px]">
       <div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 n-label-medium text-text-secondary">
-            {item.project}
-          </span>
+          {/* The project lives in the group header above, like the app —
+              repeating it on every row said nothing the header doesn't. */}
           <span
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 n-label-medium ${status.className}`}
           >
@@ -468,6 +467,18 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
 
           {grouped.map(([project, items]) => (
             <div key={project}>
+              {/* One header per project with its rollup — the twin of the
+                  app's group head, and the only place the week's effort is
+                  totalled by project. */}
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 n-label-medium text-text-secondary">
+                  {project}
+                </span>
+                <span className="n-label-regular text-text-dim">
+                  {items.length} item{items.length === 1 ? '' : 's'} ·{' '}
+                  {fmtTokens(items.reduce((s, i) => s + (i.evidence.tokens ?? 0), 0))} tok
+                </span>
+              </div>
               {items.map((item) => (
                 <ItemRow
                   key={item.id}
