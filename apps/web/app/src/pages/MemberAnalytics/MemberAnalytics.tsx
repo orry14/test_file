@@ -36,6 +36,7 @@ import {
   CHECKIN_TYPE_COLOR,
   CheckinTypeBadge,
   ProgressStoryCard,
+  ShotStrip,
   WorkReportCard,
   type StripShot,
   OneOnOneCard,
@@ -1251,6 +1252,17 @@ export const MemberAnalytics: React.FC = () => {
                 )}
               </div>
             </div>
+
+            {/* Newest build screenshot — visible even before a report cites it,
+                so this page never shows less than the Overview drill-down. */}
+            {snap.lastShot && (snap.lastShot.url || snap.lastShot.dataUrl) && (
+              <div className="flex flex-col gap-2">
+                <p className="n-label-semibold uppercase tracking-wide text-text-muted">
+                  Latest build
+                </p>
+                <ShotStrip shots={[snap.lastShot]} />
+              </div>
+            )}
           </div>
 
           </>

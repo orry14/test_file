@@ -275,15 +275,17 @@ const DevCard: React.FC<{ dev: ApiDevSnapshot; baseline: EffortBaseline | null }
         }
       }}
       aria-label={`Open ${dev.name}'s analytics`}
-      className="flex cursor-pointer flex-col gap-3 rounded-2xl border bg-white/[0.03] p-4 outline-none transition-colors hover:border-primary-border focus-visible:border-primary-border"
-      // Working right now reads at a glance, the way the desktop card does it.
+      className="flex cursor-pointer flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 outline-none transition-all hover:-translate-y-px hover:border-primary-border focus-visible:border-primary-border"
+      // Working right now reads at a glance, the way the desktop card does it —
+      // green border + soft glow while a live sitting is fresh. Inline style only
+      // when active, so the resting border keeps its hover.
       style={
         presence === 'active'
           ? {
               borderColor: withAlpha(cssVar('--success', '#57a773'), 0.4),
               boxShadow: `0 0 0 1px ${withAlpha(cssVar('--success', '#57a773'), 0.08)}, 0 6px 22px ${withAlpha(cssVar('--success', '#57a773'), 0.05)}`,
             }
-          : { borderColor: 'rgba(255,255,255,0.1)' }
+          : undefined
       }
     >
       {/* Header */}
@@ -387,14 +389,14 @@ const STATUS_FILTERS = [
 ] as const;
 type StatusFilter = (typeof STATUS_FILTERS)[number]['key'];
 
-// Ordering the wall by money ranked the team by spend, which is the one thing a
-// per-person card is never allowed to do. Busiest reads the same way for the
-// job this control exists for — who is deep in it today — in tokens.
 // `metric` sorts rank one person against another. Teammates browse each other
 // here now, and a peer-facing list ordered by a metric is a leaderboard however
-// it is labelled — so those stay a manager's tool.
+// it is labelled — so those stay a manager's tool. Spend additionally needs the
+// money setting on: once the reader has opted into dollars the figure is
+// already on every card, and ordering by what is visibly there hides nothing.
 const SORTS = [
   { key: 'busiest', label: 'Busiest today (high→low)', metric: true },
+  { key: 'spend', label: 'Spend today (high→low)', metric: true, cost: true },
   { key: 'name', label: 'Name (A→Z)' },
   { key: 'recent', label: 'Recently active' },
 ] as const;
@@ -410,9 +412,18 @@ export const TeamAnalytics: React.FC = () => {
   const isAdmin = useAppSelector(selectIsAdmin);
   const isManager = useAppSelector(makeSelectIsManagerAnywhere(me?.id));
   const canRank = isAdmin || isManager;
-  const effectiveSort: SortKey = canRank ? sortKey : sortKey === 'busiest' ? 'name' : sortKey;
   const [query, setQuery] = useState('');
   const showCost = useShowCost();
+  // Ranking sorts fall back for non-managers, and spend also falls back when
+  // the money setting goes off mid-session — never leave the wall ordered by a
+  // number nobody can see.
+  const effectiveSort: SortKey = !canRank
+    ? sortKey === 'busiest' || sortKey === 'spend'
+      ? 'name'
+      : sortKey
+    : sortKey === 'spend' && !showCost
+      ? 'busiest'
+      : sortKey;
 
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
@@ -514,18 +525,18 @@ export const TeamAnalytics: React.FC = () => {
     if (statusFilter !== 'all') base = base.filter((d) => d.status === statusFilter);
     if (q) base = base.filter((d) => (d.name ?? '').toLowerCase().includes(q));
     return [...base].sort((a, b) => {
-      if (effectiveSort === 'name') return (a.name ?? '').localeCompare(b.name ?? '');
+      const byName = (x: ApiDevSnapshot, y: ApiDevSnapshot) =>
+        (x.name ?? '').localeCompare(y.name ?? '');
+      if (effectiveSort === 'name') return byName(a, b);
       if (effectiveSort === 'recent') return (b.lastActivity ?? '').localeCompare(a.lastActivity ?? '');
+      if (effectiveSort === 'spend')
+        return (b.windows.today.cost ?? 0) - (a.windows.today.cost ?? 0) || byName(a, b);
       // 'busiest' — most tokens today, nothing else. Active people used to be
       // pulled to the front, which made the order contradict its own label
       // (someone on 134M ahead of someone on 2.23B) and reshuffled the wall
       // every time a live sitting aged out. Who is working now is already the
-      // dot, the green card, and the status filter. Never cost: that ranks the
-      // team by money.
-      return (
-        (b.windows.today.tokens ?? 0) - (a.windows.today.tokens ?? 0) ||
-        (a.name ?? '').localeCompare(b.name ?? '')
-      );
+      // dot, the green card, and the status filter.
+      return (b.windows.today.tokens ?? 0) - (a.windows.today.tokens ?? 0) || byName(a, b);
     });
   }, [allMembers, statusFilter, effectiveSort, query]);
 
@@ -625,7 +636,9 @@ export const TeamAnalytics: React.FC = () => {
             aria-label="Sort members by"
             className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-text-secondary"
           >
-            {SORTS.filter((s) => canRank || !('metric' in s && s.metric)).map((s) => (
+            {SORTS.filter(
+              (s) => (canRank || !('metric' in s && s.metric)) && (showCost || !('cost' in s && s.cost)),
+            ).map((s) => (
               <option key={s.key} value={s.key}>
                 {s.label}
               </option>
