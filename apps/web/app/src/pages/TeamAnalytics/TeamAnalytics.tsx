@@ -17,7 +17,7 @@ import { UserAvatar } from '@components/UserAvatar';
 import { useAppSelector } from '@store/store';
 import { selectCurrentUser, selectIsAdmin } from '@store/slices/userSlice';
 import { makeSelectIsManagerAnywhere } from '@store/slices/teamsSlice';
-import { cssVar } from '@services/theme';
+import { cssVar, withAlpha } from '@services/theme';
 
 /**
  * "Team analytics" — the manager's card wall: one card per person who has the
@@ -275,7 +275,16 @@ const DevCard: React.FC<{ dev: ApiDevSnapshot; baseline: EffortBaseline | null }
         }
       }}
       aria-label={`Open ${dev.name}'s analytics`}
-      className="flex cursor-pointer flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 outline-none transition-colors hover:border-primary-border focus-visible:border-primary-border"
+      className="flex cursor-pointer flex-col gap-3 rounded-2xl border bg-white/[0.03] p-4 outline-none transition-colors hover:border-primary-border focus-visible:border-primary-border"
+      // Working right now reads at a glance, the way the desktop card does it.
+      style={
+        presence === 'active'
+          ? {
+              borderColor: withAlpha(cssVar('--success', '#57a773'), 0.4),
+              boxShadow: `0 0 0 1px ${withAlpha(cssVar('--success', '#57a773'), 0.08)}, 0 6px 22px ${withAlpha(cssVar('--success', '#57a773'), 0.05)}`,
+            }
+          : { borderColor: 'rgba(255,255,255,0.1)' }
+      }
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-2">
@@ -504,14 +513,19 @@ export const TeamAnalytics: React.FC = () => {
     let base = allMembers;
     if (statusFilter !== 'all') base = base.filter((d) => d.status === statusFilter);
     if (q) base = base.filter((d) => (d.name ?? '').toLowerCase().includes(q));
-    const activeFirst = (a: ApiDevSnapshot, b: ApiDevSnapshot) =>
-      (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1);
     return [...base].sort((a, b) => {
       if (effectiveSort === 'name') return (a.name ?? '').localeCompare(b.name ?? '');
       if (effectiveSort === 'recent') return (b.lastActivity ?? '').localeCompare(a.lastActivity ?? '');
-      // 'busiest' — most tokens today first, active people ahead of idle/away
-      // on ties. Never cost: that ranks the team by money.
-      return activeFirst(a, b) || (b.windows.today.tokens ?? 0) - (a.windows.today.tokens ?? 0);
+      // 'busiest' — most tokens today, nothing else. Active people used to be
+      // pulled to the front, which made the order contradict its own label
+      // (someone on 134M ahead of someone on 2.23B) and reshuffled the wall
+      // every time a live sitting aged out. Who is working now is already the
+      // dot, the green card, and the status filter. Never cost: that ranks the
+      // team by money.
+      return (
+        (b.windows.today.tokens ?? 0) - (a.windows.today.tokens ?? 0) ||
+        (a.name ?? '').localeCompare(b.name ?? '')
+      );
     });
   }, [allMembers, statusFilter, effectiveSort, query]);
 
