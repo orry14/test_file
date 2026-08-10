@@ -24,8 +24,11 @@ import {
   type OrgMembership,
   type OrgRole,
 } from '../orgs/orgs.types.js';
+import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { TeamsService } from '../teams/teams.service.js';
+import type { Team } from '../teams/teams.types.js';
 import { UsersService } from '../users/users.service.js';
+import type { User } from '../users/users.types.js';
 
 /**
  * How long an invitation stays redeemable. Long enough to survive a weekend and
@@ -221,6 +224,74 @@ export class InvitesService {
     }
 
     return { invited, skipped, failed };
+  }
+
+  /**
+   * Invite by email INTO a team — the Teams page's "Add members" door. An
+   * ACTIVE member of this org is simply added to the team; anyone else — a new
+   * address, a roster row that never signed in, someone who only exists in
+   * another org — gets a real org invitation (email, seat check, OTP-gated
+   * accept) carrying the team, and lands on it at acceptance. This replaced a
+   * TeamsService path that appended global user ids straight to the team: no
+   * membership, no seat check, no email — org-A staff could attach any org-B
+   * user by address and the team gained a ghost the roster couldn't resolve.
+   */
+  async inviteToTeam(
+    actor: AuthenticatedUser,
+    teamId: string,
+    email: string,
+  ): Promise<
+    | { status: 'added'; team: Team; user: User }
+    | { status: 'invited'; email: string; expiresAt: string }
+    | { status: 'pending'; email: string; reason: string }
+  > {
+    const { orgId } = actor;
+    if (!orgId) {
+      throw new ForbiddenException(
+        'This action requires an organization — switch into one first (POST /api/auth/switch-org).',
+      );
+    }
+    // Team-manager authorization lives with the team; a manager is org-role
+    // 'member', which is why this door exists beside the admin-only batch one.
+    const team = await this.teams.requireManageable(actor.id, teamId, actor.role);
+    const normalized = email.trim().toLowerCase();
+
+    const user = await this.users.findByEmail(normalized);
+    if (user) {
+      if (user.status === 'deactivated') {
+        throw new ConflictException(`${normalized} is deactivated — reactivate them first.`);
+      }
+      // Membership decides, not the global row — the same person can be active
+      // in another org and a stranger here.
+      const membership = await this.memberships.findByOrgAndUser(orgId, user.id);
+      if (membership?.status === 'active') {
+        const updated = await this.teams.attachInvitedMember(teamId, user.id);
+        if (!updated) throw new NotFoundException(`Team ${teamId} not found`);
+        this.logger.log(`${normalized} added to team "${team.name}" by ${actor.id}`);
+        return { status: 'added', team: updated, user };
+      }
+      // A deactivated membership is an admin's closed door — accepting a fresh
+      // invitation would re-open it (materializeMembership revives the row), so
+      // a team manager must not be able to trigger that; org staff still can.
+      if (membership?.status === 'deactivated' && !callerIsOrgStaff(actor.role)) {
+        throw new ForbiddenException(
+          `${normalized} was removed from this organization — ask an admin to re-invite them.`,
+        );
+      }
+    }
+
+    const result = await this.createInvites(actor, { emails: [normalized], teamId });
+    if (result.invited.length > 0) {
+      return { status: 'invited', email: normalized, expiresAt: result.invited[0].expiresAt };
+    }
+    if (result.skipped.length > 0) {
+      return { status: 'pending', email: normalized, reason: result.skipped[0].reason };
+    }
+    // `failed` means the invite row was created and revoked because the email
+    // could not be delivered — a retryable provider condition, not a conflict.
+    throw new ServiceUnavailableException(
+      result.failed[0]?.reason ?? 'Invitation could not be sent.',
+    );
   }
 
   /** Outstanding invitations for the roster page. Projected — no `tokenHash` leaves here. */

@@ -16,7 +16,6 @@ import { Roles } from '../../common/decorators/roles.decorator.js';
 import type { AuthenticatedUser } from '../../common/types/auth.types.js';
 import { AssignMembersDto } from './dto/assign-members.dto.js';
 import { CreateTeamDto } from './dto/create-team.dto.js';
-import { InviteToTeamDto } from './dto/invite-to-team.dto.js';
 import { SetMemberRoleDto } from './dto/set-member-role.dto.js';
 import { UpdateTeamDto } from './dto/update-team.dto.js';
 import { TeamsService } from './teams.service.js';
@@ -97,20 +96,9 @@ export class TeamsController {
     return this.teams.addMembers(user.id, id, dto.userIds, dto.role ?? 'member', user.role);
   }
 
-  @Post(':id/invite')
-  @ApiOperation({
-    summary:
-      'Invite by email into this team (org staff or team manager). Creates the ' +
-      '`invited` user when the address is new; existing users are just added. ' +
-      'Idempotent when already a member.',
-  })
-  invite(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: InviteToTeamDto,
-  ) {
-    return this.teams.inviteToTeam(user.id, id, dto.email, dto.name, user.role);
-  }
+  // POST :id/invite lives in the invites module (TeamInvitesController) — the
+  // flow is an org invitation first, and InvitesService already depends on
+  // TeamsService, so the reverse dependency here would cycle the module graph.
 
   @Delete(':id/members/:userId')
   @ApiOperation({ summary: 'Remove a member from the team (org staff or team manager).' })

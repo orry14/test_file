@@ -6,6 +6,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
+import { currentOrgId } from '../../common/context/org-context.js';
+import { MembershipsRepository } from '../orgs/memberships.repository.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { UsersService } from '../users/users.service.js';
 import type { User } from '../users/users.types.js';
@@ -40,6 +42,7 @@ export class TeamsService {
   constructor(
     private readonly repo: TeamsRepository,
     private readonly users: UsersService,
+    private readonly memberships: MembershipsRepository,
   ) {}
 
   // ── actor/permission helpers ────────────────────────────────────────────
@@ -393,52 +396,25 @@ export class TeamsService {
    * Best-effort by design — a team deleted between invitation and acceptance
    * must not lock someone out of the org they were invited to.
    */
-  async attachInvitedMember(teamId: string, userId: string): Promise<boolean> {
+  async attachInvitedMember(teamId: string, userId: string): Promise<Team | null> {
     const team = await this.repo.findById(teamId);
-    if (!team) return false;
-    if (this.isMemberOf(team, userId)) return true;
-    const updated = await this.repo.update(teamId, {
+    if (!team) return null;
+    if (this.isMemberOf(team, userId)) return team;
+    return this.repo.update(teamId, {
       members: [...team.members, { userId, role: 'member', addedAt: new Date().toISOString() }],
     });
-    return Boolean(updated);
   }
 
   /**
-   * Invite someone by email INTO a team (org staff or that team's manager) — the
-   * only invite surface; there is no bare org-level invite flow. A new address
-   * becomes an `invited` user (domain allowlist applies, via
-   * UsersService.inviteUser); an existing user is simply added. Either way
-   * they land on the team as `member`. Idempotent when already on the team.
+   * Load a team and prove the actor may manage it (org staff or that team's
+   * manager). The door the invites module knocks on before a team-scoped
+   * invitation — the permission story stays here, in one place, while the
+   * invitation itself lives with the other invitations.
    */
-  async inviteToTeam(
-    actorId: string,
-    teamId: string,
-    email: string,
-    name?: string,
-    actorRole?: OrgRole,
-  ): Promise<{ team: Team; user: User }> {
+  async requireManageable(actorId: string, teamId: string, actorRole?: OrgRole): Promise<Team> {
     const team = await this.getOrThrow(teamId);
     await this.assertStaffOrManager(actorId, team, actorRole);
-
-    const normalized = email.trim().toLowerCase();
-    let user = await this.users.findByEmail(normalized);
-    if (user?.status === 'deactivated') {
-      throw new ConflictException(`${normalized} is deactivated — reactivate them first.`);
-    }
-    if (!user) {
-      user = await this.users.inviteUser(normalized, { name });
-    }
-    if (this.isMemberOf(team, user.id)) return { team, user };
-
-    const updated = await this.repo.update(teamId, {
-      members: [
-        ...team.members,
-        { userId: user.id, role: 'member', addedAt: new Date().toISOString() },
-      ],
-    });
-    if (!updated) throw new NotFoundException(`Team ${teamId} not found`);
-    this.logger.log(`${normalized} invited to team "${team.name}" by ${actorId}`);
-    return { team: updated, user };
+    return team;
   }
 
   /**
@@ -537,6 +513,16 @@ export class TeamsService {
       if (!user) throw new NotFoundException(`User ${userId} not found — cannot assign`);
       if (user.status === 'deactivated') {
         throw new ConflictException(`${user.email} is deactivated — reactivate them first.`);
+      }
+      // The MEMBERSHIP is what makes them this org's person to assign — user
+      // rows are global, so an id lifted from another org would otherwise
+      // land on the team as a ghost the roster can't resolve. `invited` is
+      // assignable by design (roster import staffs people before first
+      // sign-in); the refusal reads like an unknown id so this door confirms
+      // nothing about other orgs' rosters.
+      const membership = await this.memberships.findByOrgAndUser(currentOrgId(), userId);
+      if (!membership || membership.status === 'deactivated') {
+        throw new NotFoundException(`User ${userId} not found — cannot assign`);
       }
       memberships.push({ userId, role, addedAt });
     }

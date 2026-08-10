@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { AppConfigService } from '../config/config.service.js';
+import { OrgsModule } from '../orgs/orgs.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { RosterRemovalController, TeamsController } from './teams.controller.js';
 import { TeamsRepository } from './teams.repository.js';
@@ -8,7 +9,9 @@ import { PostgresTeamsRepository } from './teams.repository.postgres.js';
 import { TeamsService } from './teams.service.js';
 
 @Module({
-  imports: [UsersModule],
+  // OrgsModule: MembershipsRepository — team assignment must verify the target
+  // holds a membership in THIS org (user rows are global).
+  imports: [UsersModule, OrgsModule],
   controllers: [TeamsController, RosterRemovalController],
   providers: [
     TeamsService,

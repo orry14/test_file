@@ -248,10 +248,21 @@ export class UsersService {
   async listAssignable(): Promise<User[]> {
     const members = await this.orgMemberships();
     const users = await this.repo.listAssignable();
-    return users.filter((u) => {
-      const m = members.get(u.id);
-      return m !== undefined && m.status !== 'deactivated';
-    });
+    return users
+      .filter((u) => {
+        const m = members.get(u.id);
+        return m !== undefined && m.status !== 'deactivated';
+      })
+      .map((u) => {
+        // The MEMBERSHIP is the org-scoped truth: someone active in another
+        // org but only invited here must read as invited here, or the Teams
+        // page presents them as a signed-in member of an org they never
+        // accepted.
+        const m = members.get(u.id);
+        return m?.status === 'invited' && u.status !== 'invited'
+          ? { ...u, status: 'invited' as const }
+          : u;
+      });
   }
 
   /** Full roster for the admin Team page — the current org's members in every status. */

@@ -9,6 +9,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { Public } from '../../common/decorators/public.decorator.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import type { AuthenticatedUser } from '../../common/types/auth.types.js';
+import { InviteToTeamDto } from '../teams/dto/invite-to-team.dto.js';
 import { AcceptInviteDto } from './dto/accept-invite.dto.js';
 import { CreateInvitesDto } from './dto/create-invites.dto.js';
 import { InvitesService } from './invites.service.js';
@@ -108,5 +109,35 @@ export class PublicInvitesController {
   })
   accept(@Param('token') token: string, @Body() dto: AcceptInviteDto) {
     return this.invites.accept(token, dto.otp);
+  }
+}
+
+/**
+ * The team-scoped invite door — the Teams page's "Add members" by email.
+ * Hosted here rather than in TeamsModule because the flow is an org invitation
+ * first (InvitesService already depends on TeamsService; the reverse would
+ * cycle the module graph). Deliberately no @Roles(): a team MANAGER is org-role
+ * 'member', so the role check has to be the service's staff-or-team-manager
+ * test, not a decorator that only sees org roles.
+ */
+@ApiTags('teams')
+@ApiBearerAuth()
+@Controller('teams')
+export class TeamInvitesController {
+  constructor(private readonly invites: InvitesService) {}
+
+  @Post(':id/invite')
+  @ApiOperation({
+    summary:
+      'Invite by email into a team (org staff or team manager). An active member ' +
+      'of this org is added directly; anyone else receives an org invitation ' +
+      'carrying the team and joins it on acceptance.',
+  })
+  invite(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body() dto: InviteToTeamDto,
+  ) {
+    return this.invites.inviteToTeam(user, id, dto.email);
   }
 }

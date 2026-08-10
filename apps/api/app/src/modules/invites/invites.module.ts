@@ -4,7 +4,11 @@ import { MailModule } from '../mail/mail.module.js';
 import { OrgsModule } from '../orgs/orgs.module.js';
 import { TeamsModule } from '../teams/teams.module.js';
 import { UsersModule } from '../users/users.module.js';
-import { OrgInvitesController, PublicInvitesController } from './invites.controller.js';
+import {
+  OrgInvitesController,
+  PublicInvitesController,
+  TeamInvitesController,
+} from './invites.controller.js';
 import { InvitesService } from './invites.service.js';
 
 /**
@@ -20,7 +24,7 @@ import { InvitesService } from './invites.service.js';
  */
 @Module({
   imports: [OrgsModule, AuthModule, UsersModule, MailModule, TeamsModule],
-  controllers: [OrgInvitesController, PublicInvitesController],
+  controllers: [OrgInvitesController, PublicInvitesController, TeamInvitesController],
   // OtpStore comes from AuthModule rather than being re-provided here, so the
   // invite challenge verifies against the same store the sign-in flow writes to.
   providers: [InvitesService],

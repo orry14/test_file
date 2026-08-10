@@ -1,9 +1,9 @@
 import { IsEmail, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 /**
- * Body for POST /api/teams/:id/invite (admin or team manager). Invites by
- * email straight into the team — creates the `invited` user row when the
- * address is new, then adds the membership.
+ * Body for POST /api/teams/:id/invite (admin or team manager) — see
+ * TeamInvitesController in the invites module. An active member is added to
+ * the team directly; anyone else receives an org invitation carrying the team.
  */
 export class InviteToTeamDto {
   @IsEmail()
