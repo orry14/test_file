@@ -984,22 +984,26 @@ const TEAM_STATUS_FILTERS = [
 // Effort is the default order. `cost: true` marks the one option that only
 // exists when the money setting is on.
 const TEAM_SORTS = [
-  { key: 'tokens', label: 'Tokens today (high→low)', metric: true },
+  { key: 'tokens', label: 'Busiest today (high→low)', metric: true },
   { key: 'spend', label: 'Spend today (high→low)', cost: true, metric: true },
   { key: 'name', label: 'Name (A→Z)' },
   { key: 'recent', label: 'Recently active' },
 ];
 
+// The ranking sorts used to pull active people to the front, which made the
+// order contradict its own label (someone on 134M above someone on 2.23B) and
+// reshuffled the wall every time a live sitting aged out at ten minutes. Who is
+// working now is already the dot, the green card, and the status filter.
 function sortDevs(devs, sortKey) {
-  const byStatus = (a, b) => (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1);
-  if (sortKey === 'name') return [...devs].sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  const byName = (a, b) => (a.name || '').localeCompare(b.name || '');
+  if (sortKey === 'name') return [...devs].sort(byName);
   if (sortKey === 'recent') {
     return [...devs].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
   }
   if (sortKey === 'spend') {
-    return [...devs].sort((a, b) => byStatus(a, b) || (b.windows?.today?.cost || 0) - (a.windows?.today?.cost || 0));
+    return [...devs].sort((a, b) => (b.windows?.today?.cost || 0) - (a.windows?.today?.cost || 0) || byName(a, b));
   }
-  return [...devs].sort((a, b) => byStatus(a, b) || (b.windows?.today?.tokens || 0) - (a.windows?.today?.tokens || 0));
+  return [...devs].sort((a, b) => (b.windows?.today?.tokens || 0) - (a.windows?.today?.tokens || 0) || byName(a, b));
 }
 
 // Everyone gets this tab; what it shows depends on the role the backend
