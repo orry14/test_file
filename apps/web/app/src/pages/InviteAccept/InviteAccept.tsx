@@ -2,9 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { BrandMark } from '@components/BrandMark';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, MailX } from 'lucide-react';
-import { invitesApi, orgsApi, ApiError } from '@services/api';
+import { invitesApi, orgsApi, usersApi, toAuthUser, ApiError } from '@services/api';
 import type { ApiInvitePreview, InviteAccepted } from '@services/api';
-import { saveActiveOrg, saveOrgToken } from '@services/authStorage';
+import { saveActiveOrg, saveOrgToken, saveStoredUser } from '@services/authStorage';
 import PageLoader from '@components/Feedback/PageLoader';
 
 const OTP_LENGTH = 6;
@@ -49,6 +49,16 @@ export const InviteAccept: React.FC = () => {
   /** Org token in hand — persist it plus the org, then boot the app fresh. */
   const enter = async (res: InviteAccepted, invite: ApiInvitePreview) => {
     saveOrgToken(res.accessToken);
+    // Persist the signed-in user too, not just the token: the boot gate reads
+    // the stored profile synchronously, and leaving it empty makes the reload
+    // depend on a single /api/me round-trip — one blip (a deploy swapping
+    // under the request, a flaky connection) and a freshly joined member
+    // lands on the login page holding a perfectly valid session.
+    try {
+      saveStoredUser(toAuthUser(await usersApi.me()));
+    } catch {
+      /* AuthGate revalidates on boot — the stored token still carries the day */
+    }
     // The accept response has no slug — read the full row under the new token,
     // falling back to what the invite preview told us.
     const fallback = { orgId: res.orgId, slug: '', name: invite.orgName, role: res.role };
