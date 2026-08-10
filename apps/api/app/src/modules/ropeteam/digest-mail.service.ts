@@ -3,7 +3,7 @@ import { MailService } from '../mail/mail.service.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
 import { MembershipsRepository } from '../orgs/memberships.repository.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
-import { digestWindowFrom } from './digest-window.js';
+import { previousDigestWindowFrom } from './digest-window.js';
 import { ReportService } from './report.service.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { runInOrg, runUnscoped } from '../../common/context/org-context.js';
@@ -12,8 +12,9 @@ import { runInOrg, runUnscoped } from '../../common/context/org-context.js';
  * The weekly digest, delivered rather than fetched.
  *
  * Managers live in inboxes. A dashboard nobody opens is worth nothing, so the
- * one-pager the Overview page already produces goes out as an email at the start
- * of the week — the same deterministic markdown, rendered as HTML.
+ * one-pager the Overview page already produces goes out as an email on Monday
+ * morning — covering the week that just closed. A Monday email about the
+ * current week would describe a week a few hours old.
  *
  * Nothing here generates content: it reads the digest the devices (or the server
  * fallback) already produced. If no digest exists, no email goes out — an empty
@@ -25,7 +26,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const TICK_MS = HOUR_MS;
 /** Local hour to aim for. 8am is before most standups it is meant to replace. */
 const SEND_HOUR = 8;
-/** Monday. The week's plan is made on the day it starts, not the Friday before. */
+/** Monday — the first morning the closed week exists in full. */
 const SEND_DAY = 1;
 
 @Injectable()
@@ -104,11 +105,11 @@ export class DigestMailService {
 
   /** Returns how many recipients were mailed for this org. */
   private async sendForOrg(orgId: string, orgName: string): Promise<number> {
-    // Same bucket the app reads — see digest-window.ts. This used to be the
-    // SERVER's Monday, which is why the email could find a digest on a week the
-    // Overview showed as empty.
+    // The bucket the closed week lives in — see digest-window.ts. This used to
+    // read the CURRENT week, which on a Monday morning is hours old: the email
+    // either found nothing to send or recapped an empty week.
     const org = await this.orgs.findById(orgId);
-    const from = digestWindowFrom(org?.timezone);
+    const from = previousDigestWindowFrom(org?.timezone);
     const digest = await this.repo.getDigest(from);
     // No digest means no devices produced one and no key is set to fall back on.
     // Sending "here is your week" with nothing in it would be worse than silence.
@@ -121,13 +122,14 @@ export class DigestMailService {
     for (const r of recipients) {
       const onePager = await this.reports.getOnePager(
         r.userId,
-        { from, label: 'This Week' },
+        { from, label: 'Last Week' },
         r.role,
+        'previous',
       );
       if (!onePager?.markdown) continue;
       await this.mail.sendEmail({
         to: r.email,
-        subject: `${orgName} — your week`,
+        subject: `${orgName} — last week`,
         textBody: onePager.markdown,
         htmlBody: markdownToHtml(onePager.markdown, this.appUrl()),
       });
@@ -195,7 +197,7 @@ export function markdownToHtml(md: string, appUrl: string): string {
   };
   const inline = (s: string): string =>
     escapeHtml(s)
-      .replace(/\*\*(.+?)\*\*/g, '<strong style="color:#EEF0F8">$1</strong>')
+      .replace(/\*\*(.+?)\*\*/g, '<strong style="color:#171717">$1</strong>')
       .replace(/_(.+?)_/g, '<em>$1</em>');
 
   for (const raw of lines) {
@@ -203,16 +205,16 @@ export function markdownToHtml(md: string, appUrl: string): string {
     if (line.startsWith('# ')) {
       closeList();
       body.push(
-        `<h1 style="margin:0 0 6px;font-size:22px;font-weight:600;letter-spacing:-0.02em;color:#EEF0F8">${inline(line.slice(2))}</h1>`,
+        `<h1 style="margin:0 0 6px;font-size:22px;font-weight:600;letter-spacing:-0.02em;color:#171717">${inline(line.slice(2))}</h1>`,
       );
     } else if (line.startsWith('## ')) {
       closeList();
       body.push(
-        `<h2 style="margin:26px 0 8px;font-size:12px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#9BA2BC">${inline(line.slice(3))}</h2>`,
+        `<h2 style="margin:26px 0 8px;font-size:12px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#8f8f8f">${inline(line.slice(3))}</h2>`,
       );
     } else if (line.startsWith('- ')) {
       if (!inList) {
-        body.push('<ul style="margin:0;padding-left:18px;color:#C6CAD8">');
+        body.push('<ul style="margin:0;padding-left:18px;color:#575757">');
         inList = true;
       }
       body.push(`<li style="margin:0 0 6px;line-height:1.6">${inline(line.slice(2))}</li>`);
@@ -220,17 +222,19 @@ export function markdownToHtml(md: string, appUrl: string): string {
       closeList();
     } else {
       closeList();
-      body.push(`<p style="margin:0 0 12px;line-height:1.65;color:#C6CAD8">${inline(line)}</p>`);
+      body.push(`<p style="margin:0 0 12px;line-height:1.65;color:#575757">${inline(line)}</p>`);
     }
   }
   closeList();
 
   return [
-    '<!doctype html><html><body style="margin:0;padding:0;background:#06070F">',
+    '<!doctype html><html><head><meta charset="utf-8">',
+    '<meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light">',
+    '</head><body style="margin:0;padding:0;background:#ffffff">',
     '<div style="max-width:640px;margin:0 auto;padding:32px 24px;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif">',
     body.join('\n'),
-    `<p style="margin:32px 0 0"><a href="${escapeHtml(appUrl)}/overview" style="display:inline-block;background:#4E6BFF;color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:9px">Open the team story</a></p>`,
-    '<p style="margin:24px 0 0;font-size:11px;color:#5E657E">You are getting this because you manage a team in Ropeteam. Scores describe the work, never the people.</p>',
+    `<p style="margin:32px 0 0"><a href="${escapeHtml(appUrl)}/overview" style="display:inline-block;background:#171717;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:9px">Open the team story</a></p>`,
+    '<p style="margin:24px 0 0;font-size:11px;color:#8f8f8f">You are getting this because you manage a team in Ropeteam. Scores describe the work, never the people.</p>',
     '</div></body></html>',
   ].join('\n');
 }

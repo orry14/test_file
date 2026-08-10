@@ -14,7 +14,7 @@ import { UsersService } from '../users/users.service.js';
 import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { currentOrgContextOrNull, currentOrgId } from '../../common/context/org-context.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
-import { digestWindowFrom } from './digest-window.js';
+import { digestWindowFrom, previousDigestWindowFrom } from './digest-window.js';
 import {
   previousReportWindow,
   resolveReportWindow,
@@ -589,10 +589,16 @@ export class ReportService {
    * The desktop needs no change to follow: it pushes back whatever `from` this
    * server handed it, so normalizing on the way out lands its free result in
    * the bucket every screen reads.
+   *
+   * `previous` names the bucket of the week that just closed — still this
+   * server's naming, one week back. The weekly email reads it: on a Monday
+   * morning the current bucket is hours old and has nothing to say.
    */
-  private async digestWindow(): Promise<string> {
+  private async digestWindow(week: 'current' | 'previous' = 'current'): Promise<string> {
     const org = await this.orgs.findById(currentOrgId());
-    return digestWindowFrom(org?.timezone);
+    return week === 'previous'
+      ? previousDigestWindowFrom(org?.timezone)
+      : digestWindowFrom(org?.timezone);
   }
 
   /**
@@ -796,12 +802,16 @@ export class ReportService {
     actorId: string,
     window: ReportWindow,
     actorRole?: OrgRole,
+    week: 'current' | 'previous' = 'current',
   ): Promise<(TeamDigest & TeamInsights) | null> {
     await this.assertCanReadDigest(actorId, actorRole);
-    const from = await this.digestWindow();
+    const from = await this.digestWindow(week);
     const cached = await this.repo.getDigest(from);
 
-    if (await this.digestIsStale(cached, actorId, actorRole)) {
+    // A closed week is read as it stands. Its staleness signal — anyone active
+    // since it was written — fires forever once the next week starts, and a
+    // rebuild would spend real money restating a week that can no longer change.
+    if (week === 'current' && (await this.digestIsStale(cached, actorId, actorRole))) {
       void this.refreshDigestInBackground(actorId, { ...window, from }, actorRole);
     }
     if (!cached) return null;
@@ -1072,10 +1082,15 @@ export class ReportService {
     actorId: string,
     window: ReportWindow,
     actorRole?: OrgRole,
+    week: 'current' | 'previous' = 'current',
   ): Promise<{ markdown: string } | null> {
-    const digest = await this.getDigest(actorId, window, actorRole);
+    const digest = await this.getDigest(actorId, window, actorRole, week);
     if (!digest) return null;
-    return { markdown: buildOnePager(digest, digest) };
+    // The stored digest bakes the label it was generated under ("This Week").
+    // The reader's window names what the same bucket is to THEM — the Monday
+    // email renders last week's bucket, where that baked label would lie.
+    const labelled = window.label ? { ...digest, windowLabel: window.label } : digest;
+    return { markdown: buildOnePager(labelled, digest) };
   }
 
   /**

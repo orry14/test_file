@@ -121,3 +121,26 @@ export function digestWindowFrom(timeZone: string | undefined | null, now = new 
     zone,
   ).toISOString();
 }
+
+/**
+ * Start of the PREVIOUS week (Monday 00:00) in the org's timezone — the bucket
+ * the week that just closed lives in. Same date arithmetic as
+ * `digestWindowFrom`, seven days further back, so the result is byte-identical
+ * to the key that week's digest was stored under — including across a DST
+ * change, where "minus 7 × 24h from the current key" would be an hour off.
+ */
+export function previousDigestWindowFrom(
+  timeZone: string | undefined | null,
+  now = new Date(),
+): string {
+  const zone = usableZone(timeZone);
+  const { y, m, d, dow } = zonedParts(now, zone);
+  const backDays = ((dow + 6) % 7) + 7;
+  const monday = new Date(Date.UTC(y, m - 1, d) - backDays * 86_400_000);
+  return zonedMidnightUtc(
+    monday.getUTCFullYear(),
+    monday.getUTCMonth() + 1,
+    monday.getUTCDate(),
+    zone,
+  ).toISOString();
+}

@@ -1,4 +1,4 @@
-import { digestWindowFrom } from './digest-window.js';
+import { digestWindowFrom, previousDigestWindowFrom } from './digest-window.js';
 
 const at = (iso: string) => new Date(iso);
 
@@ -62,5 +62,44 @@ describe('digestWindowFrom', () => {
     ];
     const keys = new Set(days.map((d) => digestWindowFrom('UTC', at(d))));
     expect([...keys]).toEqual(['2026-07-27T00:00:00.000Z']);
+  });
+});
+
+describe('previousDigestWindowFrom', () => {
+  it('names the week that just closed on a Monday morning', () => {
+    // Monday 3 Aug 2026 08:00 UTC → the closed week began Monday 27 July.
+    expect(previousDigestWindowFrom('UTC', at('2026-08-03T08:00:00.000Z'))).toBe(
+      '2026-07-27T00:00:00.000Z',
+    );
+  });
+
+  it('matches the key that week was stored under, for an offset zone', () => {
+    // Whatever key digestWindowFrom produced DURING the week is the bucket the
+    // digest lives in — the previous-week key must reproduce it exactly.
+    const during = digestWindowFrom('Asia/Kolkata', at('2026-07-29T14:00:00.000Z'));
+    expect(previousDigestWindowFrom('Asia/Kolkata', at('2026-08-03T08:00:00.000Z'))).toBe(during);
+  });
+
+  it('is always one bucket behind the current window, any day of the week', () => {
+    const days = [
+      '2026-08-03T00:00:00.000Z',
+      '2026-08-05T09:00:00.000Z',
+      '2026-08-09T23:00:00.000Z',
+    ];
+    for (const d of days) {
+      expect(previousDigestWindowFrom('UTC', at(d))).toBe('2026-07-27T00:00:00.000Z');
+      expect(digestWindowFrom('UTC', at(d))).toBe('2026-08-03T00:00:00.000Z');
+    }
+  });
+
+  it('reproduces the stored key across a DST change', () => {
+    // New York falls back Sunday 1 Nov 2026: the closed week began under EDT
+    // (UTC-4) while Monday 2 Nov is EST (UTC-5). Subtracting 7×24h from the
+    // current key would give 03:00 UTC; the real stored key is 04:00 UTC.
+    const during = digestWindowFrom('America/New_York', at('2026-10-28T14:00:00.000Z'));
+    expect(during).toBe('2026-10-26T04:00:00.000Z');
+    expect(previousDigestWindowFrom('America/New_York', at('2026-11-02T13:00:00.000Z'))).toBe(
+      during,
+    );
   });
 });
