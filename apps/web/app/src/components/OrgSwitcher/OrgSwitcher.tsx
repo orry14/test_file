@@ -102,9 +102,9 @@ export const OrgSwitcher: React.FC<OrgSwitcherProps> = ({ logoDataUrl, fallbackN
           !single && 'hover:bg-white/[0.09] hover:text-text-primary',
         )}
       >
-        {logoDataUrl ? (
+        {(active.logoDataUrl ?? logoDataUrl) ? (
           <img
-            src={logoDataUrl}
+            src={active.logoDataUrl ?? logoDataUrl ?? undefined}
             alt=""
             className="h-[18px] w-[18px] shrink-0 rounded-[5px]"
           />
@@ -148,16 +148,32 @@ export const OrgSwitcher: React.FC<OrgSwitcherProps> = ({ logoDataUrl, fallbackN
                     : 'hover:bg-white/5',
                 )}
               >
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span
-                    className={clsx(
-                      'truncate text-sm font-medium',
-                      isActive ? 'text-[var(--accent,#ececec)]' : 'text-text-primary',
-                    )}
-                  >
-                    {org.name}
+                <span className="flex min-w-0 items-center gap-2.5">
+                  {org.logoDataUrl ? (
+                    <img
+                      src={org.logoDataUrl}
+                      alt=""
+                      className="h-[22px] w-[22px] shrink-0 rounded-[6px]"
+                    />
+                  ) : (
+                    <span
+                      aria-hidden="true"
+                      className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[6px] bg-white/10 text-[11px] font-semibold text-text-secondary"
+                    >
+                      {org.name.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span
+                      className={clsx(
+                        'truncate text-sm font-medium',
+                        isActive ? 'text-[var(--accent,#ececec)]' : 'text-text-primary',
+                      )}
+                    >
+                      {org.name}
+                    </span>
+                    <span className="text-[11px] capitalize text-text-muted">{org.role}</span>
                   </span>
-                  <span className="text-[11px] capitalize text-text-muted">{org.role}</span>
                 </span>
                 {isActive && <Check size={15} className="shrink-0" />}
                 {switchingTo === org.orgId && <Loader2 size={15} className="shrink-0 animate-spin" />}

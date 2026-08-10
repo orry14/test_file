@@ -231,6 +231,8 @@ export interface ApiOrgSummary {
   timezone: string;
   role: ApiOrgRole;
   joinedAt: string;
+  /** The org's logo — the switcher wears it per row. Older APIs omit it. */
+  logoDataUrl?: string | null;
 }
 
 /** Every org the caller can enter — memberships with org name/slug. */
