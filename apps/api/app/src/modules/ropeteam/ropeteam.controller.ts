@@ -214,6 +214,23 @@ export class RopeteamController {
     return this.ropeteam.getTeamSnapshotForDevice(ctx);
   }
 
+  @Post('member-snapshot')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'One member’s full snapshot for a device — the drill-down behind a Team analytics card. ' +
+      'Same admin/manager/self scope as the web’s GET members/:userId, and unlike the team ' +
+      'read it keeps each session’s build screenshot so the report and story can show them. ' +
+      'Target member rides in the signed envelope body.',
+  })
+  memberSnapshotForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const memberId =
+      typeof b.memberId === 'string' && b.memberId ? b.memberId : ctx.device.memberId;
+    return this.ropeteam.getMemberSnapshot(ctx.device.memberId, memberId);
+  }
+
   @Post('members-list')
   @Public()
   @UseGuards(DeviceSignatureGuard)
