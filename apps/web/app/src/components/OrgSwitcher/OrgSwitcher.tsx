@@ -13,13 +13,23 @@ const menuSurface: React.CSSProperties = {
   boxShadow: '0 16px 40px rgba(0,0,0,0.5)',
 };
 
+interface OrgSwitcherProps {
+  /** The active org's logo (branding doc) — worn inside the chip. */
+  logoDataUrl?: string | null;
+  /** Brand fallback while the org list hasn't loaded (or the read failed). */
+  fallbackName?: string | null;
+}
+
 /**
- * Global org scope switcher (TopBar) — the multi-tenant sibling of TeamSwitcher.
- * Lists the caller's memberships (GET /api/me/orgs); choosing another org mints
- * a fresh org token via /api/auth/switch-org and then does a FULL page reload:
- * a fresh store cannot leak one org's state into another.
+ * Global org scope switcher (TopBar) — the multi-tenant sibling of TeamSwitcher,
+ * and the bar's ONLY org identity: the chip wears the active org's logo and
+ * name, so the org reads as a client of Ropeteam rather than the product's own
+ * brand (the left rail keeps the Ropeteam mark). Lists the caller's memberships
+ * (GET /api/me/orgs); choosing another org mints a fresh org token via
+ * /api/auth/switch-org and then does a FULL page reload: a fresh store cannot
+ * leak one org's state into another.
  */
-export const OrgSwitcher: React.FC = () => {
+export const OrgSwitcher: React.FC<OrgSwitcherProps> = ({ logoDataUrl, fallbackName }) => {
   const [orgs, setOrgs] = useState<ApiOrgSummary[]>([]);
   const [open, setOpen] = useState(false);
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
@@ -45,7 +55,22 @@ export const OrgSwitcher: React.FC = () => {
     return () => document.removeEventListener('mousedown', onDown);
   }, [open]);
 
-  if (orgs.length === 0) return null;
+  // List not loaded (or unavailable) — a plain wordmark, never an empty bar.
+  if (orgs.length === 0) {
+    return (
+      <span className="shrink-0 text-[16px] font-semibold tracking-[-0.02em] text-text-primary">
+        {logoDataUrl && (
+          <img
+            src={logoDataUrl}
+            alt=""
+            className="mr-2 inline-block h-[18px] w-[18px] shrink-0 rounded-[5px] align-[-3px]"
+          />
+        )}
+        {fallbackName || 'ropeteam'}
+        {!fallbackName && <span className="text-primary">.</span>}
+      </span>
+    );
+  }
 
   const active = orgs.find((o) => o.orgId === activeOrgId) ?? orgs[0];
   const single = orgs.length === 1;
@@ -77,11 +102,21 @@ export const OrgSwitcher: React.FC = () => {
           !single && 'hover:bg-white/[0.09] hover:text-text-primary',
         )}
       >
-        <span
-          aria-hidden="true"
-          className="h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--accent,#ececec)]"
-        />
-        <span className="max-w-[140px] truncate">{active.name}</span>
+        {logoDataUrl ? (
+          <img
+            src={logoDataUrl}
+            alt=""
+            className="h-[18px] w-[18px] shrink-0 rounded-[5px]"
+          />
+        ) : (
+          <span
+            aria-hidden="true"
+            className="h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--accent,#ececec)]"
+          />
+        )}
+        <span className="max-w-[180px] truncate text-[13.5px] font-semibold text-text-primary">
+          {active.name}
+        </span>
         {!single && (
           <ChevronDown size={13} className={clsx('transition-transform', open && 'rotate-180')} />
         )}

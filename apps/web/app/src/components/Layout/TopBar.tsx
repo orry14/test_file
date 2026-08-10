@@ -46,20 +46,11 @@ export const TopBar: React.FC = () => {
   return (
     <header className="topbar-surface sticky top-0 z-30">
       <div className="relative z-10 flex h-16 items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6">
-        {/* Brand + org scope */}
+        {/* Org scope — ONE element, the switcher chip wearing the org's logo.
+            A separate wordmark next to it read as double branding, as if the
+            product belonged to the org instead of the org being the client. */}
         <div className="flex min-w-0 items-center gap-2 sm:gap-3.5">
-          <span className="shrink-0 text-[16px] font-semibold tracking-[-0.02em] text-text-primary">
-            {branding?.logoDataUrl && (
-              <img
-                src={branding.logoDataUrl}
-                alt=""
-                className="mr-2 inline-block h-[18px] w-[18px] shrink-0 rounded-[5px] align-[-3px]"
-              />
-            )}
-            {branding?.name || 'ropeteam'}
-            {!branding?.name && <span className="text-primary">.</span>}
-          </span>
-          <OrgSwitcher />
+          <OrgSwitcher logoDataUrl={branding?.logoDataUrl} fallbackName={branding?.name} />
         </div>
 
         {/* Clock + sign out */}
