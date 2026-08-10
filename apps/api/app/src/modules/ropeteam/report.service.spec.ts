@@ -30,6 +30,8 @@ import { RopeteamRepository } from './ropeteam.repository.js';
 import { RopeteamService } from './ropeteam.service.js';
 import type { ShotStorageService } from './shot-storage.service.js';
 import { InvitesService } from '../invites/invites.service.js';
+import type { MembershipsRepository } from '../orgs/memberships.repository.js';
+import type { OrgsService } from '../orgs/orgs.service.js';
 import { ToolSessionStore } from './tool-session.store.js';
 import type { DevSnapshot } from './ropeteam.types.js';
 
@@ -52,6 +54,15 @@ const orgsStub = {
   findById: async () => ({ name: 'Test Org' }),
   findBranding: async () => null,
 } as unknown as OrgsRepository;
+
+/** Only the org-switcher paths touch these; none are under test here. */
+const orgsServiceStub = {} as unknown as OrgsService;
+const membershipsStub = {} as unknown as MembershipsRepository;
+
+/** Team assignment resolves everyone as an active member — not under test here. */
+const activeMembershipsStub = {
+  findByOrgAndUser: async () => ({ status: 'active' }),
+} as unknown as MembershipsRepository;
 
 function user(id: string, over: Partial<User> = {}): User {
   return {
@@ -169,7 +180,7 @@ describe('ReportService — structured work reports and the team digest', () => 
   beforeEach(async () => {
     usersRepo = new UsersRepository();
     const users = new UsersService(usersRepo, {} as AppConfigService);
-    teams = new TeamsService(new TeamsRepository(), users);
+    teams = new TeamsService(new TeamsRepository(), users, activeMembershipsStub);
     const mail = new MailService({} as AppConfigService);
     const kbSync = { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService;
     const napster = {
@@ -192,6 +203,8 @@ describe('ReportService — structured work reports and the team digest', () => 
       shotStorageStub,
       invitesStub,
       orgsStub,
+      orgsServiceStub,
+      membershipsStub,
     );
     service = new ReportService(
       ropeteam,
@@ -376,7 +389,9 @@ describe('ReportService — structured work reports and the team digest', () => 
     });
 
     it('allows a team manager', async () => {
-      const t = await teams.createTeam('edo', { name: 'Platform', memberIds: ['abhi'] });
+      const t = await inOrg('edo', 'admin', () =>
+        teams.createTeam('edo', { name: 'Platform', memberIds: ['abhi'] }),
+      );
       await teams.setMemberRole('edo', t.id, 'abhi', 'manager');
       await expect(
         inOrg('abhi', 'member', () => service.getDigest('abhi', {}, 'member')),
@@ -424,7 +439,9 @@ describe('ReportService — structured work reports and the team digest', () => 
       // Reading is scoped on the way out; the PROMPT cannot be — it carries
       // every member's report text to whichever machine generates. So building
       // it needs org-wide visibility, not just some.
-      const t = await teams.createTeam('edo', { name: 'Platform', memberIds: ['abhi'] });
+      const t = await inOrg('edo', 'admin', () =>
+        teams.createTeam('edo', { name: 'Platform', memberIds: ['abhi'] }),
+      );
       await teams.setMemberRole('edo', t.id, 'abhi', 'manager');
       await saveFor('abhi');
       await saveFor('rajeesh');
@@ -691,7 +708,7 @@ describe('ReportService — the server-side digest fallback actually lands', () 
   beforeEach(async () => {
     const usersRepo = new UsersRepository();
     const users = new UsersService(usersRepo, {} as AppConfigService);
-    const teams = new TeamsService(new TeamsRepository(), users);
+    const teams = new TeamsService(new TeamsRepository(), users, activeMembershipsStub);
     const mail = new MailService({} as AppConfigService);
     const kbSync = { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService;
     const napster = {
@@ -715,6 +732,8 @@ describe('ReportService — the server-side digest fallback actually lands', () 
       shotStorageStub,
       invitesStub,
       orgsStub,
+      orgsServiceStub,
+      membershipsStub,
     );
 
     generated = 0;
@@ -772,7 +791,7 @@ describe('ReportService — the digest cannot outgrow its own token budget', () 
   it('shows the model a bounded number of items however large the team is', async () => {
     const usersRepo = new UsersRepository();
     const users = new UsersService(usersRepo, {} as AppConfigService);
-    const teams = new TeamsService(new TeamsRepository(), users);
+    const teams = new TeamsService(new TeamsRepository(), users, activeMembershipsStub);
     const cfg = {
       ropeteam: { titlingApiKey: '', historyFrom: '', storyApiKey: 'k' },
       isStoryConfigured: () => true,
@@ -792,6 +811,8 @@ describe('ReportService — the digest cannot outgrow its own token budget', () 
       shotStorageStub,
       invitesStub,
       orgsStub,
+      orgsServiceStub,
+      membershipsStub,
     );
     const service = new ReportService(
       ropeteam,
@@ -847,7 +868,7 @@ describe('ReportService — a fresh digest is not rebuilt just because people ke
   beforeEach(async () => {
     const usersRepo = new UsersRepository();
     const users = new UsersService(usersRepo, {} as AppConfigService);
-    const teams = new TeamsService(new TeamsRepository(), users);
+    const teams = new TeamsService(new TeamsRepository(), users, activeMembershipsStub);
     const cfg = {
       ropeteam: { titlingApiKey: '', historyFrom: '', storyApiKey: 'k' },
       isStoryConfigured: () => true,
@@ -867,6 +888,8 @@ describe('ReportService — a fresh digest is not rebuilt just because people ke
       shotStorageStub,
       invitesStub,
       orgsStub,
+      orgsServiceStub,
+      membershipsStub,
     );
     generated = 0;
     const llm = new ReportLlmClient(cfg);
@@ -928,7 +951,7 @@ describe('ReportService — one digest bucket per org per week, whoever asks', (
   beforeEach(async () => {
     const usersRepo = new UsersRepository();
     const users = new UsersService(usersRepo, {} as AppConfigService);
-    const teams = new TeamsService(new TeamsRepository(), users);
+    const teams = new TeamsService(new TeamsRepository(), users, activeMembershipsStub);
     const cfg = {
       ropeteam: { titlingApiKey: '', historyFrom: '', storyApiKey: '' },
       isStoryConfigured: () => false,
@@ -948,6 +971,8 @@ describe('ReportService — one digest bucket per org per week, whoever asks', (
       shotStorageStub,
       invitesStub,
       orgsStub,
+      orgsServiceStub,
+      membershipsStub,
     );
     service = new ReportService(
       ropeteam,
@@ -1008,7 +1033,7 @@ describe('ReportService — one report bucket per org window, whoever asks', () 
   beforeEach(async () => {
     const usersRepo = new UsersRepository();
     const users = new UsersService(usersRepo, {} as AppConfigService);
-    const teams = new TeamsService(new TeamsRepository(), users);
+    const teams = new TeamsService(new TeamsRepository(), users, activeMembershipsStub);
     const cfg = {
       ropeteam: { titlingApiKey: '', historyFrom: '', storyApiKey: '' },
       isStoryConfigured: () => false,
@@ -1028,6 +1053,8 @@ describe('ReportService — one report bucket per org window, whoever asks', () 
       shotStorageStub,
       invitesStub,
       orgsStub,
+      orgsServiceStub,
+      membershipsStub,
     );
     service = new ReportService(
       ropeteam,
@@ -1187,7 +1214,7 @@ describe('ReportService — a digest item belongs to whoever did the work', () =
   beforeEach(async () => {
     const usersRepo = new UsersRepository();
     const users = new UsersService(usersRepo, {} as AppConfigService);
-    const teams = new TeamsService(new TeamsRepository(), users);
+    const teams = new TeamsService(new TeamsRepository(), users, activeMembershipsStub);
     const cfg = {
       ropeteam: { titlingApiKey: '', historyFrom: '', storyApiKey: '' },
       isStoryConfigured: () => false,
@@ -1207,6 +1234,8 @@ describe('ReportService — a digest item belongs to whoever did the work', () =
       shotStorageStub,
       invitesStub,
       orgsStub,
+      orgsServiceStub,
+      membershipsStub,
     );
     service = new ReportService(
       ropeteam,
@@ -1323,7 +1352,7 @@ describe('ReportService — the money in a report is measured, not claimed', () 
   beforeEach(async () => {
     const usersRepo = new UsersRepository();
     const users = new UsersService(usersRepo, {} as AppConfigService);
-    const teams = new TeamsService(new TeamsRepository(), users);
+    const teams = new TeamsService(new TeamsRepository(), users, activeMembershipsStub);
     const cfg = {
       ropeteam: { titlingApiKey: '', historyFrom: '', storyApiKey: '' },
       isStoryConfigured: () => false,
@@ -1343,6 +1372,8 @@ describe('ReportService — the money in a report is measured, not claimed', () 
       shotStorageStub,
       invitesStub,
       orgsStub,
+      orgsServiceStub,
+      membershipsStub,
     );
     service = new ReportService(
       ropeteam,

@@ -15,7 +15,9 @@ import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { UsersService } from '../users/users.service.js';
 import { buildRosterTemplateCsv, parseRosterCsv } from '../users/roster-import.js';
 import { InvitesService } from '../invites/invites.service.js';
+import { MembershipsRepository } from '../orgs/memberships.repository.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
+import { OrgsService } from '../orgs/orgs.service.js';
 import { OnEvent } from '@nestjs/event-emitter';
 import { AVATAR_DATA_URL, AVATAR_MAX_LENGTH, NAME_MAX_LENGTH } from '../users/dto/update-me.dto.js';
 import { USER_EVENTS, type UserRenamedEvent } from '../users/users.events.js';
@@ -532,6 +534,8 @@ export class RopeteamService {
     private readonly shots: ShotStorageService,
     private readonly invites: InvitesService,
     private readonly orgs: OrgsRepository,
+    private readonly orgsService: OrgsService,
+    private readonly memberships: MembershipsRepository,
   ) {}
 
   /**
@@ -1755,6 +1759,117 @@ export class RopeteamService {
       orgName,
       orgLogoDataUrl,
     };
+  }
+
+  /**
+   * POST /my-orgs — every org this member can enter, for the desktop top bar's
+   * org switcher. The same list the web's switcher gets from GET /me/orgs,
+   * answered over the device door since the desktop discards its JWT at enroll.
+   * `current` marks the org this device is bound to, so the client never has
+   * to match the active org by display name.
+   */
+  async getMyOrgsForDevice(ctx: RopeSyncContext): Promise<{
+    orgs: Array<{ orgId: string; slug: string; name: string; role: OrgRole; current: boolean }>;
+  }> {
+    const rows = await this.orgsService.listMyOrgs(ctx.device.memberId);
+    return {
+      orgs: rows.map((o) => ({
+        orgId: o.orgId,
+        slug: o.slug,
+        name: o.name,
+        role: o.role,
+        current: o.orgId === ctx.orgId,
+      })),
+    };
+  }
+
+  /**
+   * POST /switch-org — re-bind the calling device to another org the member
+   * belongs to. The device-door sibling of AuthService.switchOrg: the same
+   * membership checks, but instead of minting a token it copies the device row
+   * into the target org's partition (same deviceId, same public key). From the
+   * next request on, the client signs with the new orgId and
+   * DeviceSignatureGuard's per-org candidate check routes it there. The source
+   * org's device row deliberately stays active — that row is exactly what lets
+   * a later switch back verify with no further writes. The envelope's seq is
+   * consumed on success, so a captured switch envelope is answered as a
+   * duplicate, never re-executed.
+   */
+  async switchOrgForDevice(
+    ctx: RopeSyncContext,
+    targetOrgId: unknown,
+    seq: number,
+  ): Promise<{ memberId: string; orgId: string; deviceId: string; name: string; email: string }> {
+    if (typeof targetOrgId !== 'string' || !targetOrgId.trim()) {
+      throw new ForbiddenException('body.orgId is required');
+    }
+    const orgId = targetOrgId.trim();
+    const memberId = ctx.device.memberId;
+
+    // Same scope entry and refusals as AuthService.switchOrg: "not a member"
+    // and "removed" answer identically so this can't become an org-membership
+    // oracle, and an unredeemed invitation is refused rather than quietly
+    // activated — the redemption path owns that transition and its seat check.
+    const membership = await runInOrg({ orgId, userId: memberId, role: 'member' }, () =>
+      this.memberships.findByOrgAndUser(orgId, memberId),
+    );
+    if (!membership || membership.status === 'deactivated') {
+      throw new ForbiddenException('You do not have access to that organization.');
+    }
+    if (membership.status !== 'active') {
+      throw new ForbiddenException(
+        'Your invitation to that organization has not been accepted yet.',
+      );
+    }
+
+    const identity = await runInOrg({ orgId, userId: memberId, role: 'member' }, async () => {
+      // A revoked row in the target org is that org's kill switch for this
+      // device — the one control it has over hardware enrolled elsewhere.
+      // Copying the source org's active row over it would let a revoked
+      // device un-revoke itself with a single signed call. Same generic
+      // refusal as a missing membership, so the response confirms nothing
+      // about the revocation either.
+      const existing = await this.repo.findDevice(memberId, ctx.device.deviceId);
+      if (existing && existing.status === 'revoked') {
+        throw new ForbiddenException('You do not have access to that organization.');
+      }
+      // A replayed envelope answers as a duplicate, never re-executes: the
+      // bind already happened when this seq was first consumed, and re-copying
+      // the source row here is exactly what would overwrite a revocation that
+      // landed in between. The seq bump below is what makes this reachable.
+      if (!ctx.duplicateOf) {
+        await this.repo.saveDevice({ ...ctx.device, orgId });
+      }
+      // Same identity handoff as enroll, so the desktop can rebind atomically
+      // from the response alone.
+      let name = '';
+      let email = '';
+      try {
+        const user = await this.users.findById(memberId);
+        name = user.name ?? '';
+        email = user.email;
+      } catch {
+        /* member row missing — the bind still stands */
+      }
+      if (!ctx.duplicateOf) {
+        await this.ensureSnapshot(memberId);
+        if (name) await this.refreshSnapshotName(memberId, name);
+        this.logger.log(
+          `Device ${ctx.device.deviceId} switched member ${memberId} from org ${ctx.orgId} to org ${orgId}`,
+        );
+      }
+      return { memberId, orgId, deviceId: ctx.device.deviceId, name, email };
+    });
+    // Consume the seq in the SOURCE org — the ambient scope here, and the org
+    // a replay's signature verifies against — so a captured switch envelope
+    // can only ever be answered, never re-executed. Best-effort: the bind
+    // already stands, so a failed bump must not fail the switch.
+    try {
+      await this.repo.setLastSeq(memberId, ctx.device.deviceId, seq);
+    } catch (e) {
+      this.logger.warn(`switch-org seq bump failed for device ${ctx.device.deviceId}: ${e}`);
+    }
+    return identity;
   }
 
   /**

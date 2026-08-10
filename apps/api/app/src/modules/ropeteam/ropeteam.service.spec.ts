@@ -16,7 +16,9 @@ import { RopeteamRepository } from './ropeteam.repository.js';
 import { RopeteamService } from './ropeteam.service.js';
 import type { ShotStorageService } from './shot-storage.service.js';
 import { InvitesService } from '../invites/invites.service.js';
+import type { MembershipsRepository } from '../orgs/memberships.repository.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
+import type { OrgsService } from '../orgs/orgs.service.js';
 import { ToolSessionStore } from './tool-session.store.js';
 
 /** R2 unconfigured in tests — shots stay inline, exactly like local dev. */
@@ -38,6 +40,15 @@ const orgsStub = {
   findById: async () => ({ name: 'Test Org' }),
   findBranding: async () => null,
 } as unknown as OrgsRepository;
+
+/** Only the org-switcher paths touch these; none are under test here. */
+const orgsServiceStub = {} as unknown as OrgsService;
+const membershipsStub = {} as unknown as MembershipsRepository;
+
+/** Team assignment resolves everyone as an active member — not under test here. */
+const activeMembershipsStub = {
+  findByOrgAndUser: async () => ({ status: 'active' }),
+} as unknown as MembershipsRepository;
 
 import {
   MAX_FORGET_SESSION_IDS,
@@ -99,7 +110,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
   beforeEach(async () => {
     usersRepo = new UsersRepository();
     users = new UsersService(usersRepo, {} as AppConfigService);
-    const teams = new TeamsService(new TeamsRepository(), users);
+    const teams = new TeamsService(new TeamsRepository(), users, activeMembershipsStub);
     teamsService = teams;
     const mail = new MailService({} as AppConfigService);
     // KB sync does nothing here — only scheduleMemberSync is reachable (from
@@ -129,15 +140,23 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       shotStorageStub,
       invitesStub,
       orgsStub,
+      orgsServiceStub,
+      membershipsStub,
     );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi', { role: 'member' }));
   });
 
+  /** Seed a team inside the org scope, as the controller interceptor provides. */
+  const seedTeam = (input: { name: string; memberIds: string[] }) =>
+    runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+      teamsService.createTeam('edo', input),
+    );
+
   /** Promote abhi to manager of a fresh team, using edo's admin powers. */
   const makeAbhiATeamManager = async () => {
-    const t = await teamsService.createTeam('edo', { name: 'Platform', memberIds: ['abhi'] });
+    const t = await seedTeam({ name: 'Platform', memberIds: ['abhi'] });
     await teamsService.setMemberRole('edo', t.id, 'abhi', 'manager');
   };
 
@@ -240,7 +259,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       await service.getMemberSnapshot('mia', 'mia');
       await service.getMemberSnapshot('abhi', 'abhi');
       // abhi and mia share a team; sam is on none of them. Neither is a manager.
-      await teamsService.createTeam('edo', { name: 'Rope', memberIds: ['abhi', 'mia'] });
+      await seedTeam({ name: 'Rope', memberIds: ['abhi', 'mia'] });
 
       const peer = await service.getMemberSnapshot('abhi', 'mia');
       expect(peer.id).toBe('mia');
@@ -256,7 +275,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       await usersRepo.create(user('mia', { role: 'member' }));
       await service.getMemberSnapshot('mia', 'mia');
       await service.getMemberSnapshot('abhi', 'abhi');
-      const t = await teamsService.createTeam('edo', { name: 'Rope', memberIds: ['abhi', 'mia'] });
+      const t = await seedTeam({ name: 'Rope', memberIds: ['abhi', 'mia'] });
 
       await users.setHiddenFromPeers('mia', true);
       await expect(service.getMemberSnapshot('abhi', 'mia')).rejects.toThrow('share a team with');
@@ -327,7 +346,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
     // Reading sideways must never become writing sideways.
     it('still refuses a plain member every admin write', async () => {
       await usersRepo.create(user('mia', { role: 'member' }));
-      await teamsService.createTeam('edo', { name: 'Rope', memberIds: ['abhi', 'mia'] });
+      await seedTeam({ name: 'Rope', memberIds: ['abhi', 'mia'] });
       for (const body of [
         { op: 'role-set', userId: 'mia', role: 'admin' },
         { op: 'user-remove', userId: 'mia' },
@@ -452,10 +471,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       // abhi is also a plain MEMBER of a second team — it appears too, but
       // marked myRole 'member' (the client shows only his own card there).
       await usersRepo.create(user('mia', { role: 'member' }));
-      const beta = await teamsService.createTeam('edo', {
-        name: 'Beta',
-        memberIds: ['abhi', 'mia'],
-      });
+      const beta = await seedTeam({ name: 'Beta', memberIds: ['abhi', 'mia'] });
       await teamsService.setMemberRole('edo', beta.id, 'mia', 'manager');
       const { teams } = await service.getTeamsForDevice(ctxFor('abhi'));
       const byName = Object.fromEntries(teams.map((t) => [t.name, t.myRole]));
@@ -465,7 +481,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
     it('a plain member with one team can switch to it (and sees myRole member)', async () => {
       await makeAbhiATeamManager();
       await usersRepo.create(user('mia', { role: 'member' }));
-      await teamsService.createTeam('edo', { name: 'Beta', memberIds: ['mia'] });
+      await seedTeam({ name: 'Beta', memberIds: ['mia'] });
       const { teams } = await service.getTeamsForDevice(ctxFor('mia'));
       expect(teams.map((t) => [t.name, t.myRole])).toEqual([['Beta', 'member']]);
     });
@@ -696,6 +712,8 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
         configured,
         invitesStub,
         orgsStub,
+        orgsServiceStub,
+        membershipsStub,
       );
 
       await svc.acceptSync(ctxFor('abhi'), {
@@ -740,6 +758,8 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
         configured,
         invitesStub,
         orgsStub,
+        orgsServiceStub,
+        membershipsStub,
       );
       const send = (seq: number, body: Record<string, unknown>) =>
         svc.acceptSync(ctxFor('abhi'), {

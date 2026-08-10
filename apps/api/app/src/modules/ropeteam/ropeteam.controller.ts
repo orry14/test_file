@@ -239,6 +239,31 @@ export class RopeteamController {
     return this.ropeteam.getTeamsForDevice(ctx);
   }
 
+  @Post('my-orgs')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Every org the calling device's member can enter — backs the desktop top bar's org " +
+      'switcher, the device-door sibling of GET /me/orgs.',
+  })
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
+  myOrgs(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.getMyOrgsForDevice(ctx);
+  }
+
+  @Post('switch-org')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Re-bind the calling device to another org the member belongs to — the desktop holds no ' +
+      'JWT for /auth/switch-org, so the device signature is the credential.',
+  })
+  switchOrg(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.switchOrgForDevice(ctx, dto.body.orgId, dto.seq);
+  }
+
   @Post('admin-op')
   @Public()
   @UseGuards(DeviceSignatureGuard)

@@ -1,6 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { MembershipsRepository } from '../orgs/memberships.repository.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
+import type { OrgsService } from '../orgs/orgs.service.js';
 import type { AppConfigService } from '../config/config.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { TeamsService } from '../teams/teams.service.js';
@@ -15,6 +16,11 @@ import type { RopeSyncContext } from './device-signature.guard.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
 import { RopeteamService } from './ropeteam.service.js';
 import { ToolSessionStore } from './tool-session.store.js';
+
+/** Team assignment resolves everyone as an active member — not under test here. */
+const activeMembershipsStub = {
+  findByOrgAndUser: async () => ({ status: 'active' }),
+} as unknown as MembershipsRepository;
 
 /**
  * The desktop's Roles and Teams pages reach these ops over the device door.
@@ -58,7 +64,7 @@ describe('adminOpForDevice — roster admin', () => {
     service = new RopeteamService(
       new RopeteamRepository(),
       users,
-      new TeamsService(new TeamsRepository(), users),
+      new TeamsService(new TeamsRepository(), users, activeMembershipsStub),
       new MailService({} as AppConfigService),
       { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService,
       {} as unknown as NapsterClient,
@@ -67,6 +73,8 @@ describe('adminOpForDevice — roster admin', () => {
       { configured: false } as unknown as ShotStorageService,
       invites,
       orgsStub,
+      {} as unknown as OrgsService,
+      {} as unknown as MembershipsRepository,
     );
   });
 
@@ -187,7 +195,7 @@ describe('the desktop roster over the device door', () => {
     const service = new RopeteamService(
       new RopeteamRepository(),
       users,
-      new TeamsService(new TeamsRepository(), users),
+      new TeamsService(new TeamsRepository(), users, activeMembershipsStub),
       new MailService({} as AppConfigService),
       { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService,
       {} as unknown as NapsterClient,
@@ -199,6 +207,8 @@ describe('the desktop roster over the device door', () => {
         findById: async () => ({ name: 'Test Org' }),
         findBranding: async () => null,
       } as unknown as OrgsRepository,
+      {} as unknown as OrgsService,
+      {} as unknown as MembershipsRepository,
     );
 
     const res = await service.getMembersListForDevice(ctx);
@@ -228,7 +238,7 @@ describe('the desktop roster over the device door', () => {
     const service = new RopeteamService(
       new RopeteamRepository(),
       users,
-      new TeamsService(teamsRepo, users),
+      new TeamsService(teamsRepo, users, activeMembershipsStub),
       new MailService({} as AppConfigService),
       { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService,
       {} as unknown as NapsterClient,
@@ -240,6 +250,8 @@ describe('the desktop roster over the device door', () => {
         findById: async () => ({ name: 'Test Org' }),
         findBranding: async () => null,
       } as unknown as OrgsRepository,
+      {} as unknown as OrgsService,
+      {} as unknown as MembershipsRepository,
     );
 
     await service.adminOpForDevice(ctx, { op: 'user-remove', userId: 'x' });
