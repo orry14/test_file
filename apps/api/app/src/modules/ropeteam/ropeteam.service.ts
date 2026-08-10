@@ -1769,7 +1769,14 @@ export class RopeteamService {
    * to match the active org by display name.
    */
   async getMyOrgsForDevice(ctx: RopeSyncContext): Promise<{
-    orgs: Array<{ orgId: string; slug: string; name: string; role: OrgRole; current: boolean }>;
+    orgs: Array<{
+      orgId: string;
+      slug: string;
+      name: string;
+      role: OrgRole;
+      current: boolean;
+      logoDataUrl: string | null;
+    }>;
   }> {
     const rows = await this.orgsService.listMyOrgs(ctx.device.memberId);
     return {
@@ -1779,6 +1786,7 @@ export class RopeteamService {
         name: o.name,
         role: o.role,
         current: o.orgId === ctx.orgId,
+        logoDataUrl: o.logoDataUrl ?? null,
       })),
     };
   }

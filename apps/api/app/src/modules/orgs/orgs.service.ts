@@ -121,6 +121,8 @@ export interface OrgSummary {
   /** The caller's role IN THIS ORG. Meaningless without `orgId` beside it. */
   role: OrgRole;
   joinedAt: string;
+  /** The org's logo (branding doc) — the switcher wears it per row. */
+  logoDataUrl: string | null;
 }
 
 export interface CurrentOrgResult {
@@ -392,6 +394,19 @@ export class OrgsService {
         this.logger.warn(`Membership ${m.id} references missing org ${m.orgId} — skipping`);
         continue;
       }
+      // Branding is a tenant-partition doc, so each org's logo needs its own
+      // scope entry — same justification as the membership read above: the
+      // caller's own membership row is what buys the peek. Decoration only,
+      // never worth failing the listing over.
+      let logoDataUrl: string | null = null;
+      try {
+        const branding = await runInOrg({ orgId: m.orgId, userId, role: 'member' }, () =>
+          this.orgs.findBranding(m.orgId),
+        );
+        logoDataUrl = branding?.logoDataUrl ?? null;
+      } catch {
+        /* branding unavailable — the row just has no logo */
+      }
       summaries.push({
         orgId: org.id,
         slug: org.slug,
@@ -399,6 +414,7 @@ export class OrgsService {
         timezone: org.timezone,
         role: m.role,
         joinedAt: m.joinedAt,
+        logoDataUrl,
       });
     }
     return summaries;
