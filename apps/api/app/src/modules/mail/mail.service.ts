@@ -54,10 +54,11 @@ export interface EmailMessage {
  * The shared shell every Ropeteam email sits in.
  *
  * Email is not the web: no backdrop-filter, no custom properties, and Outlook
- * still needs tables. So the brand's frosted panel becomes a solid white card
- * on a light page — same palette, same hairline border, same accent, achieved
- * with the only tools that survive a mail client. Everything is inline; the
- * `bgcolor` attributes are the fallback for clients that strip CSS entirely.
+ * still needs tables. So the app's monochrome light theme — white surface, ink
+ * for accent, hairline borders — becomes a solid white card on a grey page,
+ * achieved with the only tools that survive a mail client. Everything is
+ * inline; the `bgcolor` attributes are the fallback for clients that strip CSS
+ * entirely.
  *
  * `preheader` is the grey line a client shows next to the subject in the list.
  * Left unset it leaks whatever text comes first, which for a code email is the
@@ -74,24 +75,24 @@ function emailShell(opts: {
     '<meta name="viewport" content="width=device-width,initial-scale=1">',
     '<meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light">',
     '</head>',
-    '<body style="margin:0;padding:0;background:#F4F5FB;">',
-    `<div style="display:none;font-size:1px;color:#F4F5FB;max-height:0;overflow:hidden">${escapeHtml(opts.preheader)}</div>`,
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F4F5FB" style="background:#F4F5FB;">',
+    '<body style="margin:0;padding:0;background:#F7F7F7;">',
+    `<div style="display:none;font-size:1px;color:#F7F7F7;max-height:0;overflow:hidden">${escapeHtml(opts.preheader)}</div>`,
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F7F7F7" style="background:#F7F7F7;">',
     '<tr><td align="center" style="padding:40px 16px;">',
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:460px;">',
     // Wordmark
-    '<tr><td style="padding:0 4px 22px;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;font-size:17px;font-weight:600;letter-spacing:-0.02em;color:#1A1F33;">',
+    '<tr><td style="padding:0 4px 22px;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;font-size:17px;font-weight:600;letter-spacing:-0.02em;color:#171717;">',
     'ropeteam',
     '</td></tr>',
     // The card
-    '<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;border:1px solid rgba(46,58,120,0.14);border-radius:16px;padding:32px 28px;">',
+    '<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;border:1px solid #E5E5E5;border-radius:16px;padding:32px 28px;">',
     '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;">',
-    `<div style="font-size:20px;font-weight:600;letter-spacing:-0.02em;color:#1A1F33;margin:0 0 10px;">${opts.heading}</div>`,
+    `<div style="font-size:20px;font-weight:600;letter-spacing:-0.02em;color:#171717;margin:0 0 10px;">${opts.heading}</div>`,
     opts.body,
     '</div>',
     '</td></tr>',
     // Footer
-    '<tr><td style="padding:20px 4px 0;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:#6E7590;">',
+    '<tr><td style="padding:20px 4px 0;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:#8f8f8f;">',
     opts.footer ?? 'Scaffolding for your team — never surveillance.',
     '</td></tr>',
     '</table></td></tr></table></body></html>',
@@ -230,17 +231,17 @@ export class MailService implements OnModuleDestroy {
       preheader: 'Your one-time sign-in code is inside.',
       heading: 'Your sign-in code',
       body: [
-        '<p style="margin:0 0 22px;font-size:14px;line-height:1.6;color:#4C5370;">',
+        '<p style="margin:0 0 22px;font-size:14px;line-height:1.6;color:#575757;">',
         'Enter this to finish signing in.',
         '</p>',
         // Table-wrapped so Outlook honours the fill; letter-spaced and mono so a
         // 6-digit code is easy to read off a screen and hard to mistype.
         '<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">',
-        '<tr><td align="center" bgcolor="#F2F4FB" style="background:#F2F4FB;border:1px solid rgba(46,58,120,0.16);border-radius:12px;padding:20px 12px;">',
-        `<span style="font-family:'SF Mono',SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;font-weight:600;letter-spacing:10px;color:#1A1F33;">${code}</span>`,
+        '<tr><td align="center" bgcolor="#F7F7F7" style="background:#F7F7F7;border:1px solid #E5E5E5;border-radius:12px;padding:20px 12px;">',
+        `<span style="font-family:'SF Mono',SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;font-weight:600;letter-spacing:10px;color:#171717;">${code}</span>`,
         '</td></tr></table>',
-        `<p style="margin:22px 0 0;font-size:13px;line-height:1.6;color:#6E7590;">Expires in ${expiresMin} minutes and can be used once.</p>`,
-        '<p style="margin:8px 0 0;font-size:13px;line-height:1.6;color:#6E7590;">',
+        `<p style="margin:22px 0 0;font-size:13px;line-height:1.6;color:#8f8f8f;">Expires in ${expiresMin} minutes and can be used once.</p>`,
+        '<p style="margin:8px 0 0;font-size:13px;line-height:1.6;color:#8f8f8f;">',
         "If you didn't ask for it, ignore this email — nobody can sign in without the code.",
         '</p>',
       ].join(''),
@@ -278,13 +279,13 @@ export class MailService implements OnModuleDestroy {
       preheader: `${inviter} invited you to ${org}.`,
       heading: `Join ${org} on Ropeteam`,
       body: [
-        `<p style="margin:0 0 22px;font-size:14px;line-height:1.6;color:#4C5370;"><span style="color:#1A1F33">${inviter}</span> has invited you to join <span style="color:#1A1F33">${org}</span>.</p>`,
-        '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#4E6BFF" style="background:#4E6BFF;border-radius:10px;">',
+        `<p style="margin:0 0 22px;font-size:14px;line-height:1.6;color:#575757;"><span style="color:#171717">${inviter}</span> has invited you to join <span style="color:#171717">${org}</span>.</p>`,
+        '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#171717" style="background:#171717;border-radius:10px;">',
         `<a href="${url}" style="display:inline-block;padding:12px 22px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;">Accept the invitation</a>`,
         '</td></tr></table>',
-        `<p style="margin:22px 0 0;font-size:13px;line-height:1.6;color:#6E7590;">Or paste this into your browser:<br><span style="word-break:break-all;color:#3D55DB">${url}</span></p>`,
-        `<p style="margin:16px 0 0;font-size:13px;line-height:1.6;color:#6E7590;">Works once, expires in ${days} ${plural}. You'll confirm your email with a one-time code before you join.</p>`,
-        '<p style="margin:8px 0 0;font-size:13px;line-height:1.6;color:#6E7590;">Not expecting this? Ignore it — nothing happens until you open the link.</p>',
+        `<p style="margin:22px 0 0;font-size:13px;line-height:1.6;color:#8f8f8f;">Or paste this into your browser:<br><span style="word-break:break-all;color:#171717;text-decoration:underline">${url}</span></p>`,
+        `<p style="margin:16px 0 0;font-size:13px;line-height:1.6;color:#8f8f8f;">Works once, expires in ${days} ${plural}. You'll confirm your email with a one-time code before you join.</p>`,
+        '<p style="margin:8px 0 0;font-size:13px;line-height:1.6;color:#8f8f8f;">Not expecting this? Ignore it — nothing happens until you open the link.</p>',
       ].join(''),
     });
     return { to: mail.to, subject, textBody, htmlBody };
