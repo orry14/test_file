@@ -27,6 +27,7 @@ let dataDir = null;
 function init(userDataPath) {
   dataDir = userDataPath;
   fs.mkdirSync(dataDir, { recursive: true });
+  orgPeriodsCache = null; // journal belongs to the data dir just selected
 }
 
 const keyPath = () => path.join(dataDir, 'device-key.pem');       // file-backed, 0600 — not Keychain
@@ -73,6 +74,109 @@ function setIdentity(ident) {
   const tmp = identPath() + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(ident, null, 2));
   fs.renameSync(tmp, identPath());
+}
+
+// ---- org attribution journal ----
+// Which org this device was bound to, over time: [{ orgId, from }] ordered by
+// `from` (epoch ms), each period running to the next entry's start. Synced
+// payloads carry only activity from periods bound to the CURRENT org (see
+// scopeToBoundOrg), so switching orgs cannot carry one client's work history
+// into the other. `orgId: null` marks a logged-out gap — that time belongs to
+// nobody.
+const orgPeriodsPath = () => path.join(dataDir, 'org-periods.json');
+let orgPeriodsCache = null;
+
+function writeOrgPeriods(periods) {
+  // Cache first: the in-memory journal governs this run even when the disk
+  // write fails (full disk, EPERM) — attribution must never silently run on a
+  // stale journal, and the load-time reconcile heals the file next launch.
+  orgPeriodsCache = periods;
+  try {
+    const tmp = orgPeriodsPath() + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(periods, null, 2));
+    fs.renameSync(tmp, orgPeriodsPath());
+  } catch { /* see above — cache still holds the truth for this process */ }
+}
+
+// First run on a device that predates the journal: rebuild the binding history
+// from the audit log, which has recorded every enroll/switch/logout all along
+// (a switch names BOTH sides, so even history from before the first entry gets
+// its rightful owner). A device that never switched owns its whole history for
+// its enrolled org — identical to what it was already syncing.
+function seedOrgPeriods(ident) {
+  const events = [];
+  try {
+    for (const line of fs.readFileSync(auditPath(), 'utf8').split('\n')) {
+      if (!line.trim()) continue;
+      let e;
+      try { e = JSON.parse(line); } catch { continue; }
+      const at = Date.parse(e.at || '');
+      if (Number.isNaN(at)) continue;
+      if (e.event === 'switch-org') events.push({ at, orgId: e.orgId ?? null, fromOrgId: e.fromOrgId ?? null });
+      else if (e.event === 'enroll') events.push({ at, orgId: e.orgId ?? null });
+      else if (e.event === 'logout') events.push({ at, orgId: null });
+    }
+  } catch { /* no audit yet — fresh device */ }
+  events.sort((a, b) => a.at - b.at);
+  const periods = [];
+  for (const e of events) {
+    // The first switch names where the device had been all along.
+    if (periods.length === 0 && e.fromOrgId) periods.push({ orgId: e.fromOrgId, from: 0 });
+    const last = periods[periods.length - 1];
+    if (!last || last.orgId !== e.orgId) {
+      // The device's FIRST bound org owns the whole history — that is exactly
+      // what it was already syncing before the journal existed. Every real
+      // device's first audit line is its own enroll, so seeding that period at
+      // e.at would silently cut everyone's pre-enrollment backfill.
+      periods.push({ orgId: e.orgId, from: last ? e.at : 0 });
+    }
+  }
+  if (periods.length === 0) periods.push({ orgId: ident.orgId, from: 0 });
+  // The journal must end on the org the device is bound to NOW — audit gaps
+  // (file cleared, pre-audit enrolls) resolve in favor of the live identity.
+  if (periods[periods.length - 1].orgId !== ident.orgId) {
+    periods.push({ orgId: ident.orgId, from: Date.now() });
+  }
+  return periods;
+}
+
+function ensureOrgPeriods() {
+  let periods = orgPeriodsCache;
+  if (!periods) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(orgPeriodsPath(), 'utf8'));
+      if (Array.isArray(parsed)) periods = parsed;
+    } catch { /* missing — seed below */ }
+  }
+  const ident = getIdentity();
+  if (!periods || (periods.length === 0 && ident)) {
+    periods = ident ? seedOrgPeriods(ident) : [];
+    writeOrgPeriods(periods);
+  } else {
+    orgPeriodsCache = periods;
+  }
+  // Heal divergence on every read: if an append was ever lost (crash between
+  // the identity swap and the journal write), the tail must still name the org
+  // the device is bound to NOW — a stale tail would slide the other org's work
+  // past recordOrgPeriod's same-org check on the next switch back.
+  const last = periods[periods.length - 1];
+  if (ident && last && last.orgId !== ident.orgId) {
+    writeOrgPeriods([...periods, { orgId: ident.orgId, from: Math.max(Date.now(), last.from) }]);
+    return orgPeriodsCache;
+  }
+  return periods;
+}
+
+/** Append a binding change (enroll, switch, logout-with-null). Idempotent per org. */
+function recordOrgPeriod(orgId) {
+  const periods = ensureOrgPeriods();
+  const last = periods[periods.length - 1];
+  if (last && last.orgId === orgId) return;
+  // Clamped monotonic: an NTP step backwards must not produce an out-of-order
+  // journal — boundOrgAt assumes ascending `from`, and ties go to the later
+  // period by the boundary rule.
+  const from = Math.max(Date.now(), last ? last.from : 0);
+  writeOrgPeriods([...periods, { orgId, from }]);
 }
 
 // ---- canonical JSON + hashing ----
@@ -412,6 +516,7 @@ function shotToSend(s) {
 }
 
 function buildSessionSummaries(sessions, privateIds = new Set(), records = [], inputs = [], settings = null) {
+  const sessionIdSet = new Set((sessions || []).map((s) => s.id));
   const now = Date.now();
   if (now - lastShotResetAt >= SHOT_RESEND_INTERVAL_MS) {
     lastShotResetAt = now;
@@ -484,7 +589,9 @@ function buildSessionSummaries(sessions, privateIds = new Set(), records = [], i
     // it was marked private is already stored server-side, and ingest merges by
     // sessionId — absence from `sessions` will never remove it. This asks for the
     // row to be deleted. Sorted so an unchanged list keeps the same contentHash.
-    forgetSessionIds: [...privateIds].sort(),
+    // Intersected with THIS org's own sessions: another org's private ids have
+    // no row here to forget, and even an opaque foreign id must not ride out.
+    forgetSessionIds: [...privateIds].filter((id) => sessionIdSet.has(id)).sort(),
   };
 }
 
@@ -645,6 +752,7 @@ async function enroll({ endpoint, enrollToken, displayName, deviceInfo }) {
     enrolledAt: new Date().toISOString(),
   });
   audit({ event: 'enroll', memberId: identity.memberId, orgId: identity.orgId, deviceId: identity.deviceId });
+  recordOrgPeriod(identity.orgId);
   return identity;
 }
 
@@ -745,6 +853,10 @@ async function switchOrg({ settings, orgId }) {
     sentShots.clear();
     lastShotResetAt = 0;
     lastNamePushAt = 0;
+    // From this moment local activity belongs to the new org — the journal
+    // boundary is what keeps each org's view to its own periods. Never throws:
+    // the in-memory journal wins even when the disk write fails.
+    recordOrgPeriod(identity.orgId);
     // The identity is swapped — from here on this call MUST report success, or
     // the renderer keeps rendering the old org while every envelope already
     // signs the new one. The audit line is a nicety, never a veto.
@@ -905,6 +1017,11 @@ function getStatus() {
 function logout() {
   const ident = getIdentity();
   if (!ident) return { ok: true, wasEnrolled: false };
+  // Close the attribution period BEFORE the identity goes away — a first-ever
+  // journal write here still needs the identity to seed history to its
+  // rightful org. A logged-out gap belongs to nobody, and a later re-enroll
+  // (possibly into another org) must not inherit it.
+  recordOrgPeriod(null);
   try { fs.unlinkSync(identPath()); } catch { /* already gone */ }
   audit({ event: 'logout', memberId: ident.memberId, deviceId: ident.deviceId });
   return { ok: true, wasEnrolled: true };
@@ -1654,6 +1771,56 @@ function withoutPrivate(lists, privateIds) {
   };
 }
 
+/** The org bound at `ms` per the journal — null before the first entry or in a logged-out gap. */
+function boundOrgAt(ms, periods) {
+  let org = null;
+  for (const p of periods) {
+    if (p.from <= ms) org = p.orgId;
+    else break;
+  }
+  return org;
+}
+
+// Keep only what happened while bound to `orgId`. Sessions attribute by LAST
+// activity — the same key the history floor uses — so a session that straddles
+// a switch belongs wholly to the org where it ended. Items with no parseable
+// timestamp stay in (same lenient handling as the floor): they can't be proven
+// to belong elsewhere and are in practice live "now" items.
+function scopeItems(lists, periods, orgId) {
+  const mine = (iso) => {
+    const t = Date.parse(iso || '');
+    return Number.isNaN(t) ? true : boundOrgAt(t, periods) === orgId;
+  };
+  return {
+    sessions: (lists.sessions || []).filter((s) => mine(s.lastTs || s.firstTs)),
+    records: (lists.records || []).filter((r) => mine(r.timestamp)),
+    inputs: (lists.inputs || []).filter((i) => mine(i.timestamp)),
+    checkins: (lists.checkins || []).filter((c) => mine(c.ts)),
+    checkinCalls: (lists.checkinCalls || []).filter((c) => mine(c.ts)),
+  };
+}
+
+// The confidentiality boundary between a member's orgs: work done while bound
+// to Napster must never ride a sync into Scale Us, even though both live in
+// the same local history. Runs BEFORE the private filter, so private aggregate
+// counts also describe only this org's own sessions.
+function scopeToBoundOrg(lists) {
+  const ident = getIdentity();
+  if (!ident) return { sessions: [], records: [], inputs: [], checkins: [], checkinCalls: [] };
+  const periods = ensureOrgPeriods();
+  // The common case — one lifelong org — owns everything; skip the walk.
+  if (periods.length === 1 && periods[0].orgId === ident.orgId && periods[0].from === 0) {
+    return {
+      sessions: lists.sessions || [],
+      records: lists.records || [],
+      inputs: lists.inputs || [],
+      checkins: lists.checkins || [],
+      checkinCalls: lists.checkinCalls || [],
+    };
+  }
+  return scopeItems(lists, periods, ident.orgId);
+}
+
 async function syncOnce({ settings, sessions, checkins, checkinCalls, records, inputs }) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint) return { skipped: 'sync disabled or unconfigured' };
@@ -1662,7 +1829,8 @@ async function syncOnce({ settings, sessions, checkins, checkinCalls, records, i
 
   if (settings.privateListUnreadable) return { skipped: 'private session list unreadable' };
   const privateIds = privateIdsFrom(settings);
-  const open = withoutPrivate({ sessions, records, inputs }, privateIds);
+  const scoped = scopeToBoundOrg({ sessions, records, inputs, checkins, checkinCalls });
+  const open = withoutPrivate(scoped, privateIds);
 
   syncInFlight = true;
   const results = [];
@@ -1671,14 +1839,14 @@ async function syncOnce({ settings, sessions, checkins, checkinCalls, records, i
   // this org's batch is never signed into the next one.
   const aborted = () => ({ sent: results, aborted: 'switching org' });
   try {
-    // Gets the unfiltered sessions on purpose: it owns the private aggregate counts
-    // and the forget list, and does its own exclusion.
-    results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(sessions, privateIds, open.records, open.inputs, settings)));
+    // Gets the pre-private sessions on purpose: it owns the private aggregate
+    // counts and the forget list, and does its own exclusion.
+    results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(scoped.sessions, privateIds, open.records, open.inputs, settings)));
     if (switching) return aborted();
-    results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(checkins, settings)));
+    results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(scoped.checkins, settings)));
     if (switching) return aborted();
-    if (checkinCalls && checkinCalls.length) {
-      results.push(await sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(checkinCalls)));
+    if (scoped.checkinCalls.length) {
+      results.push(await sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(scoped.checkinCalls)));
       if (switching) return aborted();
     }
     // An explicit "sync now" always re-asserts the stage, unlike the throttled loop.
@@ -1725,7 +1893,8 @@ async function trySync({ settings, sessions, checkins, checkinCalls, records, in
   const now = Date.now();
   const results = [];
   const privateIds = privateIdsFrom(settings);
-  const open = withoutPrivate({ sessions, records, inputs }, privateIds);
+  const scoped = scopeToBoundOrg({ sessions, records, inputs, checkins, checkinCalls });
+  const open = withoutPrivate(scoped, privateIds);
   // A pending org switch waits for this pass to drain; stopping between
   // payloads is what keeps that wait short — and what guarantees the tail of
   // this org's batch is never signed into the next one.
@@ -1741,12 +1910,12 @@ async function trySync({ settings, sessions, checkins, checkinCalls, records, in
     }
     if (now - lastBatchAt >= BATCH_THROTTLE_MS) {
       lastBatchAt = now;
-      results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(sessions, privateIds, open.records, open.inputs, settings)));
+      results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(scoped.sessions, privateIds, open.records, open.inputs, settings)));
       if (switching) return aborted();
-      results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(checkins, settings)));
+      results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(scoped.checkins, settings)));
       if (switching) return aborted();
-      if (checkinCalls && checkinCalls.length) {
-        results.push(await sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(checkinCalls)));
+      if (scoped.checkinCalls.length) {
+        results.push(await sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(scoped.checkinCalls)));
         if (switching) return aborted();
       }
       const signals = buildSignals(open.sessions);
@@ -1778,4 +1947,5 @@ module.exports = {
   chatReact, chatReplies, chatEdit, chatDelete,
   audit, readAudit, contentHash, canonical,
   buildWindows, historyFromMs, privateIdsFrom, withoutPrivate,
+  boundOrgAt, scopeItems, ensureOrgPeriods, recordOrgPeriod,
 };

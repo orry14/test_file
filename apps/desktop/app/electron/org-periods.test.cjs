@@ -1,0 +1,158 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const sync = require('./sync.cjs');
+const { boundOrgAt, scopeItems } = sync;
+
+// A fresh data dir per lifecycle test — init() re-homes every journal path and
+// clears the module cache, so tests can't bleed into each other.
+const freshDir = (files = {}) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orgscope-'));
+  for (const [name, content] of Object.entries(files)) {
+    fs.writeFileSync(path.join(dir, name), content);
+  }
+  sync.init(dir);
+  return dir;
+};
+const identity = (orgId) =>
+  JSON.stringify({ memberId: 'm1', orgId, deviceId: 'd1', name: '', email: 'a@b.com' });
+const auditLine = (event, extra) => JSON.stringify({ at: extra.at, event, ...extra }) + '\n';
+
+// The confidentiality boundary between a member's orgs: work done while bound
+// to one org must never ride a sync into another. These pin the attribution
+// rules — by time, sessions by LAST activity, lenient on missing timestamps.
+
+const T1 = Date.parse('2026-08-04T09:00:00Z'); // napster → scaleus
+const T2 = Date.parse('2026-08-07T09:00:00Z'); // scaleus → napster
+const PERIODS = [
+  { orgId: 'napster', from: 0 },
+  { orgId: 'scaleus', from: T1 },
+  { orgId: 'napster', from: T2 },
+];
+
+test('boundOrgAt walks the journal', () => {
+  assert.equal(boundOrgAt(T1 - 1, PERIODS), 'napster');
+  assert.equal(boundOrgAt(T1, PERIODS), 'scaleus'); // boundary belongs to the new org
+  assert.equal(boundOrgAt(T2 - 1, PERIODS), 'scaleus');
+  assert.equal(boundOrgAt(T2 + 1, PERIODS), 'napster');
+  assert.equal(boundOrgAt(5, []), null); // no journal — nobody's time
+});
+
+test('a logged-out gap belongs to nobody', () => {
+  const withGap = [{ orgId: 'napster', from: 0 }, { orgId: null, from: T1 }, { orgId: 'napster', from: T2 }];
+  assert.equal(boundOrgAt(T1 + 1, withGap), null);
+  assert.equal(boundOrgAt(T2 + 1, withGap), 'napster');
+});
+
+test('items land only in the org bound when they happened', () => {
+  const iso = (ms) => new Date(ms).toISOString();
+  const lists = {
+    sessions: [
+      { id: 'n', lastTs: iso(T1 - 1000) },
+      { id: 's', lastTs: iso(T1 + 1000) },
+      { id: 'n2', firstTs: iso(T2 + 1000) }, // no lastTs — falls back to firstTs
+    ],
+    records: [{ timestamp: iso(T1 - 1), v: 1 }, { timestamp: iso(T1 + 1), v: 2 }],
+    inputs: [{ timestamp: iso(T2 + 1), words: 3 }],
+    checkins: [{ ts: iso(T1 + 60_000), text: 'scaleus standup' }],
+    checkinCalls: [{ ts: iso(T1 - 60_000), id: 'call-n' }],
+  };
+  const nap = scopeItems(lists, PERIODS, 'napster');
+  assert.deepEqual(nap.sessions.map((s) => s.id), ['n', 'n2']);
+  assert.deepEqual(nap.records.map((r) => r.v), [1]);
+  assert.equal(nap.inputs.length, 1);
+  assert.equal(nap.checkins.length, 0);
+  assert.equal(nap.checkinCalls.length, 1);
+
+  const sca = scopeItems(lists, PERIODS, 'scaleus');
+  assert.deepEqual(sca.sessions.map((s) => s.id), ['s']);
+  assert.deepEqual(sca.records.map((r) => r.v), [2]);
+  assert.equal(sca.inputs.length, 0);
+  assert.equal(sca.checkins.length, 1);
+  assert.equal(sca.checkinCalls.length, 0);
+});
+
+test('a session straddling the switch belongs where it ended', () => {
+  const iso = (ms) => new Date(ms).toISOString();
+  const s = { id: 'x', firstTs: iso(T1 - 3600e3), lastTs: iso(T1 + 3600e3) };
+  assert.equal(scopeItems({ sessions: [s] }, PERIODS, 'scaleus').sessions.length, 1);
+  assert.equal(scopeItems({ sessions: [s] }, PERIODS, 'napster').sessions.length, 0);
+});
+
+test('unparseable timestamps stay in — live items cannot be proven foreign', () => {
+  const lists = { sessions: [{ id: 'live' }], records: [{ v: 1 }], inputs: [], checkins: [], checkinCalls: [] };
+  const out = scopeItems(lists, PERIODS, 'scaleus');
+  assert.equal(out.sessions.length, 1);
+  assert.equal(out.records.length, 1);
+});
+
+test('seeding: a never-switched device owns its WHOLE history, not just post-enroll', () => {
+  freshDir({
+    'sync-identity.json': identity('napster'),
+    'audit.jsonl': auditLine('enroll', { at: '2026-06-01T08:00:00Z', orgId: 'napster' }),
+  });
+  const periods = sync.ensureOrgPeriods();
+  assert.deepEqual(periods, [{ orgId: 'napster', from: 0 }]);
+  assert.equal(boundOrgAt(Date.parse('2026-01-01T00:00:00Z'), periods), 'napster');
+});
+
+test('seeding: switch events give pre-journal history to its rightful owner', () => {
+  freshDir({
+    'sync-identity.json': identity('scaleus'),
+    'audit.jsonl':
+      auditLine('enroll', { at: '2026-06-01T08:00:00Z', orgId: 'napster' }) +
+      auditLine('switch-org', { at: '2026-08-01T08:00:00Z', fromOrgId: 'napster', orgId: 'scaleus' }),
+  });
+  const periods = sync.ensureOrgPeriods();
+  assert.deepEqual(periods, [
+    { orgId: 'napster', from: 0 },
+    { orgId: 'scaleus', from: Date.parse('2026-08-01T08:00:00Z') },
+  ]);
+});
+
+test('a lost journal append heals from the live identity on the next read', () => {
+  const dir = freshDir({
+    'sync-identity.json': identity('scaleus'), // switched to scaleus…
+    'org-periods.json': JSON.stringify([{ orgId: 'napster', from: 0 }]), // …but the append was lost
+  });
+  const periods = sync.ensureOrgPeriods();
+  assert.equal(periods.length, 2);
+  assert.equal(periods[1].orgId, 'scaleus');
+  // Switch back (identity swaps first, as switchOrg does) must append a REAL
+  // boundary rather than deduping away against the healed tail.
+  fs.writeFileSync(path.join(dir, 'sync-identity.json'), identity('napster'));
+  sync.recordOrgPeriod('napster');
+  const healed = sync.ensureOrgPeriods();
+  assert.equal(healed.length, 3);
+  assert.equal(healed[2].orgId, 'napster');
+});
+
+test('logout closes the period while the identity still exists', () => {
+  const dir = freshDir({
+    'sync-identity.json': identity('napster'),
+    'audit.jsonl': auditLine('enroll', { at: '2026-06-01T08:00:00Z', orgId: 'napster' }),
+  });
+  sync.logout();
+  const periods = JSON.parse(fs.readFileSync(path.join(dir, 'org-periods.json'), 'utf8'));
+  assert.equal(periods[0].orgId, 'napster');
+  assert.equal(periods[0].from, 0); // history still belongs to napster
+  assert.equal(periods[periods.length - 1].orgId, null); // gap owned by nobody
+});
+
+test('journal appends are clamped monotonic against clock steps', () => {
+  freshDir({
+    'sync-identity.json': identity('napster'),
+    'org-periods.json': JSON.stringify([
+      { orgId: 'napster', from: 0 },
+      { orgId: 'scaleus', from: Date.now() + 3600e3 }, // written under a fast clock
+    ]),
+  });
+  // Identity says napster, tail says scaleus → heal appends napster, clamped
+  // to never precede the (future-stamped) tail.
+  const periods = sync.ensureOrgPeriods();
+  const tail = periods[periods.length - 1];
+  assert.equal(tail.orgId, 'napster');
+  assert.ok(tail.from >= periods[periods.length - 2].from);
+});
