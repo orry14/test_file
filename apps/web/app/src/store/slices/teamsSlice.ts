@@ -5,7 +5,9 @@ import type { Team, TeamMember, TeamRole } from '@appTypes/models';
 import {
   teamsApi,
   usersApi,
+  invitesApi,
   displayNameOf,
+  type ApiCreateInvitesResult,
   type ApiTeam,
   type ApiUser,
 } from '@services/api';
@@ -139,21 +141,30 @@ export const setMemberRole = createAsyncThunk(
   },
 );
 
-/** Invite by email (admin-only server-side). Returns the invited roster entry. */
-export const inviteMember = createAsyncThunk('teams/inviteMember', async (email: string) => {
-  const user = await usersApi.invite(email);
-  return toTeamMember(user);
-});
+/**
+ * Org invitation by email (admin-only server-side) — a real emailed invite;
+ * the person joins the roster when they accept. Used by the create-team modal,
+ * where no team exists yet to carry on the invitation.
+ */
+export const inviteMember = createAsyncThunk(
+  'teams/inviteMember',
+  async (email: string): Promise<ApiCreateInvitesResult> => invitesApi.create([email]),
+);
 
 /**
- * Invite by email straight INTO a team (admin or that team's manager) — the
- * canonical invite flow. Updates both the team and the roster in one shot.
+ * Invite by email INTO a team (admin or that team's manager). An active org
+ * member is added on the spot ('added' — team + roster update together);
+ * anyone else gets an emailed org invitation carrying the team ('invited')
+ * and lands on it at acceptance, or already had one pending ('pending').
  */
 export const inviteToTeam = createAsyncThunk(
   'teams/inviteToTeam',
   async (input: { teamId: string; email: string }) => {
-    const { team, user } = await teamsApi.invite(input.teamId, input.email);
-    return { team: toTeam(team), member: toTeamMember(user) };
+    const res = await teamsApi.invite(input.teamId, input.email);
+    if (res.status === 'added') {
+      return { status: 'added' as const, team: toTeam(res.team), member: toTeamMember(res.user) };
+    }
+    return res;
   },
 );
 
@@ -250,15 +261,14 @@ const teamsSlice = createSlice({
           state.selectedTeamId = state.teams[0]?.id ?? null;
         }
       })
-      .addCase(inviteMember.fulfilled, (state, action) => {
-        if (!state.roster.some((m) => m.id === action.payload.id)) {
-          state.roster.push(action.payload);
-        }
-      })
       .addCase(inviteToTeam.fulfilled, (state, action) => {
-        upsertTeam(state, action.payload.team);
-        if (!state.roster.some((m) => m.id === action.payload.member.id)) {
-          state.roster.push(action.payload.member);
+        // 'invited'/'pending' change nothing here — the person has no roster
+        // row until they accept; the page surfaces them via pending invites.
+        const payload = action.payload;
+        if (payload.status !== 'added') return;
+        upsertTeam(state, payload.team);
+        if (!state.roster.some((m) => m.id === payload.member.id)) {
+          state.roster.push(payload.member);
         }
       });
 

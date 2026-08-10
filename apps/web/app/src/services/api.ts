@@ -1526,14 +1526,17 @@ export const teamsApi = {
   addMembers: (id: string, userIds: string[], role?: ApiTeamRole) =>
     request<ApiTeam>(`/api/teams/${id}/members`, { body: { userIds, ...(role ? { role } : {}) } }),
   /**
-   * Invite by email straight into the team (admin or team manager) — the only
-   * invite surface. New addresses become `invited` users; existing ones are
-   * just added.
+   * Invite by email into the team (admin or team manager). An active member of
+   * this org is added directly; anyone else — new address, roster row that
+   * never signed in, member of another org — gets a real org invitation
+   * carrying the team and joins it on acceptance.
    */
-  invite: (id: string, email: string, name?: string) =>
-    request<{ team: ApiTeam; user: ApiUser }>(`/api/teams/${id}/invite`, {
-      body: { email, ...(name ? { name } : {}) },
-    }),
+  invite: (id: string, email: string) =>
+    request<
+      | { status: 'added'; team: ApiTeam; user: ApiUser }
+      | { status: 'invited'; email: string; expiresAt: string }
+      | { status: 'pending'; email: string; reason: string }
+    >(`/api/teams/${id}/invite`, { body: { email } }),
   removeMember: (id: string, userId: string) =>
     request<ApiTeam>(`/api/teams/${id}/members/${userId}`, { method: 'DELETE' }),
   /** Change a member's per-team role (admin or team manager). */

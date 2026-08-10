@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import {
@@ -43,6 +43,7 @@ import ConfirmDialog from '@components/Feedback/ConfirmDialog';
 import { JoinRequestsPanel } from '@components/Teams/JoinRequestsPanel';
 import { ClimbFloors } from '@components/Teams/ClimbFloors';
 import type { Team, TeamMember, TeamRole } from '@appTypes/models';
+import { invitesApi, nameFromEmail, type ApiPendingInvite } from '@services/api';
 import { cssVar, withAlpha } from '@services/theme';
 
 /* ------------------------------------------------------------- helpers ----- */
@@ -158,6 +159,35 @@ export const Teams: React.FC = () => {
   const isAdmin = useAppSelector(selectIsAdmin);
   // Member the bin has armed for removal — armed, not removed.
   const [pendingRemoval, setPendingRemoval] = useState<TeamMember | null>(null);
+  // Outstanding org invitations (admin-only read) — the ones carrying a teamId
+  // render as pending rows on that team's card until they're accepted.
+  const [orgInvites, setOrgInvites] = useState<ApiPendingInvite[]>([]);
+  const [revokingInvite, setRevokingInvite] = useState<string | null>(null);
+  const refreshInvites = useCallback(() => {
+    if (!isAdmin) return;
+    invitesApi
+      .listPending()
+      .then(setOrgInvites)
+      .catch(() => {
+        /* transient / not permitted — pending rows just stay hidden */
+      });
+  }, [isAdmin]);
+  useEffect(() => {
+    refreshInvites();
+  }, [refreshInvites]);
+
+  const revokeInvite = async (inv: ApiPendingInvite) => {
+    setRevokingInvite(inv.id);
+    try {
+      await invitesApi.revoke(inv.id);
+      toast.success(`Invitation to ${inv.email} revoked`);
+      refreshInvites();
+    } catch {
+      toast.error('Could not revoke the invitation.');
+    } finally {
+      setRevokingInvite(null);
+    }
+  };
   // A destructive request is in flight. Only one confirm dialog is ever open, so
   // one flag serves both — it disables the confirm button, which is what stops a
   // double-click from dispatching the same delete twice.
@@ -402,6 +432,9 @@ export const Teams: React.FC = () => {
                 team={selected}
                 allTeams={teams}
                 membersById={membersById}
+                pendingInvites={orgInvites.filter((i) => i.teamId === selected.id)}
+                revokingInviteId={revokingInvite}
+                onRevokeInvite={revokeInvite}
                 onSelectTeam={setSelectedId}
                 onSelectMember={openMemberAnalytics}
                 onRename={() => setShowRename(true)}
@@ -462,6 +495,7 @@ export const Teams: React.FC = () => {
       {showAddMembers && selected && (
         <AddMembersModal
           team={selected}
+          onInvited={refreshInvites}
           onClose={() => setShowAddMembers(false)}
           onConfirm={async (memberIds) => {
             try {
@@ -566,6 +600,10 @@ interface TeamDetailProps {
   /** Every team, so each member row can show the other teams they're on. */
   allTeams: Team[];
   membersById: Record<string, TeamMember>;
+  /** Outstanding org invitations carrying THIS team — pending rows until accepted. */
+  pendingInvites: ApiPendingInvite[];
+  revokingInviteId: string | null;
+  onRevokeInvite: (invite: ApiPendingInvite) => void;
   /** Jump the master–detail selection to another team (from an "also on" chip). */
   onSelectTeam: (teamId: string) => void;
   /** Open the member's analytics page. */
@@ -583,6 +621,9 @@ const TeamDetail: React.FC<TeamDetailProps> = ({
   team,
   allTeams,
   membersById,
+  pendingInvites,
+  revokingInviteId,
+  onRevokeInvite,
   onSelectTeam,
   onSelectMember,
   onRename,
@@ -650,6 +691,7 @@ const TeamDetail: React.FC<TeamDetailProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="n-label-semibold uppercase tracking-wide text-text-muted">
           Members · {members.length}
+          {pendingInvites.length > 0 && ` · ${pendingInvites.length} invited`}
         </h3>
         <div className="flex items-center gap-2">
           {members.length > 6 && (
@@ -673,12 +715,12 @@ const TeamDetail: React.FC<TeamDetailProps> = ({
         </div>
       </div>
 
-      {members.length === 0 ? (
+      {members.length === 0 && pendingInvites.length === 0 ? (
         <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] py-10 text-center">
           <p className="n-p3 text-text-secondary">No members on this team yet.</p>
           <p className="n-label-regular mt-1 text-text-muted">Use “Add members” to staff it.</p>
         </div>
-      ) : visibleMembers.length === 0 ? (
+      ) : visibleMembers.length === 0 && pendingInvites.length === 0 ? (
         <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] py-10 text-center">
           <p className="n-p3 text-text-secondary">No members match “{memberQuery}”.</p>
         </div>
@@ -769,6 +811,49 @@ const TeamDetail: React.FC<TeamDetailProps> = ({
               </li>
             );
           })}
+          {pendingInvites.map((inv) => (
+            <li
+              key={inv.id}
+              className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-3 py-2.5"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <UserAvatar name={nameFromEmail(inv.email)} size={36} />
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="truncate n-p3-medium text-text-primary">
+                    {nameFromEmail(inv.email)}
+                  </span>
+                  <span className="truncate n-label-regular text-text-muted">{inv.email}</span>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <span
+                  className="rounded-full border px-2 py-0.5 n-label-regular"
+                  style={{
+                    color: '#E0A83E',
+                    backgroundColor: 'rgba(224, 168, 62, 0.1)',
+                    borderColor: 'rgba(224, 168, 62, 0.2)',
+                  }}
+                  title={`Invited ${timeAgo(inv.createdAt)} · expires ${new Date(inv.expiresAt).toLocaleDateString()}`}
+                >
+                  Invite pending
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onRevokeInvite(inv)}
+                  disabled={revokingInviteId !== null}
+                  aria-label={`Revoke invitation to ${inv.email}`}
+                  title="Revoke invitation"
+                  className="grid h-8 w-8 place-items-center rounded-lg text-text-muted transition-colors hover:bg-error-bg hover:text-error disabled:opacity-60"
+                >
+                  {revokingInviteId === inv.id ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <X size={15} />
+                  )}
+                </button>
+              </div>
+            </li>
+          ))}
         </ul>
       )}
     </div>
@@ -801,6 +886,7 @@ const TeamFormModal: React.FC<TeamFormModalProps> = ({
   onSubmit,
 }) => {
   const dispatch = useAppDispatch();
+  const toast = useToast();
   const roster = useAppSelector(selectRoster);
   const [name, setName] = useState(initialName);
   const [description, setDescription] = useState(initialDescription);
@@ -821,11 +907,18 @@ const TeamFormModal: React.FC<TeamFormModalProps> = ({
       return;
     }
     try {
-      // The API mints the real (deterministic) user id — pick it once it lands.
-      const invited = await dispatch(inviteMember(norm)).unwrap();
-      setPicked((prev) => new Set(prev).add(invited.id));
+      // A real org invitation — the team doesn't exist yet to carry on it, so
+      // they're added to the team by hand once they accept.
+      const res = await dispatch(inviteMember(norm)).unwrap();
+      if (res.invited.length > 0) {
+        toast.success(`Invitation sent to ${norm} — add them to the team once they accept`);
+      } else if (res.skipped.length > 0) {
+        toast.info(res.skipped[0].reason);
+      } else if (res.failed.length > 0) {
+        toast.error(res.failed[0].reason);
+      }
     } catch {
-      /* duplicate / disallowed domain — surfaced via the page error banner */
+      /* admin-only / seat limit — surfaced via the page error banner */
     }
   };
 
@@ -909,10 +1002,13 @@ interface AddMembersModalProps {
   onClose: () => void;
   /** Awaited — the confirm button shows a spinner until it settles. */
   onConfirm: (memberIds: string[]) => void | Promise<void>;
+  /** An org invitation went out — the page refreshes its pending-invite rows. */
+  onInvited?: () => void;
 }
 
-const AddMembersModal: React.FC<AddMembersModalProps> = ({ team, onClose, onConfirm }) => {
+const AddMembersModal: React.FC<AddMembersModalProps> = ({ team, onClose, onConfirm, onInvited }) => {
   const dispatch = useAppDispatch();
+  const toast = useToast();
   const roster = useAppSelector(selectRoster);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -937,16 +1033,25 @@ const AddMembersModal: React.FC<AddMembersModalProps> = ({ team, onClose, onConf
       return next;
     });
 
-  // Invite-by-email goes straight ONTO the team (team-scoped invite; works
-  // for team managers too) — the person appears in the members list instantly.
+  // Invite-by-email (works for team managers too). An active org member lands
+  // on the team instantly; anyone else gets a real emailed invitation carrying
+  // the team and shows as a pending row until they accept.
   const handleInvite = async (email: string) => {
     const norm = email.trim().toLowerCase();
     const existing = roster.find((m) => m.email.toLowerCase() === norm);
     if (existing && team.memberIds.includes(existing.id)) return; // already on it
     try {
-      await dispatch(inviteToTeam({ teamId: team.id, email: norm })).unwrap();
+      const res = await dispatch(inviteToTeam({ teamId: team.id, email: norm })).unwrap();
+      if (res.status === 'added') {
+        toast.success(`${norm} added to ${team.name}`);
+      } else if (res.status === 'invited') {
+        toast.success(`Invitation sent to ${norm} — they join ${team.name} when they accept`);
+        onInvited?.();
+      } else {
+        toast.info(res.reason);
+      }
     } catch {
-      /* disallowed domain / deactivated — surfaced via the page error banner */
+      /* deactivated / permission / seat limit — surfaced via the page error banner */
     }
   };
 
