@@ -2607,9 +2607,18 @@ function OrgSwitcher({ org }) {
               disabled={switchingTo !== null}
               onClick={() => switchTo(o)}
             >
-              <span className="tb-org-col">
-                <span className="tb-org-rowname">{o.name}</span>
-                <span className="tb-org-role">{o.role}</span>
+              <span className="tb-org-rowmain">
+                {o.logoDataUrl ? (
+                  <img className="tb-org-rowlogo" src={o.logoDataUrl} alt="" />
+                ) : (
+                  <span className="tb-org-rowinitial" aria-hidden="true">
+                    {(o.name || '?').charAt(0).toUpperCase()}
+                  </span>
+                )}
+                <span className="tb-org-col">
+                  <span className="tb-org-rowname">{o.name}</span>
+                  <span className="tb-org-role">{o.role}</span>
+                </span>
               </span>
               {switchingTo === o.orgId
                 ? <Loader2 size={15} className="tms-spin" />

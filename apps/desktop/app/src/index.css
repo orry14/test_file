@@ -832,6 +832,12 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .tb-org-row:hover:not(:disabled) { background: var(--bg-elev2); }
 .tb-org-row.active { color: var(--accent); background: var(--accent-soft); }
 .tb-org-row:disabled { opacity: 0.6; cursor: default; }
+.tb-org-rowmain { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tb-org-rowlogo { width: 22px; height: 22px; border-radius: 6px; flex: none; display: block; }
+.tb-org-rowinitial {
+  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; flex: none;
+  background: var(--bg-elev2); color: var(--text-dim); font-size: 11px; font-weight: 600;
+}
 .tb-org-col { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .tb-org-rowname { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-org-row.active .tb-org-rowname { color: var(--accent); }
