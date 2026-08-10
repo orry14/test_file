@@ -9,7 +9,8 @@ import { MemberDetailContent } from './MemberDetailContent';
  * (climb stage, blocked reason, tasks) rather than raw activity counts: once
  * a number is visible to a manager it becomes a target (Goodhart's Law), so
  * usage sits one click away, not the headline, and dollars only appear at all
- * when the reader has turned them on. No screenshots, no raw prompt text — ever.
+ * when the reader has turned them on. No raw prompt text — ever; the one image
+ * is the latest build screenshot, same as the desktop's member card.
  */
 
 export interface DrawerTask {
@@ -53,6 +54,8 @@ export interface DrawerMember {
   currentProject?: string;
   repository?: string;
   summary?: string;
+  /** Latest build screenshot — presigned URL or inline bytes, never a local path. */
+  shot?: { ts: string; caption?: string; src: string };
   tasks: DrawerTask[];
   activity?: DrawerActivityPoint[];
   checkins: DrawerCheckin[];
@@ -81,6 +84,14 @@ export const devToDrawerMember = (dev: ApiDevSnapshot, teamOverride?: string): D
     blockedReason: reason,
     currentProject: dev.live?.project ?? primarySession?.project,
     summary: dev.live?.text ?? primarySession?.description,
+    shot:
+      dev.lastShot && (dev.lastShot.url || dev.lastShot.dataUrl)
+        ? {
+            ts: dev.lastShot.ts,
+            caption: dev.lastShot.caption,
+            src: dev.lastShot.url ?? dev.lastShot.dataUrl!,
+          }
+        : undefined,
     tasks: dev.sessions
       .flatMap((s, si) =>
         (s.subTasks ?? []).map((t, ti) => ({

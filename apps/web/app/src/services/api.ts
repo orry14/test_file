@@ -1075,6 +1075,12 @@ export interface ApiRopeSessionShot {
   url?: string;
 }
 
+/** The member's newest build screenshot. The team read strips per-session
+ *  shots to keep the payload sane and signs only this one. */
+export interface ApiRopeLastShot extends ApiRopeSessionShot {
+  sessionId?: string;
+}
+
 export interface ApiRopeSessionSummary {
   sessionId: string;
   title?: string;
@@ -1152,6 +1158,7 @@ export interface ApiDevSnapshot {
    *  for Quarter/Year/All-Time charts instead of a silently-truncated hourly
    *  view. Present once the desktop app syncs it. */
   dailyTrail?: ApiRopeTrailPoint[];
+  lastShot?: ApiRopeLastShot | null;
   sessions: ApiRopeSessionSummary[];
   checkins: ApiRopeCheckin[];
   signals: ApiRopeJudgmentSignals;

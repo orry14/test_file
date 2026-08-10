@@ -250,6 +250,26 @@ export const MemberDetailContent: React.FC<{
         )}
       </div>
 
+      {/* Latest build — what they built, captured by their own machine */}
+      {member.shot && (
+        <div className="mt-6 flex flex-col gap-2">
+          <h3 className="n-label-semibold uppercase tracking-wide text-text-muted">Latest build</h3>
+          <figure className="m-0 overflow-hidden rounded-xl border border-white/[0.06] bg-white/[0.02]">
+            <img
+              src={member.shot.src}
+              alt={member.shot.caption || 'Latest build screenshot'}
+              loading="lazy"
+              className="block w-full object-cover"
+            />
+            {member.shot.caption && (
+              <figcaption className="px-3 py-2 n-label-regular text-text-muted">
+                {member.shot.caption}
+              </figcaption>
+            )}
+          </figure>
+        </div>
+      )}
+
       {/* Usage detail — collapsed by default; context, not the headline */}
       {member.usage && (
         <div className="mt-6 flex flex-col gap-2 border-t border-white/[0.06] pt-4">
