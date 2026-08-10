@@ -68,7 +68,11 @@ function getIdentity() {
 }
 
 function setIdentity(ident) {
-  fs.writeFileSync(identPath(), JSON.stringify(ident, null, 2));
+  // Write-then-rename: a crash mid-write must never leave half a JSON file,
+  // which getIdentity() reads as null and silently drops the app to Onboarding.
+  const tmp = identPath() + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(ident, null, 2));
+  fs.renameSync(tmp, identPath());
 }
 
 // ---- canonical JSON + hashing ----
@@ -673,6 +677,86 @@ async function fetchMyTeams({ settings }) {
   return { teams: Array.isArray(data && data.teams) ? data.teams : [] };
 }
 
+// Orgs this member can enter — backs the top bar's org switcher. The server
+// resolves the device to its user and lists active memberships, stamping
+// `current` on the org this device is bound to, so the client never matches
+// the active org by display name.
+async function fetchMyOrgs({ settings }) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return { skipped: true, orgs: [] };
+  const { envelope, header } = makeEnvelope('query', {});
+  const res = await postSigned(cfg.endpoint, '/my-orgs', envelope, header);
+  const data = res && res.data ? res.data : res;
+  return { orgs: Array.isArray(data && data.orgs) ? data.orgs : [] };
+}
+
+// Re-bind this device to another org the member belongs to. The signed
+// envelope proves device possession to the CURRENT org; the server verifies
+// the target membership and copies the device row (same key, same deviceId)
+// into that org's partition, so from the next envelope on this device signs
+// with the new orgId. The send-once bookkeeping the loop keeps is all reset,
+// or the new org would inherit the old org's "already sent" state and get no
+// trail backfill, screenshots or signals for hours.
+let switching = false;
+// Bumped with every switch. One-shot senders that stamp throttle bookkeeping
+// after their await (profile push) capture it at entry and refuse to stamp when
+// it moved — a stamp from a pass that straddled the swap would overwrite the
+// fresh org's reset state with the old org's.
+let syncEpoch = 0;
+
+async function switchOrg({ settings, orgId }) {
+  const cfg = settings && settings.sync;
+  const ident = getIdentity();
+  if (!cfg || !cfg.endpoint || !ident) throw new Error('not enrolled');
+  if (!orgId || typeof orgId !== 'string') throw new Error('orgId is required');
+  if (orgId === ident.orgId) return { ...ident, unchanged: true };
+  // Refuse new passes first, then let the running one drain — it stops at its
+  // next payload boundary once `switching` is up. Each payload signs whatever
+  // identity is on disk when its envelope is built, so a swap under a live
+  // pass would sign the tail of the old org's data into the new one. If the
+  // pass somehow outlives the wait, fail CLOSED and keep the old binding.
+  switching = true;
+  try {
+    for (let waited = 0; syncInFlight && waited < 30000; waited += 150) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    if (syncInFlight) throw new Error('a sync pass is still running — try again in a moment');
+    const { envelope, header } = makeEnvelope('query', { orgId });
+    const res = await postSigned(cfg.endpoint, '/switch-org', envelope, header);
+    const identity = res && res.data ? res.data : res;
+    if (!identity || !identity.memberId || !identity.deviceId || !identity.orgId) {
+      throw new Error('switch-org: server response missing memberId/orgId/deviceId');
+    }
+    // Full replace, like enroll — carrying name/retiredName across orgs would
+    // replay one org's rename into the other on the next drift check.
+    setIdentity({
+      memberId: identity.memberId,
+      orgId: identity.orgId,
+      deviceId: identity.deviceId,
+      name: identity.name || '',
+      email: identity.email || '',
+      enrolledAt: new Date().toISOString(),
+    });
+    syncEpoch += 1;
+    lastHeartbeatAt = 0;
+    lastBatchAt = 0;
+    lastSignalsJson = null;
+    lastFullTrailAt = 0;
+    sentShots.clear();
+    lastShotResetAt = 0;
+    lastNamePushAt = 0;
+    // The identity is swapped — from here on this call MUST report success, or
+    // the renderer keeps rendering the old org while every envelope already
+    // signs the new one. The audit line is a nicety, never a veto.
+    try {
+      audit({ event: 'switch-org', fromOrgId: ident.orgId, orgId: identity.orgId, memberId: identity.memberId, deviceId: identity.deviceId });
+    } catch { /* audit is best-effort */ }
+    return identity;
+  } finally {
+    switching = false;
+  }
+}
+
 // Roster with roles for the People view. Read-only; staff devices only.
 async function fetchMembersList({ settings }) {
   const cfg = settings && settings.sync;
@@ -773,7 +857,7 @@ async function enrollWithOtp({ endpoint, email, otp, displayName, deviceInfo }) 
   if (memberships.length === 0) {
     throw new Error("Your email isn't in any Ropeteam organization yet — ask your admin to add you");
   }
-  const org = memberships[0]; // first org for now — a picker can come later
+  const org = memberships[0]; // first org — the top bar's switcher re-binds to any other
   console.log(`[sync] enrolling into org "${org.name}"`);
   const switchRes = await post(
     base,
@@ -1042,14 +1126,19 @@ async function fetchMyRole({ settings }) {
   }
   const res = await querySigned(cfg.endpoint, '/me/role');
   try {
-    if (res && res.email && res.email !== ident.email) {
-      setIdentity({ ...ident, email: res.email, name: res.name || ident.name || '' });
-    } else if (res && String(res.name || '').trim() && res.name !== ident.name) {
+    // Re-read after the await: an org switch may have swapped the identity
+    // while this read was in flight, and healing from the pre-switch snapshot
+    // would write the old org's binding back — silently reverting the switch.
+    const current = getIdentity();
+    if (!current || current.orgId !== ident.orgId || current.memberId !== ident.memberId) return res;
+    if (res && res.email && res.email !== current.email) {
+      setIdentity({ ...current, email: res.email, name: res.name || current.name || '' });
+    } else if (res && String(res.name || '').trim() && res.name !== current.name) {
       // A rename made on the web only ever lands here — the server's name is
       // canonical, so adopt it, and retire the locally-typed value so the
       // drift loop can't push the old name back over the rename.
       const typed = String((cfg && cfg.typedName) || '').trim().slice(0, NAME_MAX_LENGTH).trim();
-      setIdentity({ ...ident, name: res.name, retiredName: typed || ident.retiredName });
+      setIdentity({ ...current, name: res.name, retiredName: typed || current.retiredName });
     }
   } catch { /* identity refresh is best-effort — never break the role read */ }
   return res;
@@ -1492,8 +1581,12 @@ async function syncProfileNow({ settings, avatarDataUrl, name }) {
     const ident = getIdentity();
     if (ident && ident.retiredName) setIdentity({ ...ident, retiredName: undefined });
   }
+  const epoch = syncEpoch;
   const res = await sendPayload(cfg.endpoint, 'profile', body);
-  if (body.name) {
+  // An org switch may have landed while the push was in flight — this pass's
+  // name went to the OLD org, so stamping it onto the fresh identity (or the
+  // reset throttle) would carry one org's rename into the other.
+  if (body.name && epoch === syncEpoch) {
     // Identity keeps the last name the server confirmed — the convergence
     // check in the sync loop compares against it, so recording the push is
     // what stops the loop re-sending (and a stale value from reverting a
@@ -1565,29 +1658,44 @@ async function syncOnce({ settings, sessions, checkins, checkinCalls, records, i
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint) return { skipped: 'sync disabled or unconfigured' };
   if (!getIdentity()) return { skipped: 'not enrolled' };
+  if (switching || syncInFlight) return { skipped: switching ? 'switching org' : 'sync already running' };
 
   if (settings.privateListUnreadable) return { skipped: 'private session list unreadable' };
   const privateIds = privateIdsFrom(settings);
   const open = withoutPrivate({ sessions, records, inputs }, privateIds);
 
+  syncInFlight = true;
   const results = [];
-  // Gets the unfiltered sessions on purpose: it owns the private aggregate counts
-  // and the forget list, and does its own exclusion.
-  results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(sessions, privateIds, open.records, open.inputs, settings)));
-  results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(checkins, settings)));
-  if (checkinCalls && checkinCalls.length) {
-    results.push(await sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(checkinCalls)));
+  // A pending org switch waits for this pass to drain; stopping between
+  // payloads is what keeps that wait short — and what guarantees the tail of
+  // this org's batch is never signed into the next one.
+  const aborted = () => ({ sent: results, aborted: 'switching org' });
+  try {
+    // Gets the unfiltered sessions on purpose: it owns the private aggregate counts
+    // and the forget list, and does its own exclusion.
+    results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(sessions, privateIds, open.records, open.inputs, settings)));
+    if (switching) return aborted();
+    results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(checkins, settings)));
+    if (switching) return aborted();
+    if (checkinCalls && checkinCalls.length) {
+      results.push(await sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(checkinCalls)));
+      if (switching) return aborted();
+    }
+    // An explicit "sync now" always re-asserts the stage, unlike the throttled loop.
+    results.push(await sendPayload(cfg.endpoint, 'signals', buildSignals(open.sessions)));
+    if (switching) return aborted();
+    results.push(await sendPayload(
+      cfg.endpoint,
+      'heartbeat',
+      heartbeatWithTrail(open.sessions, open.records, open.inputs, settings, { forceFull: true }),
+    ));
+    if (switching) return aborted();
+    const nameSync = await syncNameIfDrifted(settings);
+    if (nameSync) results.push(nameSync);
+    return { sent: results };
+  } finally {
+    syncInFlight = false;
   }
-  // An explicit "sync now" always re-asserts the stage, unlike the throttled loop.
-  results.push(await sendPayload(cfg.endpoint, 'signals', buildSignals(open.sessions)));
-  results.push(await sendPayload(
-    cfg.endpoint,
-    'heartbeat',
-    heartbeatWithTrail(open.sessions, open.records, open.inputs, settings, { forceFull: true }),
-  ));
-  const nameSync = await syncNameIfDrifted(settings);
-  if (nameSync) results.push(nameSync);
-  return { sent: results };
 }
 
 // ---- throttled loop entry point ----
@@ -1608,7 +1716,7 @@ let lastSignalsJson = null;
 
 async function trySync({ settings, sessions, checkins, checkinCalls, records, inputs, storyGen, reportGen }) {
   const cfg = settings && settings.sync;
-  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || syncInFlight) return { skipped: true };
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || syncInFlight || switching) return { skipped: true };
   // Fails closed: a settings file we could not parse tells us nothing about what
   // is private, and every payload below is built from sessions.
   if (settings.privateListUnreadable) return { skipped: 'private session list unreadable' };
@@ -1618,6 +1726,10 @@ async function trySync({ settings, sessions, checkins, checkinCalls, records, in
   const results = [];
   const privateIds = privateIdsFrom(settings);
   const open = withoutPrivate({ sessions, records, inputs }, privateIds);
+  // A pending org switch waits for this pass to drain; stopping between
+  // payloads is what keeps that wait short — and what guarantees the tail of
+  // this org's batch is never signed into the next one.
+  const aborted = () => ({ sent: results, aborted: 'switching org' });
   try {
     if (now - lastHeartbeatAt >= HEARTBEAT_THROTTLE_MS) {
       lastHeartbeatAt = now;
@@ -1625,13 +1737,17 @@ async function trySync({ settings, sessions, checkins, checkinCalls, records, in
       // enrollee from the team-wide historyFrom date), incremental after.
       // storyGen rides along so managers can see each member's generator health.
       results.push(await sendPayload(cfg.endpoint, 'heartbeat', heartbeatWithTrail(open.sessions, open.records, open.inputs, settings, { storyGen, reportGen })));
+      if (switching) return aborted();
     }
     if (now - lastBatchAt >= BATCH_THROTTLE_MS) {
       lastBatchAt = now;
       results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(sessions, privateIds, open.records, open.inputs, settings)));
+      if (switching) return aborted();
       results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(checkins, settings)));
+      if (switching) return aborted();
       if (checkinCalls && checkinCalls.length) {
         results.push(await sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(checkinCalls)));
+        if (switching) return aborted();
       }
       const signals = buildSignals(open.sessions);
       const signalsJson = JSON.stringify(signals);
@@ -1639,6 +1755,7 @@ async function trySync({ settings, sessions, checkins, checkinCalls, records, in
         results.push(await sendPayload(cfg.endpoint, 'signals', signals));
         lastSignalsJson = signalsJson; // only after the server took it
       }
+      if (switching) return aborted();
       const nameSync = await syncNameIfDrifted(settings);
       if (nameSync) results.push(nameSync);
     }
@@ -1653,7 +1770,7 @@ module.exports = {
   buildSessionSummaries, buildCheckins, buildCheckinCalls, buildHeartbeat, buildSignals, makeEnvelope,
   syncOnce, trySync, syncCheckinCallsNow, syncProfileNow, fetchCompanionConfig, createCallSession,
   fetchMyCheckins, fetchMyRole, fetchTeamSnapshot, fetchMyTeams,
-  fetchMembersList,
+  fetchMembersList, fetchMyOrgs, switchOrg,
   adminOpForDevice, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
   fetchTeamDigest, fetchWorkReport, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,

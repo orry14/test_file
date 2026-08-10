@@ -89,6 +89,20 @@ function init(userDataPath) {
   cli.init(userDataPath);
 }
 
+// Org switch: the cached role and the sweep-done markers all describe the OLD
+// org — without this, a manager in the new org waits out the role TTL and the
+// covered-activity marker suppresses every report until new local work arrives.
+function reset() {
+  windowCursor = 0;
+  lastStepAt = 0;
+  lastActiveRefreshAt = 0;
+  coveredActivityMs = 0;
+  lastDigestAt = 0;
+  lastPrepAt = 0;
+  role = { at: 0, isManager: false, isAdmin: false };
+  lastStatus = { at: 0, window: '', outcome: 'none' };
+}
+
 /**
  * Is this account allowed to see the whole team? Cached for an hour — the
  * server re-checks on every call anyway, so this is purely to avoid asking on
@@ -97,11 +111,15 @@ function init(userDataPath) {
 async function isManagerAccount(settings) {
   const now = Date.now();
   if (now - role.at < ROLE_TTL_MS) return role.isManager || role.isAdmin;
+  const orgAtStart = (sync.getIdentity() || {}).orgId;
   try {
     const r = await sync.fetchMyRole({ settings });
+    // An org switch mid-read would cache the OLD org's role in the new org
+    // for up to an hour — reset() just cleared it, keep it cleared.
+    if ((sync.getIdentity() || {}).orgId !== orgAtStart) return role.isManager || role.isAdmin;
     role = { at: now, isManager: !!(r && r.isManager), isAdmin: !!(r && r.isAdmin) };
   } catch {
-    role = { at: now, isManager: false, isAdmin: false };
+    if ((sync.getIdentity() || {}).orgId === orgAtStart) role = { at: now, isManager: false, isAdmin: false };
   }
   return role.isManager || role.isAdmin;
 }
@@ -112,6 +130,7 @@ async function isManagerAccount(settings) {
  * outcomes, so the proactive loop treats them as quiet skips.
  */
 async function generateReportForWindow({ settings, from, window }) {
+  const orgAtStart = (sync.getIdentity() || {}).orgId;
   const prep = await sync.fetchReportEvidence({ settings, from, window });
   if (prep && prep.status === 'up_to_date') return { report: prep.report };
   if (!prep || prep.status !== 'ok') {
@@ -122,6 +141,10 @@ async function generateReportForWindow({ settings, from, window }) {
   if (gen.error) return { error: gen.error };
   if (!gen.data || typeof gen.data !== 'object') return { error: 'not-an-object' };
 
+  // The CLI runs for minutes; if the device switched orgs meanwhile, this
+  // report was built from the OLD org's evidence and pushing it now would
+  // sign it into the new one.
+  if ((sync.getIdentity() || {}).orgId !== orgAtStart) return { skipped: 'org-changed' };
   const saved = await sync.pushReport({
     settings,
     from: prep.from,
@@ -140,6 +163,7 @@ async function generateReportForWindow({ settings, from, window }) {
  * plain member and costs nothing.
  */
 async function generateDigest({ settings, from, window }) {
+  const orgAtStart = (sync.getIdentity() || {}).orgId;
   const prep = await sync.fetchDigestEvidence({ settings, from, window });
   if (prep && prep.status === 'up_to_date') return { skipped: 'up-to-date' };
   if (!prep || prep.status !== 'ok') {
@@ -150,6 +174,9 @@ async function generateDigest({ settings, from, window }) {
   if (gen.error) return { error: gen.error };
   if (!gen.data || typeof gen.data !== 'object') return { error: 'not-an-object' };
 
+  // The digest embeds the whole OLD-org team's work — a switch mid-generation
+  // must drop it, never sign it into the new org.
+  if ((sync.getIdentity() || {}).orgId !== orgAtStart) return { skipped: 'org-changed' };
   await sync.pushDigest({
     settings,
     from: prep.from,
@@ -168,6 +195,7 @@ async function generateDigest({ settings, from, window }) {
  * its own scope.
  */
 async function generatePrep({ settings, from, window }) {
+  const orgAtStart = (sync.getIdentity() || {}).orgId;
   const prep = await sync.fetchPrepEvidence({ settings, from, window });
   if (!prep || prep.status !== 'ok') {
     return { skipped: (prep && (prep.status || prep.reason)) || 'no-evidence' };
@@ -176,6 +204,9 @@ async function generatePrep({ settings, from, window }) {
   if (gen.error) return { error: gen.error };
   if (!gen.data || typeof gen.data !== 'object') return { error: 'not-an-object' };
 
+  // The card assesses an OLD-org member — a switch mid-generation must drop
+  // it, never sign it into the new org.
+  if ((sync.getIdentity() || {}).orgId !== orgAtStart) return { skipped: 'org-changed' };
   await sync.pushPrep({
     settings,
     memberId: prep.memberId,
@@ -324,4 +355,4 @@ function getStatus() {
   };
 }
 
-module.exports = { init, refreshReports, generateNow, getStatus };
+module.exports = { init, reset, refreshReports, generateNow, getStatus };

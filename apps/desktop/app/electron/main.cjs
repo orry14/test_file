@@ -1051,6 +1051,38 @@ ipcMain.handle('sync:myTeams', async () => {
   }
 });
 
+ipcMain.handle('sync:myOrgs', async () => {
+  try {
+    return await syncClient.fetchMyOrgs({ settings: store.getSettings() });
+  } catch (e) {
+    return { orgs: [], error: String(e.message || e) };
+  }
+});
+
+// Re-bind this device into another of the member's orgs, then drop every
+// main-process cache that belongs to the old org — the renderer reloads itself
+// once this resolves, so main-process state is the only thing that would
+// survive the switch and leak across tenants.
+ipcMain.handle('sync:switchOrg', async (_e, { orgId } = {}) => {
+  let identity;
+  try {
+    identity = await syncClient.switchOrg({ settings: store.getSettings(), orgId });
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) };
+  }
+  // The bind is the point of no return: every signed call now acts in the new
+  // org, so nothing below may turn success into { ok: false } — the renderer
+  // must reload no matter how the cleanup fares.
+  try {
+    store.setRemoteConfig({}); // old org's companion keys must not overlay the new org's
+    reportGen.reset();
+    storyGen.reset();
+  } catch { /* cache purge is best-effort */ }
+  refreshCompanionConfig(); // self-catching; the fresh renderer picks it up when it lands
+  Promise.resolve(rebuildTray()).catch(() => {});
+  return { ok: true, ...identity };
+});
+
 // Report layer: work reports, the team digest, 1:1 prep and the forwardable
 // one-pager, all read back over the device signature. `null` on failure is the
 // renderer's contract (see sync.cjs), so the reason is only recoverable from the

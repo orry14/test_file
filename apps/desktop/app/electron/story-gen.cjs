@@ -84,11 +84,21 @@ function init(userDataPath) {
   cli.init(userDataPath);
 }
 
+// Org switch: the sweep-done marker describes the OLD org — left in place it
+// would suppress story generation for the new org until fresh work arrives.
+function reset() {
+  windowCursor = 0;
+  lastStepAt = 0;
+  coveredActivityMs = 0;
+  lastStatus = { at: 0, window: '', outcome: 'none' };
+}
+
 // Core: fetch the server-assembled prompt for (from, window), generate on the
 // member's own Claude, push the narrative back, and return the saved story.
 // Returns { story } (either the still-fresh cached one or a freshly generated +
 // pushed one), { skipped } (nothing to do), or { error } (generation failed).
 async function generateForWindow({ settings, from, window }) {
+  const orgAtStart = (sync.getIdentity() || {}).orgId;
   const prep = await sync.fetchStoryEvidence({ settings, from, window });
   // Server says the cached story still reflects the latest work — reuse it,
   // don't spend a generation.
@@ -100,6 +110,10 @@ async function generateForWindow({ settings, from, window }) {
   const gen = await cli.run(prep.prompt, prep.model, RUN_TIMEOUT_MS);
   if (gen.error) return { error: gen.error };
 
+  // The CLI runs for minutes; if the device switched orgs meanwhile, this
+  // story was built from the OLD org's evidence and pushing it now would
+  // sign it into the new one.
+  if ((sync.getIdentity() || {}).orgId !== orgAtStart) return { skipped: 'org-changed' };
   const saved = await sync.pushStory({
     settings,
     from: prep.from,
@@ -208,4 +222,4 @@ async function generateNow({ settings, from, window } = {}) {
   }
 }
 
-module.exports = { init, refreshStories, generateNow, getStatus, locateBinary: cli.locateBinary };
+module.exports = { init, reset, refreshStories, generateNow, getStatus, locateBinary: cli.locateBinary };

@@ -57,7 +57,7 @@ import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
   Settings as SettingsIcon, Info, LayoutDashboard, ChevronRight, UserMinus,
   Mountain, Sun, Moon, LogOut, Lock, FileText, Users2, ShieldCheck, Terminal, MessageSquare,
-  MoreHorizontal,
+  MoreHorizontal, ChevronDown, Check, Loader2,
 } from 'lucide-react';
 
 // Accounts that own/operate the check-in companion — the floating check-in bot
@@ -2523,8 +2523,106 @@ function useClock() {
   };
 }
 
-// The web's TopBar. The one part a desktop client has no use for is the org
-// switcher — this device is enrolled to a single member.
+// The org this device is bound to, worn as the top bar's brand. With a single
+// membership it stays the plain wordmark; with more it becomes a switcher chip,
+// same UX as the web's OrgSwitcher — picking another org re-binds the device
+// (sync.cjs switchOrg) and reloads the renderer, so every poll, socket and
+// cache in this window restarts scoped to the new org and nothing leaks across.
+function OrgSwitcher({ org }) {
+  const [orgs, setOrgs] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [switchingTo, setSwitchingTo] = useState(null);
+  const rootRef = useRef(null);
+
+  const refresh = () => {
+    window.tokenAPI.syncMyOrgs()
+      .then((r) => { if (Array.isArray(r?.orgs)) setOrgs(r.orgs); })
+      .catch(() => { /* list unavailable — the brand just stays a wordmark */ });
+  };
+  useEffect(() => { refresh(); }, []);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => {
+      if (!rootRef.current?.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const currentId = orgs.find((o) => o.current)?.orgId ?? null;
+
+  const switchTo = async (target) => {
+    if (target.orgId === currentId || switchingTo) return;
+    setSwitchingTo(target.orgId);
+    const res = await window.tokenAPI.syncSwitchOrg(target.orgId).catch(() => null);
+    if (res?.ok) {
+      window.location.reload();
+      return;
+    }
+    // Switch refused (network / membership revoked mid-flight) — stay put.
+    setSwitchingTo(null);
+  };
+
+  const brand = (
+    <>
+      {org?.logo && <img className="tb-orglogo" src={org.logo} alt="" />}
+      {org?.name || 'ropeteam'}
+      {!org?.name && <span className="tb-dot">.</span>}
+    </>
+  );
+
+  if (orgs.length < 2) return <span className="tb-brand">{brand}</span>;
+
+  return (
+    <div className="tb-orgswitch" ref={rootRef}>
+      <button
+        type="button"
+        className="tb-brand tb-org-chip"
+        onClick={() => { if (!open) refresh(); setOpen(!open); }}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        title="Switch organization"
+      >
+        {brand}
+        <ChevronDown size={14} className={`tb-org-chev${open ? ' open' : ''}`} />
+      </button>
+      {open && (
+        <div className="tb-org-menu glass-overlay" role="listbox">
+          <p className="tb-org-menuhead">Your organizations</p>
+          {orgs.map((o) => (
+            <button
+              key={o.orgId}
+              type="button"
+              role="option"
+              aria-selected={o.orgId === currentId}
+              className={`tb-org-row${o.orgId === currentId ? ' active' : ''}`}
+              disabled={switchingTo !== null}
+              onClick={() => switchTo(o)}
+            >
+              <span className="tb-org-col">
+                <span className="tb-org-rowname">{o.name}</span>
+                <span className="tb-org-role">{o.role}</span>
+              </span>
+              {switchingTo === o.orgId
+                ? <Loader2 size={15} className="tms-spin" />
+                : o.orgId === currentId && <Check size={15} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// The web's TopBar, org switcher included — the brand doubles as the chip.
 function TopBar({ onLoggedOut, org }) {
   const { time, date } = useClock();
   const theme = useTheme();
@@ -2548,11 +2646,7 @@ function TopBar({ onLoggedOut, org }) {
 
   return (
     <header className="app-topbar">
-      <span className="tb-brand">
-        {org?.logo && <img className="tb-orglogo" src={org.logo} alt="" />}
-        {org?.name || 'ropeteam'}
-        {!org?.name && <span className="tb-dot">.</span>}
-      </span>
+      <OrgSwitcher org={org} />
       <div className="tb-right">
         <ClaudeConnect />
         <div className="tb-clock">
