@@ -15,6 +15,7 @@ import { chartTheme, CappedBarCursor } from '../lib/chart-theme.js';
 import { WinHeader, KPICard, CostTooltip, MODEL_COLORS, TOKEN_COLORS } from './WinChrome.jsx';
 import WorkReport from './WorkReport.jsx';
 import ProgressStory from './ProgressStory.jsx';
+import ShotStrip from './ShotStrip.jsx';
 import OneOnOne from './OneOnOne.jsx';
 
 // The manager view of one member — the same page the web serves at
@@ -623,6 +624,15 @@ export default function MemberAnalytics({ memberId, goto, backTo, isAdmin, myId,
               )}
             </div>
           </div>
+
+          {/* Newest build screenshot — visible even before a report cites it,
+              so this page never shows less than the Overview drill-down. */}
+          {dev.lastShot && (dev.lastShot.url || dev.lastShot.dataUrl) && (
+            <div style={{ marginTop: 12 }}>
+              <div className="md-sec-title">Latest build</div>
+              <ShotStrip shots={[dev.lastShot]} />
+            </div>
+          )}
         </section>
 
         </>

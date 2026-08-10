@@ -981,12 +981,13 @@ const TEAM_STATUS_FILTERS = [
   { key: 'away', label: 'Away' },
 ];
 
-// Ordering the wall by money ranked the team by spend, which is the one thing a
-// per-person card is never allowed to do. Busiest reads the same way for the job
-// this control exists for — who is deep in it today — in tokens. The web dropped
-// the money sort for this reason; this is the same pass.
+// Ranking sorts are a manager's tool (`metric`), and spend additionally needs
+// the money setting on (`cost`): once the reader has opted into dollars the
+// figure is already on every card, and ordering by what is visibly there hides
+// nothing. Same rules as the web wall — the two must not drift.
 const TEAM_SORTS = [
   { key: 'tokens', label: 'Busiest today (high→low)', metric: true },
+  { key: 'spend', label: 'Spend today (high→low)', cost: true, metric: true },
   { key: 'name', label: 'Name (A→Z)' },
   { key: 'recent', label: 'Recently active' },
 ];
@@ -1000,6 +1001,9 @@ function sortDevs(devs, sortKey) {
   if (sortKey === 'name') return [...devs].sort(byName);
   if (sortKey === 'recent') {
     return [...devs].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  }
+  if (sortKey === 'spend') {
+    return [...devs].sort((a, b) => (b.windows?.today?.cost || 0) - (a.windows?.today?.cost || 0) || byName(a, b));
   }
   return [...devs].sort((a, b) => (b.windows?.today?.tokens || 0) - (a.windows?.today?.tokens || 0) || byName(a, b));
 }
@@ -2093,7 +2097,7 @@ function ManagerTeamView({ teams, isManager, myId, goto }) {
   // Teammates can browse each other, and a peer-facing list ordered by a metric
   // is a leaderboard however it is labelled — so ranking sorts are a manager's
   // tool only. Everyone else gets name and recency.
-  const sortOptions = TEAM_SORTS.filter((s) => isManager || !s.metric);
+  const sortOptions = TEAM_SORTS.filter((s) => (showCost || !s.cost) && (isManager || !s.metric));
   const fallback = isManager ? 'tokens' : 'name';
   const sort = sortOptions.some((s) => s.key === sortKey) ? sortKey : fallback;
 
