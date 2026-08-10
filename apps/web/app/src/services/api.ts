@@ -1435,15 +1435,52 @@ const withDisplayName = (dev: ApiDevSnapshot): ApiDevSnapshot => ({
   name: displayNameOf(dev.name, dev.email),
 });
 
+/** The today/yesterday windows are computed on the MEMBER's machine at their
+ *  last sync and frozen until they sync again. If the day rolled over since,
+ *  their synced "today" is actually an older day's numbers — shift them so a
+ *  card never shows three-day-old work under TODAY. Mirrors the desktop's
+ *  `toDevCardShape` (app/src/lib/devshape.js) exactly, so the two walls agree. */
+const EMPTY_WIN = { cost: 0, tokens: 0, requests: 0, words: 0, prompts: 0 };
+const withFreshWindows = (dev: ApiDevSnapshot): ApiDevSnapshot => {
+  const last = dev.lastActivity ? new Date(dev.lastActivity) : null;
+  if (!last || !dev.windows) return dev;
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  if (last >= startOfToday) return dev;
+  const startOfYesterday = new Date(startOfToday);
+  startOfYesterday.setDate(startOfYesterday.getDate() - 1);
+  return {
+    ...dev,
+    windows: {
+      ...dev.windows,
+      today: { ...EMPTY_WIN },
+      yesterday: last >= startOfYesterday ? dev.windows.today : { ...EMPTY_WIN },
+    },
+  };
+};
+
+const atTheBoundary = (dev: ApiDevSnapshot): ApiDevSnapshot => withFreshWindows(withDisplayName(dev));
+
 export const ropeteamApi = {
   /** The manager Overview page's read — admins and team managers only. */
   snapshot: () =>
-    request<ApiTeamSnapshot>('/api/ropeteam/snapshot').then((s) => ({
-      ...s,
-      team: Object.fromEntries(
-        Object.entries(s.team ?? {}).map(([id, dev]) => [id, withDisplayName(dev)]),
-      ),
-    })),
+    request<ApiTeamSnapshot>('/api/ropeteam/snapshot').then((s) => {
+      const team = Object.fromEntries(
+        Object.entries(s.team ?? {}).map(([id, dev]) => [id, atTheBoundary(dev)]),
+      );
+      // The server sums "today" over the windows as synced; recompute it over
+      // the shifted ones so the band never counts work the cards call stale.
+      const today = Object.values(team).reduce(
+        (acc, d) => ({
+          cost: acc.cost + (d.windows?.today?.cost ?? 0),
+          tokens: acc.tokens + (d.windows?.today?.tokens ?? 0),
+          requests: acc.requests + (d.windows?.today?.requests ?? 0),
+          prompts: acc.prompts + (d.windows?.today?.prompts ?? 0),
+        }),
+        { cost: 0, tokens: 0, requests: 0, prompts: 0 },
+      );
+      return { ...s, team, rollup: { ...s.rollup, today: { ...s.rollup.today, ...today } } };
+    }),
   /**
    * Delete a member's synced activity by project and/or date. Admin-only,
    * enforced server-side. A project purge also keeps that project out of future
@@ -1463,7 +1500,7 @@ export const ropeteamApi = {
     }>('/api/ropeteam/admin/purge', { method: 'POST', body }),
   /** One member's snapshot — admin/manager, or the member themself. */
   member: (userId: string) =>
-    request<ApiDevSnapshot>(`/api/ropeteam/members/${userId}`).then(withDisplayName),
+    request<ApiDevSnapshot>(`/api/ropeteam/members/${userId}`).then(atTheBoundary),
   /** Mint a one-time enrollment token to paste into the Ropeteam desktop app. Self-service by
    * default; an admin may pass `userId` to mint one on behalf of someone who never logs
    * into this site themselves — that's the enrollment page's whole reason to exist. The
