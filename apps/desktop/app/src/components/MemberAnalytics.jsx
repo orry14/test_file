@@ -190,7 +190,22 @@ export default function MemberAnalytics({ memberId, goto, backTo, isAdmin, myId,
   // A plain member's card comes from mySnapshot, not the synced team.
   const isSelf =
     !memberId || memberId === myId || (fallbackSnapshot && memberId === fallbackSnapshot.id);
-  const raw = team[memberId] || (isSelf ? fallbackSnapshot : null);
+  // The team read strips every session's build screenshot — a whole-roster
+  // payload can't carry them — so this page fetches the member on its own to
+  // get them back, presigned. Falls back to the team copy until it lands, and
+  // stays on it if the server is older than this route.
+  const [solo, setSolo] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setSolo(null);
+    if (!memberId || isSelf || !window.tokenAPI?.syncMemberSnapshot) return undefined;
+    window.tokenAPI
+      .syncMemberSnapshot(memberId)
+      .then((s) => { if (live && s && s.id && !s.error) setSolo(s); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [memberId, isSelf, refreshedAt]);
+  const raw = solo || team[memberId] || (isSelf ? fallbackSnapshot : null);
   const dev = useMemo(() => (raw ? toDevCardShape(raw) : null), [raw]);
   const name = dev ? displayIdentity(dev).name : '';
 

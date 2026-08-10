@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('tokenAPI', {
   syncLogout: () => ipcRenderer.invoke('sync:logout'),
   syncMyRole: () => ipcRenderer.invoke('sync:myRole'),
   syncTeamSnapshot: () => ipcRenderer.invoke('sync:teamSnapshot'),
+  syncMemberSnapshot: (memberId) => ipcRenderer.invoke('sync:memberSnapshot', memberId),
   syncMyTeams: () => ipcRenderer.invoke('sync:myTeams'),
   syncMyOrgs: () => ipcRenderer.invoke('sync:myOrgs'),
   syncSwitchOrg: (orgId) => ipcRenderer.invoke('sync:switchOrg', { orgId }),

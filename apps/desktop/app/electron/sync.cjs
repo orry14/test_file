@@ -1270,6 +1270,20 @@ async function fetchTeamSnapshot({ settings }) {
   return querySigned(cfg.endpoint, '/team-snapshot');
 }
 
+// One member's snapshot, for the analytics drill-down. The team read strips
+// every session's screenshot to keep a whole-roster payload small, so the
+// report and story had no images to join to — this read keeps them, presigned.
+// Same admin/manager/self scope as the web's member page, enforced server-side.
+async function fetchMemberSnapshot({ settings, memberId }) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { skipped: 'sync disabled or not enrolled' };
+  }
+  const { envelope, header } = makeEnvelope('query', memberId ? { memberId } : {});
+  const res = await postSigned(cfg.endpoint, '/member-snapshot', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
 // Individual Progress Story for one member over a time window. Same signed
 // 'query' envelope as the other Team-tab reads, but the target member + window
 // ride in the (signed) body — the server assembles the evidence and runs the
@@ -1938,7 +1952,7 @@ module.exports = {
   init, ensureKeypair, getIdentity, setIdentity, getStatus, enroll, requestOtp, enrollWithOtp, logout,
   buildSessionSummaries, buildCheckins, buildCheckinCalls, buildHeartbeat, buildSignals, makeEnvelope,
   syncOnce, trySync, syncCheckinCallsNow, syncProfileNow, fetchCompanionConfig, createCallSession,
-  fetchMyCheckins, fetchMyRole, fetchTeamSnapshot, fetchMyTeams,
+  fetchMyCheckins, fetchMyRole, fetchTeamSnapshot, fetchMemberSnapshot, fetchMyTeams,
   fetchMembersList, fetchMyOrgs, switchOrg,
   adminOpForDevice, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,

@@ -1035,6 +1035,13 @@ ipcMain.handle('sync:teamSnapshot', async () => {
     return { error: String(e.message || e) };
   }
 });
+ipcMain.handle('sync:memberSnapshot', async (_e, memberId) => {
+  try {
+    return await syncClient.fetchMemberSnapshot({ settings: store.getSettings(), memberId });
+  } catch (e) {
+    return { error: String(e.message || e) };
+  }
+});
 ipcMain.handle('sync:membersList', async () => {
   try {
     return await syncClient.fetchMembersList({ settings: store.getSettings() });
