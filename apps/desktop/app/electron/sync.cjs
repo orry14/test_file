@@ -595,6 +595,17 @@ function buildSessionSummaries(sessions, privateIds = new Set(), records = [], i
   };
 }
 
+// Sessions whose last activity predates the floor must not shape signals
+// (closure rate, climb stage) — the floor is a contract, not a suggestion.
+function aboveHistoryFrom(sessions, settings = null) {
+  const floor = historyFromMs(settings);
+  if (floor === null) return sessions;
+  return (sessions || []).filter((s) => {
+    const t = Date.parse(s.lastTs || s.firstTs || '');
+    return Number.isNaN(t) || t >= floor;
+  });
+}
+
 function buildCheckins(checkins, settings = null) {
   // Entries adopted FROM the server (source 'edo' — written by Edo's
   // save_checkin tool during the call) must not sync back up: the server
@@ -618,9 +629,18 @@ function buildCheckins(checkins, settings = null) {
 // member's OWN daily standup, captured on purpose, so the manager dashboard can
 // replay it. We ship the verbatim transcript plus Edo's spoken recap as the
 // summary — this is not Claude Code prompt content.
-function buildCheckinCalls(calls) {
+function buildCheckinCalls(calls, settings = null) {
+  // Same floor as check-ins: a pre-floor call transcript must not leave the
+  // machine even though the server would drop it at ingest.
+  const floor = historyFromMs(settings);
   return {
-    calls: (calls || []).map((c) => ({
+    calls: (calls || [])
+      .filter((c) => {
+        if (floor === null) return true;
+        const t = Date.parse(c.ts || '');
+        return Number.isNaN(t) || t >= floor;
+      })
+      .map((c) => ({
       id: c.id,
       ts: c.ts,
       summary: c.summary || '',
@@ -1686,7 +1706,7 @@ async function syncCheckinCallsNow({ settings, calls }) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return { skipped: 'sync disabled or not enrolled' };
   if (!calls || calls.length === 0) return { skipped: 'no calls' };
-  return sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(calls));
+  return sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(calls, settings));
 }
 
 // Push the member's own profile (avatar + display name) to the backend, which
@@ -1860,11 +1880,11 @@ async function syncOnce({ settings, sessions, checkins, checkinCalls, records, i
     results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(scoped.checkins, settings)));
     if (switching) return aborted();
     if (scoped.checkinCalls.length) {
-      results.push(await sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(scoped.checkinCalls)));
+      results.push(await sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(scoped.checkinCalls, settings)));
       if (switching) return aborted();
     }
     // An explicit "sync now" always re-asserts the stage, unlike the throttled loop.
-    results.push(await sendPayload(cfg.endpoint, 'signals', buildSignals(open.sessions)));
+    results.push(await sendPayload(cfg.endpoint, 'signals', buildSignals(aboveHistoryFrom(open.sessions, settings))));
     if (switching) return aborted();
     results.push(await sendPayload(
       cfg.endpoint,
@@ -1929,10 +1949,10 @@ async function trySync({ settings, sessions, checkins, checkinCalls, records, in
       results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(scoped.checkins, settings)));
       if (switching) return aborted();
       if (scoped.checkinCalls.length) {
-        results.push(await sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(scoped.checkinCalls)));
+        results.push(await sendPayload(cfg.endpoint, 'checkin_calls', buildCheckinCalls(scoped.checkinCalls, settings)));
         if (switching) return aborted();
       }
-      const signals = buildSignals(open.sessions);
+      const signals = buildSignals(aboveHistoryFrom(open.sessions, settings));
       const signalsJson = JSON.stringify(signals);
       if (signalsJson !== lastSignalsJson) {
         results.push(await sendPayload(cfg.endpoint, 'signals', signals));

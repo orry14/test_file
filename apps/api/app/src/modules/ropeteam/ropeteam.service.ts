@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { currentOrgId, runInOrg } from '../../common/context/org-context.js';
+import { clipSnapshotToFloor } from './history-floor.js';
 import { AppConfigService } from '../config/config.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { TeamsService } from '../teams/teams.service.js';
@@ -826,20 +827,7 @@ export class RopeteamService {
   }
 
   private clipToHistoryFloor(snap: DevSnapshot): DevSnapshot {
-    if (this.historyFloorMs() === null) return snap;
-    return {
-      ...snap,
-      windows: this.windowsAboveHistoryFloor(snap.windows),
-      sessions: this.aboveHistoryFloor(snap.sessions, (s) => s.endedAt ?? s.startedAt),
-      checkins: this.aboveHistoryFloor(snap.checkins, (c) => c.ts),
-      checkinCalls: snap.checkinCalls
-        ? this.aboveHistoryFloor(snap.checkinCalls, (c) => c.ts)
-        : snap.checkinCalls,
-      trail: this.bucketsAboveHistoryFloor(snap.trail),
-      dailyTrail: snap.dailyTrail
-        ? this.bucketsAboveHistoryFloor(snap.dailyTrail)
-        : snap.dailyTrail,
-    };
+    return clipSnapshotToFloor(snap, this.historyFloorMs());
   }
 
   /**

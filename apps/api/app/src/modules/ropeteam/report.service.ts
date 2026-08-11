@@ -6,10 +6,12 @@ import {
 } from '@nestjs/common';
 import { RopeteamRepository } from './ropeteam.repository.js';
 import { RopeteamService } from './ropeteam.service.js';
+import { clipSnapshotToFloor, historyFloorMsFrom } from './history-floor.js';
 import { ReportLlmClient } from './report-llm.client.js';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { REPORT_EVENTS, type DigestSavedEvent } from './report.events.js';
 import { TeamsService } from '../teams/teams.service.js';
+import { AppConfigService } from '../config/config.service.js';
 import { UsersService } from '../users/users.service.js';
 import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { currentOrgContextOrNull, currentOrgId } from '../../common/context/org-context.js';
@@ -557,6 +559,7 @@ export class ReportService {
     private readonly orgs: OrgsRepository,
     private readonly events: EventEmitter2,
     private readonly users: UsersService,
+    private readonly cfg: AppConfigService,
   ) {}
 
   /**
@@ -566,10 +569,17 @@ export class ReportService {
    * member's next sync.
    */
   private async withCurrentNames(snapshots: DevSnapshot[]): Promise<DevSnapshot[]> {
+    // Every consumer of these roster-wide reads (digest insights, prep
+    // evidence, attribution maps) sees floored snapshots — raw repo rows kept
+    // pre-floor sessions alive for members who stopped syncing.
+    const floor = historyFloorMsFrom(
+      (process.env.ROPETEAM_HISTORY_FROM ?? '').trim() || this.cfg.ropeteam.historyFrom,
+    );
     return Promise.all(
       snapshots.map(async (snap) => {
+        const clipped = clipSnapshotToFloor(snap, floor);
         const user = await this.users.findByIdOrNull(snap.id);
-        return user ? { ...snap, name: user.name ?? user.email, email: user.email } : snap;
+        return user ? { ...clipped, name: user.name ?? user.email, email: user.email } : clipped;
       }),
     );
   }

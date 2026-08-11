@@ -81,7 +81,8 @@ async function main(): Promise<void> {
 
     for (const org of await orgs.listAll()) {
       await runInOrg({ orgId: org.id, userId: 'system', role: 'owner' }, async () => {
-        for (const snap of await repo.listAllSnapshots()) {
+        const snaps = await repo.listAllSnapshots();
+        for (const snap of snaps) {
           total.members += 1;
           const sessions = snap.sessions.filter((s) => !isOlder(s.endedAt ?? s.startedAt));
           const checkins = snap.checkins.filter((c) => !isOlder(c.ts));
@@ -128,6 +129,7 @@ async function main(): Promise<void> {
           console.log(`  ${snap.name ?? snap.id} — ${parts.join(', ')}`);
 
           if (!confirm) continue;
+          const shotTs = Date.parse(snap.lastShot?.ts ?? '');
           await repo.saveSnapshot({
             ...snap,
             sessions,
@@ -136,7 +138,48 @@ async function main(): Promise<void> {
             trail,
             dailyTrail: daily,
             windows: staleWindows ? emptyWindows() : snap.windows,
+            lastShot:
+              snap.lastShot && !Number.isNaN(shotTs) && shotTs < floor.ms ? null : snap.lastShot,
+            ...(staleWindows
+              ? { models: [], privateSessionCount: undefined, privateTotalCostUsd: undefined }
+              : {}),
           });
+        }
+
+        // Generated prose predating floor enforcement never regenerates for an
+        // idle member — it names pre-floor work verbatim, so it goes too.
+        const artifacts = { reports: 0, stories: 0, digests: 0, preps: 0 };
+        const floorIso = floor.iso;
+        const stale = (windowFrom?: string) => (windowFrom ?? '') < floorIso;
+        for (const doc of await repo.listAllReports()) {
+          if (!stale(doc.windowFrom)) continue;
+          artifacts.reports += 1;
+          if (confirm) await repo.deleteReport(doc.memberId, doc.windowFrom, doc.windowLabel);
+        }
+        for (const snap of snaps) {
+          for (const doc of await repo.listStoriesForMember(snap.id)) {
+            if (!stale(doc.windowFrom)) continue;
+            artifacts.stories += 1;
+            if (confirm) await repo.deleteStory(doc.memberId, doc.windowFrom);
+          }
+        }
+        for (const doc of await repo.listAllDigests()) {
+          if (!stale(doc.windowFrom)) continue;
+          artifacts.digests += 1;
+          if (confirm) await repo.deleteDigest(doc.windowFrom);
+        }
+        for (const snap of snaps) {
+          for (const doc of await repo.listPrepsForMember(snap.id)) {
+            if (!stale(doc.windowFrom)) continue;
+            artifacts.preps += 1;
+            if (confirm) await repo.deletePrep(doc.memberId, doc.windowFrom);
+          }
+        }
+        if (artifacts.reports || artifacts.stories || artifacts.digests || artifacts.preps) {
+          console.log(
+            `  artifacts below floor — ${artifacts.reports} reports, ` +
+              `${artifacts.stories} stories, ${artifacts.digests} digests, ${artifacts.preps} preps`,
+          );
         }
       });
     }

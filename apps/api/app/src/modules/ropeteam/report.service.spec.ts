@@ -214,6 +214,7 @@ describe('ReportService — structured work reports and the team digest', () => 
       orgsRepo,
       new EventEmitter2(),
       users,
+      cfg,
     );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
@@ -742,7 +743,7 @@ describe('ReportService — the server-side digest fallback actually lands', () 
       generated++;
       return { headline: 'server built this', items: [] };
     };
-    service = new ReportService(ropeteam, repo, llm, teams, orgsRepo, new EventEmitter2(), users);
+    service = new ReportService(ropeteam, repo, llm, teams, orgsRepo, new EventEmitter2(), users, cfg);
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi'));
@@ -822,6 +823,7 @@ describe('ReportService — the digest cannot outgrow its own token budget', () 
       orgsRepo,
       new EventEmitter2(),
       users,
+      cfg,
     );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
@@ -897,7 +899,7 @@ describe('ReportService — a fresh digest is not rebuilt just because people ke
       generated++;
       return { headline: 'rebuilt', items: [] };
     };
-    service = new ReportService(ropeteam, repo, llm, teams, orgsRepo, new EventEmitter2(), users);
+    service = new ReportService(ropeteam, repo, llm, teams, orgsRepo, new EventEmitter2(), users, cfg);
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi'));
@@ -982,6 +984,7 @@ describe('ReportService — one digest bucket per org per week, whoever asks', (
       orgsRepo,
       new EventEmitter2(),
       users,
+      cfg,
     );
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi'));
@@ -1064,6 +1067,7 @@ describe('ReportService — one report bucket per org window, whoever asks', () 
       orgsRepo,
       new EventEmitter2(),
       users,
+      cfg,
     );
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi'));
@@ -1245,6 +1249,7 @@ describe('ReportService — a digest item belongs to whoever did the work', () =
       orgsRepo,
       new EventEmitter2(),
       users,
+      cfg,
     );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
@@ -1383,6 +1388,7 @@ describe('ReportService — the money in a report is measured, not claimed', () 
       orgsRepo,
       new EventEmitter2(),
       users,
+      cfg,
     );
     await usersRepo.create(user('abhi'));
     await repo.saveSnapshot(

@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { AppConfigService } from '../config/config.service.js';
+import { clipSnapshotToFloor, historyFloorMsFrom } from './history-floor.js';
 import { UsersService } from '../users/users.service.js';
 import { NapsterClient } from './napster-client.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
@@ -97,7 +98,13 @@ export class NapsterKbSyncService {
   async renderDoc(memberId: string, docType: KbDocType): Promise<string> {
     const user = await this.users.findById(memberId); // 404s on unknown member
     const name = user.name ?? user.email;
-    const snap = await this.repo.getSnapshot(memberId);
+    // Same floor every reader applies — a member who stopped syncing before the
+    // floor must not keep pre-floor titles or call transcripts alive in the KB.
+    const raw = await this.repo.getSnapshot(memberId);
+    const floor = historyFloorMsFrom(
+      (process.env.ROPETEAM_HISTORY_FROM ?? '').trim() || this.cfg.ropeteam.historyFrom,
+    );
+    const snap = raw ? clipSnapshotToFloor(raw, floor) : raw;
     switch (docType) {
       case 'profile':
         return this.profileMd(name, user.role);
