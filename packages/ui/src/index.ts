@@ -6,3 +6,5 @@ export * from './climb/index.js';
 export * from './member-detail/index.js';
 export * from './overview/index.js';
 export * from './team-story/index.js';
+export * from './teams-page/index.js';
+export * from './roles-page/index.js';
