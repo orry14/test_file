@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { currentOrgId, runInOrg } from '../../common/context/org-context.js';
 import { clipSnapshotToFloor } from './history-floor.js';
+import { ProjectRegistry } from './project-registry.js';
 import { AppConfigService } from '../config/config.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { TeamsService } from '../teams/teams.service.js';
@@ -868,8 +869,12 @@ export class RopeteamService {
     }
     const projectKey = input.project?.trim().toLowerCase();
     // Same suffix tolerance as ingest, so purging "ropeteam-api" also removes
-    // the rows an older desktop stored as "api".
-    const isProject = (p?: string) => !!projectKey && isExcludedProject(p, new Set([projectKey]));
+    // the rows an older desktop stored as "api" — and the project entity's
+    // aliases catch renames the suffix rule cannot (date-stamped clones).
+    const purgeNames = projectKey
+      ? new Set(new ProjectRegistry(await this.repo.listProjects()).namesOf(projectKey))
+      : new Set<string>();
+    const isProject = (p?: string) => !!projectKey && isExcludedProject(p, purgeNames);
     const isOlder = (iso?: string | null) =>
       beforeMs !== null && !!iso && new Date(iso).getTime() < beforeMs;
 
@@ -1101,10 +1106,22 @@ export class RopeteamService {
         const normalized = rawSessions
           .map(normalizeSession)
           .filter((s): s is SessionSummary => s !== null);
-        // Excluded projects never enter the snapshot — see DevSnapshot.excludedProjects.
+        // Canonical project identity at the door: observed names fold into
+        // the project entity and every session is rewritten to the canonical
+        // name, so all read surfaces (and the Climb's exact-string join) see
+        // one string per project. Names self-heal on each member's next sync.
+        const registry = new ProjectRegistry(await this.repo.listProjects());
+        for (const s of normalized) {
+          if (s.project) s.project = registry.absorb(s.project, issuedAt).name;
+        }
+        // Excluded projects never enter the snapshot — matched against every
+        // name the project has been seen under, so an exclusion recorded
+        // under an old clone name keeps sticking after a manifest rename.
         const excluded = new Set(next.excludedProjects ?? []);
         const admitted = excluded.size
-          ? normalized.filter((s) => !isExcludedProject(s.project, excluded))
+          ? normalized.filter(
+              (s) => !registry.namesOf(s.project).some((n) => isExcludedProject(n, excluded)),
+            )
           : normalized;
         // Offload new shots to object storage before they ever reach a row.
         // Unconfigured, this is a no-op and the base64 stays inline.
@@ -1157,6 +1174,15 @@ export class RopeteamService {
           .map((s) => s.shot!.key!);
         if (orphaned.length) void this.shots.remove(orphaned);
         next.sessions = kept;
+        // Stored rows self-heal to canonical names, then this member's roster
+        // entries mirror what the snapshot actually holds — so privacy,
+        // retraction, the floor and the session cap prune the roster for free.
+        for (const s of next.sessions) {
+          const canonName = registry.canonicalName(s.project);
+          if (canonName && canonName !== s.project) s.project = canonName;
+        }
+        registry.setMemberActivity(memberId, next.sessions);
+        for (const p of registry.changed()) await this.repo.saveProject(p);
         // "Latest build" for real synced members — derived from the kept
         // sessions, so the floor, private exclusion and retraction all apply
         // to it for free.

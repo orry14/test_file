@@ -64,6 +64,8 @@ export const DOC_TYPE = {
   ROPE_ADJUSTMENT: 'rope_adjustment',
   /** A 1:1 prep card — one member's wins, blockers and open questions. */
   ROPE_PREP: 'rope_prep',
+  /** A canonical project — name, aliases absorbing observed drift, rolling member roster. */
+  ROPE_PROJECT: 'rope_project',
   /** One in-app notification for a single recipient — powers the top-bar bell. */
   NOTIFICATION: 'notification',
   /** A tenant — the organization record itself (name, slug, plan, auto-join domains). */

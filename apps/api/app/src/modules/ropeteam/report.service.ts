@@ -25,6 +25,7 @@ import {
 import { buildDaySpine } from './day-spine.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { buildInsights, buildOnePager } from './insights.js';
+import { canonicalizerFrom } from './project-registry.js';
 import { displayNameFrom } from './display-name.js';
 import type {
   Checkin,
@@ -683,11 +684,14 @@ export class ReportService {
     const to = windowEnd(win, window.to);
     const body = (payload ?? {}) as Record<string, unknown>;
     const headline = str(body.headline, 2000);
+    // Canonical names on the way in: an item citing sessions stored under an
+    // old clone name lands under the project entity's current name.
+    const canon = canonicalizerFrom(await this.repo.listProjects());
     const items = normalizeItems(
       body.items,
       projectBySession(snap.sessions),
       metricsBySession(snap.sessions),
-    );
+    ).map((i) => ({ ...i, project: canon(i.project) }));
     // The spine is rebuilt here rather than taken from the reply: days, bands,
     // projects and ids are facts, and the model is only allowed to describe
     // them. A block id it invented matches nothing and is dropped.
@@ -831,15 +835,26 @@ export class ReportService {
     // after the model last ran. Recomputing costs nothing and is always current.
     const adjustments = await this.repo.listAdjustments();
     const adjusted = this.applyAdjustments(cached, adjustments);
-    const previous = await this.repo.getDigest(previousWindowFrom(from, cached.windowTo));
+    const rawPrevious = await this.repo.getDigest(previousWindowFrom(from, cached.windowTo));
     const snapshots = await this.withCurrentNames(await this.repo.listAllSnapshots());
     // Item names were baked in at generation time, so a member renamed since
     // then would still read under the old one. Re-resolve from the healed
     // snapshots; the baked string survives only when the member no longer does.
+    // Project names heal the same way, through the project entity — otherwise
+    // fragmentation and knowledge-spread keep counting one repo as two.
+    const projects = await this.repo.listProjects();
+    const canon = canonicalizerFrom(projects);
+    const canonDigest = <T extends TeamDigest>(d: T): T => ({
+      ...d,
+      items: d.items.map((i) => ({ ...i, project: canon(i.project) })),
+      projects: d.projects.map((p) => ({ ...p, name: canon(p.name) })),
+    });
+    const previous = rawPrevious ? canonDigest(rawPrevious) : null;
+    const healed = canonDigest(adjusted);
     const nameOf = new Map(snapshots.map((s) => [s.id, displayNameFrom(s.name, s.email)]));
     const withOverrides = {
-      ...adjusted,
-      items: adjusted.items.map((i) => {
+      ...healed,
+      items: healed.items.map((i) => {
         const current = nameOf.get(i.memberId);
         return current ? { ...i, memberName: current } : i;
       }),
@@ -853,6 +868,7 @@ export class ReportService {
       previous,
       reports: allReports,
       snapshots,
+      projects,
       adjustments,
       acknowledged: new Set(adjustments.filter((a) => a.acknowledgedAt).map((a) => a.itemKey)),
       handled: new Set(adjustments.filter((a) => a.handledAt).map((a) => a.itemKey)),
@@ -1306,13 +1322,17 @@ export class ReportService {
     }));
 
     const contextLines: string[] = [];
+    // Keyed through the project entity: reports written before a rename keep
+    // their old strings, and without the fold one repo reads as two efforts.
+    const canon = canonicalizerFrom(await this.repo.listProjects());
     const byProject = new Map<string, { cost: number; members: Set<string> }>();
     for (const r of reports) {
       for (const i of r.items) {
-        const cur = byProject.get(i.project) ?? { cost: 0, members: new Set<string>() };
+        const name = canon(i.project);
+        const cur = byProject.get(name) ?? { cost: 0, members: new Set<string>() };
         cur.cost += i.evidence.costUsd;
         cur.members.add(nameOf.get(r.memberId) ?? r.memberId);
-        byProject.set(i.project, cur);
+        byProject.set(name, cur);
       }
     }
     contextLines.push(`Members with reports this window: ${reports.length}`);
@@ -1392,6 +1412,7 @@ export class ReportService {
 
     const metricsOfSession = metricsBySession(snapshots.flatMap((s) => s.sessions ?? []));
 
+    const canonProject = canonicalizerFrom(await this.repo.listProjects());
     const items: TeamDigestItem[] = normalizeItems(
       rawItems,
       projectOfSession,
@@ -1408,6 +1429,7 @@ export class ReportService {
       }
       return {
         ...item,
+        project: canonProject(item.project),
         memberId,
         memberName: nameOf.get(memberId) ?? memberId,
       };

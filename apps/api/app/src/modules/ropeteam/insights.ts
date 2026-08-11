@@ -1,5 +1,6 @@
 import type {
   DevSnapshot,
+  RopeProject,
   TeamDigest,
   TeamDigestItem,
   TeamInsight,
@@ -146,6 +147,7 @@ export function detectSystemicChurn(items: TeamDigestItem[]): TeamInsight[] {
 export function detectConcentrationRisk(
   digest: TeamDigest,
   snapshots: DevSnapshot[] = [],
+  projects: RopeProject[] = [],
 ): TeamInsight[] {
   // Who has actually TOUCHED each project, across the whole roster — not just
   // the people the digest happened to cover.
@@ -157,6 +159,10 @@ export function detectConcentrationRisk(
   // stops" while a colleague had sessions on learn-api the whole time and
   // simply had no report yet. A staffing claim drawn from a third of the team
   // is worse than no claim, because it reads as fact and invites a decision.
+  //
+  // The project entity's roster is the primary source — alias-aware, so an
+  // old client's "api" sessions still suppress a "ropeteam-api" finding. The
+  // snapshot scan stays unioned in while stored rows heal to canonical names.
   const touchedBy = new Map<string, Set<string>>();
   for (const s of snapshots) {
     for (const sess of s.sessions ?? []) {
@@ -166,10 +172,17 @@ export function detectConcentrationRisk(
       touchedBy.get(key)!.add(s.id);
     }
   }
+  const rosterFor = (name: string): Set<string> => {
+    const key = name.trim().toLowerCase();
+    const doc = projects.find((p) => p.key === key || p.aliases.includes(key));
+    const ids = new Set(touchedBy.get(key) ?? []);
+    for (const m of doc?.members ?? []) ids.add(m.memberId);
+    return ids;
+  };
 
   return digest.projects
     .filter((p) => p.memberIds.length === 1 && p.costUsd >= CONCENTRATION_MIN_COST)
-    .filter((p) => (touchedBy.get(p.name.trim().toLowerCase())?.size ?? 1) <= 1)
+    .filter((p) => rosterFor(p.name).size <= 1)
     .sort((a, b) => b.costUsd - a.costUsd)
     .map((p) => {
       const only = digest.items.find((i) => i.memberId === p.memberIds[0]);
@@ -549,6 +562,8 @@ export function buildInsights(input: {
   previous: TeamDigest | null;
   reports: WorkReport[];
   snapshots: DevSnapshot[];
+  /** Canonical project docs — the alias-aware roster concentration reads. */
+  projects?: RopeProject[];
   /** Every adjustment, so clear-time can be measured from handled timestamps. */
   adjustments?: { blockerSince?: string; handledAt?: string }[];
   acknowledged: Set<string>;
@@ -578,7 +593,7 @@ export function buildInsights(input: {
     ...detectSystemicChurn(digest.items),
     ...detectCoverageGap(digest, input.expectedMemberIds ?? [], nameOf),
     ...detectFragmentation(digest.items),
-    ...detectConcentrationRisk(digest, snapshots),
+    ...detectConcentrationRisk(digest, snapshots, input.projects ?? []),
     ...detectRamping(digest.items, snapshots, now),
     ...detectModelFit(digest.items),
     ...detectKnowledgeSpread(digest.items, previous?.items ?? null),

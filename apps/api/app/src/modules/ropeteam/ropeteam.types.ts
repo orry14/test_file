@@ -222,6 +222,32 @@ export interface RopeEvent {
 export * from '@ropeteam/contracts';
 
 /**
+ * The canonical project entity — one document per real project, per org.
+ * Replaces five ad-hoc "who works on X" computations keyed on raw strings.
+ * `key` is the normalized canonical name; `aliases` absorb the drift the
+ * fleet actually produces (pre-manifest clone folders, subdirectory names,
+ * old-client suffixes). The roster is rolling: entries mirror the sessions a
+ * member's snapshot currently holds, so privacy, retraction and the history
+ * floor prune it for free. Maintained by ProjectRegistry — the one deriver.
+ */
+export interface RopeProject {
+  /** Stable storage identity — the key at creation; canonical upgrades keep it. */
+  id: string;
+  /** Normalized canonical name (trim + lowercase). */
+  key: string;
+  /** Canonical display name — desktop-minted, never a model guess. */
+  name: string;
+  /** Normalized names observed folding into this project. */
+  aliases: string[];
+  /** Rolling roster — lastActiveAt keys on LAST activity, never first. */
+  members: { memberId: string; lastActiveAt: string }[];
+  /** Umbrella products this repo belongs to (admin-grouped). */
+  products?: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
  * A manager's correction to a model-assigned score, and the acknowledgement of
  * a win. Stored per org so the whole management layer sees the same picture.
  *

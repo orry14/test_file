@@ -14,6 +14,7 @@ import type {
   RopeSeqCounter,
   ManagerAdjustment,
   OneOnOnePrep,
+  RopeProject,
   TeamDigest,
   WorkReport,
 } from './ropeteam.types.js';
@@ -403,6 +404,22 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
 
   override async deleteDigest(windowFrom: string): Promise<void> {
     await this.base.pointDelete(DOC_TYPE.ROPE_DIGEST, this.digestDocId(windowFrom), currentOrgId());
+  }
+
+  // ── canonical projects ────────────────────────────────────────────────────
+  // pk = org, like the digest: a project is an org-level fact. The `project:`
+  // prefix keeps (pk, id) unique against digest:/adj: rows sharing pk=orgId.
+  override async listProjects(): Promise<RopeProject[]> {
+    const docs = await this.base.queryDocs<RopeProject>(`type = $1`, [DOC_TYPE.ROPE_PROJECT]);
+    return docs.map((d) => ({ ...d, id: d.id.replace(/^project:/, '') }));
+  }
+
+  override async saveProject(project: RopeProject): Promise<RopeProject> {
+    const stored = await this.base.upsert(DOC_TYPE.ROPE_PROJECT, currentOrgId(), {
+      ...project,
+      id: `project:${project.id}`,
+    });
+    return { ...stored, id: project.id };
   }
 
   // ── manager adjustments ───────────────────────────────────────────────────

@@ -274,6 +274,43 @@ describe('insights — concentration risk', () => {
     expect(found).toHaveLength(0);
   });
 
+  it("stays quiet when the project entity's roster knows a second member", () => {
+    // The roster is alias-aware where the snapshot scan is not: an old
+    // client's "api" sessions land on the ropeteam-api roster through the
+    // alias, so the finding is suppressed even before stored rows heal.
+    const projects = [
+      {
+        id: 'api',
+        key: 'ropeteam-api',
+        name: 'ropeteam-api',
+        aliases: ['api'],
+        members: [
+          { memberId: 'abhi', lastActiveAt: '2026-08-10T10:00:00.000Z' },
+          { memberId: 'danie', lastActiveAt: '2026-08-11T10:00:00.000Z' },
+        ],
+        createdAt: '2026-08-01T00:00:00.000Z',
+        updatedAt: '2026-08-11T10:00:00.000Z',
+      },
+    ];
+    const found = detectConcentrationRisk(
+      digest({
+        items: [item({ memberId: 'abhi', memberName: 'Abhi' })],
+        projects: [
+          {
+            name: 'ropeteam-api',
+            costUsd: 900,
+            memberIds: ['abhi'],
+            shipped: 1,
+            trend: 'converging',
+          },
+        ],
+      }),
+      [],
+      projects,
+    );
+    expect(found).toHaveLength(0);
+  });
+
   it('still flags a project genuinely nobody else has touched', () => {
     const snaps = [
       { id: 'abhi', sessions: [{ sessionId: 's1', project: 'ropeteam-api' }] },

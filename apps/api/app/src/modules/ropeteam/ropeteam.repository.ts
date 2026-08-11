@@ -10,6 +10,7 @@ import type {
   RopeSeqCounter,
   ManagerAdjustment,
   OneOnOnePrep,
+  RopeProject,
   TeamDigest,
   WorkReport,
 } from './ropeteam.types.js';
@@ -32,6 +33,7 @@ export class RopeteamRepository {
   private readonly digests = new Map<string, TeamDigest>(); // by windowFrom (one org per scope)
   private readonly adjustments = new Map<string, ManagerAdjustment>(); // by itemKey
   private readonly preps = new Map<string, OneOnOnePrep>(); // `${memberId}:${windowFrom}`
+  private readonly projects = new Map<string, RopeProject>(); // by stable id
 
   // ── devices ───────────────────────────────────────────────────────────
   async findDevice(memberId: string, deviceId: string): Promise<RopeDevice | null> {
@@ -272,6 +274,16 @@ export class RopeteamRepository {
 
   async deleteAdjustment(itemKey: string): Promise<void> {
     this.adjustments.delete(itemKey);
+  }
+
+  // ── canonical projects (one doc per real project, per org) ────────────────
+  async listProjects(): Promise<RopeProject[]> {
+    return [...this.projects.values()];
+  }
+
+  async saveProject(project: RopeProject): Promise<RopeProject> {
+    this.projects.set(project.id, project);
+    return project;
   }
 
   // ── 1:1 prep cards ────────────────────────────────────────────────────────

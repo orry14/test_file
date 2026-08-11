@@ -459,6 +459,55 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
     });
   });
 
+  describe('the project entity at ingest', () => {
+    const send = (seq: number, sessions: Record<string, unknown>[], extra = {}) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions, ...extra },
+        contentHash: 'unused-in-these-tests',
+      });
+
+    const sess = (sessionId: string, project: string) => ({
+      sessionId,
+      title: 'x',
+      project,
+      startedAt: new Date(Date.now() - 3600e3).toISOString(),
+      endedAt: new Date().toISOString(),
+      tokens: { total: 1 },
+      costUsd: 0.01,
+    });
+
+    it('sessions rewrite to the canonical name and one doc folds the drift', async () => {
+      // The measured case: an old build sent "api", the manifest fix sends
+      // "ropeteam-api". Every read surface must see ONE string, or the Climb's
+      // exact-string join and the digest's project rollup split the repo in two.
+      await send(1, [sess('s1', 'api')]);
+      await send(2, [sess('s2', 'ropeteam-api')]);
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(new Set(snap.sessions.map((s) => s.project))).toEqual(new Set(['ropeteam-api']));
+      const projects = await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'member' }, () =>
+        repo.listProjects(),
+      );
+      expect(projects).toHaveLength(1);
+      expect(projects[0].name).toBe('ropeteam-api');
+      expect(projects[0].aliases).toContain('api');
+      expect(projects[0].members.map((m) => m.memberId)).toEqual(['abhi']);
+    });
+
+    it('a retracted session leaves the roster too', async () => {
+      await send(1, [sess('s1', 'ropeteam-api')]);
+      await send(2, [], { forgetSessionIds: ['s1'] });
+      const projects = await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'member' }, () =>
+        repo.listProjects(),
+      );
+      expect(projects[0].members).toEqual([]);
+    });
+  });
+
   describe('getTeamsForDevice — the Team tab switcher, per role', () => {
     it('admin on NO team still gets every team (they administer all of them)', async () => {
       await makeAbhiATeamManager(); // creates team "Platform"; edo is not a member
