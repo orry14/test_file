@@ -26,7 +26,7 @@ import OneOnOne from './OneOnOne.jsx';
 
 // What the API keeps per member: a rolling buffer, not history. A wide range
 // can be retention-limited rather than genuinely empty, so say which.
-const SESSION_CAP = 20;
+const SESSION_CAP = 75; // MAX_SESSIONS_KEPT server-side — raised 20→50→75
 // Rows a feed shows before collapsing the rest behind "Show more".
 const FEED_LIMIT = 10;
 const DAY_MS = 86_400_000;

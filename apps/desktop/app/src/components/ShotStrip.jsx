@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 // Build screenshots as a row of thumbnails, each opening a lightbox. Fed from
 // the synced per-session `shot` — the report and the story both join through
@@ -37,7 +38,10 @@ export default function ShotStrip({ shots }) {
         ))}
       </div>
 
-      {open && (
+      {/* Portalled to body: cards use backdrop-filter, which turns them into
+          the containing block for fixed children — rendered in place, the
+          lightbox pins to the card instead of the screen. */}
+      {open && createPortal(
         <div className="ma-modal" onClick={() => setOpen(null)} role="presentation">
           <div
             className="glass-overlay shot-light"
@@ -52,7 +56,8 @@ export default function ShotStrip({ shots }) {
               {open.ts ? <span> · {when(open.ts)}</span> : null}
             </p>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );
