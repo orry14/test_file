@@ -516,7 +516,6 @@ function shotToSend(s) {
 }
 
 function buildSessionSummaries(sessions, privateIds = new Set(), records = [], inputs = [], settings = null) {
-  const sessionIdSet = new Set((sessions || []).map((s) => s.id));
   const now = Date.now();
   if (now - lastShotResetAt >= SHOT_RESEND_INTERVAL_MS) {
     lastShotResetAt = now;
@@ -589,9 +588,10 @@ function buildSessionSummaries(sessions, privateIds = new Set(), records = [], i
     // it was marked private is already stored server-side, and ingest merges by
     // sessionId — absence from `sessions` will never remove it. This asks for the
     // row to be deleted. Sorted so an unchanged list keeps the same contentHash.
-    // Intersected with THIS org's own sessions: another org's private ids have
-    // no row here to forget, and even an opaque foreign id must not ride out.
-    forgetSessionIds: [...privateIds].filter((id) => sessionIdSet.has(id)).sort(),
+    // Every id rides out, even for sessions gone from disk or scoped to another
+    // org's periods: an unmatched opaque id is a server-side no-op, but a dropped
+    // one leaves the row up forever once the local file rotates away.
+    forgetSessionIds: [...privateIds].sort(),
   };
 }
 
