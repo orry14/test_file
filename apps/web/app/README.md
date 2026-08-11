@@ -63,4 +63,4 @@ Phase 1 uses mocks at clearly isolated seams — replacing these is the main pat
 
 Framing constraint from the PRD: this is **scaffolding, not surveillance** — metrics reflect process and team health, never individual productivity scores.
 
-Deployed from the monorepo — Vercel root directory is `apps/web/app`; see CUTOVER.md at the repo root.
+Deployed from the monorepo: Vercel root directory is `apps/web/app`; see CUTOVER.md at the repo root.
