@@ -69,6 +69,7 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.222",
+    "@ropeteam/contracts": "workspace:*",
     "@ropeteam/core": "workspace:*",
     "@ropeteam/ui": "workspace:*",
     "@touchcastllc/napster-companion-api": "^1.0.0-alpha.43",

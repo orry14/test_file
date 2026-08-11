@@ -4,9 +4,9 @@ const fs = require('fs');
 const path = require('path');
 
 const read = (p) => fs.readFileSync(path.join(__dirname, '..', 'src', p), 'utf8');
-const SOCKET = read('lib/chatSocket.js');
-const CHAT = read('components/Chat.jsx');
-const APP = read('App.jsx');
+const SOCKET = read('lib/chatSocket.ts');
+const CHAT = read('components/Chat.tsx');
+const APP = read('App.tsx');
 
 // Presence answers "is this person around", and it is only true if the
 // connection outlives whatever screen happens to be open. It used to be owned
@@ -14,8 +14,8 @@ const APP = read('App.jsx');
 // now" — and nobody sits on Chat while they work in Workbench.
 
 test('the connection is a module singleton, not a per-screen object', () => {
-  assert.ok(SOCKET.includes('let shared = null'), 'one shared connection');
-  assert.ok(SOCKET.includes('const subscribers = new Set()'), 'many subscribers');
+  assert.ok(SOCKET.includes('let shared'), 'one shared connection');
+  assert.ok(SOCKET.includes('const subscribers = new Set'), 'many subscribers');
   for (const api of ['subscribeChat', 'closeChatSocket', 'chatTyping']) {
     assert.ok(SOCKET.includes(`export function ${api}`) || SOCKET.includes(`export const ${api}`),
       `${api} must be exported`);

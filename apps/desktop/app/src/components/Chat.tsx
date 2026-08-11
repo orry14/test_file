@@ -1,0 +1,130 @@
+/**
+ * Chat — thin shell over the shared page in @ropeteam/ui. The adapter maps the
+ * page's DataSource onto the tokenAPI IPC bridge and the app's one shared
+ * socket; nav state owns which thread is open.
+ *
+ * Desktop-only sides live here, not in the package: the read event the shell's
+ * badge listens for, answering an agent ask on MY machine only, and the 92px
+ * composer inset that keeps the Edo launcher off the send button. The chime
+ * for arriving messages is the shell's (App.jsx) — it fires whether or not
+ * this screen is open.
+ *
+ * Usage: <Chat initialArg={nav.arg} />
+ */
+
+import React, { useEffect, useState } from 'react';
+import { ChatPage, type ChatDataSource } from '@ropeteam/ui';
+import '@ropeteam/ui/styles/chat.css';
+import { subscribeChat, chatTyping } from '../lib/chatSocket';
+
+/** Told to the shell so the dock and rail badges drop at the same moment. */
+const READ_EVENT = 'ropeteam:chat-read';
+
+const ipcResult = (res: any, fallback: string) => {
+  if (!res || res.error) throw new Error((res && res.error) || fallback);
+  return res;
+};
+
+const dataSource: ChatDataSource = {
+  // An older build has no chat IPC at all — the member needs a new version,
+  // not an administrator. Null or a shapeless answer means we could not reach
+  // it, which must not render as "you have no channels".
+  directory: async () => {
+    if (!window.tokenAPI?.chatDirectory) return { unavailable: 'outdated' };
+    const d = await window.tokenAPI.chatDirectory().catch(() => null);
+    if (d?.unavailable === 'not-connected') return { unavailable: 'not-connected' };
+    if (!d || !Array.isArray(d.channels)) return { unavailable: 'unreachable' };
+    return {
+      channels: d.channels,
+      people: Array.isArray(d.people) ? d.people : [],
+      sessions: Array.isArray(d.sessions) ? d.sessions : [],
+      me: d.me || undefined,
+    };
+  },
+  inbox: async () => {
+    const rows = await window.tokenAPI?.chatInbox?.();
+    return Array.isArray(rows) ? rows : [];
+  },
+  thread: async (threadKey: string, after?: string) => {
+    if (!window.tokenAPI?.chatThread) throw new Error('Update the app to use chat.');
+    const rows = await window.tokenAPI.chatThread({ threadKey, after });
+    return Array.isArray(rows) ? rows : [];
+  },
+  post: async (threadKey: string, text: string, replyTo?: any) => {
+    if (!window.tokenAPI?.chatPost) throw new Error('Update the app to use chat.');
+    const res = await window.tokenAPI
+      .chatPost(replyTo ? { threadKey, text, replyTo } : { threadKey, text })
+      .catch(() => null);
+    return ipcResult(res, 'That message did not send.');
+  },
+  replies: async (threadKey: string, parentId: string) => {
+    const rows = await window.tokenAPI?.chatReplies?.({ threadKey, parentId });
+    return Array.isArray(rows) ? rows : [];
+  },
+  react: async (threadKey: string, messageId: string, emoji: string) => {
+    // Returning quietly on an old bridge is indistinguishable from a broken
+    // button — name the actual reason.
+    if (!window.tokenAPI?.chatReact) {
+      throw new Error('Reactions need a newer version of Ropeteam — update the app.');
+    }
+    const res = await window.tokenAPI.chatReact({ threadKey, messageId, emoji }).catch(() => null);
+    if (!res || !Array.isArray(res.reactions)) {
+      throw new Error((res && res.error) || 'That reaction did not stick.');
+    }
+    return res.reactions;
+  },
+  edit: async (threadKey: string, messageId: string, text: string) => {
+    const res = await window.tokenAPI?.chatEdit?.({ threadKey, messageId, text }).catch(() => null);
+    return ipcResult(res, 'That edit did not save.');
+  },
+  remove: async (threadKey: string, messageId: string) => {
+    const res = await window.tokenAPI?.chatDelete?.({ threadKey, messageId }).catch(() => null);
+    return ipcResult(res, 'That message was not deleted.');
+  },
+  markRead: (threadKey: string) => {
+    window.tokenAPI?.chatMarkRead?.({ threadKey });
+    // The shell drops this thread from its badge without a refetch.
+    window.dispatchEvent(new CustomEvent(READ_EVENT, { detail: { threadKey } }));
+  },
+  typing: (threadKey: string) => chatTyping(threadKey),
+  subscribe: (handlers: any) =>
+    subscribeChat({
+      ...handlers,
+      // Only MY machine answers MY question — every teammate sees the same
+      // message, and if each answered we would get N answers on N people's
+      // tokens. main no-ops unless fromId is me.
+      onAgentAsked: (message: any) => {
+        window.tokenAPI?.chatAgentAnswer?.({ message })?.catch?.(() => {});
+      },
+    }),
+};
+
+export default function Chat({ initialArg }: { initialArg?: string }) {
+  const [active, setActive] = useState(initialArg || '');
+  const [meId, setMeId] = useState('');
+
+  // Who am I — so my own messages can read as mine.
+  useEffect(() => {
+    if (!window.tokenAPI?.syncStatus) return undefined;
+    let alive = true;
+    window.tokenAPI
+      .syncStatus()
+      .then((s) => {
+        if (alive && s && s.memberId) setMeId(s.memberId);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  return (
+    <ChatPage
+      dataSource={dataSource}
+      threadKey={active}
+      onThreadChange={setActive}
+      meId={meId || undefined}
+      composerInsetRight={92}
+    />
+  );
+}
