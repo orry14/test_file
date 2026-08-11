@@ -1,112 +1,65 @@
 import React, { useEffect, useMemo } from 'react';
-import { useParams } from 'react-router-dom';
-import {
-  TeamStoryCard,
-  TeamOverviewGraph,
-  MemberCheckinTable,
-  OrgBreadcrumb,
-  LeafOverviewCard,
-  PersonalSnapshotCard,
-  DirectReportsList,
-} from '@components/Dashboard';
-import { useAppSelector } from '@store/store';
+import { useNavigate, useParams } from 'react-router-dom';
+import { OverviewPage, type OverviewPerson } from '@ropeteam/ui';
+import { TeamStoryCard } from '@components/Dashboard';
+import { MemberDetailContent } from '@components/Teams/MemberDetailContent';
+import { nodeToDrawerMember } from '@components/Dashboard/nodeToDrawerMember';
+import { useAppDispatch, useAppSelector } from '@store/store';
 import { selectCurrentUser, selectIsAdmin } from '@store/slices/userSlice';
+import { fetchRoster } from '@store/slices/teamsSlice';
+import { usersApi } from '@services/api';
 import { useOrgSource } from '@data/orgSource';
 import { UnassignedPanel } from './UnassignedPanel';
 import { LoadingState } from '@components/Feedback/LoadingState';
-import type { OrgNode } from '@data/orgHierarchy';
 
 /**
- * Manager / Admin overview — led by the Team Overview graph: one bar per member
- * (consumption / closure), coral = "needs help", with the belay list beneath.
- * Below that, a hierarchy drill-down: click a direct report to see their own
- * subtree, with a breadcrumb back up.
- *
- * The people and the tree come from @data/orgSource, which reads real rows in
- * real mode and the demo fixture in demo mode. This page used to render the
- * fixture in both — ~50 invented people shown on top of the real backend. It
- * now draws whatever is actually there, including nothing.
+ * Manager / Admin overview — the shared @ropeteam/ui page on this app's data.
+ * This wrapper owns the org read, the OverviewPerson shaping and router
+ * navigation; the graph, hierarchy drill-down and check-in table live in the
+ * package (one hierarchy deriver for both apps — see its hierarchy.ts).
  */
 export const Overview: React.FC = () => {
   const { userId } = useParams<{ userId?: string }>();
+  const navigate = useNavigate();
+  const dispatch = useAppDispatch();
   const org = useOrgSource();
   const currentUser = useAppSelector(selectCurrentUser);
   const isAdmin = useAppSelector(selectIsAdmin);
 
-  const byId = useMemo(() => new Map(org.nodes.map((n) => [n.id, n])), [org.nodes]);
+  const nodeOf = useMemo(() => new Map(org.nodes.map((n) => [n.id, n])), [org.nodes]);
 
-  // Default to the first root — Edo in demo, and in real mode whoever actually
-  // has people reporting to them. Not hardcoded to a name in either case.
-  const rootId = org.rootIds[0];
-  const currentNode: OrgNode | undefined =
-    (userId ? byId.get(userId) : undefined) ?? (rootId ? byId.get(rootId) : undefined);
-
-  const childrenOf = useMemo(() => {
-    const m = new Map<string, OrgNode[]>();
-    for (const n of org.nodes) {
-      if (!n.parentId) continue;
-      const list = m.get(n.parentId) ?? [];
-      list.push(n);
-      m.set(n.parentId, list);
-    }
-    return m;
-  }, [org.nodes]);
-
-  const directReports = useMemo(
-    () => (currentNode ? (childrenOf.get(currentNode.id) ?? []) : []),
-    [childrenOf, currentNode],
-  );
-
-  const ancestors = useMemo(() => {
-    if (!currentNode) return [];
-    const chain: OrgNode[] = [];
-    const seen = new Set<string>([currentNode.id]);
-    let cursor = currentNode.parentId;
-    while (cursor && !seen.has(cursor)) {
-      const node = byId.get(cursor);
-      if (!node) break;
-      chain.unshift(node);
-      seen.add(node.id);
-      cursor = node.parentId;
-    }
-    return chain;
-  }, [byId, currentNode]);
-
-  // Everyone at or below this node — the graph and check-in table are scoped to
-  // the subtree, so a lead sees their own people rather than the whole org.
-  const subtreeIds = useMemo(() => {
-    if (!currentNode) return new Set<string>();
-    const ids = new Set<string>();
-    const walk = (id: string) => {
-      if (ids.has(id)) return; // a cycle would otherwise spin here forever
-      ids.add(id);
-      for (const child of childrenOf.get(id) ?? []) walk(child.id);
-    };
-    walk(currentNode.id);
-    return ids;
-  }, [childrenOf, currentNode]);
-
-  const isRoot = currentNode?.id === rootId;
-  const scopedMembers = useMemo(
-    () => (isRoot ? org.members : org.members.filter((m) => subtreeIds.has(m.id))),
-    [org.members, subtreeIds, isRoot],
-  );
-  const scopedTeams = useMemo(() => {
-    const teams = new Set<string>();
-    for (const n of org.nodes) if (subtreeIds.has(n.id)) for (const t of n.teams) teams.add(t);
-    return [...teams];
-  }, [org.nodes, subtreeIds]);
-
-  const isLeaf = Boolean(currentNode) && directReports.length === 0;
+  // Tree shape from the nodes, metrics from the members — one merged person.
+  const people = useMemo<OverviewPerson[]>(() => {
+    const metricOf = new Map(org.members.map((m) => [m.id, m]));
+    return org.nodes.map((n) => {
+      const m = metricOf.get(n.id);
+      return {
+        id: n.id,
+        name: n.name,
+        avatarUrl: n.avatarUrl,
+        managerId: n.parentId,
+        role: n.role,
+        team: m?.team ?? n.cluster,
+        teams: n.teams,
+        status: m?.status ?? (n.status === 'blocked' ? 'blocked' : 'idle'),
+        blocked: m?.blocked ?? n.status === 'blocked',
+        reason: m?.reason ?? n.reason,
+        tokens: m?.tokens ?? 0,
+        ...(m?.tokensCalendar !== undefined ? { tokensCalendar: m.tokensCalendar } : {}),
+        closure: m?.closure ?? 0,
+        ...(m?.work ? { work: m.work } : {}),
+      };
+    });
+  }, [org.nodes, org.members]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-  }, [currentNode?.id]);
+  }, [userId]);
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   // The person reading the page, not a name baked into the markup.
-  const you = currentUser?.name?.split(/\s+/)[0] ?? org.nodes.find((n) => n.id === rootId)?.name;
+  const you = currentUser?.name?.split(/\s+/)[0];
 
   const header = (
     <div className="flex flex-col gap-1">
@@ -122,80 +75,49 @@ export const Overview: React.FC = () => {
     </div>
   );
 
-  if (org.loading) {
-    return (
-      <div className="flex flex-col gap-6">
-        {header}
-        <LoadingState label="Loading the team…" />
-      </div>
-    );
-  }
-
-  // Real mode, real people, but nobody has a reporting line yet. There is no
-  // tree to draw and we will not invent one — show the roster as Unassigned and
-  // let an admin fill the lines in.
-  if (!currentNode) {
-    return (
-      <div className="flex flex-col gap-6">
-        {header}
+  return (
+    <OverviewPage
+      people={people}
+      scopeId={userId ?? null}
+      header={header}
+      isAdmin={isAdmin}
+      currentUserId={currentUser?.id}
+      loading={org.loading}
+      loadingSlot={<LoadingState label="Loading the team…" />}
+      // The digest renders nothing for anyone who can't read it (a plain member
+      // gets a 403, which the card treats as "not yours"). Demo mode has no
+      // digest to read.
+      storySlot={org.isReal ? <TeamStoryCard /> : null}
+      // Real people, no reporting lines yet — the page draws the team-grouped
+      // fallback, and this panel puts the control to close the gap beside it.
+      assignSlot={
         <UnassignedPanel
           people={org.unassigned.length ? org.unassigned : org.nodes}
           nodes={org.nodes}
           canEdit={isAdmin}
           emptyHeadline="No reporting lines set yet"
-          emptyBody="Nobody has a manager assigned, so there's no org chart to draw. Set who reports to whom and this fills in."
+          emptyBody="Nobody has a manager assigned, so the groups below follow team membership. Set who reports to whom and the reporting tree takes over."
         />
-        {org.members.length > 0 && <TeamOverviewGraph members={org.members} />}
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-6">
-      {header}
-
-      {ancestors.length > 0 && <OrgBreadcrumb chain={ancestors} current={currentNode} />}
-
-      {/* The digest leads the page: what the team produced and what needs the
-          manager today. It renders nothing for anyone who can't read it (a plain
-          member gets a 403, which the card treats as "not yours"). */}
-      {org.isReal && <TeamStoryCard />}
-
-      {isLeaf ? (
-        <LeafOverviewCard
-          node={currentNode}
-          managerName={ancestors[ancestors.length - 1]?.name}
-          isReal={org.isReal}
-          dev={org.devices[currentNode.id]}
-        />
-      ) : (
-        <>
-          {/* Managing people doesn't mean you stop doing work yourself. Skipped at
-              the top of the org, where the page is the whole-org view. */}
-          {!isRoot && (
-            <PersonalSnapshotCard
-              key={`personal-${currentNode.id}`}
-              node={currentNode}
-              isReal={org.isReal}
-              dev={org.devices[currentNode.id]}
-            />
-          )}
-
-          <TeamOverviewGraph
-            key={currentNode.id}
-            members={scopedMembers}
-            title={isRoot ? undefined : `${currentNode.name}'s team`}
-            teamOptions={isRoot ? undefined : scopedTeams}
+      }
+      renderMemberDetail={(p) => {
+        const node = nodeOf.get(p.id);
+        if (!node) return null;
+        return (
+          <MemberDetailContent
+            member={nodeToDrawerMember(node, { isReal: org.isReal, dev: org.devices[p.id] })}
+            defaultShowUsage
           />
-
-          {/* Same panel the desktop Overview has — drill down the reporting tree. */}
-          <DirectReportsList solid={directReports} canEdit={isAdmin} />
-
-          <MemberCheckinTable key={`checkins-${currentNode.id}`} members={scopedMembers} />
-        </>
-      )}
-
-    </div>
+        );
+      }}
+      onOpenOverview={(id) => navigate(id ? `/overview/${id}` : '/overview')}
+      onOpenMember={(p) => navigate(`/analytics/${p.id}`, { state: { name: p.name, team: p.team } })}
+      onUnassign={async (id) => {
+        await usersApi.setManager(id, null);
+        // Re-read the roster so the tree rebuilds from the saved rows rather
+        // than from an optimistic guess.
+        await dispatch(fetchRoster());
+      }}
+    />
   );
 };
 

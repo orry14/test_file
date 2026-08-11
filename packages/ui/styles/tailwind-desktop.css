@@ -6,47 +6,47 @@
  * The web app never loads this file. */
 
 @layer base {
-  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md) {
+  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov) {
     line-height: 1.5;
   }
-  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md),
-  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md) *,
-  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md) ::before,
-  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md) ::after {
+  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov),
+  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov) *,
+  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov) ::before,
+  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov) ::after {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
     border: 0 solid;
   }
-  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md) :is(h1, h2, h3, h4, h5, h6) {
+  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov) :is(h1, h2, h3, h4, h5, h6) {
     font-size: inherit;
     font-weight: inherit;
   }
-  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md) a {
+  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov) a {
     color: inherit;
     -webkit-text-decoration: inherit;
     text-decoration: inherit;
   }
-  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md) :is(b, strong) {
+  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov) :is(b, strong) {
     font-weight: bolder;
   }
-  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md) :is(ol, ul, menu) {
+  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov) :is(ol, ul, menu) {
     list-style: none;
   }
-  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md) :is(img, svg, video, canvas) {
+  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov) :is(img, svg, video, canvas) {
     display: block;
     vertical-align: middle;
   }
-  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md) img {
+  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov) img {
     max-width: 100%;
     height: auto;
   }
-  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md) table {
+  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov) table {
     text-indent: 0;
     border-color: inherit;
     border-collapse: collapse;
   }
-  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md) :is(button, input, select, optgroup, textarea) {
+  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov) :is(button, input, select, optgroup, textarea) {
     font: inherit;
     font-feature-settings: inherit;
     font-variation-settings: inherit;
@@ -56,14 +56,14 @@
     background-color: transparent;
     opacity: 1;
   }
-  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md) :is(button, input:is([type='button'], [type='reset'], [type='submit'])) {
+  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov) :is(button, input:is([type='button'], [type='reset'], [type='submit'])) {
     appearance: button;
   }
-  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md) ::placeholder {
+  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov) ::placeholder {
     opacity: 1;
     color: color-mix(in oklab, currentcolor 50%, transparent);
   }
-  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md) textarea {
+  :is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov) textarea {
     resize: vertical;
   }
 }
@@ -81,7 +81,7 @@
 
 /* Scoped: this app has its own unrelated .eyebrow usage. .rt-ana-layer is in
  * the list because the analytics dialog portals to <body> wearing it. */
-:is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md) .eyebrow {
+:is(.rt-feed, .rt-chat, .rt-climb, .rt-ana, .rt-ana-layer, .rt-devcard, .rt-md, .rt-ov) .eyebrow {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;

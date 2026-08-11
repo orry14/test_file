@@ -3,11 +3,11 @@ import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   PieChart, Pie, Cell, BarChart, Bar, ReferenceLine,
 } from 'recharts';
-import { WINDOWS, windowStart, aggregate, aggregateTrail, bucketLabel, granularityMs, fmtUSD, fmtTokens, fmtInt } from './lib/aggregate';
+import { WINDOWS, windowStart, aggregate, bucketLabel, granularityMs, fmtUSD, fmtTokens, fmtInt } from './lib/aggregate';
 import { REFRESH_MS, useTeamSnapshot } from './lib/use-team-snapshot';
 import { primeShowCost, useShowCost } from './lib/cost';
 import { displayIdentity, toDevCardShape, devClock, devWhen, timeAgo, belayStatus, closurePct } from './lib/devshape';
-import { MemberWallCard, MemberDetailCard, devToMemberDetail } from '@ropeteam/ui';
+import { MemberWallCard, MemberDetailCard, devToMemberDetail, OverviewPage, type OverviewPerson } from '@ropeteam/ui';
 import '@ropeteam/ui/member-wall-card.css';
 import '@ropeteam/ui/styles/member-detail.css';
 import { useAppIcon } from './lib/brand';
@@ -59,7 +59,7 @@ function notify(message) {
 import { chartTheme, CappedBarCursor } from './lib/chart-theme';
 import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
-  Settings as SettingsIcon, Info, LayoutDashboard, ChevronRight, UserMinus,
+  Settings as SettingsIcon, Info, LayoutDashboard,
   Mountain, Sun, Moon, LogOut, Lock, FileText, Users2, ShieldCheck, Terminal, MessageSquare,
   MoreHorizontal, ChevronDown, Check, Loader2,
 } from 'lucide-react';
@@ -562,23 +562,6 @@ function useTeamSocket() {
   return { team, liveText, connected };
 }
 
-// The one member avatar for every card / check-in / analytics surface: the
-// member's synced profile photo when there is one, otherwise the initials chip
-// we've always shown. `avatarDataUrl` rides along on every team-snapshot dev
-// (the same field the manager web app renders off the User record) — it just
-// wasn't being drawn anywhere until now. `className`/`style` let each surface
-// size and ring it exactly like the initials span it replaces.
-function DevAvatar({ dev, className = 'dev-avatar', style }) {
-  if (dev.avatarDataUrl) {
-    return (
-      <img className={className} src={dev.avatarDataUrl} alt="" style={{ objectFit: 'cover', ...style }} />
-    );
-  }
-  return (
-    <span className={className} style={style}>{displayIdentity(dev).name[0].toUpperCase()}</span>
-  );
-}
-
 /** Local calendar-day key, e.g. "2026-07-15" — buckets trail points per day. */
 const dayKeyOf = (d) => new Date(d).toLocaleDateString('en-CA');
 
@@ -678,7 +661,6 @@ function hasCheckedInToday(dev) {
 // checked-in/idle) — 'needs-input' and 'in-progress' come from a twin-flagged
 // decision signal Ropeteam doesn't have. Three real states instead of five
 // invented ones: blocked (belayStatus), checked-in (any check-in today), idle.
-const CHECKIN_STATUS_ORDER = ['blocked', 'checked-in', 'idle'];
 const CHECKIN_STATUS_META = {
   blocked: { color: 'var(--coral)', label: 'Blocked' },
   'checked-in': { color: 'var(--green)', label: 'Checked in' },
@@ -703,319 +685,72 @@ function teamColorFor(name) {
   return TEAM_COLOR_PALETTE[hash % TEAM_COLOR_PALETTE.length];
 }
 
-// Segmented toggle — mirrors the web's <Segmented>, built from Ropeteam's own
-// `.tab` button convention (already used by the Team tab's status filters)
-// rather than a new component.
-function Segmented({ value, onChange, options }) {
-  return (
-    <div style={{ display: 'flex', gap: 4 }}>
-      {options.map((o) => (
-        <button
-          key={o.key}
-          type="button"
-          className={'tab' + (o.key === value ? ' active' : '')}
-          onClick={() => onChange(o.key)}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-// One vertical bar — sqrt-scaled height with an 8% floor for real usage and a
-// hollow outline stub for zero, exactly mirroring TeamOverviewGraph.tsx's own
-// bars (see that file's render section for the reasoning this was ported
-// from: a linear scale flattened everyone against the heaviest consumer).
-//
-// `matched`/`isHovered` drive the Find-search highlight, also ported from
-// TeamOverviewGraph.tsx: a search doesn't filter bars away, it dims everyone
-// else and brightens + labels the match(es) — the same visual treatment
-// hovering already gets, so a name search reads as "which one is that" rather
-// than "everyone else disappears".
-function OverviewBar({ m, maxMetric, height, onHover, onLeave, matched, isHovered, hasQuery }) {
-  const raw = height === 'tokens' ? m.metricTokens : m.closure;
-  const isEmpty = raw <= 0;
-  const frac = maxMetric > 0 ? raw / maxMetric : 0;
-  const scaled = height === 'tokens' ? Math.sqrt(frac) : frac;
-  const pct = isEmpty ? 4 : Math.max(8, scaled * 100);
-  const barColor = m.blocked ? 'var(--coral)' : 'var(--accent)';
-  const emphasize = isHovered || matched;
-  const dimmed = hasQuery && !emphasize;
-  const namesVisible = matched;
-  return (
-    <div
-      onMouseEnter={(e) => onHover(m, e.currentTarget)}
-      onMouseLeave={onLeave}
-      style={{
-        position: 'relative', display: 'flex', flexDirection: 'column',
-        justifyContent: 'flex-end', alignItems: 'center',
-        height: '100%', minWidth: 7, flex: '1 1 0', maxWidth: namesVisible ? 72 : 44, cursor: 'pointer',
-        zIndex: emphasize ? 20 : undefined,
-      }}
-    >
-      {m.blocked && (
-        <span
-          aria-hidden
-          style={{
-            position: 'absolute', bottom: `${pct}%`, width: 10, height: 10,
-            borderRadius: '50%', background: 'var(--coral)', transform: 'translateY(-14px)',
-          }}
-        />
-      )}
-      {namesVisible && (
-        <span
-          style={{
-            position: 'absolute', insetInline: 0, bottom: `calc(${pct}% + ${m.blocked ? 16 : 4}px)`,
-            textAlign: 'center', fontSize: 10, fontWeight: 500, lineHeight: 1.2,
-            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none',
-            color: m.blocked ? 'var(--coral)' : 'var(--accent)',
-          }}
-        >
-          {m.displayName}
-        </span>
-      )}
-      <div
-        style={{
-          width: '100%', height: `${pct}%`, borderRadius: '3px 3px 0 0',
-          transition: 'height 150ms, opacity 150ms',
-          background: isEmpty ? 'transparent' : barColor,
-          border: isEmpty ? `1.5px solid ${barColor}` : 'none',
-          borderBottom: isEmpty ? `1.5px solid ${barColor}` : `3px solid ${matched ? 'var(--accent)' : teamColorFor(m.team)}`,
-          opacity: dimmed ? 0.25 : emphasize ? 1 : isEmpty ? 0.9 : m.blocked ? 1 : 0.85,
-          filter: emphasize ? 'brightness(1.25) saturate(1.05)' : 'none',
-        }}
-      />
-    </div>
-  );
-}
-
 // ---------- Overview window (manager-only) ----------
-// A faithful port of the web's Team Overview page (Overview.tsx +
-// TeamOverviewGraph.tsx + MemberCheckinTable.tsx + UnassignedPanel.tsx +
-// DirectReportsList.tsx), restyled to Ropeteam's own theme tokens and CSS
-// classes instead of Tailwind. The backend already scopes `team` to the
-// actor's role before it reaches here (admin: everyone; manager: their
-// managed teams + self — see getTeamSnapshot), so this renders the whole set
-// it receives rather than re-deriving that scope.
-//
-// One structural adaptation, not a simplification: the web's Direct Reports
-// list drills into a clicked person's OWN subtree via react-router (a
-// multi-page app). Ropeteam has no router — it's a single nav-tab shell — so
-// the same drill-down is done via `scopeId` (nav.arg), re-rendering this same
-// component scoped to that person's subtree instead of navigating to a new
-// page (see `subtreeIds`/`ancestors`/`directReportsHere` below). Behaviorally
-// it's the same feature: breadcrumb back, personal-snapshot card, a leaf page
-// for someone with no reports — just reached through Ropeteam's existing
-// nav-arg mechanism (the same one Feed's deep-links already use) rather than
-// a URL. Everything else — the bar chart's scaling math and Find-search
-// highlight, the controls, the belay list, the check-in table, the editable
-// Unassigned panel, the per-row unassign button — is a full port, including
-// the write path (new /set-manager device-signed endpoint, admin-only,
-// reusing the exact same UsersService validation the web's
-// PATCH /users/:id/manager uses) and the admin-vs-manager gating on it
-// (`isAdmin`, from the also-new isAdmin field on /me/role).
-//
-// One genuine, unported gap: the web's "dotted line" reports (someone whose
-// SOLID report is elsewhere but who's also shown under a second lead for a
-// specific project) have no equivalent in Ropeteam's synced DevSnapshot —
-// there's no dotted-line field in the sync payload at all. Not fixable
-// without a new data source, so it's simply absent rather than faked.
-function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
+// The shared @ropeteam/ui Overview page on this app's data: the same team
+// snapshot Team and the Climb already poll, mapped once into OverviewPerson.
+// The hierarchy — reporting lines first, team-membership grouping when none
+// are set — lives in the package (see its hierarchy.ts), so this page and the
+// web's can never disagree about who reports to whom. The drill-down rides
+// `scopeId` (nav.arg) through goto, Ropeteam's nav-arg mechanism, instead of
+// the web's URL; the digest slot takes this app's own cached TeamStory.
+// Reporting-line SETUP lives with the roster on the Team tab — only the
+// admin-only per-row unassign writes from here, over the same device-signed
+// /set-manager endpoint (same UsersService validation as the web's PATCH).
+function OverviewWindow({ goto, scopeId, isAdmin, myId, myName }) {
   const { team, loading, error } = useTeamSnapshot();
   const teams = useMyTeams();
 
-  const [teamFilter, setTeamFilter] = useState('All');
-  const [search, setSearch] = useState('');
-  const [show, setShow] = useState('all');       // 'all' | 'blocked'
-  const [height, setHeight] = useState('tokens'); // 'tokens' | 'closure'
-  const [win, setWin] = useState('week'); // time window — same WINDOWS set as the individual-analytics view; default This Week
-  const [order, setOrder] = useState('dist');     // 'dist' | 'az'
-  const [hovered, setHovered] = useState(null);
-  const [anchor, setAnchor] = useState(null);
-  const [assignError, setAssignError] = useState(null);
-  const [assigning, setAssigning] = useState(null); // member id currently saving
-
-  // Web's Overview resets window scroll on every currentNode change so
-  // drilling into someone doesn't leave you scrolled to wherever the last
-  // person's page happened to be. Ropeteam's scroll container is `.content`
-  // (`window` itself never scrolls — see .single-col .content in index.css),
-  // so this scrolls that element instead of the window.
+  // Web's Overview resets window scroll on every scope change so drilling into
+  // someone doesn't leave you scrolled to wherever the last person's page
+  // happened to be. This app's scroll container is `.content` (`window` itself
+  // never scrolls), so this scrolls that element instead.
   const contentRef = useRef(null);
   useEffect(() => {
     contentRef.current?.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [scopeId]);
 
-  // The hover card now has a clickable Analytics button, so leaving the bar
-  // gives a short grace period to cross the gap into the card — otherwise it'd
-  // vanish the moment the cursor left the bar and the button would be
-  // unclickable. Mirrors TeamOverviewGraph.tsx's own dismissRef/cancelDismiss.
-  const dismissRef = useRef(null);
-  const cancelDismiss = () => {
-    if (dismissRef.current) clearTimeout(dismissRef.current);
-    dismissRef.current = null;
-  };
-  const scheduleDismiss = () => {
-    cancelDismiss();
-    dismissRef.current = setTimeout(() => setHovered(null), 200);
-  };
-
-  const teamOf = useMemo(() => {
+  // Every team a member belongs to, not just the first — same wiring as the Climb.
+  const teamsOf = useMemo(() => {
     const m = new Map();
-    for (const t of teams || []) for (const id of t.memberIds) if (!m.has(id)) m.set(id, t.name);
+    for (const t of teams || []) {
+      for (const id of t.memberIds) {
+        if (!m.has(id)) m.set(id, []);
+        if (!m.get(id).includes(t.name)) m.get(id).push(t.name);
+      }
+    }
     return m;
   }, [teams]);
 
-  const devs = useMemo(() => {
-    return Object.values(team).map((raw: DevSnapshot) => {
-      const d = toDevCardShape(raw);
-      const belay = belayStatus(d);
-      return {
-        ...d,
-        displayName: displayIdentity(d).name || '?',
-        team: teamOf.get(d.id) || '',
-        blocked: belay.blocked,
-        reason: belay.reason,
-        closure: closurePct(d),
-        checkinStatus: checkinStatusOf(d, belay.blocked),
-        // Same windowed aggregation the individual-analytics view uses, so a
-        // report's tokens here match what you see when you drill into them.
-        metricTokens: aggregateTrail(d.trail, d.dailyTrail, win).totals.totalTokens,
-        work: (d.checkins || [])[0]?.text || '',
-      };
-    });
-  }, [team, teamOf, win]);
-
-  const unassigned = useMemo(() => devs.filter((d) => !d.managerId), [devs]);
+  const devs = useMemo(
+    () => Object.values(team).map((raw: DevSnapshot) => toDevCardShape(raw)),
+    [team],
+  );
   const byId = useMemo(() => new Map(devs.map((d) => [d.id, d])), [devs]);
-  // managerId -> their direct reports, restricted to people actually visible
-  // here (a dangling managerId pointing outside this actor's scope doesn't
-  // count as a real edge for drill-down purposes).
-  const childrenOf = useMemo(() => {
-    const m = new Map();
-    for (const d of devs) {
-      if (!d.managerId || !byId.has(d.managerId)) continue;
-      if (!m.has(d.managerId)) m.set(d.managerId, []);
-      m.get(d.managerId).push(d);
-    }
-    return m;
-  }, [devs, byId]);
 
-  const scopeDev = scopeId ? byId.get(scopeId) : null;
-
-  // Root → ... → scopeDev's parent, for the breadcrumb. Web's getAncestorChain,
-  // adapted to stop at whoever this actor can actually see (their own manager
-  // may be real but invisible to them — that's not a broken chain, just the
-  // edge of what's synced to them).
-  const ancestors = useMemo(() => {
-    if (!scopeDev) return [];
-    const chain = [];
-    const seen = new Set([scopeDev.id]);
-    let cursor = scopeDev.managerId;
-    while (cursor && byId.has(cursor) && !seen.has(cursor)) {
-      const node = byId.get(cursor);
-      chain.unshift(node);
-      seen.add(cursor);
-      cursor = node.managerId;
-    }
-    return chain;
-  }, [byId, scopeDev]);
-
-  // Everyone at or below scopeDev — the graph and check-in table scope to the
-  // subtree, same as web's subtreeIds, so a lead sees their own people rather
-  // than the whole org. No scope = no restriction (today's whole-roster view).
-  const subtreeIds = useMemo(() => {
-    if (!scopeDev) return null;
-    const ids = new Set();
-    const walk = (id) => {
-      if (ids.has(id)) return; // a cycle would otherwise spin here forever
-      ids.add(id);
-      for (const child of childrenOf.get(id) ?? []) walk(child.id);
+  const people = useMemo<OverviewPerson[]>(() => devs.map((d) => {
+    const belay = belayStatus(d);
+    const memberTeams = teamsOf.get(d.id) || [];
+    return {
+      id: d.id,
+      name: displayIdentity(d).name || '?',
+      avatarUrl: d.avatarDataUrl || undefined,
+      managerId: d.managerId || null,
+      team: memberTeams[0] || '',
+      teams: memberTeams,
+      status: checkinStatusOf(d, belay.blocked),
+      blocked: belay.blocked,
+      reason: belay.reason,
+      // The same synced windows the web page reads, so a report's bar here
+      // matches what the web shows for the same person.
+      tokens: d.windows?.week?.tokens ?? 0,
+      tokensCalendar: d.windows?.weekCalendar?.tokens,
+      closure: closurePct(d),
+      work: (d.checkins || [])[0]?.text || '',
     };
-    walk(scopeDev.id);
-    return ids;
-  }, [childrenOf, scopeDev]);
+  }), [devs, teamsOf]);
 
-  const subtreeScoped = useMemo(
-    () => (subtreeIds ? devs.filter((d) => subtreeIds.has(d.id)) : devs),
-    [devs, subtreeIds],
-  );
-
-  // People with no visible manager — the top(s) of what this actor can see.
-  const rootIds = useMemo(
-    () => devs.filter((d) => !d.managerId || !byId.has(d.managerId)).map((d) => d.id),
-    [devs, byId],
-  );
-
-  // What "Direct reports" shows: children of scopeDev when drilled in. At the
-  // top level, the web always has a single implicit root and shows THAT
-  // person's direct reports immediately — replicate that when there's exactly
-  // one root here too (the common case: one admin/lead nobody reports to), so
-  // landing on Overview shows real people, not a single self-referential row.
-  // With zero or several roots there's no one default to pick, so fall back to
-  // listing the roots themselves as entry points.
-  const directReportsHere = useMemo(() => {
-    if (scopeDev) return childrenOf.get(scopeDev.id) ?? [];
-    if (rootIds.length === 1) return childrenOf.get(rootIds[0]) ?? [];
-    return rootIds.map((id) => byId.get(id)).filter(Boolean);
-  }, [scopeDev, childrenOf, rootIds, byId]);
-  const isLeaf = Boolean(scopeDev) && directReportsHere.length === 0;
-
-  const scoped = useMemo(
-    () => (teamFilter === 'All' ? subtreeScoped : subtreeScoped.filter((d) => d.team === teamFilter)),
-    [subtreeScoped, teamFilter],
-  );
-  const teamNames = useMemo(
-    () => [...new Set(subtreeScoped.map((d) => d.team).filter(Boolean))].sort(),
-    [subtreeScoped],
-  );
-  const belayList = useMemo(() => scoped.filter((d) => d.blocked), [scoped]);
-  const totalTokens = scoped.reduce((s, d) => s + d.metricTokens, 0);
-
-  const q = search.trim().toLowerCase();
-  const isMatch = (d) => q.length > 0 && d.displayName.toLowerCase().includes(q);
-
-  const bars = useMemo(() => {
-    const base = show === 'blocked' ? scoped.filter((d) => d.blocked) : scoped;
-    const metricOf = (d) => (height === 'tokens' ? d.metricTokens : d.closure);
-    return [...base].sort((a, b) =>
-      order === 'az' ? a.displayName.localeCompare(b.displayName) : metricOf(b) - metricOf(a),
-    );
-  }, [scoped, show, order, height]);
-  const matchCount = useMemo(() => (q ? bars.filter(isMatch).length : 0), [bars, q]);
-  const maxMetric = Math.max(1, ...scoped.map((d) => (height === 'tokens' ? d.metricTokens : d.closure)));
-
-  // Subtree size + how many need help, for a Direct Reports row — web's
-  // getSubtreeSummary, but counting the REAL blocked signal Ropeteam already
-  // computes (belayStatus) rather than the demo helper's `status !== 'active'`
-  // proxy, since real data is what's available here.
-  const subtreeSummary = (id) => {
-    let count = 0;
-    let belay = 0;
-    const walk = (cur) => {
-      for (const c of childrenOf.get(cur) ?? []) {
-        count += 1;
-        if (c.blocked) belay += 1;
-        walk(c.id);
-      }
-    };
-    walk(id);
-    return { count, belay };
-  };
-
-  const assignManager = async (personId, managerId) => {
-    if (assigning) return;
-    setAssigning(personId);
-    setAssignError(null);
-    try {
-      const r = await window.tokenAPI.syncSetManager(personId, managerId || null);
-      if (!r.ok) throw new Error(r.error || 'Could not set the manager.');
-    } catch (e) {
-      setAssignError(String(e.message || e));
-    } finally {
-      setAssigning(null);
-    }
-  };
+  const scopePerson = scopeId ? people.find((p) => p.id === scopeId) : null;
+  const scopeHasReports = scopeId ? people.some((p) => p.managerId === scopeId) : false;
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
@@ -1023,368 +758,39 @@ function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
 
   return (
     <div className="single-col">
-      {/* Greeting header, same as the web's Overview — an eyebrow, who you are
-          and what time it is, then what the page is showing. */}
       <WinHeader
         eyebrow="Team overview"
-        title={scopeDev ? `Overview · ${scopeDev.displayName}` : `${greeting}${firstName ? `, ${firstName}` : ''}.`}
+        title={scopePerson ? `Overview · ${scopePerson.name}` : `${greeting}${firstName ? `, ${firstName}` : ''}.`}
         subtitle={
-          scopeDev
-            ? (isLeaf ? 'Manager view · individual' : "Manager view · this person's team")
+          scopePerson
+            ? (scopeHasReports ? "Manager view · this person's team" : 'Manager view · individual')
             : "Here's the whole team at a glance — each bar is one member, coral means someone needs help."
         }
         updatedStr={loading ? 'loading…' : error ? 'error' : 'synced'}
       />
       {/* Explicit base size: unlike the rest of this app, nothing here sets a
-          default font-size globally (html/body/#root/.content all skip it),
-          so raw text falls back to the browser default (16px) unless every
-          element sets its own size. One base here matches the 13px this app
-          uses everywhere else; more specific rules below (pills, labels,
-          the stat numbers) still override it as needed. */}
+          default font-size globally, so raw text falls back to the browser
+          default (16px) unless every element sets its own size. */}
       <main className="content" ref={contentRef} style={{ fontSize: 13 }}>
-        {/* The digest leads the page at every scope, matching the web Overview.
-            Renders nothing for a non-manager — that read resolves null. */}
-        <div style={{ marginBottom: 14 }}>
-          <TeamStory />
-        </div>
-        {devs.length === 0 ? (
-          <div className="empty">{loading ? 'Loading your team…' : error || 'No team data yet.'}</div>
-        ) : scopeDev == null && scopeId && !loading ? (
-          <div className="empty">That member isn’t visible in your team.</div>
-        ) : (
-          <>
-            {/* Path back to the top — web's OrgBreadcrumb, each crumb jumping
-                straight to that person's own scoped Overview. Shown whenever
-                ANY scope is active, not just when there's an ancestor chain
-                above it — someone at the top of what this actor can see (no
-                visible manager) still needs a way back to "All teams". */}
-            {scopeDev && (
-              <nav style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-dim)' }}>
-                <button className="refresh-btn" style={{ padding: '3px 10px' }} onClick={() => goto('overview')}>All teams</button>
-                <span>›</span>
-                {ancestors.map((a) => (
-                  <React.Fragment key={a.id}>
-                    <button className="refresh-btn" style={{ padding: '3px 10px' }} onClick={() => goto('overview', a.id)}>{a.displayName}</button>
-                    <span>›</span>
-                  </React.Fragment>
-                ))}
-                <span style={{ color: 'var(--text)', fontWeight: 600 }}>{scopeDev.displayName}</span>
-              </nav>
-            )}
-
-            {/* Leaf: scopeDev has no one reporting to them — nothing to put in a
-                bar graph or a reports list, so their drilled-in page is just
-                their own snapshot, same content the Team tab's overlay shows,
-                rendered inline since landing here already IS the destination. */}
-            {isLeaf ? (
-              <div className="card">
-                <OverviewMemberContent dev={scopeDev} goto={goto} />
-                {ancestors.length > 0 && (
-                  <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-dim)' }}>
-                    <span>Reports to</span>
-                    <span style={{ color: 'var(--text)' }}>{ancestors[ancestors.length - 1].displayName}</span>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <>
-            {/* Managing people doesn't mean you stop doing work yourself —
-                skipped at the top level, where the page is the whole-org view. */}
-            {scopeDev && (
-              <div className="card">
-                <p className="eyebrow">Personal snapshot</p>
-                <OverviewMemberContent dev={scopeDev} goto={goto} />
-              </div>
-            )}
-
-            <div className="card">
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
-                <div>
-                  <p className="panel-title">
-                    {scopeDev ? `${scopeDev.displayName}'s team` : 'Team overview'}{' '}
-                    <span style={{ color: 'var(--text-dim)', fontWeight: 400 }}>
-                      · {teamHeaderLabel(teamFilter, teamNames.length)}
-                    </span>
-                  </p>
-                  <p className="panel-sub">each bar is one member</p>
-                </div>
-              </div>
-
-              {/* Stat tiles */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginTop: 14 }}>
-                <div className="card" style={{ margin: 0, padding: '10px 14px' }}>
-                  <p className="set-note">Members</p>
-                  <p style={{ fontSize: 17, fontWeight: 750, marginTop: 2 }}>{scoped.length}</p>
-                </div>
-                <div className="card" style={{ margin: 0, padding: '10px 14px', borderColor: 'color-mix(in srgb, var(--coral) 35%, transparent)', background: 'color-mix(in srgb, var(--coral) 8%, transparent)' }}>
-                  <p className="set-note" style={{ color: 'var(--coral)' }}>Needs help</p>
-                  <p style={{ fontSize: 17, fontWeight: 750, marginTop: 2, color: 'var(--coral)' }}>{belayList.length}</p>
-                </div>
-                <div className="card" style={{ margin: 0, padding: '10px 14px' }}>
-                  <p className="set-note">Tokens (context)</p>
-                  <p style={{ fontSize: 17, fontWeight: 750, marginTop: 2 }}>{fmtTokens(totalTokens)}</p>
-                </div>
-              </div>
-
-              {/* Controls */}
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 16, marginTop: 16 }}>
-                <div>
-                  <p className="set-note" style={{ marginBottom: 4 }}>Team</p>
-                  <select
-                    className="fd-search" style={{ width: 160 }} value={teamFilter}
-                    onChange={(e) => setTeamFilter(e.target.value)}
-                    aria-label="Filter by team"
-                  >
-                    <option value="All">All teams</option>
-                    {teamNames.map((t) => <option key={t} value={t}>{t}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <p className="set-note" style={{ marginBottom: 4 }}>Find</p>
-                  <input
-                    type="search" className="fd-search" style={{ width: 190 }}
-                    placeholder="Find a member…" aria-label="Find a member"
-                    value={search} onChange={(e) => setSearch(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <p className="set-note" style={{ marginBottom: 4 }}>Show</p>
-                  <Segmented value={show} onChange={setShow} options={[
-                    { key: 'all', label: 'All members' }, { key: 'blocked', label: 'Blocked only' },
-                  ]} />
-                </div>
-                <div>
-                  <p className="set-note" style={{ marginBottom: 4 }}>Height shows</p>
-                  <Segmented value={height} onChange={setHeight} options={[
-                    { key: 'tokens', label: 'Tokens' }, { key: 'closure', label: 'Closure rate' },
-                  ]} />
-                </div>
-                <div>
-                  <p className="set-note" style={{ marginBottom: 4 }}>Window</p>
-                  <Segmented value={win} onChange={setWin} options={WINDOWS} />
-                </div>
-                <div>
-                  <p className="set-note" style={{ marginBottom: 4 }}>Order</p>
-                  <Segmented value={order} onChange={setOrder} options={[
-                    { key: 'dist', label: 'Distribution' }, { key: 'az', label: 'A–Z' },
-                  ]} />
-                </div>
-                <div style={{ marginLeft: 'auto', maxWidth: 260, fontSize: 11.5, lineHeight: 1.4, color: 'var(--text-dim)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px' }}>
-                  <div>Tokens — effort burned · Closure — % of work closed (vs reopened)</div>
-                  <div style={{ color: 'var(--coral)', marginTop: 2 }}>coral — needs help (high effort, low closure)</div>
-                </div>
-              </div>
-
-              {/* Bar chart */}
-              <div style={{ marginTop: 18 }}>
-                <div style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: bars.length < 3 ? 112 : 200, paddingTop: 28, overflowX: 'auto' }}>
-                  {bars.map((m) => (
-                    <OverviewBar
-                      key={m.id} m={m} maxMetric={maxMetric} height={height}
-                      matched={isMatch(m)} isHovered={hovered?.id === m.id} hasQuery={q.length > 0}
-                      onHover={(member, el) => {
-                        cancelDismiss();
-                        const r = el.getBoundingClientRect();
-                        setAnchor({ cx: r.left + r.width / 2, top: r.top });
-                        setHovered(member);
-                      }}
-                      onLeave={scheduleDismiss}
-                    />
-                  ))}
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>
-                  <span>← higher consumption</span>
-                  <span>lower consumption →</span>
-                </div>
-                {/* Find-search feedback — ported from TeamOverviewGraph.tsx: the
-                    search doesn't filter bars, it highlights matches (see
-                    OverviewBar), so this caption is the only place the count
-                    of what matched actually shows up. */}
-                {q.length > 0 && (
-                  matchCount === 0 ? (
-                    <p style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 4 }}>No one matches "{search.trim()}" in this view.</p>
-                  ) : (
-                    <p style={{ fontSize: 11, color: 'var(--accent)', marginTop: 4 }}>{matchCount} {matchCount === 1 ? 'match' : 'matches'} highlighted</p>
-                  )
-                )}
-              </div>
-
-              {/* Hover detail card */}
-              {hovered && anchor && (
-                <div
-                  className="tooltip"
-                  style={{
-                    position: 'fixed', zIndex: 50, width: 220,
-                    left: Math.max(8, Math.min(anchor.cx - 110, window.innerWidth - 228)),
-                    top: Math.max(8, anchor.top - 150),
-                  }}
-                  onMouseEnter={cancelDismiss}
-                  onMouseLeave={scheduleDismiss}
-                >
-                  <div className="tt-b" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <DevAvatar dev={hovered} className="" style={{
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      width: 22, height: 22, borderRadius: '50%', flexShrink: 0, fontSize: 10, fontWeight: 700,
-                      background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--accent)',
-                    }} />
-                    {hovered.displayName}
-                    {hovered.team && (
-                      <span style={{ fontSize: 10, padding: '1px 6px', borderRadius: 5, background: `color-mix(in srgb, ${teamColorFor(hovered.team)} 20%, transparent)`, color: teamColorFor(hovered.team) }}>
-                        {hovered.team}
-                      </span>
-                    )}
-                  </div>
-                  <div className="tt-row">Consumption: {fmtTokens(hovered.metricTokens)} tokens</div>
-                  <div className="tt-row">Closure rate: {hovered.closure}%</div>
-                  <div
-                    style={{
-                      marginTop: 6, borderRadius: 8, padding: '5px 8px', fontSize: 12,
-                      background: hovered.blocked ? 'color-mix(in srgb, var(--coral) 12%, transparent)' : 'color-mix(in srgb, var(--green) 12%, transparent)',
-                      color: hovered.blocked ? 'var(--coral)' : 'var(--green)',
-                    }}
-                  >
-                    {hovered.blocked ? `Needs help — ${hovered.reason}` : 'On track'}
-                  </div>
-                  {/* Straight into this person's analytics — mirrors the web's
-                      hover-card button, which navigates to /analytics/:id. */}
-                  <button
-                    type="button"
-                    className="refresh-btn"
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, width: '100%', marginTop: 8 }}
-                    onClick={() => goto('dashboard', hovered.id, 'overview')}
-                  >
-                    <BarChart3 size={13} />
-                    Analytics
-                  </button>
-                </div>
-              )}
-
-              {/* Needs help list */}
-              <div style={{ marginTop: 18 }}>
-                <p className="panel-title" style={{ color: 'var(--coral)' }}>Needs help</p>
-                <p className="panel-sub">Reach out privately, never public.</p>
-                {belayList.length === 0 ? (
-                  <div className="empty">Nobody needs help in this view.</div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
-                    {belayList.map((m) => (
-                      <div
-                        key={m.id}
-                        style={{
-                          display: 'grid', gridTemplateColumns: '11rem 6rem 1fr auto', alignItems: 'center', gap: 12,
-                          borderRadius: 10, border: '1px solid var(--border)', borderLeft: '3px solid var(--coral)',
-                          background: 'var(--bg-elev)', padding: '10px 14px',
-                        }}
-                      >
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0, fontWeight: 600 }}>
-                          <DevAvatar dev={m} className="" style={{
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            width: 24, height: 24, borderRadius: '50%', flexShrink: 0, fontSize: 10, fontWeight: 700,
-                            background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--accent)',
-                          }} />
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.displayName}</span>
-                        </span>
-                        {m.team ? (
-                          <span style={{ fontSize: 11, padding: '1px 6px', borderRadius: 5, justifySelf: 'start', background: `color-mix(in srgb, ${teamColorFor(m.team)} 20%, transparent)`, color: teamColorFor(m.team) }}>
-                            {m.team}
-                          </span>
-                        ) : <span />}
-                        <span style={{ color: 'var(--coral)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.reason}</span>
-                        <span style={{ color: 'var(--text-dim)', fontSize: 12, justifySelf: 'end' }}>{m.closure}% closure</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <OverviewCheckinTable devs={scoped} />
-
-            {directReportsHere.length > 0 && (
-              <div className="card">
-                <p className="eyebrow">Reports</p>
-                <p className="panel-title" style={{ marginTop: 2 }}>Direct reports</p>
-                <p className="panel-sub">
-                  {scopeDev ? 'Click anyone to see their team.' : 'The top of the tree — click anyone to see their team.'}
-                </p>
-                {assignError && <p className="onboarding-error" style={{ marginTop: 6 }}>{assignError}</p>}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
-                  {directReportsHere.map((d) => {
-                    const sub = subtreeSummary(d.id);
-                    return (
-                      <div
-                        key={d.id}
-                        style={{
-                          display: 'flex', alignItems: 'stretch', width: '100%',
-                          border: '1px solid var(--border)', borderRadius: 10,
-                        }}
-                      >
-                        <button
-                          type="button" onClick={() => goto('overview', d.id)}
-                          style={{
-                            display: 'flex', alignItems: 'center', justifyContent: 'space-between', flex: 1, minWidth: 0,
-                            padding: '10px 14px', border: 'none', background: 'transparent', color: 'inherit', font: 'inherit',
-                            textAlign: 'left', cursor: 'pointer',
-                          }}
-                        >
-                          <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                            <DevAvatar dev={d} className="" style={{
-                              display: 'flex', alignItems: 'center', justifyContent: 'center',
-                              width: 24, height: 24, borderRadius: '50%', flexShrink: 0, fontSize: 10, fontWeight: 700,
-                              background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--accent)',
-                            }} />
-                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.displayName}</span>
-                            {d.blocked && <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--coral)', flexShrink: 0 }} title="Needs help" />}
-                          </span>
-                          <span style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-dim)', fontSize: 12 }}>
-                            {sub.count > 0 && (
-                              <span>
-                                {sub.count} {sub.count === 1 ? 'person' : 'people'}
-                                {sub.belay > 0 && <span style={{ color: 'var(--coral)' }}> · {sub.belay} need{sub.belay === 1 ? 's' : ''} help</span>}
-                              </span>
-                            )}
-                            <ChevronRight size={14} />
-                          </span>
-                        </button>
-                        {/* Admin-only: clear this person's manager, moving them to
-                            Unassigned — mirrors DirectReportsList.tsx's per-row
-                            UserMinus button. Not offered for the top-of-tree
-                            fallback rows (no scopeDev) since those already have
-                            no manager to clear. */}
-                        {isAdmin && scopeDev && (
-                          <button
-                            type="button"
-                            title={`Remove ${d.displayName} from this manager`}
-                            aria-label={`Remove ${d.displayName} from this manager`}
-                            disabled={assigning === d.id}
-                            onClick={(e) => { e.stopPropagation(); void assignManager(d.id, null); }}
-                            style={{
-                              display: 'flex', alignItems: 'center', justifyContent: 'center', width: 38,
-                              border: 'none', borderLeft: '1px solid var(--border)', background: 'transparent',
-                              color: 'var(--text-dim)', cursor: assigning === d.id ? 'default' : 'pointer',
-                            }}
-                          >
-                            <UserMinus size={14} />
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Only at the top, and only when there's a gap worth showing: the
-                people nobody has placed. Matches web's isRoot gate — a scoped
-                subtree view isn't the place to fix org-wide gaps. */}
-            {/* Reporting lines used to sit here. They moved out for the same
-                reason as on the web: this page answers "what is happening", and
-                assigning a manager is a setup task done once. It lives with the
-                roster on the Team tab instead. */}
-              </>
-            )}
-          </>
-        )}
+        <OverviewPage
+          people={people}
+          scopeId={scopeId || null}
+          isAdmin={!!isAdmin}
+          currentUserId={myId}
+          loading={loading}
+          error={error || null}
+          storySlot={<TeamStory />}
+          renderMemberDetail={(p) => {
+            const dev = byId.get(p.id);
+            return dev ? <OverviewMemberContent dev={dev} goto={goto} /> : null;
+          }}
+          onOpenOverview={(id) => (id ? goto('overview', id) : goto('overview'))}
+          onOpenMember={(p) => goto('dashboard', p.id, 'overview')}
+          onUnassign={isAdmin ? async (id) => {
+            const r = await window.tokenAPI.syncSetManager(id, null);
+            if (!r.ok) throw new Error(r.error || 'Could not clear the manager.');
+          } : undefined}
+        />
       </main>
     </div>
   );
@@ -1493,111 +899,6 @@ function ClimbWindow({ goto }) {
           onSelect={(m) => goto('dashboard', m.id, 'brain')}
         />
       </main>
-    </div>
-  );
-}
-
-function teamHeaderLabel(teamFilter, count) {
-  return teamFilter === 'All' ? `all ${count} team${count === 1 ? '' : 's'}` : teamFilter;
-}
-
-// Check-in table — a faithful port of MemberCheckinTable.tsx: search + status
-// filter chips (counts reflect the search), sorted most-attention-first.
-function OverviewCheckinTable({ devs }) {
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-
-  const rows = useMemo(
-    () => [...devs].sort((a, b) =>
-      CHECKIN_STATUS_ORDER.indexOf(a.checkinStatus) - CHECKIN_STATUS_ORDER.indexOf(b.checkinStatus)
-      || a.displayName.localeCompare(b.displayName)),
-    [devs],
-  );
-  const q = search.trim().toLowerCase();
-  const searched = useMemo(
-    () => (!q ? rows : rows.filter((d) => d.displayName.toLowerCase().includes(q) || d.team.toLowerCase().includes(q))),
-    [rows, q],
-  );
-  const counts = useMemo(() => {
-    const c = {};
-    for (const d of searched) c[d.checkinStatus] = (c[d.checkinStatus] || 0) + 1;
-    return c;
-  }, [searched]);
-  const filtered = statusFilter === 'all' ? searched : searched.filter((d) => d.checkinStatus === statusFilter);
-
-  return (
-    <div className="card">
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-        <div>
-          <p className="panel-title">Today's check-ins</p>
-          <p className="panel-sub">{rows.length} member{rows.length === 1 ? '' : 's'}, sorted by who needs a look first</p>
-        </div>
-        <input
-          type="search" className="fd-search" style={{ width: 220 }}
-          placeholder="Search members…" aria-label="Search members"
-          value={search} onChange={(e) => setSearch(e.target.value)}
-        />
-      </div>
-
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
-        <button
-          type="button" className={'tab' + (statusFilter === 'all' ? ' active' : '')}
-          onClick={() => setStatusFilter('all')}
-        >
-          All {searched.length}
-        </button>
-        {CHECKIN_STATUS_ORDER.map((s) => (
-          <button
-            key={s} type="button" className={'tab' + (statusFilter === s ? ' active' : '')}
-            onClick={() => setStatusFilter((cur) => (cur === s ? 'all' : s))}
-            style={statusFilter === s ? { borderColor: CHECKIN_STATUS_META[s].color, color: CHECKIN_STATUS_META[s].color } : undefined}
-          >
-            {CHECKIN_STATUS_META[s].label} {counts[s] || 0}
-          </button>
-        ))}
-      </div>
-
-      <table style={{ marginTop: 10 }}>
-        <thead><tr><th>Member</th><th>Check-in</th><th>Working on</th></tr></thead>
-        <tbody>
-          {filtered.length === 0 && (
-            <tr><td colSpan={3} className="empty">No members match your search or filter.</td></tr>
-          )}
-          {filtered.map((d) => {
-            const meta = CHECKIN_STATUS_META[d.checkinStatus];
-            const working = d.checkinStatus === 'blocked' ? (d.reason || '') : d.work;
-            return (
-              <tr key={d.id}>
-                <td>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-                    <DevAvatar dev={d} className="" style={{
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      width: 26, height: 26, borderRadius: '50%', flexShrink: 0, fontSize: 11, fontWeight: 700,
-                      background: `color-mix(in srgb, ${teamColorFor(d.team)} 15%, transparent)`,
-                      border: `1.5px solid ${teamColorFor(d.team)}`,
-                    }} />
-                    {d.displayName}
-                    {d.team && (
-                      <span style={{ fontSize: 10, padding: '1px 6px', borderRadius: 5, flexShrink: 0, background: `color-mix(in srgb, ${teamColorFor(d.team)} 20%, transparent)`, color: teamColorFor(d.team) }}>
-                        {d.team}
-                      </span>
-                    )}
-                  </span>
-                </td>
-                <td>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '2px 8px', borderRadius: 999, fontSize: 11, background: `color-mix(in srgb, ${meta.color} 18%, transparent)`, color: meta.color }}>
-                    <span style={{ width: 6, height: 6, borderRadius: '50%', background: meta.color }} />
-                    {meta.label}
-                  </span>
-                </td>
-                <td style={d.checkinStatus === 'blocked' ? { color: 'var(--coral)' } : undefined} title={working}>
-                  {working}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
     </div>
   );
 }
@@ -2552,7 +1853,7 @@ export default function App() {
         {nav.mode === 'roles' && isManager && <People mode="roles" goto={goto} isAdmin={isAdmin} myId={payload?.memberId} />}
         {nav.mode === 'teams2' && isManager && <People mode="teams" goto={goto} isAdmin={isAdmin} myId={payload?.memberId} />}
         {nav.mode === 'team' && <TeamWindow isManager={isManager} mySnapshot={payload?.mySnapshot} myId={payload?.memberId} goto={goto} />}
-        {nav.mode === 'overview' && isManager && <OverviewWindow goto={goto} scopeId={nav.arg} isAdmin={isAdmin} myName={payload?.developerName} />}
+        {nav.mode === 'overview' && isManager && <OverviewWindow goto={goto} scopeId={nav.arg} isAdmin={isAdmin} myId={payload?.memberId} myName={payload?.developerName} />}
         {nav.mode === 'brain' && isManager && <ClimbWindow goto={goto} />}
       </div>
       </div>
