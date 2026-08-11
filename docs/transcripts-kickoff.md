@@ -25,6 +25,16 @@ any transcript work.
 
 ## Ruled decisions (do not re-litigate)
 
+- **Code ships in transcripts** (Edo, 12 Aug — supersedes the earlier
+  code-stripping design): turns include source code as it appears in the
+  conversation, with SECRETS REDACTED (keys, tokens, .env values, PEM, URL
+  userinfo, high-entropy strings — extend redact.cjs and gate on golden tests)
+  and STORED SECURELY (encrypted at rest). Tier 0 shrinks to secrets +
+  non-text blobs. NOTE FOR THE BUILDING SESSION: the plan html's §02 trust
+  model, stripper spec and copy inventory were written for code-stripping —
+  treat this ruling as overriding them, and rewrite the promise language
+  accordingly ("your secrets never leave; conversations including code are
+  stored encrypted in your org") before the copy pass.
 - Filter name: **All · Chat · Work**
 - Transcript-expansion audience: same-team + project co-members, org-configurable
 - Retention: **keep forever** — hot ~90d in Postgres chunks, cold R2 archive;
@@ -36,8 +46,17 @@ any transcript work.
 
 ## Open decisions (get a ruling before P2)
 
-- Code-bearing screenshots: window-class allowlist vs per-member opt-in
-- Consent floor: no retroactive transcript upload (proposed, strongly recommended)
+- Encryption mechanism for transcript storage: app-layer AES-GCM with a per-org
+  key (KMS/env-held) vs relying on disk encryption alone — app-layer strongly
+  recommended now that code is stored; decide key custody + rotation
+- Tool outputs: Edo's ruling covers code "appearing in the transcript" (prompts
+  + assistant turns). File contents Claude READS via tools are far bulkier —
+  include, exclude, or cap? (lean: exclude by default, revisit)
+- Whether code-bearing turns keep the same read door as prose or a tighter one
+- Code-bearing screenshots: with code now stored, the old allowlist question
+  softens — captions still get the P0 redaction fix regardless
+- Consent floor: no retroactive transcript upload (proposed, strongly
+  recommended — matters even more with code included)
 
 ## Phases
 
@@ -62,9 +81,13 @@ any transcript work.
 - Gate: replay the NAPP week — complementary workstreams with commit evidence
 
 **P2 — transcripts (Tier 2), dogfooded**
-- Client stripper (sync.cjs + new module): fenced/unfenced/inline code out,
-  tool i/o + thinking + images never serialized, `[omitted]` over truncation,
-  `redact.cjs` pass, sync-delay after session idle
+- Client redaction pipeline (sync.cjs + new module): code SHIPS per the 12 Aug
+  ruling; secrets redacted on every turn (expanded redact.cjs + entropy pass,
+  golden-corpus tested); thinking blocks + images/blobs still never serialized;
+  tool outputs per the open decision; `[redaction failed]` over shipping a turn
+  the redactor errored on; sync-delay after session idle
+- Server: encrypted-at-rest storage for transcript chunks (per the encryption
+  decision above); the read door decrypts, nothing else does
 - New payload `session_transcripts` (uuid turns, ~32KB chunk docs
   `transcript:${sessionId}:${n}`, ≤512KB/POST, drained across ticks) +
   `project_key` sidecar column (the migration-001 `manager_id` precedent)
