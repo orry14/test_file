@@ -20,6 +20,19 @@ Since the shared packages landed (`@ropeteam/contracts`, `@ropeteam/core`,
   `git diff --quiet HEAD^ HEAD -- ../../../apps/web ../../../packages ../../../pnpm-lock.yaml`
 - Deploy once manually, verify app.ropeteam.ai
 
+## 1b. Vercel (landing page)
+
+The marketing site is a separate Vercel project (static, no build) — same
+reconnect, different root:
+
+- Landing project → Settings → Git → disconnect `ropeteam-ui`, connect
+  `abhitouchcast/ropeteam`
+- Settings → General → Root Directory: `apps/web/home`
+- Framework preset "Other", no build/install commands needed
+- Ignored Build Step: only build when the landing changed:
+  `git diff --quiet HEAD^ HEAD -- .`
+- Redeploy once, verify the landing domain
+
 ## 2. Railway (api)
 
 The api image now builds from the REPO ROOT (it needs `packages/contracts`);
