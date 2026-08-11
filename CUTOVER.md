@@ -33,21 +33,20 @@ reconnect, different root:
   carries an `ignoreCommand`, so no dashboard setting is needed
 - Redeploy once, verify the landing domain
 
-## 2. Railway (api)
+## 2. Railway (api) — done 11 Aug
 
-The api image now builds from the REPO ROOT (it needs `packages/contracts`);
-`railway.json` lives at the repo root with
-`dockerfilePath: apps/api/app/Dockerfile`.
+The service was never GitHub-connected; deploys are manual `railway up`, and
+that stays the flow — now from the MONOREPO ROOT (the directory is linked to
+the production project):
 
-- api service → Settings → Source → switch repo to `abhitouchcast/ropeteam`,
-  branch `main`
-- Root Directory: `/` (repo root — NOT apps/api/app anymore)
-- Watch Paths: `apps/api/**`, `packages/**`, `pnpm-lock.yaml`, `package.json`,
-  `railway.json`
-- Trigger a deploy, verify `https://api.ropeteam.ai/health/liveness`
-- The first build validates the reworked workspace Dockerfile — there is no
-  local Docker on the dev machine, so watch this build's logs
-- Manual path: `railway up --service api` from the REPO ROOT now
+    cd <monorepo root> && railway up --service api --detach
+
+The image builds from the repo root (it needs `packages/contracts`);
+`railway.json` at the root points at `apps/api/app/Dockerfile`. First
+workspace build validated in production 11 Aug (healthcheck green).
+Optional later: connect the GitHub repo in the dashboard for push-to-deploy —
+set Root Directory `/` and watch paths `apps/api/**`, `packages/**`,
+`pnpm-lock.yaml`, `package.json`, `railway.json`.
 
 ## 3. Desktop (DMG)
 
