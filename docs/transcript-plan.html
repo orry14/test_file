@@ -1,0 +1,488 @@
+<title>Ropeteam — Conversations, Channels & Grounded Digests</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --surface: rgba(0, 0, 0, 0.03);
+    --surface-strong: rgba(0, 0, 0, 0.055);
+    --border: rgba(0, 0, 0, 0.1);
+    --border-strong: rgba(0, 0, 0, 0.18);
+    --text: #171717;
+    --text-secondary: #575757;
+    --text-muted: #8f8f8f;
+    --accent: #171717;
+    --on-accent: #ffffff;
+    --belay: #d33d41;
+    --belay-bg: rgba(211, 61, 65, 0.08);
+    --success: #3d8f62;
+    --success-bg: rgba(61, 143, 98, 0.09);
+    --code-bg: rgba(0, 0, 0, 0.045);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f0f0f;
+      --surface: rgba(255, 255, 255, 0.04);
+      --surface-strong: rgba(255, 255, 255, 0.075);
+      --border: rgba(255, 255, 255, 0.1);
+      --border-strong: rgba(255, 255, 255, 0.22);
+      --text: #ececec;
+      --text-secondary: #9b9b9b;
+      --text-muted: #6b6b6b;
+      --accent: #ececec;
+      --on-accent: #0f0f0f;
+      --belay: #e5484d;
+      --belay-bg: rgba(229, 72, 77, 0.12);
+      --success: #57a773;
+      --success-bg: rgba(87, 167, 115, 0.12);
+      --code-bg: rgba(255, 255, 255, 0.06);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f0f0f;
+    --surface: rgba(255, 255, 255, 0.04);
+    --surface-strong: rgba(255, 255, 255, 0.075);
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(255, 255, 255, 0.22);
+    --text: #ececec;
+    --text-secondary: #9b9b9b;
+    --text-muted: #6b6b6b;
+    --accent: #ececec;
+    --on-accent: #0f0f0f;
+    --belay: #e5484d;
+    --belay-bg: rgba(229, 72, 77, 0.12);
+    --success: #57a773;
+    --success-bg: rgba(87, 167, 115, 0.12);
+    --code-bg: rgba(255, 255, 255, 0.06);
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+    line-height: 1.62;
+    font-size: 16px;
+    margin: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page {
+    max-width: 46rem;
+    margin: 0 auto;
+    padding: 4rem 1.25rem 6rem;
+  }
+  header.masthead { margin-bottom: 3.5rem; }
+  .eyebrow {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  h1 {
+    font-size: 2.1rem;
+    line-height: 1.15;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+    margin: 0.6rem 0 1rem;
+    text-wrap: balance;
+  }
+  .standfirst {
+    font-size: 1.08rem;
+    color: var(--text-secondary);
+    max-width: 40rem;
+    margin: 0;
+  }
+  .meta {
+    display: flex;
+    gap: 1.5rem;
+    margin-top: 1.4rem;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+  }
+  section { margin-top: 3.6rem; }
+  h2 {
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    margin: 0 0 0.35rem;
+    text-wrap: balance;
+  }
+  h2 .sec {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.14em;
+    color: var(--text-muted);
+    display: block;
+    margin-bottom: 0.5rem;
+    font-weight: 500;
+  }
+  h3 {
+    font-size: 1.02rem;
+    font-weight: 700;
+    margin: 2rem 0 0.4rem;
+  }
+  p { margin: 0.8rem 0; }
+  p, li { max-width: 44rem; }
+  ul, ol { padding-left: 1.3rem; margin: 0.8rem 0; }
+  li { margin: 0.45rem 0; }
+  li::marker { color: var(--text-muted); }
+  strong { font-weight: 680; }
+  em { font-style: italic; }
+  a { color: var(--text); text-underline-offset: 3px; }
+  code {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.85em;
+    background: var(--code-bg);
+    border-radius: 4px;
+    padding: 0.1em 0.35em;
+  }
+  .lede {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 10px;
+    padding: 1.4rem 1.5rem;
+    margin: 2.2rem 0 0;
+  }
+  .lede p { margin: 0.55rem 0; }
+  .lede p:first-child { margin-top: 0; }
+  .lede p:last-child { margin-bottom: 0; }
+  .tablewrap { overflow-x: auto; margin: 1.2rem 0; }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 0.88rem;
+    min-width: 560px;
+  }
+  th {
+    text-align: left;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    font-weight: 600;
+    padding: 0.55rem 0.9rem 0.55rem 0;
+    border-bottom: 1px solid var(--border-strong);
+    vertical-align: bottom;
+  }
+  td {
+    padding: 0.62rem 0.9rem 0.62rem 0;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+    color: var(--text-secondary);
+  }
+  td:first-child, td strong { color: var(--text); }
+  .pill {
+    display: inline-block;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    padding: 0.12rem 0.55rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+  .pill.stay { border-color: var(--success); color: var(--success); background: var(--success-bg); }
+  .pill.never { border-color: var(--belay); color: var(--belay); background: var(--belay-bg); }
+  .callout {
+    border-left: 3px solid var(--border-strong);
+    padding: 0.15rem 0 0.15rem 1.1rem;
+    margin: 1.4rem 0;
+    color: var(--text-secondary);
+  }
+  .callout.belay { border-left-color: var(--belay); }
+  .callout.good { border-left-color: var(--success); }
+  .callout p { margin: 0.4rem 0; }
+  .callout .label {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    display: block;
+    margin-bottom: 0.2rem;
+  }
+  .callout.belay .label { color: var(--belay); }
+  .callout.good .label { color: var(--success); }
+  blockquote {
+    margin: 1.2rem 0;
+    padding: 0.9rem 1.2rem;
+    background: var(--surface);
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.93rem;
+  }
+  .phase {
+    display: grid;
+    grid-template-columns: 3.4rem 1fr;
+    gap: 0 1.1rem;
+    padding: 1.05rem 0;
+    border-top: 1px solid var(--border);
+  }
+  .phase:last-of-type { border-bottom: 1px solid var(--border); }
+  .phase .n {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    padding-top: 0.2rem;
+  }
+  .phase h4 { margin: 0 0 0.25rem; font-size: 0.98rem; font-weight: 700; }
+  .phase p { margin: 0.25rem 0; font-size: 0.92rem; color: var(--text-secondary); }
+  .phase .gate { font-size: 0.85rem; color: var(--text-muted); }
+  .phase .gate b { color: var(--text-secondary); font-weight: 650; }
+  .naming { margin: 1.2rem 0; }
+  .naming .opt {
+    display: grid;
+    grid-template-columns: 9.5rem 1fr;
+    gap: 1rem;
+    padding: 0.7rem 0;
+    border-top: 1px solid var(--border);
+    font-size: 0.92rem;
+  }
+  .naming .opt:last-child { border-bottom: 1px solid var(--border); }
+  .naming .name { font-weight: 680; }
+  .naming .name small {
+    display: block; font-weight: 500; color: var(--text-muted);
+    font-family: ui-monospace, monospace; font-size: 0.7rem; letter-spacing: 0.06em;
+  }
+  .naming .why { color: var(--text-secondary); }
+  footer {
+    margin-top: 4.5rem;
+    padding-top: 1.4rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (max-width: 560px) {
+    .page { padding-top: 2.5rem; }
+    h1 { font-size: 1.7rem; }
+    .naming .opt { grid-template-columns: 1fr; gap: 0.2rem; }
+    .phase { grid-template-columns: 2.6rem 1fr; }
+  }
+</style>
+
+<div class="page">
+<header class="masthead">
+  <div class="eyebrow">Ropeteam · product &amp; engineering plan · living document</div>
+  <h1>Store the conversation, never the code</h1>
+  <p class="standfirst">One contract change — sync the code-stripped conversation instead of nothing — unlocks person timelines in chat, per-project channels, live context, agents with something to say, and digests that stop guessing about coordination.</p>
+  <div class="meta"><span>11 Aug 2026</span><span>monorepo: github.com/abhitouchcast/ropeteam</span></div>
+
+  <div class="lede">
+    <p><strong>Why now.</strong> The digest wrote that the NAPP distribution/API-split work is “spread across three people with nothing landed and no visible coordination.” It wasn’t a model hallucination — it was the model doing exactly what it was asked with the only evidence it has: project names and item titles. Nothing server-side records <em>what part</em> of a project anyone touched, so “same project” is indistinguishable from “same work.”</p>
+    <p><strong>The pivot.</strong> Edo’s clarification of the privacy promise: what must never leave the machine is the <em>code</em> — not the conversation. Storing code-stripped transcripts (plus real file-path evidence) is the single foundation under all five chat asks <em>and</em> the digest fix.</p>
+    <p><strong>The discipline.</strong> This plan was adversarially reviewed against the codebase before writing — the consent model, the storage shape, the collision fix, and the agent design below all changed because of findings with file-line evidence.</p>
+  </div>
+</header>
+
+<section id="root-cause">
+  <h2><span class="sec">01 · The digest problem</span>Why it guessed, and the two-part fix</h2>
+  <p>The team digest prompt <em>instructs</em> the model to hunt for collisions (<code>report-llm.client.ts:227-232</code>): <em>“collision — two or more members working the same area without apparent coordination. Look for overlapping projects and near-identical item titles across DIFFERENT members.”</em> But the evidence it receives is only each member’s top-5 item titles plus a “projects, with who worked on them” list. There is no file, branch, commit, or subsystem data anywhere on the server — <code>WorkItem.evidence</code> stores a <em>count</em> of files, and the sub-task summaries deliberately reduce paths to basenames.</p>
+  <p>So three people building different parts of one API look identical to three people tripping over each other, and the model fills the gap with confident prose. “Nothing landed” has the same shape: devices already detect <code>git commit</code> per session, but the digest never sees it per item.</p>
+  <p><strong>The fix has two parts, and only one needs transcripts:</strong></p>
+  <ul>
+    <li><strong>Evidence (Tier-1½, no transcripts needed).</strong> Upgrade file evidence from basenames to repo-relative paths and sync the full per-session file set. The server derives per-member <em>area fingerprints</em> (files + directories touched, per project per window) and computes pairwise <em>overlap</em>. This works for every syncing org, independent of transcript consent.</li>
+    <li><strong>Prompt (three branches, never two).</strong> Digest evidence gains an <code>AREAS</code> block per member-project and a computed <code>OVERLAP</code> table, and the collision instruction is rewritten: shared files/areas → collision candidate; disjoint areas → “complementary workstreams,” described that way; <em>no area data for a member (old app, sync off, web-only) → say nothing about coordination in either direction.</em> The evidence carries per-member coverage lines so absence of data is visible, not silent.</li>
+  </ul>
+  <div class="callout good">
+    <span class="label">The NAPP sentence, after</span>
+    <p>“NAPP outputs: Arun on distribution paths, Danie on the API split, Saju on serialization — complementary workstreams, no file overlap this week. Arun and Saju both committed; Danie’s split is mid-flight.”</p>
+  </div>
+  <p>Collision detection itself becomes <strong>deterministic</strong> — Jaccard overlap on edited files/dirs is arithmetic, not prose — shipped as a computed insight (like concentration risk) with the model only narrating it. Hygiene so it never cries wolf: stoplist for lockfiles/generated/vendored paths, directory-level weighting, <em>edits</em> required on both sides (reading isn’t colliding), and per-pair-per-window dedupe following the <code>chat_announce</code> pattern.</p>
+</section>
+
+<section id="contract">
+  <h2><span class="sec">02 · The new contract</span>Tier model v2 and what “never leaves” now means</h2>
+  <div class="tablewrap"><table>
+    <tr><th>Tier</th><th>What</th><th>Where it lives</th></tr>
+    <tr><td><strong>Tier 0</strong> <span class="pill never">never leaves</span></td><td>Source code in every form: fenced and unfenced code blocks, diffs, file contents, tool inputs/outputs, Bash command bodies, terminal output, <strong>thinking blocks</strong>, images/documents/base64 — plus anything the stripper can’t confidently classify</td><td>Member’s machine only</td></tr>
+    <tr><td><strong>Tier 1</strong> <span class="pill stay">unchanged</span></td><td>Titles, AI summaries, tokens, cost, check-ins, signals</td><td>Org server</td></tr>
+    <tr><td><strong>Tier 1½</strong> <span class="pill">new · work detail</span></td><td>Repo-relative file paths and per-session file sets (edited vs read), per-turn action lines (“edited chat.service.ts · ran tests”)</td><td>Org server, org opt-in</td></tr>
+    <tr><td><strong>Tier 2</strong> <span class="pill">new · conversation</span></td><td>Human prompt text + assistant prose, code-stripped and secret-redacted, per session</td><td>Org server, org opt-in <em>+ member consent</em></td></tr>
+  </table></div>
+
+  <p>Two org knobs, not one: <code>org.workDetail</code> (Tier 1½ — powers accurate digests and project channels) and <code>org.transcriptSync</code> (Tier 2 — powers conversation timelines; implies workDetail). An org uncomfortable with conversations still gets the digest fix. Both are real per-org DB config — and this retires <code>shareFullDetail</code>: the env-flag path that ships raw first-prompts with secret-redaction only is strictly superseded by stripped transcripts, so its raw-label branches in <code>safeDescription</code>/<code>safeSubtaskSummary</code> are deleted, not left as a second contradictory contract.</p>
+
+  <h3>Code-stripping spec (client-side, before anything leaves)</h3>
+  <ul>
+    <li>Fenced blocks → <code>[code · N lines]</code>. Inline code spans over ~80 chars → <code>[code]</code>.</li>
+    <li>Tool inputs and tool results are never serialized — tool activity appears only as the compressed action line. Thinking blocks and all non-text content (images, documents) are Tier 0, full stop.</li>
+    <li>A line-block heuristic (indentation + symbol density) catches unfenced pastes — stack traces, SQL, JSON, diffs — and runs on <strong>every</strong> text turn, user and assistant alike; assistant prose quotes code more often than prompts do.</li>
+    <li>A turn the stripper can’t confidently classify ships as <code>[omitted]</code> — truncation is not stripping; the first 2,000 chars of a pasted <code>.env</code> would all leak.</li>
+    <li>The existing <code>redact.cjs</code> secret pass runs on every surviving turn.</li>
+    <li><strong>Path scoping:</strong> repo-relative paths only for files under the session’s own repo root, and only when that project is bound to the syncing org (the <code>org-periods.json</code> journal applies to transcripts and cursors too). Files outside the repo, personal directories, and other-org repos stay as basenames or <code>[file]</code>. A contractor on two client orgs never leaks one client’s repo layout to the other.</li>
+    <li><strong>Turns carry timestamps</strong> <em>(ruled 11 Aug)</em>: wire shape <code>{uuid, ts, role, text}</code>. The old “hourly activity never reaches a manager view” line in <code>WHERE-THINGS-ARE.md:76-77</code> was already contradicted by shipped surfaces (hourly trail sparkline, live “Right now” line, presence dots) — it gets rewritten in the copy pass rather than silently violated. The day-spine’s coarse bands stay as a report-readability feature; their comment stops claiming a privacy guarantee. Timestamped turns also make the long-horizon archive a properly timelined corpus for future large-context insights.</li>
+  </ul>
+
+  <h3>Consent — org opt-in is not member consent</h3>
+  <ul>
+    <li><strong>Per-device member acknowledgment</strong>: when the org flips <code>transcriptSync</code>, each member sees a consent screen (re-shown enrollment pattern) before the first transcript payload leaves their machine. The client treats the flag as <em>enabling capability</em> — never server-forced like <code>sync.enabled</code>’s <code>||</code> merge.</li>
+    <li><strong>Consent-timestamp floor</strong>: transcripts sync only for sessions started <em>after</em> acceptance on that device. No retroactive upload of conversations recorded under the old promise — the 75 kept sessions do not backfill.</li>
+    <li><strong>Sync delay</strong>: a session’s turns first sync only after the session has been idle a few minutes — giving the private toggle a window before anything is readable. Per-session private, <code>forgetSessionIds</code> retraction, and the history floor all apply unchanged.</li>
+    <li>The promised pre-sync redaction editor finally ships: per-session tri-state — private / summary-only / full conversation.</li>
+  </ul>
+
+  <h3>The copy rewrite (lands before any org flips the flag)</h3>
+  <p>New promise: <em>“Your code never leaves your machine. Ropeteam syncs the conversation — what you asked for and what got done — and strips code, diffs, file contents and command output before anything leaves. Sessions you mark private don’t sync at all.”</em></p>
+  <p>Inventory: landing page (<code>home/index.html</code> ×6), desktop <code>Home.tsx</code>, <code>Settings.tsx</code> (both branches), <code>Onboarding.tsx</code>, <code>App.tsx</code>, <code>Feed.tsx</code>; web <code>Ropeteam.tsx</code>, <code>MemberAnalytics.tsx</code>; docs (<code>SYNC-PROTOCOL.md</code>, <code>HOW-IT-WORKS.md</code>, <code>ROPE-TEAM.md</code>, the white paper, both READMEs, api <code>CLAUDE.md</code>, <code>WHERE-THINGS-ARE.md:71-84</code>, <code>RELEASE-NOTES.md</code>). Fixed in the same pass: the stale screenshots-never-leave comments, the desktop check-in screen’s missing voice-transcript disclosure, the dead Privacy footer link, and <code>SYNC-PROTOCOL.md:149</code>’s access-logging claim (which becomes true — §07).</p>
+
+  <div class="callout belay">
+    <span class="label">Day-one falsifier, fixed in phase 0</span>
+    <p>Screenshot captions currently embed 120 chars of raw prompt + 60 chars of raw Bash command and sync <em>without</em> redaction (<code>capture.cjs:359</code> → <code>shotToSend</code>). Under the new promise that’s code leaving the machine, default-on. Phase 0: captions rebuilt from safe fields + <code>redact()</code>, and a decision on code-bearing window shots (allowlist or opt-in like <code>visionMatch</code>).</p>
+  </div>
+</section>
+
+<section id="foundations">
+  <h2><span class="sec">03 · Data foundations</span>The transcript store and a real project entity</h2>
+
+  <h3>rope_transcript — built for how it will be read</h3>
+  <ul>
+    <li><strong>Turn identity is the JSONL entry <code>uuid</code></strong>, not a byte cursor. A session’s turn stream is a derived merge (subagent files fold in late, sidechains filtered, dedupe by requestId) — offsets silently duplicate or drop turns. The server upserts idempotently by uuid; the local cursor (persisted beside <code>sync-seq.json</code>) is an optimization, correctness comes from the upsert.</li>
+    <li><strong>Chunked docs</strong>: <code>transcript:${sessionId}:${n}</code>, ~32KB tail-chunk appends — not one growing 256KB row rewritten every 3-minute tick against a table tuned for small HOT updates. Truncation policy is explicit: keep first N + last M turns, record <code>omittedTurns</code>.</li>
+    <li><strong>A <code>project_key</code> sidecar column + index</strong> on the documents table (the exact <code>manager_id</code> migration-001 precedent). Project channels and sidebar sorting read “recent transcripts across members for project X” — with pk=memberId and no doc-expression indexes allowed (measured: one took the table from 98% HOT to 0%), a sidecar column is the only sanctioned path. Rewritten when canonicalization changes.</li>
+    <li><strong>Per-POST budget ≤512KB</strong>, newest-first, drained across batch ticks, ordered after <code>session_summaries</code> in the chain; the server’s 2MB body cap and 20s timeout make single-shot catch-up a wedge, not a feature. Old clients keep syncing summaries untouched (<code>session_transcripts</code> is additive; server deploys first; a 400 on an unknown payload type must never wedge the rest of the batch queue).</li>
+    <li><strong>Retention: kept indefinitely, in two stores</strong> <em>(ruled 11 Aug — transcripts are a long-horizon asset: months of an org’s conversations fed into a 1M-token context window is a future insight product in itself)</em>. Hot store: the recent ~90 days lives in Postgres chunks — everything chat renders interactively. Cold archive: older transcripts compact to R2 as per-member/per-project JSONL — cheap, off the hot table, and exactly the shape a big-context model ingests later. Nothing auto-expires, but nothing is immortal either: member retraction, admin purge, and the history floor reach <em>both</em> stores, and the disclosure copy says “kept as long as your org keeps them,” not silence. Retracted or archived cards render a tombstone, never a broken expand; any transcript with a session thread stays hot.</li>
+  </ul>
+
+  <h3>project — one entity replacing five ad-hoc groupings</h3>
+  <p>Projects today are raw strings; “who works on X” is computed five ways with three different keying rules. New doc type <code>project</code> (pk=orgId): canonical name, normalized key, <strong>aliases</strong> (absorbing the known drift: <code>api</code> ≈ <code>ropeteam-api</code>, differently-named clones, manifest-less repos), member roster with rolling <code>lastActiveAt</code>, and <strong>umbrella products</strong> — admin groups repos into a product (ropeteam-app + api + ui → “ropeteam”), with auto-suggestions from shared name prefixes and, later, cross-repo references in transcripts (suggestions only ever reference projects already synced to that org). Digest projects, concentration risk, Climb pairs, fragmentation, and knowledge-spread all converge on it. This is also what makes “project identification” accurate — the digest stops treating three repos of one product as three unrelated efforts.</p>
+</section>
+
+<section id="timeline">
+  <h2><span class="sec">04 · Chat: the person timeline</span>Edo #1 and #2 — see the work, then help</h2>
+  <p>A DM becomes an interleaved stream: messages plus that person’s <strong>session cards</strong> — collapsed: title, one-liner, project chip; expanded: the code-stripped conversation. Cards render from Tier-1 summaries (already synced by every client), so timelines are never empty for members without transcripts — the conversation expand is the Tier-2 enhancement. Consecutive cards collapse into per-day groups (“3 sessions today · napp-api”). Session cards <strong>never</strong> mark the thread unread — no badge, no chime; messages keep today’s exact unread semantics. Default filter state: All.</p>
+  <p><strong>Help flow:</strong> replying to a session card opens its session thread — activating the dormant <code>session:&lt;sessionId&gt;</code> thread kind and the “Shared sessions” scaffolding already in both clients. The reply notifies the session owner (a new <code>session_reply</code> notification kind — the declared-but-never-emitted <code>mention</code> pipeline finally gets its first producer). Door: same work-visibility rule as the session itself.</p>
+  <p><strong>Top strip (Edo #2):</strong> the member-analytics “Recent” block, compact: presence dot (<code>DevStatus</code>), “Right now — {live.text} ({project})”, today’s totals, open blocker if any. Contract stated, not implied: the open thread polls the member endpoint every 60s (the TeamAnalytics precedent), and the strip is the <em>only</em> presence vocabulary on the DM surface — the chat-socket “looking at chat” dot is dropped there so two dots with two meanings never sit inches apart.</p>
+
+  <h3>The filter — ruled: <strong>Work</strong></h3>
+  <p>Three states: All (interleaved) · Chat (messages only) · <strong>Work</strong> (sessions only). Ruled 11 Aug — unmistakable at a glance and survives translation to channels. Climbs was shelved (three referents for one brand word); Sessions and Trail were the runners-up.</p>
+  <p>The chat-never-feeds-reports firewall holds in both directions, extended with one new invariant: report/digest assembly may read <code>rope_transcript</code>, must still never read <code>chat_message</code> — and session-thread <em>messages</em> are never written into <code>rope_transcript</code>.</p>
+</section>
+
+<section id="channels">
+  <h2><span class="sec">05 · Project channels</span>Edo #4 — the room where the project lives</h2>
+  <ul>
+    <li><strong>Auto-provisioned</strong> per canonical project once it has ≥2 active members in the window (no channel spam from solo scratch repos); umbrella products get one channel spanning their repos; auto-archived after 30 idle days.</li>
+    <li><strong>Membership auto-adds, never evicts.</strong> Working in the project joins you; going quiet mutes/de-prioritizes but never removes access — the manager, PM, or reviewer who doesn’t run Claude in that repo can join manually through the work-visibility door. Ejecting the digest’s own audience from “what moved in NAPP today” would kill the room in week one.</li>
+    <li>Same All · Chat · Work filter; the work stream shows every member’s session cards for that project — the surface where “I know that part, let me jump in” actually happens, one reply away from a session thread.</li>
+    <li>Agent posts (below) are quiet by design: never badge, never chime — the digest announcer’s once-per-window idempotent restraint is the house style.</li>
+  </ul>
+</section>
+
+<section id="sorting">
+  <h2><span class="sec">06 · Sorting</span>Edo #5 — work-aware, but messages win</h2>
+  <p>Two-tier rule, stated precisely because the naive formula breaks in an org where everyone codes all day: <strong>unread threads and recently-messaged threads rank by <code>lastMessageAt</code>, above everything; work-recency orders only the remainder.</strong> A silent teammate’s coding never outranks yesterday’s unread conversation. <code>lastWorkAt</code> (DM → that person’s latest session; channel → the project’s) is quantized to the hour, tie-broken by the existing <code>threadKey.localeCompare</code>, so rows don’t reshuffle within the hour. Live-now rows get the presence dot; never-messaged people stay in the alphabetical bottom section unless currently live (“working now” chip floats them).</p>
+</section>
+
+<section id="feed">
+  <h2><span class="sec">07 · Team feed, trust surfaces</span>Edo #3 — and the infrastructure that keeps the promise</h2>
+  <p><strong>Feed:</strong> session entries become expandable to the conversation preview (first ask + outcome), deep-link to the session card in its project channel or DM timeline, and blocker/win entries grow a “discuss” action into the project channel. The feed’s existing filters gain a project dimension backed by the canonical entity.</p>
+  <h3>Trust infrastructure (gates Phase 2, not a follow-up)</h3>
+  <ul>
+    <li><strong>Read-access logging + “who viewed your sessions.”</strong> The protocol has claimed access-logging since v1; it doesn’t exist. Extending an unlogged door from titles to whole conversations is the surveillance-optics worst case — a manager silently rereading a struggling member’s transcripts nightly. Transcript reads are logged and surfaced to the member. Expansion audience <em>(ruled 11 Aug)</em>: same-team + project co-members by default, org-configurable wider; titles keep today’s visibility.</li>
+    <li><strong>Stripper observability.</strong> A server-side second-pass detector on ingest (fence chars, brace/semicolon density, <code>diff --git</code>) quarantines suspect turns; client <code>codeOmitted</code> counters land in the local audit log and the long-promised “what left my machine” surface; a per-org kill switch halts transcript ingest without touching the rest of sync. The trust pivot cannot rest on a heuristic nobody can see failing.</li>
+    <li><strong>Retraction reaches every sink.</strong> On forget/private: transcript chunks deleted, area fingerprints purged, synced narratives deleted, agent posts citing the session tombstoned (agent messages carry sessionId provenance in metadata for exactly this), session threads locked and text-tombstoned. The ~3-minute exposure window before a private toggle propagates is named in the disclosure copy, not hidden.</li>
+    <li><strong>Tier 2 never leaves the org server for any third party</strong> — pinned by a structural test on the Napster KB-sync and companion-config assembly paths, in the spirit of <code>chat-never-feeds-reports</code>. The KB keeps getting titles, never conversations.</li>
+    <li><strong>Search is a decision, not an accident:</strong> a <code>search_tsv</code> sidecar column (same pattern as <code>project_key</code>) over transcripts + chat, behind a door-checked endpoint — scheduled after channels ship; until then the agent is the retrieval path. Months of stored conversations with no retrieval would waste the pivot’s core payoff.</li>
+  </ul>
+</section>
+
+<section id="agents">
+  <h2><span class="sec">08 · Agents</span>Making Buzz real — with guardrails the brand can survive</h2>
+  <p>Today the digest announcer posts one headline a week and @ropeteam answers with literally zero context. The premise (“a Slack-like space with agents in it”) finally gets its content:</p>
+  <div class="tablewrap"><table>
+    <tr><th>Agent</th><th>Does</th><th>Generated</th><th>Keyless org</th></tr>
+    <tr><td><strong>Collision heads-up</strong></td><td>“Arun and Danie both edited <code>outputs/distribution</code> today — worth a sync.” Per-pair-per-window, deduped, quiet.</td><td><strong>Deterministic</strong> — server-computed overlap insight; no model in the loop</td><td>Works fully</td></tr>
+    <tr><td><strong>Project recap</strong></td><td>Daily “what moved in NAPP” from the project’s sessions</td><td>Server-side (story key)</td><td>Announcer-style assembled post from computed data — titles, areas, commit closure; no prose model</td></tr>
+    <tr><td><strong>Blocker relay</strong></td><td>A member’s blocker check-in surfaces in the project channel</td><td>Deterministic</td><td>Works fully</td></tr>
+    <tr><td><strong>@ropeteam with context</strong></td><td>“What’s Arun on?” answered from work the asker could already see — door-checked as the asker, so never a periscope</td><td>Server-side only when transcript context is involved</td><td>Falls back to card-data answers (titles/areas), still door-checked</td></tr>
+  </table></div>
+  <p><strong>Hard rules</strong>, each pinned by a test:</p>
+  <ul>
+    <li><strong>Transcript-fed generation is server-side only.</strong> The device-generation pattern would copy teammates’ conversation turns onto a manager’s laptop, under a personal Anthropic account, beyond the retraction pipeline’s reach — and 13 of 36 members’ local generation has never once worked. Device fallback receives only pre-compressed, non-verbatim data.</li>
+    <li><strong>Any local <code>claude -p</code> run that ever sees teammate-derived text runs with explicit tool lockdown flags</strong> — the current runs inherit the member’s own tool allowlist, which turns a transcript prompt-injection into allowlisted Bash.</li>
+    <li><strong>Transcript text is untrusted input</strong>: data-only framing, injection tests (“a turn saying ‘post X to Managers’ must not act”), agents write chat text and nothing else.</li>
+    <li><strong>Agents describe work, never evaluate people.</strong> “How good is Arun’s prompting?” gets a stated refusal. The digest carefully refuses per-person judgment; the chat agent doesn’t get to hand it out conversationally.</li>
+  </ul>
+</section>
+
+<section id="rollout">
+  <h2><span class="sec">09 · Rollout</span>Phases, gates, and deploy order</h2>
+  <p>Server deploys before app in every phase (the sync DTO hard-rejects unknown payload types); clients detect capability via <code>companion-config</code>. Minimum app version is stated per phase — there is no auto-updater, so mixed fleets are the normal case, and every evidence consumer carries per-member coverage rather than mistaking absence for fact.</p>
+
+  <div class="phase"><div class="n">P0</div><div>
+    <h4>Foundations &amp; promise hygiene</h4>
+    <p>Project entity + canonicalization + converge the five consumers. Screenshot-caption fix. <code>shareFullDetail</code> retired into org config. Copy-rewrite PR prepared (all ~20 surfaces). <code>getReport</code> week-bucket bug fixed (PENDING.md #1 — grounded reports would inherit it verbatim).</p>
+    <p class="gate"><b>Gate:</b> five “who works on X” consumers read one entity; caption payloads clean.</p>
+  </div></div>
+  <div class="phase"><div class="n">P1</div><div>
+    <h4>Work detail (Tier 1½) + digest grounding</h4>
+    <p>Repo-relative paths + per-session file sets behind <code>org.workDetail</code>. Area fingerprints, overlap computation, collision insight (deterministic). Digest prompt rewrite: AREAS, OVERLAP, coverage lines, three-branch collision rule, committed-evidence grounding for “landed.”</p>
+    <p class="gate"><b>Gate:</b> replay the NAPP week — digest describes complementary workstreams with commit evidence, or stays silent where coverage is missing.</p>
+  </div></div>
+  <div class="phase"><div class="n">P2</div><div>
+    <h4>Transcripts (Tier 2), dogfooded</h4>
+    <p>Client stripper + <code>session_transcripts</code> (uuid turns, chunked, budgeted) + consent gate + sync delay + retraction extension + read-access logging + “who viewed” + kill switch. Copy flips in the same release. Dogfood on our own org before any customer.</p>
+    <p class="gate"><b>Gate:</b> stripper golden corpus green (fenced, indented, JSX, stack traces, diffs, minified JSON, inline spans); firewall spec extended; quarantine rate ~zero on dogfood.</p>
+  </div></div>
+  <div class="phase"><div class="n">P3</div><div>
+    <h4>Person timeline in chat</h4>
+    <p>Session cards (Tier-1 render, Tier-2 expand), day-grouping, top strip with 60s poll, All·Chat·Work filter, session threads + <code>session_reply</code> notifications, web notification surface decided and built. <em>Built once in <code>@ropeteam/ui</code> — the consolidation below made ChatPage a shared component before this phase.</em></p>
+    <p class="gate"><b>Gate:</b> a session-card reply reliably reaches its owner on web and desktop; cards never badge.</p>
+  </div></div>
+  <div class="phase"><div class="n">P4</div><div>
+    <h4>Project channels + sorting</h4>
+    <p>Auto-provisioning, add-only membership, manual join, archive; two-tier sidebar sort; per-channel mute; <code>work</code> stream event on the chat socket (card summaries only — never turns; Redis bus noted as the horizontal-scale prerequisite).</p>
+    <p class="gate"><b>Gate:</b> a default-config org sees populated channels (Tier-1 cards), not empty rooms.</p>
+  </div></div>
+  <div class="phase"><div class="n">P5</div><div>
+    <h4>Agents + feed</h4>
+    <p>Collision heads-up, project recap, blocker relay, contextual @ropeteam (locus matrix above); feed transcript-expansion + deep-links; transcript-coverage insight row for managers.</p>
+    <p class="gate"><b>Gate:</b> injection test suite green; agent posts never badge; recap degrades gracefully keyless.</p>
+  </div></div>
+  <div class="phase"><div class="n">P6</div><div>
+    <h4>Search + follow-ons</h4>
+    <p><code>search_tsv</code> over transcripts + chat behind a door-checked endpoint; Bitbucket commit/PR linkage per project; umbrella auto-suggestions from transcript cross-references.</p>
+  </div></div>
+</section>
+
+<section id="decisions">
+  <h2><span class="sec">10 · Decisions</span>Ruled and still open</h2>
+  <h3>Ruled (11 Aug)</h3>
+  <ol>
+    <li><strong>Filter name: Work</strong> — All · Chat · Work. Climbs shelved (would need a full vocabulary sweep).</li>
+    <li><strong>Transcript-expansion audience</strong> (who can read the full conversation when expanding a session card): same-team + project co-members by default, org-configurable wider. Titles keep today’s visibility.</li>
+    <li><strong>Transcript retention: keep forever</strong>, hot/cold split per §03 — recent ~90d hot in Postgres, older compacted to R2, all of it retraction- and purge-reachable, disclosed as “kept as long as your org keeps them.” Rationale: the archive becomes fuel for large-context insight generation later.</li>
+    <li><strong>Per-turn timestamps: allowed</strong> — turns sync as <code>{uuid, ts, role, text}</code>. The “hourly activity never reaches a manager view” line (<code>WHERE-THINGS-ARE.md:76-77</code>) predates this plan and is already contradicted by shipped surfaces; it gets rewritten in the copy pass. Day-spine bands stay for report readability only.</li>
+    <li><strong>Tailwind is the house styling standard</strong> — shared components carry utility classes; the desktop consumes them preflight-free.</li>
+  </ol>
+  <h3>Still open for Edo</h3>
+  <ol>
+    <li><strong>Screenshots of code</strong> — the shot <em>image</em> can itself show source in a terminal/editor window. Options: capture only allowlisted window classes (browser/app windows, never terminals/editors), or make shots opt-in per member like <code>visionMatch</code>. Independent of this, captions get fixed in P0 — today each caption embeds 120 chars of raw prompt + 60 chars of raw command line and syncs unredacted.</li>
+    <li><strong>Consent floor</strong> — proposed: transcripts sync only for sessions started <em>after</em> the member accepts on their device; the recent sessions already on disk (typed under the old “prompts never leave” promise) are never uploaded retroactively. Keep-forever retention makes this floor matter more, not less: everything above the floor is permanent.</li>
+    <li><strong>Core divergence rulings</strong> — two formatter/time functions still differ per app and await a pick: <code>timeAgo</code> (desktop floors, web rounds) and <code>fmtTokens</code> (desktop’s trailing-zero style vs web’s trimmed).</li>
+  </ol>
+</section>
+
+<section id="consolidation">
+  <h2><span class="sec">11 · Client consolidation</span>One codebase for two clients — <span class="pill stay">complete 11 Aug</span></h2>
+  <p>The desktop renderer (was JSX + custom CSS) and the web app (TSX + Tailwind) were two hand-written copies of the same product. Every surface existed twice, every fix landed twice, and the clients’ API types were hand-maintained — one session surfaced five parity bugs in an afternoon, including a field the server had been sending all along that the web’s type simply didn’t declare. Parity by discipline does not survive contact with velocity. It no longer has to:</p>
+  <div class="tablewrap"><table>
+    <tr><th>Step</th><th>What landed</th><th>Status</th></tr>
+    <tr><td><strong>C0 · Prep</strong></td><td>Legacy <code>app/web</code> package deleted; parity inventories folded into the surface extractions.</td><td><span class="pill stay">done</span></td></tr>
+    <tr><td><strong>C1 · Monorepo</strong></td><td>github.com/abhitouchcast/ropeteam — three histories rewritten into place with <code>git filter-repo</code> (per-file log/blame seamless), one root lockfile with direct deps pinned to production versions, all apps building. Deploys flip via <code>CUTOVER.md</code> after confirmation.</td><td><span class="pill stay">done</span></td></tr>
+    <tr><td><strong>C2 · contracts + core</strong></td><td>Wire types in <code>@ropeteam/contracts</code> (server re-exports; web aliases) — the migration surfaced 8 real mismatches between web’s hand-types and server truth. Pure logic in <code>@ropeteam/core</code> (day-shift, status recompute, sorts, belay, identity, formatters) behind shims at the old paths.</td><td><span class="pill stay">done</span></td></tr>
+    <tr><td><strong>C3 · Desktop → TSX</strong></td><td>Renderer is pure TypeScript — 43 files, ambient <code>tokenAPI.d.ts</code> typing the whole preload surface, contracts types on the data paths, <code>tsc --noEmit</code> green. Electron main (<code>.cjs</code>) intentionally stays JS — it is the desktop’s backend, not UI.</td><td><span class="pill stay">done</span></td></tr>
+    <tr><td><strong>C4a · One token sheet</strong></td><td><code>@ropeteam/ui/tokens.css</code> — canonical tokens + desktop aliases; both apps import it; genuinely-different values kept app-local for visual parity.</td><td><span class="pill stay">done</span></td></tr>
+    <tr><td><strong>C4b · Component gallery</strong></td><td><code>pnpm --filter @ropeteam/ui gallery</code> — all seven shared components at 360/768/1280 × light/dark on contracts-typed fixtures. The referee for “looks better” arguments.</td><td><span class="pill stay">done</span></td></tr>
+    <tr><td><strong>C4c · Shared surfaces</strong></td><td>Team wall card, member analytics (full page family), chat, team feed, the Climb, and the overview member-detail card all render from <code>@ropeteam/ui</code> on both clients — web skeletons pixel-preserved, desktop’s data judgment folded in, per-app <code>DataSource</code> adapters (HTTP vs IPC). Styled in Tailwind utilities (house ruling): web’s original classes restored from git history; desktop runs Tailwind v4 <em>without preflight</em>, proven at the dist level. Net ~5,000 lines deleted.</td><td><span class="pill stay">done</span></td></tr>
+  </table></div>
+  <p><strong>Built to scale.</strong> The structure is the scaling story: package boundaries (<code>contracts</code>/<code>core</code>/<code>ui</code>) keep every future extraction or split cheap — <code>git subtree split</code> can eject any app with history if team shape ever demands it; selective deploys (Vercel root + Railway watch paths + workspace-filtered Docker build) mean an api-only commit never rebuilds the DMG; one lockfile and one type source kill the drift class outright; and remote build caching (turborepo) is the drop-in next step when CI time ever matters. New product surfaces — the transcript plan’s chat timeline and project channels above — get written <em>once</em> in <code>@ropeteam/ui</code> and ship to both clients by construction.</p>
+  <p><strong>Remaining before cutover:</strong> owner visual smoke test (gallery + both apps, both themes), then the <code>CUTOVER.md</code> checklist (~30 min of dashboard work), then archive the three old repos.</p>
+</section>
+
+<footer>ropeteam · plan v3 — recon: 7 subsystem reports · critique: 4 adversarial passes · consolidation C0–C4 complete 11 Aug 2026</footer>
+</div>
