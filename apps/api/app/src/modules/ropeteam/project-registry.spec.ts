@@ -11,43 +11,56 @@ const sess = (project: string, endedAt: string): SessionSummary =>
 
 describe('ProjectRegistry — identity folding', () => {
   it('a fuller name upgrades the canonical and keeps the old key as an alias', () => {
-    // Measured drift: an old desktop sent "api", the manifest fix sends
-    // "ropeteam-api". One project, and the manifest name wins the label.
+    // The drift shape: an old clone name, then the manifest name arrives.
+    // One project, and the fuller name wins the label.
     const reg = fresh();
-    reg.absorb('api', T0);
-    const p = reg.absorb('ropeteam-api', T1);
-    expect(p.name).toBe('ropeteam-api');
-    expect(p.key).toBe('ropeteam-api');
-    expect(p.aliases).toContain('api');
-    expect(reg.resolve('api')).toBe(p);
+    reg.absorb('checkout', T0);
+    const p = reg.absorb('acme-checkout', T1);
+    expect(p.name).toBe('acme-checkout');
+    expect(p.key).toBe('acme-checkout');
+    expect(p.aliases).toContain('checkout');
+    expect(reg.resolve('checkout')).toBe(p);
     expect(reg.changed()).toHaveLength(1);
   });
 
   it('a shorter name joins an existing fuller one as an alias', () => {
     const reg = fresh();
-    reg.absorb('ropeteam-api', T0);
-    const p = reg.absorb('api', T1);
-    expect(p.key).toBe('ropeteam-api');
-    expect(p.aliases).toContain('api');
+    reg.absorb('acme-checkout', T0);
+    const p = reg.absorb('checkout', T1);
+    expect(p.key).toBe('acme-checkout');
+    expect(p.aliases).toContain('checkout');
   });
 
   it('an ambiguous short name stays its own bucket — merging has no symptom', () => {
     const reg = fresh();
+    reg.absorb('acme-checkout', T0);
+    reg.absorb('zen-checkout', T0);
+    const p = reg.absorb('checkout', T1);
+    expect(p.key).toBe('checkout');
+    expect(reg.resolve('acme-checkout')?.aliases).toEqual([]);
+  });
+
+  it('a generic bare name never folds, even with a single candidate', () => {
+    // "app" was measured spanning 11 unrelated repos on one machine — a bare
+    // generic token is already a cross-repo bucket, so folding it would put a
+    // specific repo's label on other people's work. Both directions refuse.
+    const reg = fresh();
     reg.absorb('ropeteam-api', T0);
-    reg.absorb('comex-api', T0);
-    const p = reg.absorb('api', T1);
-    expect(p.key).toBe('api');
-    expect(reg.resolve('ropeteam-api')?.aliases).toEqual([]);
+    expect(reg.absorb('api', T1).key).toBe('api');
+    const reg2 = fresh();
+    reg2.absorb('app', T0);
+    expect(reg2.absorb('ropeteam-app', T1).key).toBe('ropeteam-app');
+    expect(reg2.resolve('app')?.key).toBe('app');
   });
 
   it('suffix folding never runs against aliases', () => {
-    // With "app" an alias of ropeteam-app, "companion-app" must not fold in —
-    // an alias like "app" would suck in every *-app repo.
+    // With "kit" an alias of acme-kit, "super-kit" must not fold in — an
+    // alias that short would suck in every *-kit repo.
     const reg = fresh();
-    reg.absorb('app', T0);
-    reg.absorb('ropeteam-app', T0);
-    const p = reg.absorb('companion-app', T1);
-    expect(p.key).toBe('companion-app');
+    reg.absorb('kit', T0);
+    reg.absorb('acme-kit', T0);
+    const p = reg.absorb('super-kit', T1);
+    expect(p.key).toBe('super-kit');
   });
 
   it('resolution is case- and whitespace-insensitive; unknown names pass through', () => {
@@ -61,11 +74,11 @@ describe('ProjectRegistry — identity folding', () => {
     // The desktop resends its whole series on the first heartbeat, so
     // absorption must be idempotent under full replay.
     const reg = fresh();
-    reg.absorb('ropeteam-api', T0);
-    reg.absorb('api', T0);
+    reg.absorb('acme-checkout', T0);
+    reg.absorb('checkout', T0);
     const before = reg.changed().length;
-    reg.absorb('ropeteam-api', T1);
-    reg.absorb('api', T1);
+    reg.absorb('acme-checkout', T1);
+    reg.absorb('checkout', T1);
     expect(reg.changed().length).toBe(before);
   });
 });
@@ -81,10 +94,10 @@ describe('ProjectRegistry — rolling roster', () => {
 
   it('an alias-named session still lands on the canonical roster', () => {
     const reg = fresh();
-    reg.absorb('ropeteam-api', T0);
-    reg.absorb('api', T0);
-    reg.setMemberActivity('abhi', [sess('api', T1)]);
-    expect(reg.resolve('ropeteam-api')!.members.map((m) => m.memberId)).toEqual(['abhi']);
+    reg.absorb('acme-checkout', T0);
+    reg.absorb('checkout', T0);
+    reg.setMemberActivity('abhi', [sess('checkout', T1)]);
+    expect(reg.resolve('acme-checkout')!.members.map((m) => m.memberId)).toEqual(['abhi']);
   });
 
   it('a member whose sessions left the snapshot leaves the roster', () => {

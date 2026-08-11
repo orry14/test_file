@@ -19,7 +19,36 @@ import type { RopeProject, SessionSummary } from './ropeteam.types.js';
 
 export const normalizeProjectKey = (name: string): string => name.trim().toLowerCase();
 
-const suffixOf = (shorter: string, longer: string): boolean => longer.endsWith(`-${shorter}`);
+// Bare tokens old clients minted from subdirectory names. One of these is
+// ALREADY a cross-repo bucket ("app" measured spanning 11 repos), so folding
+// it into a specific project would put that project's label on someone
+// else's work — a wrong merge with no symptom. They keep their own bucket;
+// linking them to a real repo is an admin decision, never a heuristic.
+const GENERIC_KEYS = new Set([
+  'app',
+  'api',
+  'web',
+  'ui',
+  'src',
+  'home',
+  'www',
+  'frontend',
+  'backend',
+  'server',
+  'client',
+  'docs',
+  'scripts',
+  'lib',
+  'main',
+  'root',
+  'test',
+  'demo',
+  'example',
+  'template',
+]);
+
+const suffixOf = (shorter: string, longer: string): boolean =>
+  !GENERIC_KEYS.has(shorter) && longer.endsWith(`-${shorter}`);
 
 export class ProjectRegistry {
   private readonly byKey = new Map<string, RopeProject>(); // canonical key → doc

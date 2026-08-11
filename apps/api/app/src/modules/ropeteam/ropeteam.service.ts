@@ -355,6 +355,19 @@ const MAX_SHOT_DATAURL_CHARS = 220_000;
 const MAX_IMPORT_CHARS = 1024 * 1024;
 const SHOT_DATAURL_RE = /^data:image\/(?:png|jpe?g);base64,[A-Za-z0-9+/]+=*$/;
 
+// Mirrors the desktop's shot-caption.cjs (duplicated until a shared package
+// carries it): a caption keeps only the whitelisted build phrase. Old desktop
+// builds still upload captions holding raw prompt and command text, so the
+// server holds the line at ingest too, and the self-heal at merge time cleans
+// what earlier builds already stored.
+const BUILD_PHRASE_RE =
+  /\b(vite build|npm run build|npm run dev|yarn (?:build|dev)|pnpm (?:build|dev)|electron-builder|next (?:build|dev)|webpack|tsc -b|cargo build|xcodebuild)\b/i;
+
+export function safeShotCaption(caption: unknown): string | undefined {
+  const m = BUILD_PHRASE_RE.exec(typeof caption === 'string' ? caption : '');
+  return m ? `Built via \`${m[1]}\`` : undefined;
+}
+
 function normalizeShot(raw: unknown): SessionShot | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const shot = raw as Record<string, unknown>;
@@ -367,7 +380,7 @@ function normalizeShot(raw: unknown): SessionShot | undefined {
     return undefined;
   return {
     ts: shot.ts,
-    caption: typeof shot.caption === 'string' ? shot.caption.slice(0, 200) : undefined,
+    caption: safeShotCaption(shot.caption),
     dataUrl: shot.dataUrl,
   };
 }
@@ -871,9 +884,8 @@ export class RopeteamService {
     // Same suffix tolerance as ingest, so purging "ropeteam-api" also removes
     // the rows an older desktop stored as "api" — and the project entity's
     // aliases catch renames the suffix rule cannot (date-stamped clones).
-    const purgeNames = projectKey
-      ? new Set(new ProjectRegistry(await this.repo.listProjects()).namesOf(projectKey))
-      : new Set<string>();
+    const registry = new ProjectRegistry(await this.repo.listProjects());
+    const purgeNames = projectKey ? new Set(registry.namesOf(projectKey)) : new Set<string>();
     const isProject = (p?: string) => !!projectKey && isExcludedProject(p, purgeNames);
     const isOlder = (iso?: string | null) =>
       beforeMs !== null && !!iso && new Date(iso).getTime() < beforeMs;
@@ -920,6 +932,10 @@ export class RopeteamService {
       windows: anythingRemoved ? emptyWindows() : snap.windows,
       excludedProjects: excluded.size ? [...excluded] : undefined,
     });
+    // The roster mirrors the snapshot, so a purge prunes it NOW — not on the
+    // member's next sync, which may never come for a departed member.
+    registry.setMemberActivity(input.memberId, sessions);
+    for (const p of registry.changed()) await this.repo.saveProject(p);
     this.logger.log(
       `Purge by admin ${actorId} on ${input.memberId}: ` +
         `${removed.sessions} sessions, ${removed.checkins} check-ins` +
@@ -1106,23 +1122,26 @@ export class RopeteamService {
         const normalized = rawSessions
           .map(normalizeSession)
           .filter((s): s is SessionSummary => s !== null);
-        // Canonical project identity at the door: observed names fold into
-        // the project entity and every session is rewritten to the canonical
-        // name, so all read surfaces (and the Climb's exact-string join) see
-        // one string per project. Names self-heal on each member's next sync.
-        const registry = new ProjectRegistry(await this.repo.listProjects());
-        for (const s of normalized) {
-          if (s.project) s.project = registry.absorb(s.project, issuedAt).name;
-        }
         // Excluded projects never enter the snapshot — matched against every
-        // name the project has been seen under, so an exclusion recorded
-        // under an old clone name keeps sticking after a manifest rename.
+        // name the project has been seen under (namesOf is read-only), so an
+        // exclusion recorded under an old clone name keeps sticking after a
+        // manifest rename. The filter runs BEFORE any name is absorbed: a
+        // purged project must never mutate the org-wide registry, or its name
+        // could rename a shared project and land on every manager's screen.
+        const registry = new ProjectRegistry(await this.repo.listProjects());
         const excluded = new Set(next.excludedProjects ?? []);
         const admitted = excluded.size
           ? normalized.filter(
               (s) => !registry.namesOf(s.project).some((n) => isExcludedProject(n, excluded)),
             )
           : normalized;
+        // Canonical project identity at the door: observed names fold into
+        // the project entity and every admitted session is rewritten to the
+        // canonical name, so all read surfaces (and the Climb's exact-string
+        // join) see one string per project. Self-heals on each member's sync.
+        for (const s of admitted) {
+          if (s.project) s.project = registry.absorb(s.project, issuedAt).name;
+        }
         // Offload new shots to object storage before they ever reach a row.
         // Unconfigured, this is a no-op and the base64 stays inline.
         if (this.shots.configured) {
@@ -1174,12 +1193,16 @@ export class RopeteamService {
           .map((s) => s.shot!.key!);
         if (orphaned.length) void this.shots.remove(orphaned);
         next.sessions = kept;
-        // Stored rows self-heal to canonical names, then this member's roster
-        // entries mirror what the snapshot actually holds — so privacy,
+        // Stored rows self-heal — canonical names, and captions written by
+        // older builds shed their raw prompt/command text — then this member's
+        // roster entries mirror what the snapshot actually holds, so privacy,
         // retraction, the floor and the session cap prune the roster for free.
         for (const s of next.sessions) {
           const canonName = registry.canonicalName(s.project);
           if (canonName && canonName !== s.project) s.project = canonName;
+          if (s.shot && s.shot.caption !== safeShotCaption(s.shot.caption)) {
+            s.shot = { ...s.shot, caption: safeShotCaption(s.shot.caption) };
+          }
         }
         registry.setMemberActivity(memberId, next.sessions);
         for (const p of registry.changed()) await this.repo.saveProject(p);
@@ -1198,6 +1221,13 @@ export class RopeteamService {
             };
         }
         if (newest) next.lastShot = newest;
+        else if (
+          next.lastShot &&
+          next.lastShot.caption !== safeShotCaption(next.lastShot.caption)
+        ) {
+          // No shot in the kept rows to rebuild from — heal the stale one.
+          next.lastShot = { ...next.lastShot, caption: safeShotCaption(next.lastShot.caption) };
+        }
         // Prefer the windows the app sends: it buckets by *record* timestamp over its
         // full local history, so a long-running session still counts toward today, and
         // `prompts`/`words` are real counts from the input log. `recomputeWindows` is

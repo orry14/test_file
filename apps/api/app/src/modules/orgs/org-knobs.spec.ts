@@ -66,6 +66,18 @@ describe('org sharing knobs', () => {
     expect(updated.transcriptSync ?? false).toBe(false);
   });
 
+  it('a contradictory patch fails closed — the explicit off wins', async () => {
+    // A full-state client can echo a stale transcriptSync:true beside the
+    // workDetail:false a human just clicked; revocation must still revoke.
+    await service.updateCurrentOrg(ACME, { transcriptSync: true });
+    const updated = await service.updateCurrentOrg(ACME, {
+      workDetail: false,
+      transcriptSync: true,
+    });
+    expect(updated.workDetail).toBe(false);
+    expect(updated.transcriptSync).toBe(false);
+  });
+
   it('an unrelated patch leaves the knobs alone', async () => {
     await service.updateCurrentOrg(ACME, { transcriptSync: true });
     const updated = await service.updateCurrentOrg(ACME, { name: 'Acme Corp' });

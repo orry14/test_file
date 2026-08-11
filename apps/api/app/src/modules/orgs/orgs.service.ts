@@ -481,13 +481,15 @@ export class OrgsService {
     // Tier 2 implies Tier 1½, both directions: turning transcripts on brings
     // work detail with it, turning work detail off takes transcripts too — a
     // client must never see {workDetail: false, transcriptSync: true}.
-    if (input.workDetail !== undefined) {
-      patch.workDetail = input.workDetail;
-      if (!input.workDetail) patch.transcriptSync = false;
-    }
+    // transcriptSync first, so an explicit workDetail:false in the same patch
+    // wins over a stale transcriptSync:true — revocation fails closed.
     if (input.transcriptSync !== undefined) {
       patch.transcriptSync = input.transcriptSync;
       if (input.transcriptSync) patch.workDetail = true;
+    }
+    if (input.workDetail !== undefined) {
+      patch.workDetail = input.workDetail;
+      if (!input.workDetail) patch.transcriptSync = false;
     }
 
     const updated = await this.orgs.update(orgId, patch);

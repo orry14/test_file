@@ -410,7 +410,19 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
   // pk = org, like the digest: a project is an org-level fact. The `project:`
   // prefix keeps (pk, id) unique against digest:/adj: rows sharing pk=orgId.
   override async listProjects(): Promise<RopeProject[]> {
-    const docs = await this.base.queryDocs<RopeProject>(`type = $1`, [DOC_TYPE.ROPE_PROJECT]);
+    // Paged to completion: queryDocs caps at 1000 rows, and a silently
+    // truncated registry would recreate a missing doc and upsert over the
+    // stored one, wiping its aliases and roster.
+    const docs: RopeProject[] = [];
+    for (let offset = 0; ; offset += 1000) {
+      const page = await this.base.queryDocs<RopeProject>(`type = $1`, [DOC_TYPE.ROPE_PROJECT], {
+        orderBy: 'id',
+        offset,
+        limit: 1000,
+      });
+      docs.push(...page);
+      if (page.length < 1000) break;
+    }
     return docs.map((d) => ({ ...d, id: d.id.replace(/^project:/, '') }));
   }
 

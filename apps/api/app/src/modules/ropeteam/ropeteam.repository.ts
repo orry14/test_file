@@ -201,7 +201,11 @@ export class RopeteamRepository {
     // A week ask misses when the report was keyed to another machine's Monday
     // — same range rule as listReportsForWindow, scoped to one member, so an
     // IST member's report answers a US manager instead of "no report yet".
-    const mine = [...this.reports.values()].filter((r) => r.memberId === memberId);
+    // Week-or-null labels only, mirroring the postgres twin's SQL: on a Monday
+    // a 'Today' row shares the week's windowFrom and must never answer.
+    const mine = [...this.reports.values()].filter(
+      (r) => r.memberId === memberId && (!r.windowLabel || r.windowLabel === 'This Week'),
+    );
     return matchWeekReports(mine, windowFrom)[0] ?? null;
   }
 

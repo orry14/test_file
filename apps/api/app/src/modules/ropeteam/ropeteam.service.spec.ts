@@ -482,20 +482,45 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
     });
 
     it('sessions rewrite to the canonical name and one doc folds the drift', async () => {
-      // The measured case: an old build sent "api", the manifest fix sends
-      // "ropeteam-api". Every read surface must see ONE string, or the Climb's
-      // exact-string join and the digest's project rollup split the repo in two.
-      await send(1, [sess('s1', 'api')]);
-      await send(2, [sess('s2', 'ropeteam-api')]);
+      // The drift shape: an old clone name, then the manifest name. Every
+      // read surface must see ONE string, or the Climb's exact-string join
+      // and the digest's project rollup split the repo in two.
+      await send(1, [sess('s1', 'checkout')]);
+      await send(2, [sess('s2', 'acme-checkout')]);
       const snap = await service.getMemberSnapshot('abhi', 'abhi');
-      expect(new Set(snap.sessions.map((s) => s.project))).toEqual(new Set(['ropeteam-api']));
+      expect(new Set(snap.sessions.map((s) => s.project))).toEqual(new Set(['acme-checkout']));
       const projects = await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'member' }, () =>
         repo.listProjects(),
       );
       expect(projects).toHaveLength(1);
-      expect(projects[0].name).toBe('ropeteam-api');
-      expect(projects[0].aliases).toContain('api');
+      expect(projects[0].name).toBe('acme-checkout');
+      expect(projects[0].aliases).toContain('checkout');
       expect(projects[0].members.map((m) => m.memberId)).toEqual(['abhi']);
+    });
+
+    it('an excluded project never reaches the registry', async () => {
+      // A purged name mutating the org-wide registry could rename a shared
+      // project to the purged name — exclusion filters before absorption.
+      await service.getMemberSnapshot('abhi', 'abhi');
+      await runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+        service.purgeMemberData('edo', { memberId: 'abhi', project: 'client-secret-work' }),
+      );
+      await send(1, [sess('s1', 'client-secret-work')]);
+      const projects = await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'member' }, () =>
+        repo.listProjects(),
+      );
+      expect(projects).toEqual([]);
+    });
+
+    it('a project purge prunes the roster immediately', async () => {
+      await send(1, [sess('s1', 'acme-checkout')]);
+      await runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+        service.purgeMemberData('edo', { memberId: 'abhi', project: 'acme-checkout' }),
+      );
+      const projects = await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'member' }, () =>
+        repo.listProjects(),
+      );
+      expect(projects[0].members).toEqual([]);
     });
 
     it('a retracted session leaves the roster too', async () => {
@@ -705,12 +730,33 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
 
     it('keeps a valid shot and derives lastShot from the newest one', async () => {
       await sync(1, [
-        shotSession('a', { ts: '2026-07-24T11:00:00.000Z', caption: 'after build', dataUrl: PNG }),
+        shotSession('a', {
+          ts: '2026-07-24T11:00:00.000Z',
+          caption: 'Built via `npm run build`',
+          dataUrl: PNG,
+        }),
         shotSession('b', { ts: '2026-07-24T11:30:00.000Z', dataUrl: PNG }),
       ]);
       const snap = await service.getMemberSnapshot('abhi', 'abhi');
-      expect(snap.sessions.find((s) => s.sessionId === 'a')?.shot?.caption).toBe('after build');
+      expect(snap.sessions.find((s) => s.sessionId === 'a')?.shot?.caption).toBe(
+        'Built via `npm run build`',
+      );
       expect(snap.lastShot?.sessionId).toBe('b');
+    });
+
+    it('a raw caption from an old build keeps only the whitelisted phrase', async () => {
+      // Old desktops embed the sub-task prompt and the raw command line in the
+      // caption — ingest holds the line whatever the client sends.
+      await sync(1, [
+        shotSession('raw', {
+          ts: '2026-07-24T11:00:00.000Z',
+          caption: 'After: "rotate the AWS_SECRET=abc key" — built via `TOKEN=x npm run dev`',
+          dataUrl: PNG,
+        }),
+      ]);
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions[0]?.shot?.caption).toBe('Built via `npm run dev`');
+      expect(JSON.stringify(snap)).not.toContain('AWS_SECRET');
     });
 
     it('drops a malformed or oversize shot but keeps the session', async () => {

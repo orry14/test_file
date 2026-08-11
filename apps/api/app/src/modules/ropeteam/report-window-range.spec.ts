@@ -166,6 +166,21 @@ describe('getReport — week asks match by range', () => {
     expect(await repo.getReport('m', IST, 'This Week')).toBeNull();
   });
 
+  it("never returns a same-bucket 'Today' row either — Mondays share a windowFrom", async () => {
+    const repo = new RopeteamRepository();
+    await repo.saveReport(rep('m', US, 'Today'));
+    expect(await repo.getReport('m', US, 'This Week')).toBeNull();
+  });
+
+  it('a same-bucket Today row never outranks a real week report nearby', async () => {
+    const repo = new RopeteamRepository();
+    await repo.saveReport(rep('m', US, 'Today', '2026-08-03T12:00:00.000Z'));
+    await repo.saveReport(rep('m', IST, 'This Week', '2026-08-03T09:00:00.000Z'));
+    const got = await repo.getReport('m', US, 'This Week');
+    expect(got?.windowFrom).toBe(IST);
+    expect(got?.windowLabel).toBe('This Week');
+  });
+
   it('refuses the adjacent week', async () => {
     const repo = new RopeteamRepository();
     await repo.saveReport(rep('m', '2026-07-26T18:30:00.000Z', 'This Week'));

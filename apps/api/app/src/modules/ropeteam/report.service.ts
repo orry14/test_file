@@ -842,13 +842,46 @@ export class ReportService {
     // snapshots; the baked string survives only when the member no longer does.
     // Project names heal the same way, through the project entity — otherwise
     // fragmentation and knowledge-spread keep counting one repo as two.
-    const projects = await this.repo.listProjects();
+    // Roster entries clip to the history floor like every other read: a
+    // member who stopped syncing must not suppress findings forever.
+    const rosterFloor = historyFloorMsFrom(
+      (process.env.ROPETEAM_HISTORY_FROM ?? '').trim() || this.cfg.ropeteam.historyFrom,
+    );
+    const projects = (await this.repo.listProjects()).map((p) => ({
+      ...p,
+      members: p.members.filter(
+        (m) => rosterFloor === null || Date.parse(m.lastActiveAt) >= rosterFloor,
+      ),
+    }));
     const canon = canonicalizerFrom(projects);
-    const canonDigest = <T extends TeamDigest>(d: T): T => ({
-      ...d,
-      items: d.items.map((i) => ({ ...i, project: canon(i.project) })),
-      projects: d.projects.map((p) => ({ ...p, name: canon(p.name) })),
-    });
+    const canonDigest = <T extends TeamDigest>(d: T): T => {
+      // Rollup rows written before a fold can collapse to one name — merge
+      // them, or one repo renders as two rows and pairs.ts joins on neither.
+      const rollup = new Map<string, TeamDigest['projects'][number]>();
+      for (const p of d.projects) {
+        const name = canon(p.name);
+        const cur = rollup.get(name);
+        if (!cur) {
+          rollup.set(name, { ...p, name });
+          continue;
+        }
+        rollup.set(name, {
+          name,
+          costUsd: Number((cur.costUsd + p.costUsd).toFixed(2)),
+          memberIds: [...new Set([...cur.memberIds, ...p.memberIds])],
+          shipped: cur.shipped + p.shipped,
+          trend:
+            cur.trend === 'churning' || p.trend === 'churning'
+              ? 'churning'
+              : (cur.costUsd >= p.costUsd ? cur : p).trend,
+        });
+      }
+      return {
+        ...d,
+        items: d.items.map((i) => ({ ...i, project: canon(i.project) })),
+        projects: [...rollup.values()].sort((a, b) => b.costUsd - a.costUsd),
+      };
+    };
     const previous = rawPrevious ? canonDigest(rawPrevious) : null;
     const healed = canonDigest(adjusted);
     const nameOf = new Map(snapshots.map((s) => [s.id, displayNameFrom(s.name, s.email)]));

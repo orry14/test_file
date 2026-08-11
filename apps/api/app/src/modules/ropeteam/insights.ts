@@ -175,7 +175,12 @@ export function detectConcentrationRisk(
   const rosterFor = (name: string): Set<string> => {
     const key = name.trim().toLowerCase();
     const doc = projects.find((p) => p.key === key || p.aliases.includes(key));
-    const ids = new Set(touchedBy.get(key) ?? []);
+    const ids = new Set<string>();
+    // Every name the project is known under: an unsynced member's sessions
+    // still sit beneath an alias, and they suppress the finding all the same.
+    for (const k of doc ? [doc.key, ...doc.aliases] : [key]) {
+      for (const id of touchedBy.get(k) ?? []) ids.add(id);
+    }
     for (const m of doc?.members ?? []) ids.add(m.memberId);
     return ids;
   };
