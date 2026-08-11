@@ -488,26 +488,14 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
       </div>
 
       {/* A member must be able to see what leaves this machine without reading
-          the source. The default is the reassuring case; the opt-in case has to be
-          stated just as plainly, because a surprise is what destroys trust. */}
+          the source. */}
       <div className="card">
         <p className="panel-title">What leaves this machine</p>
         <p className="panel-sub">
-          {saved && saved.sync && saved.sync.shareFullDetail ? (
-            <>
-              Your organization has turned on <b>full detail sharing</b>. Alongside session
-              titles, spend and the files and commands you touched, your opening prompts are
-              shared with your managers — with anything that looks like a password, key or token
-              removed automatically. Sessions you mark private are shared only as a cost in your totals — never their name, prompts or files.
-            </>
-          ) : (
-            <>
-              Session titles, spend, and the names of files and commands you touched. Your
-              prompts and the conversation itself stay here and are never uploaded. Sessions you
-              mark private are shared only as a cost in your totals — never their name,
-              prompts or files.
-            </>
-          )}
+          Session titles, spend, and the names of files and commands you touched. Your
+          prompts and the conversation itself stay here and are never uploaded. Sessions you
+          mark private are shared only as a cost in your totals — never their name,
+          prompts or files.
         </p>
       </div>
 

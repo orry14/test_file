@@ -64,6 +64,18 @@ export interface Org {
   /** userId of the creator. Kept even if they later leave, so the audit trail holds. */
   createdBy: string;
   createdAt: string;
+  /**
+   * Work-detail sharing (Tier 1½): members' desktops may sync repo-relative
+   * file paths and per-session file sets. Off until an admin turns it on.
+   */
+  workDetail?: boolean;
+  /**
+   * Transcript sync (Tier 2): members' desktops may sync conversations,
+   * secrets redacted. Implies workDetail — the write path keeps the pair
+   * consistent. This only ENABLES the capability; each member still consents
+   * per device before anything leaves their machine.
+   */
+  transcriptSync?: boolean;
 }
 
 /**

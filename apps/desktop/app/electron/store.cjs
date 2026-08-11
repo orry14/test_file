@@ -67,7 +67,8 @@ const DEFAULT_SETTINGS = {
     endpoint: '',
     displayName: '',
     historyFrom: '',         // ISO date — activity before this never leaves the machine
-    shareFullDetail: false,  // org opt-in: share redacted prompt text as well as summaries
+    workDetail: false,       // org knob (Tier 1½): repo-relative paths and file sets may sync
+    transcriptSync: false,   // org knob (Tier 2): capability only — per-device consent still gates
   },
   titling: {
     apiKey: '',              // Anthropic key for Haiku session titling (local only)
@@ -215,9 +216,13 @@ function getSettings() {
         typedName: firstFilled(s.sync.displayName, s.developerName),
         // Team-wide history floor for the activity backfill (config-managed).
         historyFrom: firstFilled(rs.historyFrom, cs.historyFrom, s.sync.historyFrom),
-        // Org-level and server-served: a member cannot switch this on for
-        // themselves, and revoking it lands on every machine at the next fetch.
-        shareFullDetail: rs.shareFullDetail === true || cs.shareFullDetail === true,
+        // Org-level and server-served ONLY — a member cannot switch these on
+        // for themselves and no bundled config can either; revoking lands on
+        // every machine at the next fetch. transcriptSync merely enables the
+        // capability: the per-device consent gate ships with transcript sync
+        // itself, never a server-forced `||` like `enabled` above.
+        workDetail: rs.workDetail === true || rs.transcriptSync === true,
+        transcriptSync: rs.transcriptSync === true,
       };
     })(),
   };

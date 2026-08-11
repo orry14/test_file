@@ -204,7 +204,10 @@ export class RopeteamRepository {
   }
 
   async saveReport(report: WorkReport): Promise<WorkReport> {
-    this.reports.set(this.reportKey(report.memberId, report.windowFrom, report.windowLabel), report);
+    this.reports.set(
+      this.reportKey(report.memberId, report.windowFrom, report.windowLabel),
+      report,
+    );
     return report;
   }
 

@@ -188,3 +188,20 @@ test('a caption with no build phrase ships without one', () => {
   const body = buildSessionSummaries([s], new Set(), [], [], null);
   assert.strictEqual(body.sessions[0].shot.caption, undefined);
 });
+
+test('prompt-derived text stays home whatever the settings claim', () => {
+  // shareFullDetail is retired: no setting revives the raw description or the
+  // sub-task label. Descriptions are the AI summary or nothing.
+  const s = session('no-flag-revival');
+  s.description = 'raw first prompt with a client name in it';
+  s.seedText = 'seed text is also the prompt';
+  s.aiSummary = '';
+  s.subtasks = [{ label: 'the sub-task prompt text', cost: 1, actions: null }];
+  const body = buildSessionSummaries([s], new Set(), [], [], { sync: { shareFullDetail: true } });
+  const json = JSON.stringify(body);
+  assert.ok(!json.includes('raw first prompt'), 'description prompt leaked');
+  assert.ok(!json.includes('seed text'), 'seed text leaked');
+  assert.ok(!json.includes('sub-task prompt'), 'sub-task label leaked');
+  assert.strictEqual(body.sessions[0].description, undefined);
+  assert.strictEqual(body.sessions[0].subTasks[0].summary, undefined);
+});

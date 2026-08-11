@@ -2335,16 +2335,21 @@ export class RopeteamService {
    * device may read it (the signature already proves it's a bound device). The
    * values come from backend env, so an admin rotates the key in one place.
    */
-  async getCompanionConfig(_ctx: RopeSyncContext): Promise<{
+  async getCompanionConfig(ctx: RopeSyncContext): Promise<{
     napster: { apiKey: string; companionId: string; voiceId: string };
     titling: { apiKey: string };
-    sync: { historyFrom: string; shareFullDetail: boolean };
+    sync: { historyFrom: string; workDetail: boolean; transcriptSync: boolean };
   }> {
     // Same resolution the rest of the omniagent flow uses: config.ropeteam
     // (coder.json / Azure App Configuration) with ROPETEAM_* env overrides.
     const n = this.napster.env();
     const c = this.cfg.ropeteam;
     const e = process.env;
+    // The sharing knobs live on the org record, not env — an org decision,
+    // flipped by its own admin, landing on every machine at the next config
+    // fetch. ctx.orgId comes from the server-side device record, never the
+    // payload. (This retired ROPETEAM_SHARE_FULL_DETAIL.)
+    const org = await this.orgs.findById(ctx.orgId);
     return {
       napster: { apiKey: n.apiKey, companionId: n.companionId, voiceId: n.voiceId },
       titling: { apiKey: (e.ROPETEAM_TITLING_API_KEY ?? '').trim() || c.titlingApiKey },
@@ -2353,11 +2358,9 @@ export class RopeteamService {
       // prefers the API-fetched value over the bundled config).
       sync: {
         historyFrom: (e.ROPETEAM_HISTORY_FROM ?? '').trim() || c.historyFrom,
-        // Off unless the org deliberately turns it on. Served centrally so the
-        // decision is an org's, not a build's — and so revoking it takes effect
-        // on every machine at the next config fetch rather than needing a
-        // rebuild. See buildSessionSummaries on the desktop for what it unlocks.
-        shareFullDetail: (e.ROPETEAM_SHARE_FULL_DETAIL ?? '').trim() === 'true',
+        // Tier 2 implies Tier 1½ on the way out too, whatever is stored.
+        workDetail: org?.workDetail === true || org?.transcriptSync === true,
+        transcriptSync: org?.transcriptSync === true,
       },
     };
   }

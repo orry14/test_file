@@ -743,7 +743,16 @@ describe('ReportService — the server-side digest fallback actually lands', () 
       generated++;
       return { headline: 'server built this', items: [] };
     };
-    service = new ReportService(ropeteam, repo, llm, teams, orgsRepo, new EventEmitter2(), users, cfg);
+    service = new ReportService(
+      ropeteam,
+      repo,
+      llm,
+      teams,
+      orgsRepo,
+      new EventEmitter2(),
+      users,
+      cfg,
+    );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi'));
@@ -899,7 +908,16 @@ describe('ReportService — a fresh digest is not rebuilt just because people ke
       generated++;
       return { headline: 'rebuilt', items: [] };
     };
-    service = new ReportService(ropeteam, repo, llm, teams, orgsRepo, new EventEmitter2(), users, cfg);
+    service = new ReportService(
+      ropeteam,
+      repo,
+      llm,
+      teams,
+      orgsRepo,
+      new EventEmitter2(),
+      users,
+      cfg,
+    );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi'));

@@ -175,19 +175,25 @@ ageing past `MAX_SESSIONS_KEPT`), which is the one place an orphan could be
 created. The team-wide read strips session shots entirely and signs only
 `lastShot` — that payload loads every member, and it renders no strip.
 
-**Full-detail sharing** (`ROPETEAM_SHARE_FULL_DETAIL=true`, off by default, served
-centrally per org) additionally shares opening prompts and sub-task labels, run
-through `electron/redact.cjs` first — 19 tests, strips vendor keys, JWTs, bearer
-headers, key=value secrets, URL userinfo, PEM blocks and high-entropy tokens. A
-safety net, not a guarantee, which is why the default is off and why the desktop
-Settings screen states the active mode in plain language. Do not enable it without
-telling the team.
+**Full-detail sharing is retired.** `ROPETEAM_SHARE_FULL_DETAIL` and the
+raw-label branches it unlocked in `safeDescription`/`safeSubtaskSummary` are
+gone — stripped-then-redacted first prompts were strictly superseded by the
+transcript plan (docs/transcripts-kickoff.md). Its successors are two org knobs
+ON THE ORG RECORD, not env: `workDetail` (Tier 1½ — repo-relative paths and
+per-session file sets) and `transcriptSync` (Tier 2 — conversations, secrets
+redacted, implies workDetail), both written via PATCH /api/orgs/current and
+served to devices through /companion-config. transcriptSync only enables the
+capability: the per-device consent gate ships with transcript sync itself.
+`electron/redact.cjs` (19 tests — vendor keys, JWTs, bearer headers, key=value
+secrets, URL userinfo, PEM blocks, high-entropy tokens) stays: it is the secret
+pass the transcript pipeline extends. If the Railway env still carries
+`ROPETEAM_SHARE_FULL_DETAIL`, it is dead — delete it on the next deploy pass.
 
-Enabling it contradicts copy that already exists in three places, and they must be
-updated first: the desktop About page (`ropeteam-app/app/src/components/Home.jsx:379`
-— "Local-first. Raw transcripts and prompts physically never leave this machine",
-which is ORIGINAL project copy, present in the initial commit, not written by us),
-the web homepage trust section, and the homepage FAQ answer to "Is this
+The old promise copy still stands in three places until the P2 copy flip: the
+desktop About page (`apps/desktop/app/src/components/Home.tsx:379` — "Local-first.
+Raw transcripts and prompts physically never leave this machine", which is
+ORIGINAL project copy, present in the initial commit, not written by us), the
+web homepage trust section, and the homepage FAQ answer to "Is this
 surveillance?". A stale promise left in place is worse than never having made it.
 
 The desktop's own Feed shows the member their full local history including raw

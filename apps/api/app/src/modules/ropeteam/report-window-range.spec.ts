@@ -185,7 +185,7 @@ describe('getReport — week asks match by range', () => {
     expect(await repo.getReport('m', IST, 'This Week')).toBeNull();
   });
 
-  it("never crosses members", async () => {
+  it('never crosses members', async () => {
     const repo = new RopeteamRepository();
     await repo.saveReport(rep('other', IST, 'This Week'));
     expect(await repo.getReport('m', US, 'This Week')).toBeNull();
