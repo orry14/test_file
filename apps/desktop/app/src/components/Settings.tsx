@@ -388,9 +388,11 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
       <div className="card">
         <p className="panel-title">Team sync — Rope Team Protocol v1</p>
         <p className="panel-sub">
-          Off by default. When enabled, only Tier-1 summaries leave this machine — session titles,
-          descriptions, sub-task summaries, spend, and your check-ins. Raw transcripts and prompts
-          physically cannot be uploaded. Every payload is Ed25519-signed and logged locally.
+          Off by default. When enabled, session titles, descriptions, sub-task summaries, spend
+          and your check-ins leave this machine — and if your org turns on transcript sync, the
+          conversation itself, code included, with anything that looks like a secret stripped
+          first. Conversations are stored encrypted on your org's server. Every payload is
+          Ed25519-signed and logged locally.
         </p>
         <label className="set-row">
           <input
@@ -492,10 +494,25 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
       <div className="card">
         <p className="panel-title">What leaves this machine</p>
         <p className="panel-sub">
-          Session titles, spend, and the names of files and commands you touched. Your
-          prompts and the conversation itself stay here and are never uploaded. Sessions you
-          mark private are shared only as a cost in your totals — never their name,
-          prompts or files.
+          {saved && saved.sync && saved.sync.transcriptSync ? (
+            <>
+              Your organization has turned on <b>transcript sync</b>. Alongside session titles,
+              spend and the files and commands you touched, the conversation itself — code
+              included — syncs and is stored encrypted on your org's server, readable by your
+              team and project co-members. Anything that looks like a password, key or token is
+              stripped before it leaves. Sessions you mark private are shared only as a cost in
+              your totals — never their name, conversation or files — and sessions from before
+              you accepted sync on this device are never uploaded.
+            </>
+          ) : (
+            <>
+              Session titles, spend, and the names of files and commands you touched. The
+              conversation itself stays here — it only syncs if your organization turns on
+              transcript sync, encrypted and with secrets stripped first, and this panel will
+              say so. Sessions you mark private are shared only as a cost in your totals —
+              never their name, conversation or files.
+            </>
+          )}
         </p>
       </div>
 

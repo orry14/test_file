@@ -242,8 +242,9 @@ export default function Onboarding({ onEnrolled }: { onEnrolled?: () => void }) 
         <div className="onboarding-foot">
           <ShieldCheck size={13} />
           <span>
-            Signing in creates a signing key on this Mac and links it to your account — your data
-            is signed by this device and only summaries you choose to share ever leave it.
+            Signing in creates a signing key on this Mac and links it to your account — everything
+            that leaves is signed by this device, anything that looks like a secret is stripped
+            first, and sessions you mark private never leave at all.
           </span>
         </div>
         {endpoint && (

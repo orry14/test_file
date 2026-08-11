@@ -103,12 +103,11 @@ function PrivateToggle({ isPrivate, onToggle }: { isPrivate?: boolean; onToggle:
   );
 }
 
-// "asks the server to delete" and not "removes": the client sends the forget list
-// on every batch, but server-side deletion isn't built yet. A promise the product
-// cannot keep is worse than never having made it.
+// "deletes" is literal: the forget list rides every batch and the server removes
+// the row and everything derived from it (SYNC-PROTOCOL §5).
 const PRIVATE_NOTE = 'Private — stays on this machine. Your team sees its cost in your totals, '
-  + 'never its name, prompts or files. If it synced before you marked it, the next sync deletes '
-  + 'that copy and anything written from it.';
+  + 'never its name, conversation or files. If it synced before you marked it, the next sync '
+  + 'deletes that copy and anything written from it.';
 
 // One session in the detailed feed: newest first — summary on top, then the
 // token chart, screenshots, and the stages in DESCENDING order back to the

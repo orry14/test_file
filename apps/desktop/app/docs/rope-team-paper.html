@@ -277,7 +277,7 @@
   <h2>Four <em>non-negotiables</em>.</h2>
   <p>An adversarial review ranked everything that could kill adoption. These four rules defuse the top risks — and they are architecture, not policy: enforced by what the code can and cannot do.</p>
   <div class="cards">
-    <div class="card"><div class="c-k">Rule 01</div><h4>Local-first, opt-in, per-session</h4><p>Raw transcripts physically never leave the machine — the sync layer has no code path for prompt bodies. Sharing is off by default. Every session card carries a "private" toggle and an editable summary before anything ships. A visible "what left my machine" log.</p></div>
+    <div class="card"><div class="c-k">Rule 01</div><h4>Secrets local, opt-in, per-session</h4><p>Keys, tokens and passwords are stripped on the machine before a turn syncs; conversations that do sync are stored encrypted in the org and nowhere else. Sharing is off by default. Every session card carries a "private" toggle — a private session doesn't sync at all — and an editable summary before anything ships. A visible "what left my machine" log.</p></div>
     <div class="card"><div class="c-k">Rule 02</div><h4>Edo shares first</h4><p>His full feed goes to the team before anyone else is asked to share anything. Asymmetry in his direction, publicly. The person with the most power carries the most exposure.</p></div>
     <div class="card"><div class="c-k">Rule 03</div><h4>No leaderboard, ever</h4><p>Each person sees themselves against their own trailing baseline, plus an anonymized team distribution. "I'm stuck, pair with me" is a flag you raise yourself. The rope is something you grab, not something that drags you.</p></div>
     <div class="card"><div class="c-k">Rule 04</div><h4>Per-viewer twin scoping</h4><p>The twin loads only what the asker is entitled to see: their own data plus team-shared summaries. Edo's view is broader but bounded by the same consents. No cross-employee disclosure laundered through an agent.</p></div>
@@ -285,9 +285,10 @@
   <h3>Privacy tiers, enforced by architecture</h3>
   <table>
     <tr><th style="width:22mm">Tier</th><th style="width:42mm">What</th><th>Where it lives</th></tr>
-    <tr><td class="vec">Tier 0</td><td>Raw transcripts &amp; prompts</td><td>The person's machine only. No upload path exists.</td></tr>
+    <tr><td class="vec">Tier 0</td><td>Secrets &amp; non-text blobs</td><td>The person's machine only. Keys, tokens, passwords and high-entropy strings are stripped before a turn ships; images and binaries are never serialized.</td></tr>
     <tr><td class="vec">Tier 1</td><td>Shared summaries</td><td>Session titles, descriptions, sub-task summaries, spend, timestamps, projects — a few hundred bytes per session, per-session consent.</td></tr>
-    <tr><td class="vec">Tier 2</td><td>Twin digest</td><td>~500 tokens per person per day, auditable by the person it describes: everyone can read exactly what the twin says about them.</td></tr>
+    <tr><td class="vec">Tier 2</td><td>Conversations</td><td>The session transcript, code included, secrets redacted — org-enabled, encrypted at rest on the org server, readable by the member's team and project co-members. Private sessions never sync.</td></tr>
+    <tr><td class="vec">Digest</td><td>Twin digest</td><td>~500 tokens per person per day, auditable by the person it describes: everyone can read exactly what the twin says about them.</td></tr>
   </table>
   <div class="pagefoot"><span>The Rope Team</span><span>MEMO-RT-001 · 06</span></div>
 </div>

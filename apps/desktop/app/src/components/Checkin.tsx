@@ -133,7 +133,8 @@ export default function Checkin() {
             <p className="panel-sub" style={{ maxWidth: 480 }}>
               Edo runs a quick standup: what you finished, what you're on today, blockers, and
               wins. It already knows what you've been working on, so just talk. When you hang up,
-              your check-in is saved automatically.
+              your check-in is saved automatically. The call is recorded — the full transcript
+              and recap sync to your team right away, so you and your manager can replay it.
             </p>
             <div className="sami-start-actions">
               <button
@@ -159,7 +160,7 @@ export default function Checkin() {
                 onTranscript={onTranscript}
                 registerHandle={() => {}}
               />
-              <p className="sami-hint">Hang up when you're done — your check-in is saved.</p>
+              <p className="sami-hint">Hang up when you're done — your check-in is saved and the recorded call syncs for replay.</p>
             </div>
             <aside className="card sami-transcript">
               <p className="panel-title">Transcript</p>

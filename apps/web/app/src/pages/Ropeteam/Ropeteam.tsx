@@ -277,7 +277,8 @@ export const RopeteamFeed: React.FC<{ embedded?: boolean }> = ({ embedded = fals
         {embedded ? (
           <p className="text-sm text-text-secondary">
             Every check-in and signal your team's devices have reported — exactly as
-            sent, never filtered. Raw transcripts and prompt text never leave a member's machine.
+            sent, never filtered. Anything that looked like a secret was stripped before it
+            left the member's machine.
           </p>
         ) : (
           <div className="flex flex-col gap-1">
@@ -285,8 +286,9 @@ export const RopeteamFeed: React.FC<{ embedded?: boolean }> = ({ embedded = fals
             <h1 className="h-title text-text-primary">The real data.</h1>
             <p className="n-p2 mt-1 text-text-secondary">
               Every check-in and signal your team's devices have reported — exactly as
-              sent, never filtered. Titles and summaries only, never raw prompt text — check-in
-              calls are the one exception, recorded in full so you can revisit them.
+              sent, never filtered. Check-in calls are recorded in full so you can revisit
+              them, and where your org has transcript sync on, session conversations sync
+              too — stored encrypted, with secrets stripped at the source.
             </p>
           </div>
         )}

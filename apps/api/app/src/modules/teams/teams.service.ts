@@ -208,8 +208,9 @@ export class TeamsService {
    *
    * One function so every read door agrees. It answers ids only: what a peer
    * may then SEE about those ids is the same summarised payload a manager gets
-   * (titles, AI summaries, totals — never a prompt), and writes stay with
-   * managers and admins regardless of what this returns.
+   * (titles, AI summaries, totals — expanded conversations go through the org
+   * transcript door), and writes stay with managers and admins regardless of
+   * what this returns.
    */
   async listTeammateIds(userId: string): Promise<Set<string>> {
     const teams = await this.repo.listForUser(userId);

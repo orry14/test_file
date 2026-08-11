@@ -56,7 +56,7 @@ export const ActivitiesDialog: React.FC<{
             <h2 className="mt-1.5 n-h4 text-text-primary">{name}</h2>
             <p className="n-label-regular mt-1 text-text-muted">
               {sessions.length} session{sessions.length === 1 ? '' : 's'} · {windowLabel} ·
-              summaries only, never prompts or transcripts
+              summaries only in this view
               {undated > 0 && ` · ${undated} undated not shown`}
             </p>
           </div>

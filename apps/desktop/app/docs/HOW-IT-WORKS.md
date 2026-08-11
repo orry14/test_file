@@ -121,15 +121,21 @@ locally in an audit file ("what left my machine").
 | Payload | Cadence | Contents |
 |---|---|---|
 | Heartbeat | ~45 s | live session status + hourly token trail (full series since the team start date once per run, last-48h incremental after; server merges by hour) |
-| Batch | ~3 min | session summaries (titles/AI summaries/spend — never prompts), check-ins, judgment signals |
+| Batch | ~3 min | session summaries (titles/AI summaries/spend), check-ins, judgment signals |
 | Check-in call | immediately on hang-up | transcript + recap (the deliberate Tier-1 exception — the member's own recorded standup) |
+| Session transcript | after the session goes idle | conversation turns, code included, secrets redacted — only where the org enables transcript sync; stored encrypted at rest |
 
 Team-wide history start date (`historyFrom`, currently **2026-07-14**) is set
 centrally; every member backfills from the same day regardless of when they
 install. Activity before it never leaves any machine.
 
-Privacy: raw prompts/conversations from coding sessions **cannot** be synced —
-only native/AI-generated titles, AI summaries, counts, and spend.
+Privacy: anything that looks like a secret — keys, tokens, passwords — is
+stripped on this machine before a turn syncs. Conversations sync only where the
+org enables transcript sync, are stored encrypted, and an expanded conversation
+is readable by the member's team and project co-members (org-configurable) —
+titles and summaries keep their wider scope. Sessions marked private never
+sync, and sessions from before the member accepted transcript sync on a device
+are never uploaded.
 
 ---
 

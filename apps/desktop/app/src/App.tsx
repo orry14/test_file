@@ -507,12 +507,14 @@ function FeedWindow({ payload, reload, initialSession, isManager, goto }) {
         )}
         {isManager && tab === 'team' && <TeamFeedTab goto={goto} />}
         {tab === 'team' ? null : (<>
-        {/* Local-only: raw prompts, never synced. */}
+        {/* Full local history — what syncs follows the org transcript setting; pre-consent sessions never do. */}
         <p className="local-only-note">
           <Lock size={12} aria-hidden />
           <span>
-            <strong>On this machine only.</strong> Your prompts and full history live here and
-            are never shared — your team sees titles, AI summaries and totals, never this.
+            <strong>Your full history.</strong> Everything lives here. If your org has transcript
+            sync on, conversations sync encrypted with your secrets stripped — but sessions you
+            mark private never sync, and nothing from before you accepted sync on this device is
+            ever uploaded.
           </span>
         </p>
         <Feed
