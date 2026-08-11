@@ -160,3 +160,31 @@ test('privateIdsFrom ignores a malformed list rather than throwing mid-payload',
   assert.strictEqual(privateIdsFrom(null).size, 0);
   assert.strictEqual(privateIdsFrom({ privateSessionIds: ['a', 'b'] }).size, 2);
 });
+
+test('a raw ledger caption never reaches the shot payload', () => {
+  // Ledgers written before the caption went safe hold the sub-task prompt and
+  // the raw command line for up to 200 shots — the boundary rebuilds them.
+  const s = session('shot-raw-caption');
+  s.shot = {
+    ts: iso(Date.now() - 30e3),
+    caption: 'After: “rotate the AWS_SECRET=wJalrXUtnFEMI key in prod” — built via `API_KEY=sk-live-9f2 npm run dev`',
+    dataUrl: `data:image/jpeg;base64,${'a'.repeat(400)}`,
+  };
+  const body = buildSessionSummaries([s], new Set(), [], [], null);
+  const shot = body.sessions[0].shot;
+  assert.strictEqual(shot.caption, 'Built via `npm run dev`');
+  const json = JSON.stringify(body);
+  assert.ok(!json.includes('AWS_SECRET'), 'prompt text reached the payload');
+  assert.ok(!json.includes('sk-live-9f2'), 'secret reached the payload');
+});
+
+test('a caption with no build phrase ships without one', () => {
+  const s = session('shot-no-phrase');
+  s.shot = {
+    ts: iso(Date.now() - 30e3),
+    caption: 'After: “ship it” — built via `./deploy.sh`',
+    dataUrl: `data:image/jpeg;base64,${'a'.repeat(400)}`,
+  };
+  const body = buildSessionSummaries([s], new Set(), [], [], null);
+  assert.strictEqual(body.sessions[0].shot.caption, undefined);
+});

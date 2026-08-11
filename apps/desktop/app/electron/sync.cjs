@@ -18,6 +18,7 @@ const crypto = require('crypto');
 const { net } = require('electron');
 const { buildSignals } = require('./signals.cjs');
 const { redact } = require('./redact.cjs');
+const { safeShotCaption } = require('./shot-caption.cjs');
 
 // v2 folds the org into the signed bytes (server: SYNC_PROTOCOL_VERSION).
 const SYNC_PROTOCOL_VERSION = 2;
@@ -510,7 +511,10 @@ function shotToSend(s) {
   sentShots.set(s.id, shot.ts);
   return {
     ts: shot.ts,
-    caption: typeof shot.caption === 'string' ? shot.caption.slice(0, 200) : undefined,
+    // Ledgers written before the caption went safe hold raw prompt text and
+    // command lines for up to 200 shots — rebuild at the boundary, whatever
+    // capture stored.
+    caption: safeShotCaption(shot.caption),
     dataUrl: shot.dataUrl,
   };
 }
