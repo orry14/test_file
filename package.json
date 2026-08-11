@@ -2,6 +2,9 @@
   "name": "ropeteam-monorepo",
   "private": true,
   "packageManager": "pnpm@10.15.1",
+  "pnpm": {
+    "onlyBuiltDependencies": ["electron", "electron-winstaller", "esbuild"]
+  },
   "scripts": {
     "dev:web": "pnpm --filter ropeteam-ui dev",
     "dev:api": "pnpm --filter ropeteam-api start:dev",
