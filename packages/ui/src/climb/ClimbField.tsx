@@ -472,7 +472,13 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
   const sparse = placed.length < 3;
 
   return (
-    <div style={{ position: 'relative' }}>
+    // Width-driven SVG on a wide column grows past the viewport and the wall's
+    // faded base becomes a scrolling blank band — cap the box so the whole
+    // mountain fits on screen, centered, aspect intact.
+    <div
+      className="mx-auto w-full"
+      style={{ position: 'relative', maxWidth: `min(100%, calc((100dvh - 320px) * ${VB_W / VB_H}))` }}
+    >
       <svg
         viewBox={`0 0 ${VB_W} ${VB_H}`}
         role="img"
