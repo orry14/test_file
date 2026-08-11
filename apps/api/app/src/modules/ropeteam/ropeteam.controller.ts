@@ -1,0 +1,983 @@
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
+import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
+import { Public } from '../../common/decorators/public.decorator.js';
+import { Roles } from '../../common/decorators/roles.decorator.js';
+import type { AuthenticatedUser } from '../../common/types/auth.types.js';
+import { ChatService } from '../chat/chat.service.js';
+import { DeviceSignatureGuard } from './device-signature.guard.js';
+import { EnrollDto } from './dto/enroll.dto.js';
+import { IssueEnrollTokenDto } from './dto/issue-enroll-token.dto.js';
+import { ReprovisionDto } from './dto/reprovision.dto.js';
+import { PurgeDataDto } from './dto/purge-data.dto.js';
+import { RevokeDeviceDto } from './dto/revoke-device.dto.js';
+import { RotateKeyDto } from './dto/rotate-key.dto.js';
+import { StoryRequestDto } from './dto/story-request.dto.js';
+import { AdjustItemDto, ReportRequestDto, TeamDigestRequestDto } from './dto/report-request.dto.js';
+import { SyncEnvelopeDto } from './dto/sync-envelope.dto.js';
+import { JwtService } from '@nestjs/jwt';
+import { STREAM_TICKET_TTL_SECONDS, STREAM_TOKEN_TYPE } from '../chat/chat-stream.tokens.js';
+import { RopeSync } from './rope-sync.decorator.js';
+import type { RopeSyncContext } from './device-signature.guard.js';
+import { NapsterKbSyncService } from './napster-kb-sync.service.js';
+import { NapsterProvisioningService } from './napster-provisioning.service.js';
+import { RopeteamService } from './ropeteam.service.js';
+import { StoryService } from './story.service.js';
+import { ReportService } from './report.service.js';
+import { DigestMailService } from './digest-mail.service.js';
+import { KB_DOC_TYPES, type KbDocType } from './ropeteam.types.js';
+import { ToolKeyGuard } from './tool-key.guard.js';
+
+/**
+ * Rope Team — ingestion from the Ropeteam desktop app (device-signed, see
+ * DeviceSignatureGuard) plus the JWT-authenticated reads that back the
+ * manager Overview page. See ropeteam.types.ts for the data contract.
+ */
+@ApiTags('ropeteam')
+@Controller('ropeteam')
+export class RopeteamController {
+  constructor(
+    private readonly ropeteam: RopeteamService,
+    private readonly napsterProvisioning: NapsterProvisioningService,
+    private readonly kbSync: NapsterKbSyncService,
+    private readonly story: StoryService,
+    private readonly report: ReportService,
+    private readonly digestMail: DigestMailService,
+    private readonly chat: ChatService,
+    private readonly jwt: JwtService,
+  ) {}
+
+  // ── enrollment ──────────────────────────────────────────────────────────
+
+  @Post('enroll-tokens')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Mint a one-time enrollment token to paste into the desktop app. Self-service by ' +
+      'default; an admin may pass `userId` to mint one for someone else.',
+  })
+  issueEnrollToken(@CurrentUser() user: AuthenticatedUser, @Body() dto: IssueEnrollTokenDto) {
+    return this.ropeteam.issueEnrollToken(user.id, dto.userId);
+  }
+
+  @Post('enroll')
+  @Public()
+  @ApiOperation({
+    summary:
+      'Redeem a one-time enrollment token and bind a new device public key. No signature ' +
+      'yet — the token itself is the bootstrap credential.',
+  })
+  enroll(@Body() dto: EnrollDto) {
+    return this.ropeteam.enroll(dto);
+  }
+
+  @Post('keys/rotate')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: "Rotate a device's key — signed by the CURRENT key." })
+  rotateKey(@RopeSync() ctx: RopeSyncContext, @Body() dto: RotateKeyDto) {
+    return this.ropeteam.rotateKey(ctx, dto.body.newPublicKey);
+  }
+
+  @Post('admin/revoke')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Revoke a device immediately (admin only) — e.g. a lost laptop.' })
+  revoke(@CurrentUser() user: AuthenticatedUser, @Body() dto: RevokeDeviceDto) {
+    return this.ropeteam.revokeDevice(user.id, dto.memberId, dto.deviceId);
+  }
+
+  @Post('admin/purge')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      "Delete a member's synced activity by project and/or date (admin only). A project purge " +
+      'also keeps that project out of future syncs, since sessions merge by id on every sync.',
+  })
+  purge(@CurrentUser() user: AuthenticatedUser, @Body() dto: PurgeDataDto) {
+    return this.ropeteam.purgeMemberData(user.id, dto);
+  }
+
+  @Post('admin/reprovision')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      "Forget a member's Napster agent profile so their next call provisions a fresh agent " +
+      'with the current tools/config (admin only).',
+  })
+  reprovision(@CurrentUser() user: AuthenticatedUser, @Body() dto: ReprovisionDto) {
+    return this.napsterProvisioning.reprovision(user.id, dto.memberId);
+  }
+
+  @Get('devices')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Every enrolled device, every member (admin only) — backs the enrollment admin page.',
+  })
+  listDevices(@CurrentUser() user: AuthenticatedUser) {
+    return this.ropeteam.listAllDevices(user.id);
+  }
+
+  // ── ingestion ───────────────────────────────────────────────────────────
+
+  @Post('sync')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Accept a signed Tier-1 sync envelope: session_summaries | checkins | signals | ' +
+      'heartbeat | profile (avatar). Never raw transcripts or prompt text.',
+  })
+  sync(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.acceptSync(ctx, dto);
+  }
+
+  // ── reads ───────────────────────────────────────────────────────────────
+
+  @Get('snapshot')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'The team snapshot the manager Overview page polls. Admin/team-manager only.',
+  })
+  snapshot(@CurrentUser() user: AuthenticatedUser) {
+    return this.ropeteam.getTeamSnapshot(user.id);
+  }
+
+  @Get('members/:userId')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "One member's snapshot — admin/manager, or the member themself." })
+  member(@CurrentUser() user: AuthenticatedUser, @Param('userId') userId: string) {
+    return this.ropeteam.getMemberSnapshot(user.id, userId);
+  }
+
+  @Get('digest/me')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Exactly the Tier-2 digest text the twin sees about you (auditability).',
+  })
+  myDigest(@CurrentUser() user: AuthenticatedUser) {
+    return this.ropeteam.getMyDigest(user.id);
+  }
+
+  @Post('story')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Generate (or return the cached) Individual Progress Story for a member over a time ' +
+      'window — a manager-facing narrative. Admin/manager, or the member themself. The AI key ' +
+      'stays server-side; only the narrative is returned. Pass `refresh` to regenerate.',
+  })
+  generateStory(@CurrentUser() user: AuthenticatedUser, @Body() dto: StoryRequestDto) {
+    return this.story.generate(
+      user.id,
+      dto.memberId,
+      { from: dto.from, to: dto.to, label: dto.window },
+      { refresh: dto.refresh },
+    );
+  }
+
+  // ── device-authenticated reads ─────────────────────────────────────────
+  // The Electron app has no JWT/login of its own — only its device signature
+  // — so these reuse the same signed envelope + DeviceSignatureGuard as
+  // ingestion, with payloadType 'query', instead of a second auth mechanism.
+
+  @Post('me/role')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary: "The calling device's manager status (role === 'admin'). Gates the app's Team tab.",
+  })
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
+  myRole(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.getMyRole(ctx);
+  }
+
+  @Post('team-snapshot')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary: "Full team snapshot for a device whose account is an admin — the app's Team tab.",
+  })
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
+  teamSnapshotForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.getTeamSnapshotForDevice(ctx);
+  }
+
+  @Post('member-snapshot')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'One member’s full snapshot for a device — the drill-down behind a Team analytics card. ' +
+      'Same admin/manager/self scope as the web’s GET members/:userId, and unlike the team ' +
+      'read it keeps each session’s build screenshot so the report and story can show them. ' +
+      'Target member rides in the signed envelope body.',
+  })
+  memberSnapshotForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const memberId =
+      typeof b.memberId === 'string' && b.memberId ? b.memberId : ctx.device.memberId;
+    return this.ropeteam.getMemberSnapshot(ctx.device.memberId, memberId);
+  }
+
+  @Post('members-list')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Org roster with roles for the desktop's People view — manager/admin devices only, read-only.",
+  })
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
+  membersList(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.getMembersListForDevice(ctx);
+  }
+
+  @Post('my-teams')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Teams visible to the calling device's member (admins: all; others: their own) — backs " +
+      "the desktop Team tab's team switcher.",
+  })
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
+  myTeams(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.getTeamsForDevice(ctx);
+  }
+
+  @Post('my-orgs')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Every org the calling device's member can enter — backs the desktop top bar's org " +
+      'switcher, the device-door sibling of GET /me/orgs.',
+  })
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
+  myOrgs(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.getMyOrgsForDevice(ctx);
+  }
+
+  @Post('switch-org')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Re-bind the calling device to another org the member belongs to — the desktop holds no ' +
+      'JWT for /auth/switch-org, so the device signature is the credential.',
+  })
+  switchOrg(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.switchOrgForDevice(ctx, dto.body.orgId, dto.seq);
+  }
+
+  @Post('admin-op')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Manager/admin writes from the desktop (roles, remove, team CRUD) — the web's own " +
+      'service methods, authorized by the enrolled role.',
+  })
+  adminOp(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.adminOpForDevice(ctx, dto.body);
+  }
+
+  @Post('set-manager')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Set (or clear, with managerId: null) a member's manager from the desktop app's " +
+      "Overview tab — admin-only, same validation as the web's PATCH /users/:id/manager.",
+  })
+  setManager(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.setManagerForDevice(ctx, dto.body);
+  }
+
+  @Post('companion-config')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Shared Napster companion config (API key, companion id, voice) for the desktop check-in ' +
+      'call — served centrally so members never paste their own keys.',
+  })
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
+  companionConfig(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.getCompanionConfig(ctx);
+  }
+
+  @Post('my-checkins')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "The calling device's own recent check-ins — how the desktop confirms the save_checkin " +
+      'tool landed after a call before falling back to recap parsing.',
+  })
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
+  myCheckins(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.getMyCheckins(ctx);
+  }
+
+  @Post('story-for-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Individual Progress Story for the desktop Team tab — the same generation as POST /story, ' +
+      'reached via the calling device signature. Target member + window params ride in the ' +
+      "signed envelope's body (memberId, from, to, window, refresh).",
+  })
+  storyForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const memberId =
+      typeof b.memberId === 'string' && b.memberId ? b.memberId : ctx.device.memberId;
+    return this.story.generate(
+      ctx.device.memberId,
+      memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      { refresh: b.refresh === true },
+    );
+  }
+
+  @Post('story-cached')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Return the CACHED progress story for a member+window WITHOUT generating one — the ' +
+      'manager read path. No shared key involved; the story is whatever that member’s own ' +
+      'device last generated + pushed (null if none yet). Same admin/manager/self scope as the ' +
+      'member drill-down. Target member + window ride in the signed envelope body.',
+  })
+  storyCachedForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const memberId =
+      typeof b.memberId === 'string' && b.memberId ? b.memberId : ctx.device.memberId;
+    return this.story.getCached(
+      ctx.device.memberId,
+      memberId,
+      typeof b.from === 'string' ? b.from : undefined,
+    );
+  }
+
+  @Post('report')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      "Read a member's structured work report for a window — project-grouped items, each with a " +
+      'complexity/impact/execution rubric and the sessions it came from. Admin/manager, or the ' +
+      "member themself. Never generates: reports are produced on the member's own machine.",
+  })
+  memberReport(@CurrentUser() user: AuthenticatedUser, @Body() dto: ReportRequestDto) {
+    return this.report.getReport(user.id, dto.memberId, dto.from, {
+      from: dto.from,
+      to: dto.to,
+      label: dto.window,
+      date: dto.date,
+    });
+  }
+
+  @Post('team-digest')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      "Read the team digest for a window — every member's items re-scored on one scale, plus what " +
+      'needs the manager. Admin or team manager only. Returns the cached digest immediately and ' +
+      'kicks a server-side refresh when it is stale and a key is configured; a manager device ' +
+      'refreshes it otherwise.',
+  })
+  teamDigest(@CurrentUser() user: AuthenticatedUser, @Body() dto: TeamDigestRequestDto) {
+    return this.report.getDigest(
+      user.id,
+      { from: dto.from, to: dto.to, label: dto.window },
+      user.role,
+    );
+  }
+
+  @Post('adjust-item')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      "Override a work item's impact score, acknowledge it as a win, or mark a need handled. " +
+      'Admin or team manager. Overrides win on read and are fed back into later digest prompts, ' +
+      "so the rubric calibrates to this org's idea of what matters.",
+  })
+  adjustItem(@CurrentUser() user: AuthenticatedUser, @Body() dto: AdjustItemDto) {
+    return this.report.adjustItem(user.id, dto, user.role);
+  }
+
+  @Post('digest-email/send-now')
+  @Roles('owner', 'admin')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Send the weekly digest email immediately, bypassing the Monday-8am schedule. Admin only — ' +
+      'for verifying delivery without waiting a week. The scheduled send stays off until ' +
+      'ROPETEAM_WEEKLY_DIGEST=true.',
+  })
+  sendDigestEmailNow() {
+    return this.digestMail.tick(true);
+  }
+
+  @Post('one-pager')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'The team digest as forwardable markdown — the update a manager sends upward, already ' +
+      'written. Deterministic: no model call, no new spend.',
+  })
+  onePager(@CurrentUser() user: AuthenticatedUser, @Body() dto: TeamDigestRequestDto) {
+    return this.report.getOnePager(
+      user.id,
+      { from: dto.from, to: dto.to, label: dto.window },
+      user.role,
+    );
+  }
+
+  @Post('one-on-one')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'A 1:1 prep card for one member — their wins, their blockers in their own words, and open ' +
+      'questions worth asking. Admin/manager, or the member themself. Never a performance readout.',
+  })
+  oneOnOne(@CurrentUser() user: AuthenticatedUser, @Body() dto: ReportRequestDto) {
+    return this.report.getPrep(user.id, dto.memberId, {
+      from: dto.from,
+      to: dto.to,
+      label: dto.window,
+    });
+  }
+
+  // ── device-signed READS of the report layer ───────────────────────────────
+  // The desktop already WRITES all three artifacts (report-push / digest-push /
+  // prep-push) but had no way to read them back, because every read was a
+  // JWT-only web route. That asymmetry made desktop parity impossible: insights
+  // and deltas are computed server-side at read time, so a device cannot derive
+  // them from what it pushed. These five mirror the web reads exactly, with the
+  // device signature standing in for the bearer token and the SAME scope checks
+  // inside the service.
+
+  // ── chat over the device door ────────────────────────────────────────────
+  // The desktop holds no JWT, so the web's /api/chat/* routes are unreachable
+  // from it. These are the device twins. Every one resolves the actor from the
+  // SIGNED envelope (`ctx.device.memberId`) and then goes through the same
+  // ThreadAccess door as the web — a device may not name a different actor.
+
+  @Post('chat-inbox')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET /chat/inbox — my threads, newest first.' })
+  chatInboxForDevice(@RopeSync() ctx: RopeSyncContext) {
+    return this.chat.inbox(ctx.device.memberId);
+  }
+
+  @Post('chat-directory')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET /chat/directory.' })
+  chatDirectoryForDevice(@RopeSync() ctx: RopeSyncContext) {
+    return this.chat.directory(ctx.device.memberId);
+  }
+
+  @Post('chat-agent-reply')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Post an agent answer the member's own machine produced. The device did the " +
+      "model call on that member's subscription; the server only checks the door.",
+  })
+  chatAgentReplyForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const body = (dto.body ?? {}) as { threadKey?: string; text?: string };
+    return this.chat.replyAsAgentFor(
+      ctx.device.memberId,
+      String(body.threadKey ?? ''),
+      String(body.text ?? ''),
+      ctx.role,
+    );
+  }
+
+  @Post('chat-stream-ticket')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Exchange one signed POST for a short-lived ticket that opens the chat stream. ' +
+      'A device signs request BODIES, which a long-lived GET has none of.',
+  })
+  async chatStreamTicket(
+    @RopeSync() ctx: RopeSyncContext,
+  ): Promise<{ ticket: string; expiresIn: number }> {
+    // Identity comes from the SERVER-SIDE device record, never the payload —
+    // same rule as every other device route.
+    const ticket = await this.jwt.signAsync(
+      {
+        typ: STREAM_TOKEN_TYPE,
+        sub: ctx.device.memberId,
+        org: ctx.orgId,
+        role: ctx.role,
+      },
+      { expiresIn: STREAM_TICKET_TTL_SECONDS },
+    );
+    return { ticket, expiresIn: STREAM_TICKET_TTL_SECONDS };
+  }
+
+  @Post('chat-thread')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET /chat/thread/:key — pass threadKey and after.' })
+  chatThreadForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const threadKey = typeof b.threadKey === 'string' ? b.threadKey : '';
+    const after = typeof b.after === 'string' ? b.after : undefined;
+    return this.chat.readThread(ctx.device.memberId, threadKey, after);
+  }
+
+  @Post('chat-post')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of POST /chat/thread/:key — post to a thread.' })
+  chatPostForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const threadKey = typeof b.threadKey === 'string' ? b.threadKey : '';
+    const text = typeof b.text === 'string' ? b.text : '';
+    // The desktop sends this when the thread pane is open. Dropping it stored
+    // the reply as an ordinary message, so it appeared BOTH in the pane and
+    // inline in the conversation — the duplicate had no parent to hide under.
+    const replyTo = typeof b.replyTo === 'string' && b.replyTo ? b.replyTo : undefined;
+    return this.chat.postToThread(ctx.device.memberId, threadKey, text, { replyTo });
+  }
+
+  @Post('chat-replies')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET /chat/thread/:key/replies/:parentId.' })
+  chatRepliesForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const threadKey = typeof b.threadKey === 'string' ? b.threadKey : '';
+    const parentId = typeof b.parentId === 'string' ? b.parentId : '';
+    return this.chat.readReplies(ctx.device.memberId, threadKey, parentId);
+  }
+
+  @Post('chat-react')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of POST /chat/.../react — toggle one emoji.' })
+  chatReactForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const threadKey = typeof b.threadKey === 'string' ? b.threadKey : '';
+    const messageId = typeof b.messageId === 'string' ? b.messageId : '';
+    const emoji = typeof b.emoji === 'string' ? b.emoji : '';
+    return this.chat.react(ctx.device.memberId, threadKey, messageId, emoji);
+  }
+
+  @Post('chat-edit')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of PATCH /chat/thread/:key/messages/:id.' })
+  chatEditForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const threadKey = typeof b.threadKey === 'string' ? b.threadKey : '';
+    const messageId = typeof b.messageId === 'string' ? b.messageId : '';
+    const text = typeof b.text === 'string' ? b.text : '';
+    return this.chat.editMessage(ctx.device.memberId, threadKey, messageId, text);
+  }
+
+  @Post('chat-delete')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of DELETE /chat/thread/:key/messages/:id.' })
+  chatDeleteForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const threadKey = typeof b.threadKey === 'string' ? b.threadKey : '';
+    const messageId = typeof b.messageId === 'string' ? b.messageId : '';
+    return this.chat.deleteMessage(ctx.device.memberId, threadKey, messageId);
+  }
+
+  @Post('chat-read')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of POST /chat/thread/:key/read — move my cursor.' })
+  chatReadForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const threadKey = typeof b.threadKey === 'string' ? b.threadKey : '';
+    return this.chat.markThreadRead(ctx.device.memberId, threadKey);
+  }
+
+  @Post('report-cached')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Read a member's structured work report — the device twin of POST /report. Admin/manager, " +
+      'or the calling member themself; the service enforces it. Target + window ride in the body.',
+  })
+  reportCachedForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const memberId =
+      typeof b.memberId === 'string' && b.memberId ? b.memberId : ctx.device.memberId;
+    return this.report.getReport(
+      ctx.device.memberId,
+      memberId,
+      typeof b.from === 'string' ? b.from : undefined,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+        date: typeof b.date === 'string' ? b.date : undefined,
+      },
+    );
+  }
+
+  @Post('digest-cached')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Read the team digest with its computed insights and deltas — the device twin of ' +
+      'POST /team-digest. Manager/admin only.',
+  })
+  digestCachedForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.getDigest(
+      ctx.device.memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      ctx.role,
+    );
+  }
+
+  @Post('prep-cached')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary: 'Read a 1:1 prep card — the device twin of POST /one-on-one.',
+  })
+  prepCachedForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.getPrep(
+      ctx.device.memberId,
+      typeof b.memberId === 'string' ? b.memberId : ctx.device.memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+    );
+  }
+
+  @Post('one-pager-cached')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'The forwardable one-pager markdown — the device twin of POST /one-pager. Manager/admin only.',
+  })
+  onePagerForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.getOnePager(
+      ctx.device.memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      ctx.role,
+    );
+  }
+
+  @Post('adjust-item-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Override an impact score, acknowledge a win, or mark an insight handled — the device twin ' +
+      'of POST /adjust-item. Manager/admin only.',
+  })
+  adjustItemForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.adjustItem(
+      ctx.device.memberId,
+      {
+        memberId: typeof b.memberId === 'string' ? b.memberId : undefined,
+        itemTitle: typeof b.itemTitle === 'string' ? b.itemTitle : undefined,
+        insightKey: typeof b.insightKey === 'string' ? b.insightKey : undefined,
+        windowFrom: typeof b.windowFrom === 'string' ? b.windowFrom : undefined,
+        impact: typeof b.impact === 'number' ? b.impact : undefined,
+        acknowledge: b.acknowledge === true,
+        handled: b.handled === true,
+      },
+      ctx.role,
+    );
+  }
+
+  @Post('report-evidence')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Prepare the calling member's OWN work report for on-device generation — returns the exact " +
+      'prompt to run on their Claude Code CLI, or a skip verdict (up_to_date / insufficient). ' +
+      "Window params ride in the signed envelope's body (from, to, window).",
+  })
+  reportEvidenceForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.prepareReport(ctx.device.memberId, ctx.device.memberId, {
+      from: typeof b.from === 'string' ? b.from : undefined,
+      to: typeof b.to === 'string' ? b.to : undefined,
+      label: typeof b.window === 'string' ? b.window : undefined,
+    });
+  }
+
+  @Post('report-push')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Store a work report the calling member's device generated. A device may push only its OWN " +
+      "member's report. The report JSON rides in the signed envelope's body under `report`.",
+  })
+  reportPushForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.saveReport(
+      ctx.device.memberId,
+      ctx.device.memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      b.report,
+      typeof b.model === 'string' ? b.model : undefined,
+    );
+  }
+
+  @Post('prep-evidence')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Prepare ONE member's 1:1 card for on-device generation — the server picks whose card is " +
+      'most out of date, so the device never names a member. Manager/admin devices only.',
+  })
+  prepEvidenceForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.preparePrep(
+      ctx.device.memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      ctx.role,
+    );
+  }
+
+  @Post('prep-push')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Store a 1:1 prep card a manager's device generated (see prep-evidence). The card JSON " +
+      "rides in the signed envelope's body under `prep`, with the target under `memberId`.",
+  })
+  prepPushForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.savePushedPrep(
+      ctx.device.memberId,
+      typeof b.memberId === 'string' ? b.memberId : '',
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      b.prep,
+      typeof b.model === 'string' ? b.model : undefined,
+      ctx.role,
+    );
+  }
+
+  @Post('digest-evidence')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Prepare the TEAM digest for on-device generation. Manager/admin devices only — the digest ' +
+      'spans members a plain member cannot see, so the service refuses to build a prompt for one. ' +
+      'This is the device half of the device-first/server-fallback pair.',
+  })
+  digestEvidenceForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.prepareDigest(
+      ctx.device.memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      ctx.role,
+    );
+  }
+
+  @Post('digest-push')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Store a team digest a manager's device generated (see digest-evidence). The digest JSON " +
+      "rides in the signed envelope's body under `digest`.",
+  })
+  digestPushForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.report.saveDigest(
+      ctx.device.memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      b.digest,
+      typeof b.model === 'string' ? b.model : undefined,
+      ctx.role,
+    );
+  }
+
+  @Post('story-evidence')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Prepare the calling member's OWN progress story for on-device generation — returns the " +
+      'EXACT prompt to run on their Claude Code CLI (same format as the server path), or a skip ' +
+      "verdict (up_to_date / insufficient). No shared key is used; the member's own Claude " +
+      "generates it. Window params ride in the signed envelope's body (from, to, window).",
+  })
+  storyEvidenceForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    // Self-only: a device prepares/generates a story only about its OWN member.
+    return this.story.prepareForPush(ctx.device.memberId, ctx.device.memberId, {
+      from: typeof b.from === 'string' ? b.from : undefined,
+      to: typeof b.to === 'string' ? b.to : undefined,
+      label: typeof b.window === 'string' ? b.window : undefined,
+    });
+  }
+
+  @Post('story-push')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Store a progress story the calling member's device generated on its own Claude (see " +
+      "story-evidence). A device may push only its OWN member's story. Narrative + window + " +
+      "evidence counts ride in the signed envelope's body (narrative, from, to, window, counts, model).",
+  })
+  storyPushForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const counts =
+      b.counts && typeof b.counts === 'object'
+        ? (b.counts as Partial<{ sessions: number; checkins: number; checkinCalls: number }>)
+        : undefined;
+    return this.story.savePushed(
+      ctx.device.memberId,
+      ctx.device.memberId,
+      {
+        from: typeof b.from === 'string' ? b.from : undefined,
+        to: typeof b.to === 'string' ? b.to : undefined,
+        label: typeof b.window === 'string' ? b.window : undefined,
+      },
+      typeof b.narrative === 'string' ? b.narrative : '',
+      counts,
+      typeof b.model === 'string' ? b.model : undefined,
+    );
+  }
+
+  @Post('call-session')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Mint a WebRTC token for the calling member's own omniagent (lazily provisioning the " +
+      'agent + knowledge base on first use). The Napster API key never leaves this server. ' +
+      "Optional per-call instructions ride in the signed envelope's body.instructions.",
+  })
+  callSession(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.napsterProvisioning.createCallSession(ctx, dto.body ?? {});
+  }
+
+  // ── omniagent tool webhooks ─────────────────────────────────────────────
+  // Called by the Napster platform (explicit-flow tools) mid-conversation.
+  // Authenticated by the static x-rope-tool-key header configured on the tool,
+  // not by device signature. Bodies are lenient (wire shape not fully pinned
+  // down), so they take a raw object rather than a closed-shape DTO.
+
+  @Post('tools/context')
+  @Public()
+  @UseGuards(ToolKeyGuard)
+  @ApiOperation({
+    summary:
+      "Tool webhook: get_member_context — the member's live brief (recent check-ins, open " +
+      'blockers, current work) Edo pulls at the start of a check-in call.',
+  })
+  toolContext(@Body() body: Record<string, unknown>) {
+    return this.ropeteam.toolMemberContext(body ?? {});
+  }
+
+  @Post('tools/save-checkin')
+  @Public()
+  @UseGuards(ToolKeyGuard)
+  @ApiOperation({
+    summary:
+      'Tool webhook: save_checkin — Edo writes the structured check-in (done/today/blockers/' +
+      'wins) directly at the end of the call.',
+  })
+  toolSaveCheckin(@Body() body: Record<string, unknown>) {
+    return this.ropeteam.toolSaveCheckin(body ?? {});
+  }
+
+  // ── knowledge-base file serving ─────────────────────────────────────────
+
+  @Get('kb-files/:memberId/:file')
+  @Public()
+  @ApiOperation({
+    summary:
+      "One member's knowledge digest (profile / activity / checkin-history), regenerated " +
+      'from the snapshot at fetch time. Fetched by the Napster platform during KB ingestion; ' +
+      'authenticated by a short-lived HMAC capability URL, not a session.',
+  })
+  async kbFile(
+    @Param('memberId') memberId: string,
+    @Param('file') file: string,
+    @Query('exp') exp: string,
+    @Query('sig') sig: string,
+    @Res() res: Response, // raw response — markdown must not be JSON-wrapped
+  ): Promise<void> {
+    const docType = file.replace(/\.md$/, '') as KbDocType;
+    if (!KB_DOC_TYPES.includes(docType)) throw new NotFoundException('Unknown digest type');
+    if (!this.kbSync.verifySignature(memberId, docType, Number(exp), sig ?? '')) {
+      throw new ForbiddenException('Bad or expired signature');
+    }
+    const md = await this.kbSync.renderDoc(memberId, docType);
+    res.type('text/markdown; charset=utf-8').send(md);
+  }
+}

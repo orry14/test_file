@@ -1,0 +1,52 @@
+# What never enters the build context.
+#
+# Two jobs, and the second one matters more than image size: keep secrets out of
+# the image. Anything listed here cannot be COPY'd even by accident, which is a
+# stronger guarantee than remembering not to reference it in the Dockerfile.
+
+# ── Secrets ──────────────────────────────────────────────────────────────────
+# coder.json / coder-dev.json / coder-prod.json hold real JWT secrets, Napster
+# and Anthropic keys, and database URLs. They are gitignored locally but a build
+# context is taken from the working tree, not from git — without this line a
+# developer's live credentials would be copied into build/config/ by nest-cli's
+# asset step and shipped to the registry.
+src/config/coder*.json
+src/config/coder*.json.example
+.env
+.env.*
+
+# ── Rebuilt or irrelevant inside the image ───────────────────────────────────
+# node_modules especially: the host tree is macOS/arm64 and full of pnpm
+# symlinks pointing at a store that does not exist in the container. It is
+# reinstalled from the lockfile instead.
+node_modules
+**/node_modules
+build
+dist
+coverage
+.pnpm-store
+
+# ── Tests: not compiled (tsconfig.build.json excludes them) and not run here ──
+**/*.spec.ts
+**/*.test.ts
+test
+jest.config.mjs
+
+# ── Tooling / docs — no effect on the compiled output ─────────────────────────
+.git
+.gitignore
+**/*.md
+docs
+eslint.config.mjs
+.prettierrc
+.prettierignore
+Dockerfile
+.dockerignore
+railway.json
+
+# ── Local noise ──────────────────────────────────────────────────────────────
+**/.DS_Store
+*.log
+.vscode
+.idea
+*.swp

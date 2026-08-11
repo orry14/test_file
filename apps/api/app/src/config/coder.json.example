@@ -1,0 +1,76 @@
+{
+  "env": "coder",
+  "server": {
+    "port": 3000,
+    "corsOrigins": ["http://localhost:5173"]
+  },
+  "auth": {
+    "jwtSecret": "change-me-to-a-long-random-string-min-32-chars",
+    "jwtExpiresIn": "7d",
+    "otpLength": 6,
+    "otpTtlSeconds": 600,
+    "allowedEmailDomains": ["example.com"],
+    "bootstrapAdminEmails": ["admin@example.com"]
+  },
+  "dbDriver": "postgres",
+  "database": {
+    "url": "postgresql://USER:PASSWORD@localhost:5432/ropeteam",
+    "tableName": "documents",
+    "ssl": false
+  },
+  "mail": {
+    "provider": "console",
+    "fromAddress": "no-reply@ropeteam.ai",
+    "fromName": "Ropeteam",
+    "ses": {
+      "key": "",
+      "secret": "",
+      "region": "us-east-1"
+    },
+    "resend": {
+      "apiKey": ""
+    }
+  },
+  "google": {
+    "clientId": "",
+    "clientSecret": "",
+    "redirectUri": "http://localhost:3000/api/gmail/oauth/callback",
+    "frontendOrigin": "http://localhost:5173",
+    "scopes": ["https://www.googleapis.com/auth/gmail.readonly"],
+    "tokenEncryptionKey": ""
+  },
+  "jira": {
+    "clientId": "",
+    "clientSecret": "",
+    "redirectUri": "http://localhost:3000/api/jira/oauth/callback",
+    "frontendOrigin": "http://localhost:5173",
+    "scopes": [
+      "read:jira-work",
+      "write:jira-work",
+      "read:jira-user",
+      "manage:jira-project",
+      "offline_access"
+    ],
+    "tokenEncryptionKey": ""
+  },
+  "bitbucket": {
+    "clientId": "",
+    "clientSecret": "",
+    "redirectUri": "http://localhost:3000/api/bitbucket/oauth/callback",
+    "frontendOrigin": "http://localhost:5173",
+    "scopes": ["account", "repository", "pullrequest"],
+    "tokenEncryptionKey": ""
+  },
+  "ropeteam": {
+    "napsterApiKey": "",
+    "napsterCompanionId": "",
+    "napsterVoiceId": "",
+    "napsterProvider": "azureOpenAI",
+    "napsterFunctionIds": [],
+    "titlingApiKey": "",
+    "storyApiKey": "",
+    "toolKey": "",
+    "toolBaseUrl": "",
+    "historyFrom": ""
+  }
+}

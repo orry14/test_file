@@ -1,0 +1,29 @@
+# Dependencies
+node_modules
+.pnpm-store
+
+# Build output
+build
+dist
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Env / local config
+.env
+.env.local
+# Any coder*.json file — coder.json (local), coder-dev.json (dev cutover),
+# coder-stage.json / coder-prod.json (future). These hold real secrets and
+# must never be committed. Hosted environments carry no config file at all:
+# they are configured entirely from environment variables (see .env.example).
+src/config/coder*.json
+
+# OS
+.DS_Store
+
+# IDE
+.vscode
+.idea
+*.swp

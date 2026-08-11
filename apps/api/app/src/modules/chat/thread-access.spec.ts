@@ -1,0 +1,171 @@
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { runInOrg } from '../../common/context/org-context.js';
+import type { MembershipsRepository } from '../orgs/memberships.repository.js';
+import type { OrgRole } from '../orgs/orgs.types.js';
+import type { TeamsService } from '../teams/teams.service.js';
+import type { UsersService } from '../users/users.service.js';
+import {
+  channelKeyForTeam,
+  managersChannelKey,
+  orgChannelKey,
+  sessionThreadKey,
+  threadKeyFor,
+} from './chat.types.js';
+import { ThreadAccess } from './thread-access.js';
+
+const ORG = 'org-1';
+const ACTOR = 'u-actor';
+const PEER = 'u-peer';
+
+const asMember = <T>(fn: () => Promise<T>): Promise<T> =>
+  runInOrg({ orgId: ORG, userId: ACTOR, role: 'member' }, fn);
+const asAdmin = <T>(fn: () => Promise<T>): Promise<T> =>
+  runInOrg({ orgId: ORG, userId: ACTOR, role: 'admin' }, fn);
+
+describe('ThreadAccess — the one door', () => {
+  let users: jest.Mocked<Pick<UsersService, 'findByIdOrNull'>>;
+  let teams: jest.Mocked<Pick<TeamsService, 'listForActor' | 'getTeam' | 'isManagerAnywhere'>>;
+  let memberships: jest.Mocked<Pick<MembershipsRepository, 'findByOrgAndUser'>>;
+  let access: ThreadAccess;
+
+  beforeEach(() => {
+    users = {
+      findByIdOrNull: jest.fn(async (id: string) => ({ id, status: 'active' })),
+    } as never;
+    teams = {
+      listForActor: jest.fn(async () => []),
+      getTeam: jest.fn(async () => ({ id: 't', members: [] })),
+      isManagerAnywhere: jest.fn(async () => false),
+    } as never;
+    memberships = { findByOrgAndUser: jest.fn(async () => null) } as never;
+    access = new ThreadAccess(users as never, teams as never, memberships as never);
+  });
+
+  describe('DM pair rule (preserved)', () => {
+    it('rejects messaging yourself', async () => {
+      await expect(access.assertDmPair(ACTOR, ACTOR)).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('rejects an unknown acting user', async () => {
+      users.findByIdOrNull.mockImplementation(
+        async (id) => (id === ACTOR ? null : { id, status: 'active' }) as never,
+      );
+      await expect(access.assertDmPair(ACTOR, PEER)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('rejects a deactivated peer as not on the roster', async () => {
+      users.findByIdOrNull.mockImplementation(
+        async (id) =>
+          (id === PEER ? { id, status: 'deactivated' } : { id, status: 'active' }) as never,
+      );
+      await expect(access.assertDmPair(ACTOR, PEER)).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('allows when the two share a team', async () => {
+      teams.listForActor.mockResolvedValue([{ members: [{ userId: PEER }] }] as never);
+      await expect(asMember(() => access.assertDmPair(ACTOR, PEER))).resolves.toBeUndefined();
+    });
+
+    it('rejects when there is no shared team and neither is staff', async () => {
+      teams.listForActor.mockResolvedValue([]);
+      await expect(asMember(() => access.assertDmPair(ACTOR, PEER))).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+
+    it('allows a staff caller with no shared team (ambient role)', async () => {
+      teams.listForActor.mockResolvedValue([]);
+      await expect(asAdmin(() => access.assertDmPair(ACTOR, PEER))).resolves.toBeUndefined();
+    });
+
+    it('allows anyone to message an org-staff peer', async () => {
+      teams.listForActor.mockResolvedValue([]);
+      memberships.findByOrgAndUser.mockResolvedValue({ status: 'active', role: 'admin' } as never);
+      await expect(asMember(() => access.assertDmPair(ACTOR, PEER))).resolves.toBeUndefined();
+    });
+  });
+
+  describe('kind dispatch via assertCanAccess', () => {
+    it('routes a pair key to the DM rule and allows a shared team', async () => {
+      teams.listForActor.mockResolvedValue([{ members: [{ userId: PEER }] }] as never);
+      await expect(
+        asMember(() => access.assertCanAccess(ACTOR, threadKeyFor(ACTOR, PEER))),
+      ).resolves.toBeUndefined();
+    });
+
+    it('rejects a pair key the actor is not part of', async () => {
+      await expect(access.assertCanAccess(ACTOR, threadKeyFor('x', 'y'))).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+
+    const inOrg = <T>(fn: () => Promise<T>, orgId = ORG): Promise<T> =>
+      runInOrg({ orgId, userId: ACTOR, role: 'member' as OrgRole }, fn);
+
+    it('allows any known member into #general', async () => {
+      await expect(
+        inOrg(() => access.assertCanAccess(ACTOR, orgChannelKey(ORG))),
+      ).resolves.toBeUndefined();
+    });
+
+    it('allows a manager into the managers channel', async () => {
+      teams.isManagerAnywhere.mockResolvedValue(true);
+      await expect(
+        inOrg(() => access.assertCanAccess(ACTOR, managersChannelKey(ORG))),
+      ).resolves.toBeUndefined();
+    });
+
+    it('allows staff into the managers channel by explicit role', async () => {
+      await expect(
+        inOrg(() => access.assertCanAccess(ACTOR, managersChannelKey(ORG), 'admin' as OrgRole)),
+      ).resolves.toBeUndefined();
+    });
+
+    it('rejects a plain member from the managers channel', async () => {
+      teams.isManagerAnywhere.mockResolvedValue(false);
+      await expect(
+        inOrg(() => access.assertCanAccess(ACTOR, managersChannelKey(ORG))),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it("REFUSES another org's #general even though the key is well-formed", async () => {
+      // The whole point of namespacing the key. Before this, #general was the
+      // global string `channel:org` and the door checked only that the acting
+      // user existed — and USER is a global doc type, so a member of ANY org
+      // passed. Tenancy rested entirely on the repository's org filter.
+      await expect(
+        inOrg(() => access.assertCanAccess(ACTOR, orgChannelKey('some-other-org'))),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it("REFUSES another org's managers channel", async () => {
+      teams.isManagerAnywhere.mockResolvedValue(true);
+      await expect(
+        inOrg(() =>
+          access.assertCanAccess(ACTOR, managersChannelKey('some-other-org'), 'admin' as OrgRole),
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('allows a team channel when getTeam resolves', async () => {
+      await expect(
+        access.assertCanAccess(ACTOR, channelKeyForTeam('t-1')),
+      ).resolves.toBeUndefined();
+      expect(teams.getTeam).toHaveBeenCalledWith(ACTOR, 't-1', undefined);
+    });
+
+    it('rejects a team channel when getTeam refuses', async () => {
+      teams.getTeam.mockRejectedValue(new ForbiddenException('You are not on this team'));
+      await expect(access.assertCanAccess(ACTOR, channelKeyForTeam('t-1'))).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+
+    it('refuses every session thread until sharing exists', async () => {
+      await expect(access.assertCanAccess(ACTOR, sessionThreadKey('s-1'))).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    });
+  });
+});
