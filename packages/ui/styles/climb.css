@@ -1,0 +1,520 @@
+/* The Climb — shared surface for the web dashboard and the desktop app.
+ * The web app's Tailwind rendering translated onto plain CSS; colours resolve
+ * through token chains (web @theme token first, then the tokens.css /desktop
+ * name, then a literal) so each app's theme answers. */
+
+.rt-climb {
+  --rtc-text: var(--color-text-primary, var(--text, #ececec));
+  --rtc-text2: var(--color-text-secondary, var(--text-secondary, #9b9b9b));
+  --rtc-text3: var(--color-text-muted, var(--text-muted, #7d7d7d));
+  --rtc-bg: var(--color-background, var(--bg, #0f0f0f));
+  --rtc-card: var(--color-card-elevated, var(--bg, #181818));
+  --rtc-coral: var(--belay, #e5484d);
+  --rtc-amber: var(--color-accent-amber, var(--amber, #f59e0b));
+  --rtc-green: var(--success, #57a773);
+  --rtc-mono: var(--font-mono, var(--mono, ui-monospace, 'SF Mono', Menlo, monospace));
+
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* ------------------------------------------------------------- header row */
+.rt-climb-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.rt-climb-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.rt-climb-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  padding: 6px 14px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 96%;
+  letter-spacing: -0.01em;
+  color: var(--rtc-text2);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.rt-climb-toggle:hover {
+  color: var(--rtc-text);
+}
+.rt-climb-toggle.active {
+  border-color: var(--color-primary-border, color-mix(in srgb, var(--accent, #ececec) 30%, transparent));
+  background: var(--color-primary-bg, var(--accent-soft, rgba(255, 255, 255, 0.06)));
+  color: var(--color-primary-light, #d4d4d4);
+}
+.rt-climb-toggle-swatch {
+  display: inline-block;
+  height: 4px;
+  width: 16px;
+  border-radius: 9999px;
+}
+
+/* ------------------------------------------------------------------ grid */
+.rt-climb-grid {
+  display: grid;
+  gap: 16px;
+}
+@media (min-width: 1280px) {
+  .rt-climb-grid {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+}
+
+.rt-climb-wall {
+  position: relative;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  padding: 8px;
+}
+@media (min-width: 640px) {
+  .rt-climb-wall {
+    padding: 16px;
+  }
+}
+
+.rt-climb-svg {
+  display: block;
+  height: auto;
+  width: 100%;
+  user-select: none;
+}
+
+.rt-climb-empty {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.rt-climb-empty p {
+  margin: 0;
+  max-width: 384px;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.375;
+  letter-spacing: -0.01em;
+  color: var(--rtc-text3);
+}
+
+/* ---------------------------------------------------- legend + stat tiles */
+.rt-climb-foot {
+  pointer-events: none;
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+@media (min-width: 640px) {
+  .rt-climb-foot {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+}
+@media (min-width: 768px) {
+  .rt-climb-foot {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 16px;
+    margin-top: 0;
+  }
+}
+
+.rt-climb-legend {
+  pointer-events: auto;
+  width: fit-content;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.4);
+  padding: 12px;
+  backdrop-filter: blur(12px);
+}
+.rt-climb-legend-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 96%;
+  letter-spacing: -0.01em;
+  color: var(--rtc-text2);
+}
+.rt-climb-legend-rows {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rt-climb-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 96%;
+  letter-spacing: -0.01em;
+  color: var(--rtc-text3);
+}
+.rt-climb-legend-line {
+  display: inline-block;
+  width: 20px;
+  border-top: 1px dashed;
+}
+.rt-climb-legend-dot {
+  display: inline-block;
+  height: 12px;
+  width: 12px;
+  border-radius: 9999px;
+  border: 1px solid;
+}
+
+.rt-climb-tiles {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.rt-climb-tile {
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.4);
+  padding: 10px 14px;
+  backdrop-filter: blur(12px);
+}
+.rt-climb-tile-k {
+  margin: 0;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 96%;
+  letter-spacing: -0.01em;
+  color: var(--rtc-text3);
+}
+.rt-climb-tile-v {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 96%;
+  letter-spacing: -0.01em;
+  color: var(--rtc-text);
+}
+.rt-climb-tile-v.mono {
+  font-family: var(--rtc-mono);
+}
+
+/* ------------------------------------------------------------------ rail */
+.rt-climb-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  padding: 16px;
+}
+.rt-climb-rail-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 96%;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+  color: var(--rtc-text3);
+}
+.rt-climb-allclear {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--rtc-green) 25%, transparent);
+  background: color-mix(in srgb, var(--rtc-green) 6%, transparent);
+  padding: 12px 14px;
+}
+.rt-climb-allclear p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 120%;
+  letter-spacing: -0.01em;
+  color: var(--rtc-text2);
+}
+.rt-climb-hint {
+  margin: 0;
+  font-size: 14px;
+  line-height: 120%;
+  letter-spacing: -0.01em;
+  color: var(--rtc-text3);
+}
+.rt-climb-more {
+  margin: 0;
+  font-size: 12px;
+  line-height: 96%;
+  letter-spacing: -0.01em;
+  color: var(--rtc-text3);
+}
+
+.rt-climb-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--rt-climb-row-bc, rgba(255, 255, 255, 0.1));
+  background: var(--rt-climb-row-bg, rgba(255, 255, 255, 0.03));
+  padding: 12px 14px;
+  text-align: left;
+  transition: border-color 0.15s ease;
+}
+.rt-climb-row.clickable {
+  cursor: pointer;
+}
+.rt-climb-row.clickable:hover {
+  border-color: rgba(255, 255, 255, 0.25);
+}
+.rt-climb-row-body {
+  min-width: 0;
+  flex: 1;
+}
+.rt-climb-row-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 120%;
+  letter-spacing: -0.01em;
+  color: var(--rtc-text);
+}
+.rt-climb-row-detail {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 96%;
+  letter-spacing: -0.01em;
+  color: var(--rtc-text2);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.rt-climb-row-action {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 96%;
+  letter-spacing: -0.01em;
+  color: var(--rtc-text3);
+}
+.rt-climb-dot {
+  margin-top: 4px;
+  display: inline-block;
+  height: 10px;
+  width: 10px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: var(--rtc-coral);
+}
+.rt-climb-icn {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.rt-climb-tick {
+  display: grid;
+  height: 24px;
+  width: 24px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: transparent;
+  padding: 0;
+  color: var(--rtc-text3);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.rt-climb-tick:hover {
+  border-color: color-mix(in srgb, var(--rtc-green) 60%, transparent);
+  color: var(--rtc-green);
+}
+
+/* ------------------------------------------------------------ hover card */
+.rt-climb-hcard {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--rtc-card);
+  backdrop-filter: blur(28px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.15),
+    0 16px 40px rgba(0, 0, 0, 0.55);
+}
+html[data-theme='light'] .rt-climb-hcard {
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.6),
+    0 16px 40px rgba(20, 30, 70, 0.18);
+}
+.rt-climb-hhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rt-climb-hava {
+  height: 28px;
+  width: 28px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  object-fit: cover;
+}
+span.rt-climb-hava {
+  display: grid;
+  place-items: center;
+  user-select: none;
+  background: var(--color-primary-bg, var(--accent-soft, rgba(255, 255, 255, 0.06)));
+  color: var(--color-primary-light, #d4d4d4);
+  font-size: 10px;
+  font-weight: 600;
+}
+.rt-climb-hname {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 120%;
+  letter-spacing: -0.01em;
+  color: var(--rtc-text);
+}
+.rt-climb-hbadge {
+  margin-left: auto;
+  flex-shrink: 0;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+}
+.rt-climb-hstatus {
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 96%;
+  letter-spacing: -0.01em;
+}
+.rt-climb-hline {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 96%;
+  letter-spacing: -0.01em;
+  color: var(--rtc-text2);
+}
+.rt-climb-hline.tight {
+  margin-top: 4px;
+}
+.rt-climb-hline.clamp1,
+.rt-climb-hline.clamp2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.rt-climb-hline.clamp1 {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+.rt-climb-hline.clamp2 {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.rt-climb-hmuted {
+  color: var(--rtc-text3);
+}
+.rt-climb-hmeta {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 96%;
+  letter-spacing: -0.01em;
+  color: var(--rtc-text3);
+}
+.rt-climb-hpin {
+  margin: 6px 0 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 96%;
+  letter-spacing: -0.01em;
+}
+.rt-climb-hpin-dot {
+  margin-top: 4px;
+  display: inline-block;
+  height: 8px;
+  width: 8px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+}
+.rt-climb-hpin-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--rtc-text2);
+}
+
+/* ------------------------------------------------------- field animation */
+@keyframes rt-climb-dash {
+  to {
+    stroke-dashoffset: -56;
+  }
+}
+.rt-climb-edge {
+  animation: rt-climb-dash 5s linear infinite;
+}
+@keyframes rt-climb-pulse {
+  0%,
+  100% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(1.16);
+  }
+}
+.rt-climb-belay {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rt-climb-pulse 1.8s ease-in-out infinite;
+}
+.rt-climb-node {
+  transition: opacity 150ms ease;
+  outline: none;
+}
+.rt-climb-node.clickable {
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rt-climb-edge,
+  .rt-climb-belay {
+    animation: none;
+  }
+  .rt-climb-node {
+    transition: none;
+  }
+}

@@ -7,8 +7,9 @@ import { WINDOWS, windowStart, aggregate, aggregateTrail, bucketLabel, granulari
 import { REFRESH_MS, useTeamSnapshot } from './lib/use-team-snapshot.js';
 import { primeShowCost, useShowCost } from './lib/cost.js';
 import { displayIdentity, toDevCardShape, devClock, devWhen, timeAgo, belayStatus, closurePct } from './lib/devshape.js';
-import { MemberWallCard } from '@ropeteam/ui';
+import { MemberWallCard, MemberDetailCard, devToMemberDetail } from '@ropeteam/ui';
 import '@ropeteam/ui/member-wall-card.css';
+import '@ropeteam/ui/styles/member-detail.css';
 import { useAppIcon } from './lib/brand.js';
 import Feed from './components/Feed.jsx';
 import SidePanel from './components/SidePanel.jsx';
@@ -17,7 +18,7 @@ import Home from './components/Home.jsx';
 import EdoBot from './components/EdoBot.jsx';
 import Onboarding from './components/Onboarding.jsx';
 import ProgressStory from './components/ProgressStory.jsx';
-import ClimbView from './components/ClimbView.jsx';
+import ClimbView, { dominantProject } from './components/ClimbView.jsx';
 import TeamFeed from './components/TeamFeed.jsx';
 import People from './components/People.jsx';
 import TeamStory from './components/TeamStory.jsx';
@@ -595,214 +596,22 @@ function DevCard({ dev, onSelect, peers }) {
   );
 }
 
-// Overview-only — the web's actual MemberDetailContent.tsx layout (header +
-// Analytics button, status badges, working on, summary, activity sparkline,
-// check-ins, collapsible usage detail; Tasks intentionally skipped), mapped
-// onto Ropeteam's synced fields. Used exclusively by OverviewWindow's
-// leaf/personal-snapshot cards — landing there already *is* the destination,
-// so there's no backdrop and no close button.
+// Overview-only — the shared @ropeteam/ui MemberDetailCard (the web's member
+// snapshot layout, now including this app's projects and recent-sessions
+// sections). This wrapper maps the shaped dev into the card's model and keeps
+// the desktop-local ProgressStory in the card's progress slot. Used
+// exclusively by OverviewWindow's leaf/personal-snapshot cards — landing
+// there already *is* the destination, so there's no backdrop and no close
+// button.
 function OverviewMemberContent({ dev, goto }) {
   const showCost = useShowCost();
-  const [showUsage, setShowUsage] = useState(true);
-  const belay = belayStatus(dev);
-  // A stale live sitting (their app stopped syncing mid-session) must not
-  // read as "working on X" long after they've actually stopped — same guard
-  // DevCard uses.
-  const live = dev.status === 'away' ? null : dev.live;
-  const sessions = dev.sessions || [];
-  const checkins = (dev.checkins || []).slice(0, 8);
-  // Web computes a server-side summary blurb; Ropeteam has no equivalent
-  // field, so this falls back to the live narration (what DevCard already
-  // shows as "what they're doing now") or, failing that, their latest
-  // check-in — both real, honest substitutes rather than an invented one.
-  const summary = live?.text || checkins[0]?.text || null;
-  // Web's activity sparkline is literally dev.trail mapped to {t, value: tok}
-  // — same field, direct port.
-  const activity = (dev.trail || []).map((p) => ({ ts: new Date(p.t).getTime(), value: p.tok }));
-  const W = dev.windows || {};
-  const projects = [...new Set(sessions.map((s) => s.project).filter(Boolean))];
-  // Presigned url (R2) → inline bytes (unconfigured deploy) → the local file
-  // path, which only ever exists on the member's own machine.
-  const shotSrc = dev.lastShot ? (dev.lastShot.url || dev.lastShot.dataUrl || (dev.lastShot.path ? 'file://' + dev.lastShot.path : '')) : '';
-  const when = (iso) => (iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
-  const CHECKIN_LABEL = { doing: 'Working on', blocker: 'Blocker', win: 'Win', note: 'Done' };
-
   return (
-    <>
-      {/* .md-head/.md-body split matters beyond styling: the overlay
-          placement (`.member-detail`) is a height-constrained flex column —
-          .md-body's overflow-y:auto is what makes IT scroll instead of the
-          content just clipping past the dialog's max-height. The inline
-          placement (a plain, unconstrained .card) doesn't need that, but the
-          same classes are harmless there — no height constraint, no visible
-          scrollbar, content just flows. */}
-      <div className="md-head">
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, width: '100%' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
-            <DevAvatar dev={dev} style={{ width: 52, height: 52, fontSize: 19, flexShrink: 0 }} />
-            <div style={{ minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 17, fontWeight: 700 }}>
-                {displayIdentity(dev).name}
-                <span className={'dev-dot ' + dev.status} title={dev.status} />
-              </div>
-              <div style={{ color: 'var(--text-dim)', fontSize: 12, marginTop: 3 }}>
-                {dev.team ? `${dev.team} · ` : ''}
-                {dev.status === 'active' ? 'recently active' : 'last active'} {dev.updatedAt ? devWhen(dev.updatedAt) : 'never'}
-              </div>
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            {goto && (
-              <button
-                type="button" className="refresh-btn" title="View this member's full analytics"
-                style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-                onClick={() => goto('dashboard', dev.id, 'overview')}
-              >
-                <BarChart3 size={13} /> Analytics
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="md-body">
-
-      {/* Status — climb stage + belay reason. Web also has a "needs input"
-          pill; Ropeteam's checkin model is a deliberately reduced 3-state one
-          (no such signal exists in the synced data), so it's omitted. */}
-      {(dev.signals?.climbStage || belay.blocked) && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 14 }}>
-          {dev.signals?.climbStage && <span className="chip">climb: {dev.signals.climbStage}</span>}
-          {belay.blocked && (
-            <span className="chip" style={{ background: 'color-mix(in srgb, var(--coral) 12%, transparent)', borderColor: 'color-mix(in srgb, var(--coral) 35%, transparent)', color: 'var(--coral)' }}>
-              needs help{belay.reason ? ` — ${belay.reason}` : ''}
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* Working on — current project. Web also shows a repo chip; Ropeteam
-          doesn't sync a repository field, so it's omitted. The live crumbs
-          are Ropeteam-specific extra detail the web has no equivalent of. */}
-      {live?.project && (
-        <div style={{ marginTop: 14, border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px', background: 'var(--bg-elev)' }}>
-          <div style={{ fontSize: 11, color: 'var(--accent)' }}>Working on</div>
-          <div style={{ fontWeight: 600, fontSize: 13, marginTop: 2 }}>{live.project}</div>
-          {live.trail?.length > 0 && (
-            <div className="sp-trail" style={{ margin: '6px 0 0' }}>
-              {live.trail.map((t) => (
-                <div className="sp-crumb" key={t.at}>
-                  <span className="sp-crumb-time">{devClock(t.at)}</span>
-                  <span className="sp-crumb-text">{t.text}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Progress story — Overview's personal-snapshot/leaf placement. Owns
-          its own timeframe filter here (this view has no time control). */}
-      <ProgressStory dev={dev} />
-
-      <div className="md-sec-title" style={{ marginTop: 16 }}>Summary</div>
-      <p style={{ fontSize: 12.5, color: 'var(--text-dim)', marginTop: 6, lineHeight: 1.5 }}>
-        {summary || 'No summary yet — nothing synced this session.'}
-      </p>
-
-      {activity.length > 0 && (
-        <>
-          <div className="md-sec-title" style={{ marginTop: 16 }}>Activity</div>
-          <div style={{ marginTop: 6, border: '1px solid rgba(255,255,255,0.06)', borderRadius: 10, padding: '8px 4px', background: 'rgba(255,255,255,0.02)' }}>
-            <ResponsiveContainer width="100%" height={52}>
-              <AreaChart data={activity} margin={{ top: 2, right: 2, left: 2, bottom: 0 }}>
-                <Area type="monotone" dataKey="value" stroke="#adadad" strokeWidth={1.5} fill="#adadad22" dot={false} isAnimationActive={false} />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </>
-      )}
-
-      <div className="md-sec-title" style={{ marginTop: 16 }}>Check-ins ({checkins.length})</div>
-      {checkins.length === 0 ? (
-        <p style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 6 }}>No check-ins yet.</p>
-      ) : (
-        <div style={{ marginTop: 6 }}>
-          {checkins.map((c, i) => (
-            <div className="md-checkin" key={c.ts + i}>
-              <span className={'md-checkin-type ' + c.type}>{CHECKIN_LABEL[c.type] || c.type}</span>
-              <span className="md-checkin-text">{c.text}</span>
-              <span className="md-when">{when(c.ts)}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div style={{ marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-        <button
-          type="button" onClick={() => setShowUsage((v) => !v)}
-          style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', color: 'var(--text-dim)', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, cursor: 'pointer', padding: 0, fontWeight: 600 }}
-        >
-          {showUsage ? '▾' : '▸'} Usage detail
-        </button>
-        {showUsage && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
-            {[['Today', W.today], ['Yesterday', W.yesterday], ['This week', W.week], ['This month', W.month]].map(([label, w]) => (
-              <div key={label} style={{ border: '1px solid rgba(255,255,255,0.06)', borderRadius: 8, padding: '8px 10px', background: 'var(--bg-elev)' }}>
-                <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{label}</div>
-                <div style={{ fontSize: 13, fontWeight: 600, marginTop: 2 }}>{fmtTokens(w?.tokens || 0)} tok</div>
-                <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 1 }}>
-                  {showCost ? `${fmtUSD(w?.cost || 0)} · ` : ''}{fmtInt(w?.prompts || 0)} prompts
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Below this line: Ropeteam-specific detail the web's MemberDetailContent
-          has no equivalent section for (it doesn't sync raw session lists or
-          screenshots for other members) — kept as trailing extras rather than
-          dropped, since the data is real and genuinely useful. */}
-      {projects.length > 0 && (
-        <section className="md-sec" style={{ marginTop: 16 }}>
-          <div className="md-sec-title">Projects</div>
-          <div className="md-projects">
-            {projects.map((p) => <span className="md-project-pill" key={p}>{p}</span>)}
-          </div>
-        </section>
-      )}
-
-      <section className="md-sec" style={{ marginTop: 16 }}>
-        <div className="md-sec-title">Recent sessions</div>
-        {sessions.length === 0 ? (
-          <div className="empty" style={{ padding: '14px 0' }}>No session summaries synced yet.</div>
-        ) : (
-          sessions.slice(0, 5).map((s) => (
-            <div className="ds-row" key={s.sessionId || s.title}>
-              <span className="ds-title" title={s.description || s.title}>{s.title || 'Session'}</span>
-              {s.source === 'cowork' && <span className="chip chip-cowork">Cowork</span>}
-              <span className="ds-proj">{s.project}</span>
-              <span className="md-when">{when(s.startedAt)}</span>
-              <span className="ds-cost">
-                {showCost ? fmtUSD(s.costUsd ?? s.cost ?? 0) : `${fmtTokens(sessionTokens(s))} tok`}
-              </span>
-            </div>
-          ))
-        )}
-      </section>
-
-      {shotSrc && (
-        <section className="md-sec" style={{ marginTop: 16 }}>
-          <div className="md-sec-title">Latest build</div>
-          <figure className="dev-shot" title={dev.lastShot.caption}>
-            <img src={shotSrc} alt="latest build" loading="lazy" />
-            <figcaption>{dev.lastShot.caption}</figcaption>
-          </figure>
-        </section>
-      )}
-      </div>
-    </>
+    <MemberDetailCard
+      member={devToMemberDetail(dev)}
+      showCost={showCost}
+      onOpenAnalytics={goto ? () => goto('dashboard', dev.id, 'overview') : undefined}
+      progressSlot={<ProgressStory dev={dev} />}
+    />
   );
 }
 
@@ -1581,12 +1390,13 @@ function OverviewWindow({ goto, scopeId, isAdmin, myName }) {
 }
 
 // ---------- Climb window (manager-only) ----------
-// The web's Climb (Climb.tsx + ClimbField.tsx) on this app's own data: the
-// same team snapshot Overview and Team already poll, mapped once into the node
-// shape ClimbView draws. No new IPC, no second endpoint — the derivation reuses
-// the very helpers Overview's bars are built from (toDevCardShape, belayStatus,
-// checkinStatusOf, teamColorFor), so the two views can never disagree on who's
-// stuck or which team someone is on.
+// The shared @ropeteam/ui Climb surface on this app's own data: the same team
+// snapshot Overview and Team already poll, mapped once into ClimbMembers. No
+// new IPC, no second endpoint — the mapping reuses the very helpers Overview's
+// bars are built from (toDevCardShape, belayStatus, checkinStatusOf,
+// teamColorFor), so the two views can never disagree on who's stuck or which
+// team someone is on. The digest → signals derivation lives in the package
+// (buildClimbSignals), fed from ClimbView.
 function ClimbWindow({ goto }) {
   const { team, loading, error } = useTeamSnapshot();
   const teams = useMyTeams();
@@ -1605,68 +1415,6 @@ function ClimbWindow({ goto }) {
     return () => { cancelled = true; };
   }, []);
 
-  // Digest findings reshaped for the field: per-member work-item facts (impact
-  // = Σ rubric.impact of shipped items), insights pinned to their people, and
-  // who-worked-with-whom pairs — digest projects unioned with live synced
-  // sessions so the wiring stays current between digests.
-  const signals = useMemo(() => {
-    if (!digest) return null;
-    const facts = new Map();
-    for (const it of digest.items || []) {
-      const f = facts.get(it.memberId) || { shipped: 0, doing: 0, blocked: 0, impact: 0 };
-      if (it.status === 'shipped') { f.shipped += 1; f.impact += it.rubric?.impact || 0; }
-      else if (it.status === 'blocked') f.blocked += 1;
-      else f.doing += 1;
-      facts.set(it.memberId, f);
-    }
-    const insightsBy = new Map();
-    for (const ins of digest.insights || []) {
-      for (const id of ins.memberIds || []) {
-        if (!insightsBy.has(id)) insightsBy.set(id, []);
-        insightsBy.get(id).push(ins);
-      }
-    }
-    const byProject = new Map();
-    for (const p of digest.projects || []) {
-      byProject.set(p.name, { ids: new Set(p.memberIds || []), churn: p.trend === 'churning' });
-    }
-    const weekAgo = Date.now() - 7 * 86400e3;
-    for (const raw of Object.values(team)) {
-      for (const s of raw.sessions || []) {
-        if (!s.project || !s.startedAt || Date.parse(s.startedAt) < weekAgo) continue;
-        const entry = byProject.get(s.project) || { ids: new Set(), churn: false };
-        entry.ids.add(raw.id);
-        byProject.set(s.project, entry);
-      }
-    }
-    const pairs = new Map();
-    for (const [name, entry] of byProject) {
-      const ids = [...entry.ids].sort();
-      for (let i = 0; i < ids.length; i++) {
-        for (let j = i + 1; j < ids.length; j++) {
-          const key = `${ids[i]}:${ids[j]}`;
-          const pair = pairs.get(key) || { a: ids[i], b: ids[j], projects: [], churn: false };
-          pair.projects.push(name);
-          pair.churn = pair.churn || entry.churn;
-          pairs.set(key, pair);
-        }
-      }
-    }
-    let maxImpact = 0;
-    for (const f of facts.values()) maxImpact = Math.max(maxImpact, f.impact);
-    return {
-      facts,
-      insightsBy,
-      insights: digest.insights || [],
-      workPairs: [...pairs.values()],
-      covered: new Set(digest.coveredMemberIds || []),
-      maxImpact,
-      windowLabel: digest.windowLabel || 'This Week',
-      windowFrom: digest.windowFrom,
-      allClear: !!digest.allClear,
-    };
-  }, [digest, team]);
-
   // Every team a member belongs to, not just the first — the wall's "same
   // team" wiring is per-team, so someone on two teams threads into both.
   const teamsOf = useMemo(() => {
@@ -1679,25 +1427,6 @@ function ClimbWindow({ goto }) {
     }
     return m;
   }, [teams]);
-
-  // Dominant shared project this week — what the wall ropes by when the org
-  // chart is a single bucket. Tokens decide; private sessions never place anyone.
-  const projectOf = (d) => {
-    const weekAgo = Date.now() - 7 * 86400e3;
-    const totals = new Map();
-    for (const s of d.sessions || []) {
-      if (s.private || !s.project) continue;
-      const ts = Date.parse(s.endedAt || s.startedAt || '');
-      if (!Number.isFinite(ts) || ts < weekAgo) continue;
-      totals.set(s.project, (totals.get(s.project) || 0) + (s.tokens?.total || 0) + 1);
-    }
-    let best = '';
-    let bestV = -1;
-    for (const [name, v] of [...totals.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-      if (v > bestV) { best = name; bestV = v; }
-    }
-    return best || 'No project';
-  };
 
   const members = useMemo(() => Object.values(team).map((raw) => {
     const d = toDevCardShape(raw);
@@ -1712,7 +1441,7 @@ function ClimbWindow({ goto }) {
       team: primary,
       teams: memberTeams,
       teamColor: teamColorFor(primary),
-      project: projectOf(d),
+      project: dominantProject(d.sessions),
       managerId: d.managerId || null,
       blocked: belay.blocked,
       reason: belay.reason || '',
@@ -1735,6 +1464,7 @@ function ClimbWindow({ goto }) {
       tokensToday: d.windows?.today?.tokens ?? 0,
       costToday: d.windows?.today?.cost ?? 0,
       active: d.status === 'active',
+      quiet: d.status !== 'active',
       // A live sitting on a laptop that stopped syncing isn't a live session —
       // same guard DevCard applies before it narrates one.
       inSession: d.status !== 'away' && !!d.live,
@@ -1747,16 +1477,17 @@ function ClimbWindow({ goto }) {
         title="The Climb"
         subtitle={
           'Manager view · where attention is needed' +
-          (signals ? ` · sized by shipped impact · ${signals.windowLabel}` : '')
+          (digest ? ` · sized by shipped impact · ${digest.windowLabel || 'This Week'}` : '')
         }
         updatedStr={loading ? 'loading…' : error ? 'error' : 'synced'}
       />
       <main className="content" style={{ fontSize: 13 }}>
         <ClimbView
           members={members}
+          team={team}
+          digest={digest}
           loading={loading}
           error={error}
-          signals={signals}
           colorFor={teamColorFor}
           onSelect={(m) => goto('dashboard', m.id, 'brain')}
         />
