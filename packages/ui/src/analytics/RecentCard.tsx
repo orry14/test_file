@@ -85,55 +85,55 @@ export const RecentCard: React.FC<{ member: DevSnapshot; showCost: boolean }> = 
       : null;
 
   return (
-    <div className="rt-ana-card rt-ana-recent">
-      <p className="rt-ana-eyebrow">Recent</p>
+    <div className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-5 md:p-6">
+      <p className="eyebrow">Recent</p>
 
       {/* Status line + today's work */}
-      <div className="rt-ana-recent-status">
-        <p className="rt-ana-status">
-          <span className="rt-ana-dot8" style={{ background: meta.color }} />
-          <span className="rt-ana-p3m rt-ana-tp">{meta.label}</span>
-          <span className="rt-ana-lab-rg rt-ana-tm">
+      <div className="flex flex-col gap-2">
+        <p className="flex items-center gap-2">
+          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: meta.color }} />
+          <span className="n-p3-medium text-text-primary">{meta.label}</span>
+          <span className="n-label-regular text-text-muted">
             · last active {member.lastActivity ? timeAgo(member.lastActivity) : 'never'}
           </span>
         </p>
         {live ? (
-          <p className="rt-ana-p3 rt-ana-ts">
+          <p className="n-p3 text-text-secondary">
             Right now — {live.text}
-            {live.project && <span className="rt-ana-tm"> ({live.project})</span>}
+            {live.project && <span className="text-text-muted"> ({live.project})</span>}
           </p>
         ) : todayHasWork && todayWin ? (
-          <p className="rt-ana-p3 rt-ana-ts">
+          <p className="n-p3 text-text-secondary">
             Today — {fmtTokens(todayWin.tokens)} tokens · {fmtInt(todayWin.prompts)} prompts
             {showCost && ` · ${fmtUsd(todayWin.cost)}`}
           </p>
         ) : null}
       </div>
 
-      <div className="rt-ana-recent-cols">
+      <div className="grid grid-cols-1 gap-x-6 gap-y-4 lg:grid-cols-2">
         {/* Latest check-ins + the last recorded check-in call */}
-        <div className="rt-ana-col">
-          <p className="rt-ana-lab-sb rt-ana-up rt-ana-tm">Check-ins</p>
+        <div className="flex flex-col gap-2">
+          <p className="n-label-semibold uppercase tracking-wide text-text-muted">Check-ins</p>
           {recentCheckins.length === 0 ? (
-            <p className="rt-ana-lab-rg rt-ana-td">No check-ins yet.</p>
+            <p className="n-label-regular text-text-dim">No check-ins yet.</p>
           ) : (
             recentCheckins.map((c, i) => (
-              <p key={i} className="rt-ana-row">
+              <p key={i} className="flex items-center gap-2">
                 <span
-                  className="rt-ana-dot6"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
                   style={{ background: CHECKIN_TYPE_COLOR[c.type] ?? CHECKIN_TYPE_COLOR.note }}
                 />
-                <span className="rt-ana-flex1 rt-ana-trunc rt-ana-p3 rt-ana-ts">{c.text}</span>
-                <span className="rt-ana-shrink0 rt-ana-lab-rg rt-ana-num rt-ana-td">
+                <span className="min-w-0 flex-1 truncate n-p3 text-text-secondary">{c.text}</span>
+                <span className="shrink-0 n-label-regular tabular-nums text-text-dim">
                   {timeAgo(c.ts)}
                 </span>
               </p>
             ))
           )}
           {lastCall && (
-            // Indented past the check-in bullets above it, so the column reads
-            // as one left edge rather than two.
-            <p className="rt-ana-lastcall rt-ana-clamp2 rt-ana-lab-rg rt-ana-tm">
+            // Indented past the check-in bullets above it (dot + gap), so the
+            // column reads as one left edge rather than two.
+            <p className="line-clamp-2 pl-3.5 n-label-regular text-text-muted">
               Last check-in call · {timeAgo(lastCall.ts)}
               {lastCall.summary ? ` — ${lastCall.summary}` : ''}
             </p>
@@ -141,25 +141,26 @@ export const RecentCard: React.FC<{ member: DevSnapshot; showCost: boolean }> = 
         </div>
 
         {/* Latest sessions + the projects they touch */}
-        <div className="rt-ana-col">
-          <p className="rt-ana-lab-sb rt-ana-up rt-ana-tm">Sessions</p>
+        <div className="flex flex-col gap-2">
+          <p className="n-label-semibold uppercase tracking-wide text-text-muted">Sessions</p>
           {recentSessions.length === 0 ? (
-            <p className="rt-ana-lab-rg rt-ana-td">No sessions synced yet.</p>
+            <p className="n-label-regular text-text-dim">No sessions synced yet.</p>
           ) : (
             recentSessions.map((s) => (
-              <p key={s.sessionId} className="rt-ana-sess-row">
-                <span className="rt-ana-flex1 rt-ana-trunc rt-ana-p3 rt-ana-ts">
+              <p key={s.sessionId} className="flex items-baseline gap-3">
+                <span className="min-w-0 flex-1 truncate n-p3 text-text-secondary">
                   {s.private ? 'Private session' : (s.title ?? 'Untitled session')}
                 </span>
-                {/* Fixed trailing columns, so project and date stay in line
-                    down the list instead of sliding with figure width. */}
-                <span className="rt-ana-sess-meta rt-ana-lab-rg rt-ana-num rt-ana-td">
-                  <span className="rt-ana-w20 rt-ana-trunc">{s.project ?? ''}</span>
-                  <span className="rt-ana-w24">
+                {/* Each trailing column gets its own width, so the project and
+                    date stay in line down the list instead of sliding left
+                    whenever a figure is wider ($9.20 vs $1164.16). */}
+                <span className="flex shrink-0 items-baseline gap-3 n-label-regular tabular-nums text-text-dim">
+                  <span className="w-20 truncate text-right">{s.project ?? ''}</span>
+                  <span className="w-24 text-right">
                     {(s.startedAt ?? s.endedAt) ? sessionWhen(s.startedAt ?? s.endedAt) : ''}
                   </span>
                   <span
-                    className="rt-ana-w20 rt-ana-lab-md"
+                    className="w-20 text-right n-label-medium"
                     style={{ color: showCost ? GREEN : ACCENT }}
                   >
                     {showCost
@@ -173,9 +174,12 @@ export const RecentCard: React.FC<{ member: DevSnapshot; showCost: boolean }> = 
             ))
           )}
           {recentProjects.length > 0 && (
-            <div className="rt-ana-projpills">
+            <div className="mt-0.5 flex flex-wrap gap-1.5">
               {recentProjects.map((p) => (
-                <span key={p} className="rt-ana-pill rt-ana-lab-rg rt-ana-ts">
+                <span
+                  key={p}
+                  className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 n-label-regular text-text-secondary"
+                >
                   {p}
                 </span>
               ))}
@@ -186,8 +190,8 @@ export const RecentCard: React.FC<{ member: DevSnapshot; showCost: boolean }> = 
 
       {/* Newest build screenshot — visible even before a report cites it. */}
       {lastShot && (
-        <div className="rt-ana-col">
-          <p className="rt-ana-lab-sb rt-ana-up rt-ana-tm">Latest build</p>
+        <div className="flex flex-col gap-2">
+          <p className="n-label-semibold uppercase tracking-wide text-text-muted">Latest build</p>
           <ShotStrip shots={[lastShot]} />
         </div>
       )}

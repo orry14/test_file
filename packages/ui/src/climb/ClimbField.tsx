@@ -15,9 +15,9 @@ import type { ClimbEdgeKind, ClimbInsightTone, ClimbMember, ClimbSignals } from 
  * app's theme answers. Presentational: data arrives shaped as ClimbMember.
  */
 
-const CORAL = 'var(--rtc-coral, #e5484d)';
-const AMBER = 'var(--rtc-amber, #f59e0b)';
-const GREEN = 'var(--rtc-green, #57a773)';
+const CORAL = 'var(--belay, #e5484d)';
+const AMBER = 'var(--color-accent-amber, #f59e0b)';
+const GREEN = 'var(--success, #57a773)';
 const INK = 'var(--rtc-text, #ececec)';
 const BG = 'var(--rtc-bg, #0f0f0f)';
 const CARD = 'var(--rtc-card, #181818)';
@@ -477,7 +477,7 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
         viewBox={`0 0 ${VB_W} ${VB_H}`}
         role="img"
         aria-label="The Climb — one climber per member on their team's rope, wired by work, reporting and blocker links"
-        className="rt-climb-svg"
+        className="block h-auto w-full select-none"
       >
         <defs>
           {/* Ropes fade out with the wall instead of dangling over the page. */}
@@ -588,7 +588,8 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
           return (
             <g
               key={p.m.id}
-              className={`rt-climb-node${onSelect ? ' clickable' : ''}`}
+              className={onSelect ? 'cursor-pointer' : undefined}
+              style={{ outline: 'none', transition: 'opacity 150ms ease' }}
               transform={`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`}
               opacity={dimmed ? 0.2 : base}
               role={onSelect ? 'button' : undefined}
@@ -729,8 +730,8 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
       </svg>
 
       {placed.length === 0 && emptyMessage && (
-        <div className="rt-climb-empty">
-          <p>{emptyMessage}</p>
+        <div className="pointer-events-none absolute inset-0 grid place-items-center p-6">
+          <p className="max-w-sm text-center n-p3 leading-snug text-text-muted">{emptyMessage}</p>
         </div>
       )}
 
@@ -756,61 +757,67 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
                 .join(' · ')
             : '';
           return (
-            <div className="rt-climb-hcard" style={{ width: W, left, top }}>
-              <div className="rt-climb-hhead">
+            <div
+              className="glass-dropdown pointer-events-none fixed z-50 rounded-xl p-3.5"
+              style={{ width: W, left, top }}
+            >
+              <div className="flex items-center gap-2">
                 {m.avatarUrl ? (
-                  <img className="rt-climb-hava" src={m.avatarUrl} alt={m.name} />
+                  <img className="h-7 w-7 shrink-0 rounded-full object-cover" src={m.avatarUrl} alt={m.name} />
                 ) : (
-                  <span className="rt-climb-hava" aria-hidden>
+                  <span
+                    className="grid h-7 w-7 shrink-0 select-none place-items-center rounded-full bg-primary-bg text-[10px] font-semibold text-primary-light"
+                    aria-hidden
+                  >
                     {initialsOf(m.name)}
                   </span>
                 )}
-                <span className="rt-climb-hname">{m.name}</span>
+                <span className="min-w-0 truncate n-p3-medium text-text-primary">{m.name}</span>
                 <span
-                  className="rt-climb-hbadge"
+                  className="ml-auto shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium leading-none"
                   style={{ background: mix(m.teamColor, 13), color: m.teamColor }}
                 >
                   {m.team}
                 </span>
               </div>
-              <p className="rt-climb-hstatus" style={{ color: m.statusColor }}>
+              <p className="mt-2 n-label-medium" style={{ color: m.statusColor }}>
                 {m.statusLabel}
                 {m.blocked && m.reason ? ` — ${m.reason}` : ''}
               </p>
               {m.now && (
-                <p className="rt-climb-hline clamp2">
-                  <span className="rt-climb-hmuted">Now · </span>
+                <p className="mt-1.5 line-clamp-2 n-label-regular text-text-secondary">
+                  <span className="text-text-muted">Now · </span>
                   {m.now}
                 </p>
               )}
               {recent.map((s) => (
-                <p key={s.id} className="rt-climb-hline clamp1 tight">
+                <p key={s.id} className="mt-1 line-clamp-1 n-label-regular text-text-secondary">
                   {s.title}
-                  <span className="rt-climb-hmuted">
+                  <span className="text-text-muted">
                     {s.project ? ` · ${s.project}` : ''}
                     {s.endedAt ? ` · ${agoLabel(s.endedAt)}` : ''}
                   </span>
                 </p>
               ))}
               {!m.now && recent.length === 0 && m.work && (
-                <p className="rt-climb-hline clamp2">{m.work}</p>
+                <p className="mt-1.5 line-clamp-2 n-label-regular text-text-secondary">{m.work}</p>
               )}
               {signals && (
-                <p className="rt-climb-hmeta">
+                <p className="mt-2 n-label-regular text-text-muted">
                   {signals.windowLabel} ·{' '}
                   {uncovered ? 'no report in this digest yet' : factLine || 'no work items'}
                 </p>
               )}
               {pinned.map((i) => (
-                <p key={i.key} className="rt-climb-hpin">
+                <p key={i.key} className="mt-1.5 flex items-start gap-1.5 n-label-regular">
                   <span
-                    className="rt-climb-hpin-dot"
+                    className="mt-1 inline-block h-2 w-2 shrink-0 rounded-full"
                     style={{ background: CLIMB_TONE_COLOR[climbInsightTone(i.kind)] }}
                   />
-                  <span className="rt-climb-hpin-text">{i.title}</span>
+                  <span className="min-w-0 truncate text-text-secondary">{i.title}</span>
                 </p>
               ))}
-              {onSelect && <p className="rt-climb-hmeta">Click for analytics</p>}
+              {onSelect && <p className="mt-2 n-label-regular text-text-muted">Click for analytics</p>}
             </div>
           );
         })()}

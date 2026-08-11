@@ -16,12 +16,12 @@ export const StatTile: React.FC<{
   /** 'lg' is the headline KPI row size; Signals tiles stay 'md'. */
   size?: 'md' | 'lg';
 }> = ({ label, value, color, sub, size = 'md' }) => (
-  // min-width:0 is load-bearing: a grid item refuses to shrink below its
+  // min-w-0 is load-bearing: a grid item refuses to shrink below its
   // longest unbreakable word, and "orchestrating" spills through the border.
-  <div className="rt-ana-tile">
-    <p className="rt-ana-lab-rg rt-ana-tm">{label}</p>
+  <div className="min-w-0 rounded-xl border border-white/10 bg-white/5 px-4 py-3">
+    <p className="n-label-regular text-text-muted">{label}</p>
     <p
-      className={`rt-ana-tile-v ${size === 'lg' ? 'rt-ana-h1' : 'rt-ana-h3'}`}
+      className={`mt-1 ${size === 'lg' ? 'n-h1' : 'n-h3'}`}
       style={{
         color: color ?? undefined,
         // Numbers keep the full size; a long word steps down rather than
@@ -33,7 +33,7 @@ export const StatTile: React.FC<{
     >
       {value}
     </p>
-    {sub && <p className="rt-ana-tile-sub rt-ana-lab-rg rt-ana-td">{sub}</p>}
+    {sub && <p className="mt-0.5 n-label-regular text-text-dim">{sub}</p>}
   </div>
 );
 
@@ -50,10 +50,10 @@ export const KpiTiles: React.FC<{
   if (!w) {
     // quarter/year/all only exist once the desktop app syncs them — an honest
     // message rather than tiles quietly reading "$0".
-    return <p className="rt-ana-p3 rt-ana-tm">No {windowLabel.toLowerCase()} totals for them yet.</p>;
+    return <p className="n-p3 text-text-muted">No {windowLabel.toLowerCase()} totals for them yet.</p>;
   }
   return (
-    <div className="rt-ana-tiles">
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       {showCost ? (
         <>
           <StatTile

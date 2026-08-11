@@ -21,10 +21,10 @@ const OUTCOME: Record<
   BlockOutcome,
   { Icon: React.FC<{ size?: number }>; tone: string; label: string }
 > = {
-  landed: { Icon: IconCheckCircle, tone: 'is-landed', label: 'landed' },
-  progressed: { Icon: IconCircleDashed, tone: 'is-progressed', label: 'progressed' },
-  stuck: { Icon: IconPauseCircle, tone: 'is-stuck', label: 'stuck' },
-  switched: { Icon: IconGitBranch, tone: 'is-switched', label: 'switched' },
+  landed: { Icon: IconCheckCircle, tone: 'text-success', label: 'landed' },
+  progressed: { Icon: IconCircleDashed, tone: 'text-text-secondary', label: 'progressed' },
+  stuck: { Icon: IconPauseCircle, tone: 'text-error', label: 'stuck' },
+  switched: { Icon: IconGitBranch, tone: 'text-text-muted', label: 'switched' },
 };
 
 const fmtTok = (n: number): string =>
@@ -45,12 +45,12 @@ export const DaySpine: React.FC<{ days: WorkDay[] }> = ({ days }) => {
   if (!days.length) return null;
 
   return (
-    <div className="rt-ana-ds">
+    <div className="flex flex-col gap-8">
       {days.map((day) => (
-        <section key={day.date} className="rt-ana-ds-day">
-          <header className="rt-ana-ds-head">
-            <h3 className="rt-ana-h4 rt-ana-tp">{dayLabel(day.date)}</h3>
-            <span className="rt-ana-lab-rg rt-ana-num rt-ana-td">
+        <section key={day.date} className="flex flex-col gap-3">
+          <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h3 className="n-h4 text-text-primary">{dayLabel(day.date)}</h3>
+            <span className="n-label-regular tabular-nums text-text-dim">
               {/* Omit rather than print "0 tok": an uncovered day is
                   unmeasured, not idle. */}
               {day.effort.tokens ? `${fmtTok(day.effort.tokens)} tok` : ''}
@@ -59,48 +59,53 @@ export const DaySpine: React.FC<{ days: WorkDay[] }> = ({ days }) => {
                 : ''}
             </span>
           </header>
-          {day.summary && <p className="rt-ana-p3 rt-ana-ts">{day.summary}</p>}
+          {day.summary && <p className="n-p3 text-text-secondary">{day.summary}</p>}
 
           {/* The rail: one dot per stretch of work, joined by a hairline. */}
-          <ol className="rt-ana-ds-rail">
+          <ol className="relative flex flex-col gap-5 border-l border-white/10 pl-5">
             {day.blocks.map((b) => {
               const o = OUTCOME[b.outcome] ?? OUTCOME.progressed;
               const Icon = o.Icon;
               return (
-                <li key={b.id} className="rt-ana-ds-block">
-                  <span className="rt-ana-ds-dot" aria-hidden>
-                    <span className="rt-ana-ds-dot-core" />
+                <li key={b.id} className="relative">
+                  <span
+                    className="absolute -left-[26px] top-1 grid h-3 w-3 place-items-center rounded-full border border-white/20 bg-card-elevated"
+                    aria-hidden
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-primary" />
                   </span>
 
-                  <div className="rt-ana-ds-meta">
-                    <span className="rt-ana-lab-md rt-ana-up rt-ana-tm">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="n-label-medium uppercase tracking-wide text-text-muted">
                       {BAND_LABEL[b.band] ?? b.band}
                     </span>
-                    <span className="rt-ana-ds-proj rt-ana-lab-rg rt-ana-ts">{b.project}</span>
+                    <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 n-label-regular text-text-secondary">
+                      {b.project}
+                    </span>
                     {b.spanning && (
-                      <span className="rt-ana-lab-rg rt-ana-td">
+                      <span className="n-label-regular text-text-dim">
                         continued{b.since ? ` since ${dayLabel(b.since)}` : ''}
                       </span>
                     )}
-                    <span className={`rt-ana-ds-outcome rt-ana-lab-rg ${o.tone}`}>
+                    <span className={`ml-auto inline-flex items-center gap-1 n-label-regular ${o.tone}`}>
                       <Icon size={13} /> {o.label}
                     </span>
                   </div>
 
-                  {b.headline && <p className="rt-ana-ds-headline rt-ana-p3m rt-ana-tp">{b.headline}</p>}
-                  {b.detail && <p className="rt-ana-ds-detail rt-ana-p3 rt-ana-ts">{b.detail}</p>}
+                  {b.headline && <p className="mt-1 n-p3-medium text-text-primary">{b.headline}</p>}
+                  {b.detail && <p className="mt-1 n-p3 text-text-secondary">{b.detail}</p>}
                   {b.bullets.length > 0 && (
-                    <ul className="rt-ana-ds-bullets">
+                    <ul className="mt-1.5 flex flex-col gap-1">
                       {b.bullets.map((line, i) => (
-                        <li key={i} className="rt-ana-ds-bullet rt-ana-p3 rt-ana-ts">
-                          <span className="rt-ana-td">·</span>
-                          <span className="rt-ana-ds-bullet-text">{line}</span>
+                        <li key={i} className="flex gap-2 n-p3 text-text-secondary">
+                          <span className="text-text-dim">·</span>
+                          <span className="min-w-0">{line}</span>
                         </li>
                       ))}
                     </ul>
                   )}
                   {b.outcomeReason && (
-                    <p className="rt-ana-ds-reason rt-ana-lab-rg rt-ana-tm">{b.outcomeReason}</p>
+                    <p className="mt-1.5 n-label-regular text-text-muted">{b.outcomeReason}</p>
                   )}
                   {/* A continued block reports no figure — its session total
                       covers months, and printing it here reads as this day's
@@ -108,7 +113,7 @@ export const DaySpine: React.FC<{ days: WorkDay[] }> = ({ days }) => {
                       reports stored before the server stopped writing lifetime
                       totals still carry them. */}
                   {!b.spanning && b.effort.tokens > 0 && (
-                    <p className="rt-ana-ds-tok rt-ana-lab-rg rt-ana-num rt-ana-td">
+                    <p className="mt-1 n-label-regular tabular-nums text-text-dim">
                       {fmtTok(b.effort.tokens)} tok
                     </p>
                   )}

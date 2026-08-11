@@ -18,11 +18,12 @@ interface ChatAvatarProps {
 /** Photo when there is one, otherwise a two-letter initials chip. */
 export const ChatAvatar: React.FC<ChatAvatarProps> = ({ name, avatarUrl, size = 28, className }) => {
   const dim: React.CSSProperties = { width: size, height: size };
-  const cls = className ? `rt-chat-avatar ${className}` : 'rt-chat-avatar';
+  const base = 'shrink-0 rounded-full object-cover';
+  const cls = className ? `${base} ${className}` : base;
   if (avatarUrl) return <img src={avatarUrl} alt={name} className={cls} style={dim} />;
   return (
     <span
-      className={`${cls} rt-chat-avatar-chip`}
+      className={`${cls} grid select-none place-items-center bg-primary-bg font-semibold text-primary-light`}
       style={{ ...dim, fontSize: Math.max(9, Math.round(size * 0.34)) }}
       title={name}
       aria-hidden

@@ -15,7 +15,8 @@
     "./styles/*": "./styles/*"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json",
+    "gallery": "vite dev gallery"
   },
   "dependencies": {
     "@ropeteam/contracts": "workspace:*",
@@ -26,7 +27,13 @@
     "react": ">=18"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.1.18",
     "@types/react": "^18.3.31",
-    "typescript": "^5.6.3"
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "react-dom": "^18.3.1",
+    "tailwindcss": "^4.1.18",
+    "typescript": "^5.6.3",
+    "vite": "^6.0.5"
   }
 }

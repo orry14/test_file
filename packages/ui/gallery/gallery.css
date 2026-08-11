@@ -1,0 +1,22 @@
+@import 'tailwindcss';
+@import '../tokens.css';
+@import '../styles/tailwind-theme.css';
+@import '../styles/tailwind-desktop.css';
+@import '../styles/analytics.css';
+@import '../styles/chat.css';
+@import '../styles/climb.css';
+@import '../styles/feed.css';
+@import '../styles/member-detail.css';
+@import '../src/member-wall-card.css';
+@source '../src';
+
+@custom-variant hover (&:hover);
+@custom-variant group-hover (&:is(:where(.group):hover *));
+
+body {
+  margin: 0;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}

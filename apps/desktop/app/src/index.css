@@ -1,4 +1,18 @@
+/* Tailwind v4 without preflight — theme + utilities only, so the shared
+ * @ropeteam/ui components compile while this app's own look stays untouched.
+ * source(none) turns off auto content detection; only the shared package is
+ * scanned, so utilities can never leak onto this app's own class names. */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@import '@ropeteam/ui/styles/tailwind-theme.css';
+@import '@ropeteam/ui/styles/tailwind-desktop.css';
 @import '@ropeteam/ui/tokens.css';
+@source '../../../../packages/ui/src';
+
+/* Same hover fix the web sheet carries — plain :hover, no hover-media wrap. */
+@custom-variant hover (&:hover);
+@custom-variant group-hover (&:is(:where(.group):hover *));
 
 /* Shared palette (--bg, --text, --accent, glass, --tint-rgb, aliases like
  * --green/--coral/--text-dim) comes from @ropeteam/ui/tokens.css. This file

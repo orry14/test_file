@@ -27,9 +27,13 @@ const STATUS_META: Record<
   WorkItem['status'],
   { label: string; cls: string; Icon: React.FC<{ size?: number }> }
 > = {
-  shipped: { label: 'shipped', cls: 'is-shipped', Icon: IconCheckCircle },
-  in_progress: { label: 'in progress', cls: 'is-progress', Icon: IconCircleDashed },
-  blocked: { label: 'blocked', cls: 'is-blocked', Icon: IconAlertTriangle },
+  shipped: { label: 'shipped', cls: 'text-success border-success/35 bg-success/10', Icon: IconCheckCircle },
+  in_progress: {
+    label: 'in progress',
+    cls: 'text-accent-amber border-accent-amber/35 bg-accent-amber/10',
+    Icon: IconCircleDashed,
+  },
+  blocked: { label: 'blocked', cls: 'text-error border-error/35 bg-error/10', Icon: IconAlertTriangle },
 };
 
 // Scores arrive from a grader; clamp rather than trust, so a bad value paints
@@ -42,13 +46,12 @@ const DotScale: React.FC<{ value: number; tone?: 'default' | 'warn' | 'bad' }> =
   tone = 'default',
 }) => {
   const n = score(value);
+  const fill =
+    tone === 'bad' ? 'bg-error' : tone === 'warn' ? 'bg-accent-amber' : 'bg-text-secondary';
   return (
-    <span
-      className={`rt-ana-dots${tone === 'warn' ? ' is-warn' : tone === 'bad' ? ' is-bad' : ''}`}
-      aria-label={`${n} of 5`}
-    >
+    <span className="inline-flex gap-[3px]" aria-label={`${n} of 5`}>
       {[1, 2, 3, 4, 5].map((i) => (
-        <span key={i} className={`rt-ana-dotm${i <= n ? ' on' : ''}`} />
+        <span key={i} className={`h-1.5 w-1.5 rounded-full ${i <= n ? fill : 'bg-white/15'}`} />
       ))}
     </span>
   );
@@ -106,32 +109,34 @@ const ItemRow: React.FC<{
   };
 
   return (
-    <div className="rt-ana-item">
-      <div className="rt-ana-item-main">
-        <div className="rt-ana-chips">
+    <div className="grid gap-4 border-t border-white/[0.06] py-4 md:grid-cols-[minmax(0,1fr)_260px]">
+      <div>
+        <div className="flex flex-wrap items-center gap-2">
           {/* The project lives in the group header above — repeating it on
               every row said nothing the header doesn't. */}
-          <span className={`rt-ana-status-chip rt-ana-lab-md ${status.cls}`}>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 n-label-medium ${status.cls}`}
+          >
             <status.Icon size={11} /> {status.label}
             {item.blocker?.since ? ` · ${fmtAge(item.blocker.since)}` : ''}
           </span>
         </div>
-        <h4 className="rt-ana-item-title rt-ana-p3m rt-ana-tp">{item.title}</h4>
+        <h4 className="n-p3-medium mt-2 text-text-primary">{item.title}</h4>
         {item.bullets.length > 0 && (
-          <ul className="rt-ana-bullets rt-ana-p3 rt-ana-ts">
+          <ul className="mt-1.5 list-disc space-y-1 pl-4 n-p3 text-text-secondary">
             {item.bullets.map((b, i) => (
               <li key={i}>{b}</li>
             ))}
           </ul>
         )}
         {item.blocker && (
-          <p className="rt-ana-blocker rt-ana-lab-rg rt-ana-ts">
-            <span className="rt-ana-blocker-tag">Blocked:</span> {item.blocker.text}
+          <p className="mt-2 rounded-lg border border-error/25 bg-error/[0.07] px-3 py-2 n-label-regular text-text-secondary">
+            <span className="text-error">Blocked:</span> {item.blocker.text}
             {item.blocker.suggestedAction ? ` — ${item.blocker.suggestedAction}` : ''}
           </p>
         )}
         <ShotStrip shots={itemShots} />
-        <p className="rt-ana-receipts rt-ana-lab-rg rt-ana-td">
+        <p className="mt-2 n-label-regular text-text-dim">
           {sessionIds.length > 0 && (
             <>
               {sessionIds.length} session{sessionIds.length === 1 ? '' : 's'}
@@ -147,7 +152,7 @@ const ItemRow: React.FC<{
               <button
                 type="button"
                 onClick={() => onOpenSessions(sessionIds)}
-                className="rt-ana-link"
+                className="text-primary-light transition-colors hover:text-text-primary"
               >
                 view sessions →
               </button>
@@ -156,16 +161,16 @@ const ItemRow: React.FC<{
         </p>
       </div>
 
-      <div className="rt-ana-rubric rt-ana-lab-rg rt-ana-td">
-        <div className="rt-ana-rubric-row">
+      <div className="flex flex-col gap-1.5 n-label-regular text-text-dim">
+        <div className="grid grid-cols-[68px_auto] items-center gap-2">
           <span>Complexity</span>
           <DotScale value={item.rubric.complexity} />
         </div>
-        <div className="rt-ana-rubric-row">
+        <div className="grid grid-cols-[68px_auto] items-center gap-2">
           <span>Impact</span>
           {canAdjust ? (
-            <span className="rt-ana-impact">
-              <span className="rt-ana-dots" role="group" aria-label="Set impact">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex gap-[3px]" role="group" aria-label="Set impact">
                 {[1, 2, 3, 4, 5].map((n) => (
                   <button
                     key={n}
@@ -174,25 +179,27 @@ const ItemRow: React.FC<{
                     onClick={() => pickImpact(n)}
                     aria-label={`Set impact to ${n}`}
                     title={`Set impact to ${n}`}
-                    className={`rt-ana-dotbtn${n <= impact ? ' on' : ''}`}
+                    className={`h-2.5 w-2.5 rounded-full transition-colors ${
+                      n <= impact ? 'bg-text-secondary' : 'bg-white/15 hover:bg-white/30'
+                    }`}
                   />
                 ))}
               </span>
-              {saveState === 'saved' && <span className="rt-ana-saved">saved</span>}
-              {saveState === 'failed' && <span className="rt-ana-savefail">not saved</span>}
+              {saveState === 'saved' && <span className="text-success">saved</span>}
+              {saveState === 'failed' && <span className="text-error">not saved</span>}
             </span>
           ) : (
             <DotScale value={impact} />
           )}
         </div>
-        <div className="rt-ana-rubric-row">
+        <div className="grid grid-cols-[68px_auto] items-center gap-2">
           <span>Execution</span>
           <DotScale value={item.rubric.execution} tone={churning ? 'warn' : 'default'} />
         </div>
-        <p className={`rt-ana-exec ${churning ? 'is-warn' : 'rt-ana-tm'}`}>
+        <p className={`mt-0.5 ${churning ? 'text-accent-amber' : 'text-text-muted'}`}>
           {item.rubric.executionLabel}
         </p>
-        {item.rubric.rationale && <p className="rt-ana-tm">{item.rubric.rationale}</p>}
+        {item.rubric.rationale && <p className="text-text-muted">{item.rubric.rationale}</p>}
       </div>
     </div>
   );
@@ -313,23 +320,23 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
   }, [report]);
 
   return (
-    <section className="rt-ana-card rt-ana-glass rt-ana-report">
-      <div className="rt-ana-card-head">
-        <p className="rt-ana-eyebrow">Work report</p>
-        <span className="rt-ana-wr-ctl">
+    <section className="glass flex flex-col gap-4 rounded-2xl p-5 md:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="eyebrow">Work report</p>
+        <span className="inline-flex items-center gap-2">
           {windowLabel === 'Today' && (
             <button
               type="button"
               title="The day before"
               onClick={() => setShownDate(dayBefore(report?.windowDate ?? shownDate ?? localDate()))}
-              className="rt-ana-linkbtn rt-ana-lab-md"
+              className="n-label-medium text-text-muted transition-colors hover:text-text-primary"
             >
               ‹ back
             </button>
           )}
           {/* The chip names the DAY, not just the word: "Today" in two cities
               is two different dates, and an unlabeled card reads as a bug. */}
-          <span className="rt-ana-lab-md rt-ana-tm">
+          <span className="n-label-medium text-text-muted">
             {((): string => {
               const day = fmtBusinessDate(report?.windowDate ?? shownDate ?? undefined);
               if (report?.latest) return day ? `Latest · ${day}` : 'Latest';
@@ -341,7 +348,7 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
             <button
               type="button"
               onClick={() => setShownDate(null)}
-              className="rt-ana-linkbtn rt-ana-lab-md"
+              className="n-label-medium text-text-muted transition-colors hover:text-text-primary"
             >
               today ›
             </button>
@@ -350,8 +357,8 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
       </div>
 
       {(state === 'loading' || state === 'generating') && (
-        <p className="rt-ana-statusline rt-ana-p3 rt-ana-ts" role="status">
-          <IconSpinner size={14} className="rt-ana-primary" />{' '}
+        <p className="flex items-center gap-2 n-p3 text-text-secondary" role="status">
+          <IconSpinner size={14} className="text-primary-light" />{' '}
           {state === 'generating'
             ? 'Writing this report — it takes a minute'
             : 'Loading the report…'}
@@ -359,11 +366,11 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
       )}
 
       {state === 'error' && (
-        <p className="rt-ana-p3 rt-ana-ts">
+        <p className="n-p3 text-text-secondary">
           {errorText}{' '}
           <button
             type="button"
-            className="rt-ana-link rt-ana-lab-md"
+            className="n-label-medium text-primary-light transition-colors hover:text-text-primary"
             onClick={() => setNonce((n) => n + 1)}
           >
             Try again
@@ -372,7 +379,7 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
       )}
 
       {state === 'empty' && (
-        <p className="rt-ana-p3 rt-ana-ts">
+        <p className="n-p3 text-text-secondary">
           No report for this timeframe yet — one appears once there’s work in this window.
         </p>
       )}
@@ -380,37 +387,39 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
       {state === 'done' && report && (
         <>
           {report.latest && (
-            <p className="rt-ana-p3 rt-ana-tm">
+            <p className="n-p3 text-text-muted">
               Today’s report isn’t written yet — this is their most recent day.
             </p>
           )}
-          {report.headline && <p className="rt-ana-p2 rt-ana-pre rt-ana-tp">{report.headline}</p>}
+          {report.headline && (
+            <p className="n-p2 whitespace-pre-line text-text-primary">{report.headline}</p>
+          )}
 
-          <div className="rt-ana-wr-tiles">
-            <div className="rt-ana-wr-tile">
-              <p className="rt-ana-h4 rt-ana-tp">
+          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
+              <p className="n-h4 text-text-primary">
                 {tiles.shipped.length}
-                <span className="rt-ana-p3 rt-ana-tm"> / {tiles.total} items</span>
+                <span className="n-p3 text-text-muted"> / {tiles.total} items</span>
               </p>
-              <p className="rt-ana-wr-tile-k rt-ana-lab-rg rt-ana-td">shipped</p>
+              <p className="n-label-regular mt-0.5 text-text-dim">shipped</p>
             </div>
-            <div className="rt-ana-wr-tile">
-              <p className={`rt-ana-h4 ${tiles.blocked.length ? 'is-bad' : 'rt-ana-tp'}`}>
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
+              <p className={`n-h4 ${tiles.blocked.length ? 'text-error' : 'text-text-primary'}`}>
                 {tiles.blocked.length}
               </p>
-              <p className="rt-ana-wr-tile-k rt-ana-lab-rg rt-ana-td">
+              <p className="n-label-regular mt-0.5 text-text-dim">
                 {tiles.blocked.length ? 'needs you' : 'blockers'}
               </p>
             </div>
-            <div className="rt-ana-wr-tile">
-              <p className="rt-ana-h4 rt-ana-tp">{fmtTokens(tiles.tokens)}</p>
-              <p className="rt-ana-wr-tile-k rt-ana-lab-rg rt-ana-td">tokens on this work</p>
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
+              <p className="n-h4 text-text-primary">{fmtTokens(tiles.tokens)}</p>
+              <p className="n-label-regular mt-0.5 text-text-dim">tokens on this work</p>
             </div>
-            <div className="rt-ana-wr-tile">
-              <p className={`rt-ana-h4 ${tiles.churn.length ? 'is-warn' : 'rt-ana-tp'}`}>
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
+              <p className={`n-h4 ${tiles.churn.length ? 'text-accent-amber' : 'text-text-primary'}`}>
                 {tiles.churn.length}
               </p>
-              <p className="rt-ana-wr-tile-k rt-ana-lab-rg rt-ana-td">
+              <p className="n-label-regular mt-0.5 text-text-dim">
                 {tiles.churn.length ? 'worth a look' : 'churning'}
               </p>
             </div>
@@ -422,8 +431,10 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
           {report.days?.length ? (
             <>
               <DaySpine days={report.days} />
-              <div className="rt-ana-spine-div">
-                <h3 className="rt-ana-lab-md rt-ana-up rt-ana-tm">What it added up to</h3>
+              <div className="mt-2 border-t border-white/10 pt-4">
+                <h3 className="n-label-medium uppercase tracking-wide text-text-muted">
+                  What it added up to
+                </h3>
               </div>
             </>
           ) : null}
@@ -432,9 +443,11 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
             <div key={project}>
               {/* One header per project with its rollup — the only place the
                   window's effort is totalled by project. */}
-              <div className="rt-ana-group-head">
-                <span className="rt-ana-group-chip">{project}</span>
-                <span className="rt-ana-lab-rg rt-ana-td">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 n-label-medium text-text-secondary">
+                  {project}
+                </span>
+                <span className="n-label-regular text-text-dim">
                   {items.length} item{items.length === 1 ? '' : 's'} ·{' '}
                   {fmtTokens(items.reduce((s, i) => s + (i.evidence.tokens ?? 0), 0))} tok
                 </span>
@@ -454,7 +467,7 @@ export const WorkReportCard: React.FC<WorkReportCardProps> = ({
             </div>
           ))}
 
-          <p className="rt-ana-lab-rg rt-ana-td">
+          <p className="n-label-regular text-text-dim">
             As of {fmtAge(report.createdAt)} ago · scores describe the work, never the person
           </p>
         </>

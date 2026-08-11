@@ -128,10 +128,10 @@ const ChartTip: React.FC<{
 }> = ({ active, payload, label, unit, showCost }) => {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rt-ana-tip">
-      {label !== undefined && <p className="rt-ana-lab-rg rt-ana-tm">{String(label)}</p>}
+    <div className="rounded-xl border border-white/10 bg-card-elevated px-3 py-2 shadow-xl">
+      {label !== undefined && <p className="n-label-regular text-text-muted">{String(label)}</p>}
       {payload.map((p, i) => (
-        <p key={i} className="rt-ana-lab-md" style={{ color: p.color ?? 'var(--text, #ececec)' }}>
+        <p key={i} className="n-label-medium" style={{ color: p.color ?? 'var(--text, #ececec)' }}>
           {p.name ? `${p.name}: ` : ''}
           {unit === 'usd' && showCost
             ? fmtUsd(Number(p.value ?? 0))
@@ -155,10 +155,10 @@ const CostTrailTooltip: React.FC<{
   if (!active || !payload?.length) return null;
   const p = payload[0].payload;
   return (
-    <div className="rt-ana-tip">
-      <p className="rt-ana-lab-rg rt-ana-tm">{p.t}</p>
-      <p className="rt-ana-lab-md rt-ana-tp">Tokens: {fmtTokens(p.tok)}</p>
-      {showCost && <p className="rt-ana-lab-md rt-ana-tp">Cost: {fmtUsd(p.cost ?? 0)}</p>}
+    <div className="rounded-xl border border-white/10 bg-card-elevated px-3 py-2 shadow-xl">
+      <p className="n-label-regular text-text-muted">{p.t}</p>
+      <p className="n-label-medium text-text-primary">Tokens: {fmtTokens(p.tok)}</p>
+      {showCost && <p className="n-label-medium text-text-primary">Cost: {fmtUsd(p.cost ?? 0)}</p>}
     </div>
   );
 };
@@ -172,10 +172,10 @@ const InputTrailTooltip: React.FC<{
   if (!active || !payload?.length) return null;
   const p = payload[0].payload;
   return (
-    <div className="rt-ana-tip">
-      <p className="rt-ana-lab-rg rt-ana-tm">{p.t}</p>
-      <p className="rt-ana-lab-md rt-ana-tp">Words typed: {fmtInt(p.words ?? 0)}</p>
-      <p className="rt-ana-lab-md rt-ana-tp">AI tokens: {fmtTokens(p.tok)}</p>
+    <div className="rounded-xl border border-white/10 bg-card-elevated px-3 py-2 shadow-xl">
+      <p className="n-label-regular text-text-muted">{p.t}</p>
+      <p className="n-label-medium text-text-primary">Words typed: {fmtInt(p.words ?? 0)}</p>
+      <p className="n-label-medium text-text-primary">AI tokens: {fmtTokens(p.tok)}</p>
     </div>
   );
 };
@@ -191,11 +191,15 @@ const Panel: React.FC<{
   fitContent?: boolean;
   children: React.ReactNode;
 }> = ({ title, sub, fitContent, children }) => (
-  <div className={`rt-ana-panel${fitContent ? ' is-fit' : ''}`}>
-    <div className="rt-ana-panel-head">
+  <div
+    className={`flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-5 md:p-6${
+      fitContent ? ' self-start' : ''
+    }`}
+  >
+    <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h2 className="rt-ana-h4 rt-ana-tp">{title}</h2>
-        {sub && <p className="rt-ana-panel-sub rt-ana-lab-rg rt-ana-tm">{sub}</p>}
+        <h2 className="n-h4 text-text-primary">{title}</h2>
+        {sub && <p className="mt-0.5 n-label-regular text-text-muted">{sub}</p>}
       </div>
     </div>
     {children}
@@ -545,10 +549,10 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
 
   if (!member && (loading || pending)) {
     return (
-      <div className="rt-ana">
-        <div className="rt-ana-loading" role="status">
-          <IconSpinner size={28} className="rt-ana-primary" />
-          <p className="rt-ana-p2 rt-ana-ts">{loadingLabel ?? 'Loading their analytics…'}</p>
+      <div className="rt-ana flex flex-col gap-6">
+        <div className="flex flex-col items-center gap-3 py-24" role="status">
+          <IconSpinner size={28} className="text-primary-light" />
+          <p className="n-p2 text-text-secondary">{loadingLabel ?? 'Loading their analytics…'}</p>
         </div>
       </div>
     );
@@ -585,11 +589,11 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
   ].filter((d): d is { name: string; value: number; color: string } => (d.value ?? 0) > 0);
 
   return (
-    <div className="rt-ana">
+    <div className="rt-ana flex flex-col gap-6">
       {!member ? (
-        <div className="rt-ana-empty">
-          <p className="rt-ana-p2 rt-ana-ts">Nothing to show yet.</p>
-          <p className="rt-ana-empty-sub rt-ana-p3 rt-ana-tm">
+        <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
+          <p className="n-p2 text-text-secondary">Nothing to show yet.</p>
+          <p className="mt-1.5 n-p3 text-text-muted">
             {emptySubtitle ??
               'Their analytics appear here once they start working. Nothing is estimated in the meantime.'}
           </p>
@@ -599,14 +603,19 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
           {/* Work vs Cost, across the top. With dollars off the second half is
               still worth reading — the same consumption view measured in
               tokens — so it is named for what it shows. */}
-          <nav className="rt-ana-secnav" aria-label="Section">
+          <nav className="flex flex-wrap items-center gap-2" aria-label="Section">
             {(['work', 'cost'] as const).map((k) => (
               <button
                 key={k}
                 type="button"
                 onClick={() => setSection(k)}
                 aria-current={section === k ? 'page' : undefined}
-                className={`rt-ana-secbtn rt-ana-lab-md${section === k ? ' is-active' : ''}`}
+                className={
+                  'rounded-lg border px-4 py-1.5 n-label-medium transition-colors ' +
+                  (section === k
+                    ? 'border-primary-border bg-primary/10 text-text-primary'
+                    : 'border-white/10 bg-white/[0.03] text-text-secondary hover:text-text-primary')
+                }
               >
                 {k === 'work' ? 'Work' : showCost ? 'Cost' : 'Usage'}
               </button>
@@ -614,13 +623,18 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
           </nav>
 
           {/* One timeframe control for the whole page. */}
-          <div className="rt-ana-wins">
+          <div className="inline-flex w-fit rounded-full border border-white/10 bg-white/5 p-0.5">
             {ANALYTICS_WINDOWS.map((o) => (
               <button
                 key={o.k}
                 type="button"
                 onClick={() => setWin(o.k)}
-                className={`rt-ana-win rt-ana-lab-md${win === o.k ? ' is-active' : ''}`}
+                className={
+                  'rounded-full px-3.5 py-1.5 n-label-medium transition-colors ' +
+                  (win === o.k
+                    ? 'bg-white/10 text-text-primary'
+                    : 'text-text-secondary hover:text-text-primary')
+                }
               >
                 {o.label}
               </button>
@@ -676,7 +690,7 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
           {/* Cost over time / input over time — both follow the page's single
               period switcher, so choosing a window moves the KPI tiles and
               these trend charts together. */}
-          <div className="rt-ana-grid1">
+          <div className="grid grid-cols-1 gap-6">
             {section === 'cost' && (
               <Panel
                 title={showCost ? 'Cost over time' : 'Tokens over time'}
@@ -687,13 +701,13 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
                 }
               >
                 {(showCost ? !trailHasCost : !trailHasTokens) ? (
-                  <p className="rt-ana-p3 rt-ana-tm">
+                  <p className="n-p3 text-text-muted">
                     {showCost
                       ? 'No cost data synced yet for this range.'
                       : 'No token data synced yet for this range.'}
                   </p>
                 ) : (
-                  <div className="rt-ana-chart-64">
+                  <div className="h-64 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       {/* Right margin holds the reference-line labels. */}
                       <AreaChart data={trail} margin={{ top: 8, right: 68, left: 0, bottom: 0 }}>
@@ -766,9 +780,9 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
                 )} prompts`}
               >
                 {!trailHasWords ? (
-                  <p className="rt-ana-p3 rt-ana-tm">No word data synced yet for this range.</p>
+                  <p className="n-p3 text-text-muted">No word data synced yet for this range.</p>
                 ) : (
-                  <div className="rt-ana-chart-56">
+                  <div className="h-56 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={trail} margin={{ top: 8, right: 68, left: 0, bottom: 0 }}>
                         <CartesianGrid stroke={GRID} vertical={false} />
@@ -806,30 +820,54 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
               back to a Sessions/Tokens/Cost table grouped from the sessions. */}
           <Panel title="Top projects" sub={`Where the tokens went · ${winLabel}`}>
             {hasRichProjects && richProjects ? (
-              <div className="rt-ana-tablewrap">
-                <table className="rt-ana-table">
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left">
                   <thead>
-                    <tr>
-                      <th>Project</th>
-                      <th className="rt-ana-right">Requests</th>
-                      <th className="rt-ana-right">Input</th>
-                      <th className="rt-ana-right">Output</th>
-                      <th className="rt-ana-right">Cache read</th>
-                      {showCost && <th className="rt-ana-right">Cost</th>}
+                    <tr className="border-b border-white/10">
+                      <th className="py-2 pr-3 n-label-semibold uppercase tracking-wide text-text-muted">
+                        Project
+                      </th>
+                      <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Requests
+                      </th>
+                      <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Input
+                      </th>
+                      <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Output
+                      </th>
+                      <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Cache read
+                      </th>
+                      {showCost && (
+                        <th className="py-2 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                          Cost
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
                     {richProjects.slice(0, 12).map((p) => (
-                      <tr key={p.name}>
-                        <td className="rt-ana-projcell" title={p.name}>
+                      <tr key={p.name} className="border-b border-white/[0.05] last:border-0">
+                        <td className="max-w-[160px] truncate py-2 pr-3 n-p3 text-text-secondary" title={p.name}>
                           {p.name}
                         </td>
-                        <td className="rt-ana-right">{fmtInt(p.requests)}</td>
-                        <td className="rt-ana-right">{fmtTokens(p.inputTokens ?? 0)}</td>
-                        <td className="rt-ana-right">{fmtTokens(p.outputTokens ?? 0)}</td>
-                        <td className="rt-ana-right">{fmtTokens(p.cacheReadTokens ?? 0)}</td>
+                        <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
+                          {fmtInt(p.requests)}
+                        </td>
+                        <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
+                          {fmtTokens(p.inputTokens ?? 0)}
+                        </td>
+                        <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
+                          {fmtTokens(p.outputTokens ?? 0)}
+                        </td>
+                        <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
+                          {fmtTokens(p.cacheReadTokens ?? 0)}
+                        </td>
                         {showCost && (
-                          <td className="rt-ana-right rt-ana-costcell">{fmtUsd(p.cost)}</td>
+                          <td className="py-2 text-right n-label-medium" style={{ color: GREEN }}>
+                            {fmtUsd(p.cost)}
+                          </td>
                         )}
                       </tr>
                     ))}
@@ -837,28 +875,44 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
                 </table>
               </div>
             ) : fallbackProjects.length === 0 ? (
-              <p className="rt-ana-p3 rt-ana-tm">No project data yet.</p>
+              <p className="n-p3 text-text-muted">No project data yet.</p>
             ) : (
-              <div className="rt-ana-tablewrap">
-                <table className="rt-ana-table">
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left">
                   <thead>
-                    <tr>
-                      <th>Project</th>
-                      <th className="rt-ana-right">Sessions</th>
-                      <th className="rt-ana-right">Tokens</th>
-                      {showCost && <th className="rt-ana-right">Cost</th>}
+                    <tr className="border-b border-white/10">
+                      <th className="py-2 pr-3 n-label-semibold uppercase tracking-wide text-text-muted">
+                        Project
+                      </th>
+                      <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Sessions
+                      </th>
+                      <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                        Tokens
+                      </th>
+                      {showCost && (
+                        <th className="py-2 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                          Cost
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
                     {fallbackProjects.map((p) => (
-                      <tr key={p.name}>
-                        <td className="rt-ana-projcell" title={p.name}>
+                      <tr key={p.name} className="border-b border-white/[0.05] last:border-0">
+                        <td className="max-w-[160px] truncate py-2 pr-3 n-p3 text-text-secondary" title={p.name}>
                           {p.name}
                         </td>
-                        <td className="rt-ana-right">{fmtInt(p.sessions)}</td>
-                        <td className="rt-ana-right">{fmtTokens(p.tokens)}</td>
+                        <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
+                          {fmtInt(p.sessions)}
+                        </td>
+                        <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
+                          {fmtTokens(p.tokens)}
+                        </td>
                         {showCost && (
-                          <td className="rt-ana-right rt-ana-costcell">{fmtUsd(p.cost)}</td>
+                          <td className="py-2 text-right n-label-medium" style={{ color: GREEN }}>
+                            {fmtUsd(p.cost)}
+                          </td>
                         )}
                       </tr>
                     ))}
@@ -872,13 +926,15 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
               desktop app syncs it; the flat lifetime rollup, labelled as such,
               for older clients. */}
           {section === 'cost' && (
-            <div className="rt-ana-grid2">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               {(richModels ?? []).length > 0 && (
                 <Panel
                   title={
                     <>
                       {showCost ? 'Cost by model' : 'Tokens by model'}
-                      {!windowedModels && <span className="rt-ana-alltime"> · all-time</span>}
+                      {!windowedModels && (
+                        <span className="text-[11px] font-normal text-text-dim"> · all-time</span>
+                      )}
                     </>
                   }
                   sub={
@@ -887,8 +943,8 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
                       : 'Not windowed — their app only syncs a lifetime model rollup.'
                   }
                 >
-                  <div className="rt-ana-donut-row">
-                    <div className="rt-ana-donut">
+                  <div className="flex items-center gap-4">
+                    <div className="h-48 w-1/2 min-w-[180px]">
                       <ResponsiveContainer width="100%" height="100%">
                         <PieChart>
                           <Pie
@@ -912,17 +968,17 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
                         </PieChart>
                       </ResponsiveContainer>
                     </div>
-                    <div className="rt-ana-legend">
+                    <div className="flex flex-1 flex-col gap-2">
                       {(richModels ?? []).map((m, i) => (
-                        <div key={m.name} className="rt-ana-legend-row">
-                          <span className="rt-ana-legend-name rt-ana-p3 rt-ana-ts">
+                        <div key={m.name} className="flex items-center justify-between gap-3">
+                          <span className="inline-flex min-w-0 items-center gap-2 truncate n-p3 text-text-secondary">
                             <span
-                              className="rt-ana-sw"
+                              className="h-2.5 w-2.5 shrink-0 rounded-sm"
                               style={{ background: SERIES[i % SERIES.length] }}
                             />
                             {m.name}
                           </span>
-                          <span className="rt-ana-lab-md rt-ana-tp">
+                          <span className="n-label-medium text-text-primary">
                             {showCost ? fmtUsd(m.cost) : fmtTokens(m.tokens)}
                           </span>
                         </div>
@@ -937,32 +993,48 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
                   title="Model breakdown"
                   sub={`${showCost ? 'Cost, requests, and tokens' : 'Requests and tokens'} per model${windowedModels ? ` · ${winLabel}` : ''}`}
                 >
-                  <div className="rt-ana-tablewrap">
-                    <table className="rt-ana-table">
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-left">
                       <thead>
-                        <tr>
-                          <th>Model</th>
-                          <th className="rt-ana-right">Requests</th>
-                          <th className="rt-ana-right">Tokens</th>
-                          {showCost && <th className="rt-ana-right">Cost</th>}
+                        <tr className="border-b border-white/10">
+                          <th className="py-2 pr-3 n-label-semibold uppercase tracking-wide text-text-muted">
+                            Model
+                          </th>
+                          <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                            Requests
+                          </th>
+                          <th className="py-2 pr-3 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                            Tokens
+                          </th>
+                          {showCost && (
+                            <th className="py-2 text-right n-label-semibold uppercase tracking-wide text-text-muted">
+                              Cost
+                            </th>
+                          )}
                         </tr>
                       </thead>
                       <tbody>
                         {(richModels ?? []).map((m, i) => (
-                          <tr key={m.name}>
-                            <td>
-                              <span className="rt-ana-legend-name">
+                          <tr key={m.name} className="border-b border-white/[0.05] last:border-0">
+                            <td className="py-2 pr-3 n-p3 text-text-secondary">
+                              <span className="inline-flex min-w-0 items-center gap-2 truncate">
                                 <span
-                                  className="rt-ana-sw"
+                                  className="h-2.5 w-2.5 shrink-0 rounded-sm"
                                   style={{ background: SERIES[i % SERIES.length] }}
                                 />
                                 {m.name}
                               </span>
                             </td>
-                            <td className="rt-ana-right">{fmtInt(m.requests)}</td>
-                            <td className="rt-ana-right">{fmtTokens(m.tokens)}</td>
+                            <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
+                              {fmtInt(m.requests)}
+                            </td>
+                            <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
+                              {fmtTokens(m.tokens)}
+                            </td>
                             {showCost && (
-                              <td className="rt-ana-right rt-ana-costcell">{fmtUsd(m.cost)}</td>
+                              <td className="py-2 text-right n-label-medium" style={{ color: GREEN }}>
+                                {fmtUsd(m.cost)}
+                              </td>
                             )}
                           </tr>
                         ))}
@@ -975,11 +1047,11 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
           )}
 
           {section === 'work' && (
-            <div className="rt-ana-grid2">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               {/* Tokens by type — only once the breakdown is actually synced. */}
               {tokenTypeData.length > 0 && (
                 <Panel title="Tokens by type" sub="Input · output · cache write · cache read">
-                  <div className="rt-ana-chart-56">
+                  <div className="h-56 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart
                         data={tokenTypeData}
@@ -1019,7 +1091,7 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
 
               {/* Judgment signals */}
               <Panel title="Signals" sub="States, never a score to chase" fitContent>
-                <div className="rt-ana-tiles">
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                   <StatTile
                     label="Climb stage"
                     value={member.signals?.climbStage ?? '—'}
@@ -1060,29 +1132,34 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
             </div>
           )}
 
-          <div className="rt-ana-grid2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             {/* Check-ins — their real Doing/Blocker/Win/Note entries, grouped
                 by day so a run from the same sitting reads as one cluster. */}
             <Panel title="Check-ins" sub="What they’ve logged, straight from their synced device">
               {checkins.length === 0 ? (
-                <p className="rt-ana-lab-rg rt-ana-td">No check-ins yet.</p>
+                <p className="n-label-regular text-text-dim">No check-ins yet.</p>
               ) : (
-                <div className="rt-ana-checkin-groups">
+                <div className="flex flex-col gap-4">
                   {checkinGroups.map((group) => (
-                    <div key={group.label} className="rt-ana-checkin-group">
-                      <p className="rt-ana-lab-sb rt-ana-up rt-ana-tm">{group.label}</p>
+                    <div key={group.label} className="flex flex-col gap-1.5">
+                      <p className="n-label-semibold uppercase tracking-wide text-text-muted">
+                        {group.label}
+                      </p>
                       {group.entries.map((c, i) => {
                         const resolved = isResolvedBlocker(member, c);
                         const color = resolved
                           ? CHECKIN_TYPE_COLOR.note
                           : (CHECKIN_TYPE_COLOR[c.type] ?? CHECKIN_TYPE_COLOR.note);
                         return (
-                          <div key={i} className="rt-ana-checkin">
+                          <div
+                            key={i}
+                            className="flex items-center gap-2 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2"
+                          >
                             {/* The colour-coded type pill; a blocker superseded
                                 by a later, blocker-free session reads as
                                 resolved rather than urgent forever. */}
                             <span
-                              className="rt-ana-badge rt-ana-lab-rg"
+                              className="shrink-0 rounded-full border px-2 py-0.5 n-label-regular uppercase"
                               style={{
                                 borderColor: `color-mix(in oklab, ${color} 33%, transparent)`,
                                 background: `color-mix(in oklab, ${color} 10%, transparent)`,
@@ -1090,15 +1167,15 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
                               }}
                             >
                               {c.type}
-                              {resolved && <span className="rt-ana-nocase"> · resolved</span>}
+                              {resolved && <span className="normal-case"> · resolved</span>}
                             </span>
-                            <span className="rt-ana-shrink0 rt-ana-lab-rg rt-ana-td">
+                            <span className="shrink-0 n-label-regular text-text-dim">
                               {new Date(c.ts).toLocaleTimeString(undefined, {
                                 hour: 'numeric',
                                 minute: '2-digit',
                               })}
                             </span>
-                            <span className="rt-ana-p3 rt-ana-ts">{c.text}</span>
+                            <span className="n-p3 text-text-secondary">{c.text}</span>
                           </div>
                         );
                       })}
@@ -1110,7 +1187,7 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowAllCheckins((v) => !v)}
-                  className="rt-ana-more rt-ana-lab-md"
+                  className="mt-3 n-label-medium text-text-muted transition-colors hover:text-text-primary"
                 >
                   {showAllCheckins ? 'Show less' : `Show ${checkins.length - FEED_LIMIT} more`}
                 </button>
@@ -1123,17 +1200,20 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
               metric to lead with and the panel stands down. */}
           {section === 'cost' && showCost && subTasks.length > 0 && (
             <Panel title="Costliest sub-tasks" sub="Per-task spend — resolved vs still circling">
-              <div className="rt-ana-subtasks">
+              <div className="flex flex-col gap-1.5">
                 {subTasks.map((t, i) => (
-                  <div key={i} className="rt-ana-subtask">
-                    <span className="rt-ana-subtask-name rt-ana-p3 rt-ana-ts">
+                  <div
+                    key={i}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.06] bg-white/[0.03] px-3 py-2"
+                  >
+                    <span className="flex min-w-0 items-center gap-2 truncate n-p3 text-text-secondary">
                       <span
-                        className="rt-ana-dot6"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
                         style={{ background: t.resolved ? GREEN : CORAL }}
                       />
-                      <span className="rt-ana-trunc">{t.summary}</span>
+                      <span className="truncate">{t.summary}</span>
                     </span>
-                    <span className="rt-ana-shrink0 rt-ana-lab-md rt-ana-tp">
+                    <span className="shrink-0 n-label-medium text-text-primary">
                       {fmtUsd(t.costUsd)}
                     </span>
                   </div>

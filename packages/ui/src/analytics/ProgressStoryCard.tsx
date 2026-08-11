@@ -137,11 +137,15 @@ export function ProgressStoryCard<K extends string>({
   const when = story?.createdAt ? fmtWhen(story.createdAt) : '';
 
   return (
-    <section className="rt-ana-card rt-ana-story">
-      <div className="rt-ana-card-head">
-        <p className="rt-ana-eyebrow">Progress story</p>
+    <section className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-5 md:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="eyebrow">Progress story</p>
         {timeframes && timeframes.length > 0 ? (
-          <div role="tablist" aria-label="Story timeframe" className="rt-ana-wins">
+          <div
+            role="tablist"
+            aria-label="Story timeframe"
+            className="inline-flex w-fit rounded-full border border-white/10 bg-white/5 p-0.5"
+          >
             {timeframes.map((t) => (
               <button
                 key={t.k}
@@ -149,29 +153,34 @@ export function ProgressStoryCard<K extends string>({
                 role="tab"
                 aria-selected={t.k === selected}
                 onClick={() => onSelect?.(t.k)}
-                className={`rt-ana-tf rt-ana-lab-md${t.k === selected ? ' is-active' : ''}`}
+                className={
+                  'rounded-full px-3 py-1 n-label-medium transition-colors ' +
+                  (t.k === selected
+                    ? 'bg-white/10 text-text-primary'
+                    : 'text-text-secondary hover:text-text-primary')
+                }
               >
                 {t.label}
               </button>
             ))}
           </div>
         ) : (
-          <span className="rt-ana-lab-md rt-ana-tm">{windowLabel}</span>
+          <span className="n-label-medium text-text-muted">{windowLabel}</span>
         )}
       </div>
 
       {state === 'loading' && (
-        <p className="rt-ana-statusline rt-ana-p3 rt-ana-ts" role="status">
-          <IconSpinner size={14} className="rt-ana-primary" />
+        <p className="flex items-center gap-2 n-p3 text-text-secondary" role="status">
+          <IconSpinner size={14} className="text-primary-light" />
           Loading their progress story…
         </p>
       )}
 
       {state === 'done' && (
-        <div className="rt-ana-story-body">
-          <p className="rt-ana-p2 rt-ana-tp">{headline}</p>
+        <div className="flex flex-col gap-2">
+          <p className="n-p2 text-text-primary">{headline}</p>
           {paragraphs.map((t, i) => (
-            <p key={i} className="rt-ana-pre rt-ana-p3 rt-ana-ts">
+            <p key={i} className="whitespace-pre-line n-p3 text-text-secondary">
               {t}
             </p>
           ))}
@@ -181,26 +190,30 @@ export function ProgressStoryCard<K extends string>({
       )}
 
       {state === 'empty' && (
-        <p className="rt-ana-p3 rt-ana-tm">
+        <p className="n-p3 text-text-muted">
           No story for this timeframe yet — one appears once there’s work to summarise.
         </p>
       )}
 
       {state === 'insufficient' && (
-        <p className="rt-ana-p3 rt-ana-tm">
+        <p className="n-p3 text-text-muted">
           Not enough activity in {windowLabel.toLowerCase()} to write a summary.
         </p>
       )}
 
       {/* Quiet and non-blocking: the rest of the page stands on its own. */}
-      {state === 'error' && <p className="rt-ana-p3 rt-ana-tm">{errorText}</p>}
+      {state === 'error' && <p className="n-p3 text-text-muted">{errorText}</p>}
 
       {state !== 'loading' && (
-        <div className="rt-ana-story-foot">
-          <button type="button" onClick={regenerate} className="rt-ana-regen rt-ana-lab-md">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <button
+            type="button"
+            onClick={regenerate}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 n-label-medium text-text-secondary transition-colors hover:text-text-primary"
+          >
             <IconRefresh size={12} /> Regenerate
           </button>
-          <span className="rt-ana-lab-rg rt-ana-tm">
+          <span className="n-label-regular text-text-muted">
             {state === 'done' && when ? (
               inactive ? (
                 <>

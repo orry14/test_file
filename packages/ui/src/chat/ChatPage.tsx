@@ -576,81 +576,101 @@ export function ChatPage({
   const off = offCopy(dirState);
   const select = (key: string) => onThreadChange?.(key);
 
-  const rootStyle = composerInsetRight
-    ? ({ '--rt-chat-compose-inset': `${composerInsetRight}px` } as React.CSSProperties)
-    : undefined;
+  const composeInset = composerInsetRight ? { paddingRight: composerInsetRight } : undefined;
 
   return (
-    <div className="rt-chat" style={rootStyle}>
-      <aside className="rt-chat-side">
-        <label className="rt-chat-search">
-          <SearchIcon size={13} className="rt-chat-search-icon" />
+    <div className="rt-chat grid h-full min-h-0 flex-1 overflow-hidden max-lg:grid-rows-[minmax(160px,34vh)_minmax(0,1fr)] lg:grid-cols-[232px_1fr]">
+      <aside className="flex min-h-0 flex-col gap-1 overflow-y-auto border-b border-white/10 bg-white/[0.03] p-3 lg:border-b-0 lg:border-r">
+        <label className="mb-2 flex items-center gap-2 rounded-lg border border-white/10 px-2 py-1.5">
+          <SearchIcon size={13} className="shrink-0 opacity-60" />
           <input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Find a channel or person"
+            className="min-w-0 flex-1 bg-transparent text-xs text-text-primary outline-none"
           />
         </label>
 
-        <p className="rt-chat-group">Channels</p>
-        {dirState === 'loading' ? <p className="rt-chat-note">Loading…</p> : null}
-        {off ? <p className="rt-chat-note">{off.short}</p> : null}
+        <p className="px-2 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-text-muted">Channels</p>
+        {dirState === 'loading' ? <p className="px-2 text-xs text-text-muted">Loading…</p> : null}
+        {off ? <p className="px-2 text-xs text-text-muted">{off.short}</p> : null}
         {dirState === 'ready' && channels.length === 0 ? (
-          <p className="rt-chat-note">No channels</p>
+          <p className="px-2 text-xs text-text-muted">No channels</p>
         ) : null}
         {channels.map((c) => (
           <button
             key={c.threadKey}
             type="button"
             onClick={() => select(c.threadKey)}
-            className={`rt-chat-row${c.threadKey === active ? ' on' : ''}`}
+            className={
+              'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition ' +
+              (c.threadKey === active ? 'bg-white/10' : 'hover:bg-white/5')
+            }
           >
-            <HashIcon size={14} className="rt-chat-row-glyph" />
-            <span className="rt-chat-row-body">
-              <span className={`rt-chat-row-name${c.unread ? ' unread' : ''}`}>{c.name}</span>
-              {c.preview ? <span className="rt-chat-row-preview">{c.preview}</span> : null}
+            <HashIcon size={14} className="shrink-0 opacity-60" />
+            <span className="min-w-0 flex-1">
+              <span
+                className={
+                  'block truncate text-sm text-text-primary' + (c.unread ? ' font-semibold' : '')
+                }
+              >
+                {c.name}
+              </span>
+              {c.preview ? <span className="block truncate text-[11px] text-text-muted">{c.preview}</span> : null}
             </span>
-            {c.unread ? <span className="rt-chat-dot" /> : null}
+            {c.unread ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" /> : null}
           </button>
         ))}
 
-        <p className="rt-chat-group gap">Direct messages</p>
+        <p className="px-2 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-wide text-text-muted">Direct messages</p>
         {dirState === 'ready' && people.length === 0 ? (
-          <p className="rt-chat-note">No teammates yet</p>
+          <p className="px-2 text-xs text-text-muted">No teammates yet</p>
         ) : null}
         {people.map((p) => (
           <button
             key={p.threadKey}
             type="button"
             onClick={() => select(p.threadKey)}
-            className={`rt-chat-row${p.threadKey === active ? ' on' : ''}`}
+            className={
+              'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition ' +
+              (p.threadKey === active ? 'bg-white/10' : 'hover:bg-white/5')
+            }
           >
-            <span className="rt-chat-avatar-wrap">
+            <span className="relative inline-flex shrink-0">
               <ChatAvatar name={p.name} avatarUrl={p.avatarUrl} size={20} />
-              {online.has(p.userId) ? <span className="rt-chat-online" title="Online now" /> : null}
+              {online.has(p.userId) ? <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-background bg-emerald-500" title="Online now" /> : null}
             </span>
-            <span className="rt-chat-row-body">
-              <span className={`rt-chat-row-name${p.unread ? ' unread' : ''}`}>{p.name}</span>
-              {p.preview ? <span className="rt-chat-row-preview">{p.preview}</span> : null}
+            <span className="min-w-0 flex-1">
+              <span
+                className={
+                  'block truncate text-sm text-text-primary' + (p.unread ? ' font-semibold' : '')
+                }
+              >
+                {p.name}
+              </span>
+              {p.preview ? <span className="block truncate text-[11px] text-text-muted">{p.preview}</span> : null}
             </span>
-            {p.unread ? <span className="rt-chat-dot" /> : null}
+            {p.unread ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" /> : null}
           </button>
         ))}
 
         {dir.sessions.length > 0 ? (
           <>
-            <p className="rt-chat-group gap">Shared sessions</p>
+            <p className="px-2 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-wide text-text-muted">Shared sessions</p>
             {dir.sessions.map((sn) => (
               <button
                 key={sn.threadKey}
                 type="button"
                 onClick={() => select(sn.threadKey)}
-                className={`rt-chat-row${sn.threadKey === active ? ' on' : ''}`}
+                className={
+                  'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition ' +
+                  (sn.threadKey === active ? 'bg-white/10' : 'hover:bg-white/5')
+                }
               >
-                <TerminalIcon size={14} className="rt-chat-row-glyph" />
-                <span className="rt-chat-row-body">
-                  <span className="rt-chat-row-name">Shared session</span>
-                  <span className="rt-chat-row-preview">{sn.preview}</span>
+                <TerminalIcon size={14} className="shrink-0 opacity-60" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm text-text-primary">Shared session</span>
+                  <span className="block truncate text-[11px] text-text-muted">{sn.preview}</span>
                 </span>
               </button>
             ))}
@@ -658,65 +678,75 @@ export function ChatPage({
         ) : null}
       </aside>
 
-      <section className="rt-chat-main">
-        <header className="rt-chat-head">
+      <section className="relative flex min-h-0 min-w-0 flex-col">
+        <header className="border-b border-white/10 px-5 py-3">
           {activePerson ? (
-            <span className="rt-chat-head-who">
-              <span className="rt-chat-avatar-wrap">
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="relative inline-flex shrink-0">
                 <ChatAvatar name={activePerson.name} avatarUrl={activePerson.avatarUrl} size={22} />
-                {online.has(activePerson.userId) ? <span className="rt-chat-online" /> : null}
+                {online.has(activePerson.userId) ? <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-background bg-emerald-500" /> : null}
               </span>
-              <p className="rt-chat-head-title">{activeLabel}</p>
+              <p className="truncate text-sm text-text-primary">{activeLabel}</p>
               {/* The dot alone is an 8px cue nobody finds. Say the word too. */}
               {online.has(activePerson.userId) ? (
-                <span className="rt-chat-head-status">Online</span>
+                <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-500">
+                  Online
+                </span>
               ) : null}
             </span>
           ) : (
-            <p className="rt-chat-head-title">{activeLabel}</p>
+            <p className="text-sm text-text-primary">{activeLabel}</p>
           )}
         </header>
 
-        <div ref={listRef} className="rt-chat-list">
+        <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
           {off ? (
-            <div className="rt-chat-empty">
-              <p className="rt-chat-empty-title">{off.title}</p>
-              <p className="rt-chat-empty-sub">{off.sub}</p>
+            <div className="py-7">
+              <p className="mb-1 text-[17px] font-[650] text-text-primary">{off.title}</p>
+              <p className="max-w-[46ch] text-[13px] text-text-primary opacity-60">{off.sub}</p>
             </div>
           ) : null}
           {threadLoading && messages.length === 0 ? (
-            <p className="rt-chat-blank">Loading…</p>
+            <p className="n-p2 text-text-secondary">Loading…</p>
           ) : null}
           {!threadLoading && dirState === 'ready' && messages.length === 0 && !error ? (
-            <p className="rt-chat-blank">Nothing here yet — say the first thing.</p>
+            <p className="n-p2 text-text-secondary">Nothing here yet — say the first thing.</p>
           ) : null}
           {messages
             .filter((m) => !m.replyTo)
             .map((m) => (
-              <div key={m.id} className="rt-chat-msg">
+              <div
+                key={m.id}
+                className="group relative mb-3 flex gap-2.5 rounded-lg px-1 py-0.5 hover:bg-white/[0.03]"
+              >
                 <ChatAvatar
                   name={nameOf(m.fromId, m)}
                   avatarUrl={avatarOf(m.fromId, m)}
                   size={28}
-                  className="rt-chat-msg-avatar"
+                  className="mt-0.5"
                 />
-                <div className="rt-chat-msg-body">
-                  <span className="rt-chat-msg-meta">
-                    <span className="rt-chat-msg-name">{nameOf(m.fromId, m)}</span>
+                <div className="min-w-0 flex-1">
+                  <span className="flex items-baseline gap-2">
+                    <span className="text-sm text-text-primary">{nameOf(m.fromId, m)}</span>
                     {m.fromId.startsWith(AGENT_PREFIX) ? (
-                      <span className="rt-chat-agent">agent</span>
+                      <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                        agent
+                      </span>
                     ) : null}
-                    <span className="rt-chat-msg-time">{timeOf(m.createdAt)}</span>
+                    <span className="text-xs text-text-secondary">{timeOf(m.createdAt)}</span>
                   </span>
                   {m.deletedAt ? (
-                    <span className="rt-chat-deleted">This message was deleted</span>
+                    <span className="text-sm italic text-text-muted opacity-60">
+                      This message was deleted
+                    </span>
                   ) : editingId === m.id ? (
-                    <span className="rt-chat-edit">
+                    <span className="flex flex-col gap-1">
                       <textarea
                         rows={1}
                         autoFocus
                         value={editDraft}
                         ref={sizeEditBox}
+                        className="max-h-32 w-full resize-none rounded-lg border border-primary bg-white/5 px-2.5 py-1.5 text-sm text-text-primary outline-none"
                         onInput={(e) => sizeEditBox(e.currentTarget)}
                         onChange={(e) => setEditDraft(e.target.value)}
                         onKeyDown={(e) => {
@@ -727,7 +757,7 @@ export function ChatPage({
                           if (e.key === 'Escape') setEditingId(null);
                         }}
                       />
-                      <span className="rt-chat-edit-hint">Enter to save · Esc to cancel</span>
+                      <span className="text-[10.5px] text-text-muted">Enter to save · Esc to cancel</span>
                     </span>
                   ) : (
                     <MessageText msg={m} meId={myId} />
@@ -759,9 +789,9 @@ export function ChatPage({
         </div>
 
         {threadParent ? (
-          <div className="rt-chat-thread">
-            <div className="rt-chat-thread-head">
-              <strong>Thread</strong>
+          <div className="absolute inset-y-0 right-0 z-30 flex w-[380px] flex-col border-l border-white/10 bg-background">
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+              <strong className="text-sm text-text-primary">Thread</strong>
               <button
                 type="button"
                 aria-label="Close thread"
@@ -769,35 +799,35 @@ export function ChatPage({
                   setThreadParent(null);
                   setReplies([]);
                 }}
-                className="rt-chat-thread-close"
+                className="rounded-md p-1 text-text-muted hover:bg-white/10 hover:text-text-primary"
               >
                 <XIcon size={14} />
               </button>
             </div>
-            <div className="rt-chat-thread-body">
-              <div className="rt-chat-msg bare rt-chat-thread-parent">
+            <div className="flex-1 overflow-y-auto px-4 py-3">
+              <div className="mb-3 flex gap-2.5 border-b border-white/10 pb-3">
                 <ChatAvatar
                   name={nameOf(threadParent.fromId, threadParent)}
                   avatarUrl={avatarOf(threadParent.fromId, threadParent)}
                   size={28}
                 />
-                <div className="rt-chat-msg-body">
-                  <span className="rt-chat-msg-meta">
-                    <span className="rt-chat-msg-name">{nameOf(threadParent.fromId, threadParent)}</span>
-                    <span className="rt-chat-msg-time">{timeOf(threadParent.createdAt)}</span>
+                <div className="min-w-0 flex-1">
+                  <span className="flex items-baseline gap-2">
+                    <span className="text-sm text-text-primary">{nameOf(threadParent.fromId, threadParent)}</span>
+                    <span className="text-xs text-text-secondary">{timeOf(threadParent.createdAt)}</span>
                   </span>
-                  <span className="rt-chat-msg-text">{threadParent.text}</span>
+                  <span className="whitespace-pre-wrap text-sm text-text-secondary">{threadParent.text}</span>
                 </div>
               </div>
               {replies.map((r) => (
-                <div key={r.id} className="rt-chat-msg bare">
+                <div key={r.id} className="group relative mb-3 flex gap-2.5">
                   <ChatAvatar name={nameOf(r.fromId, r)} avatarUrl={avatarOf(r.fromId, r)} size={28} />
-                  <div className="rt-chat-msg-body">
-                    <span className="rt-chat-msg-meta">
-                      <span className="rt-chat-msg-name">{nameOf(r.fromId, r)}</span>
-                      <span className="rt-chat-msg-time">{timeOf(r.createdAt)}</span>
+                  <div className="min-w-0 flex-1">
+                    <span className="flex items-baseline gap-2">
+                      <span className="text-sm text-text-primary">{nameOf(r.fromId, r)}</span>
+                      <span className="text-xs text-text-secondary">{timeOf(r.createdAt)}</span>
                     </span>
-                    <span className="rt-chat-msg-text">{r.text}</span>
+                    <span className="whitespace-pre-wrap text-sm text-text-secondary">{r.text}</span>
                     <MessageMarks
                       msg={r}
                       onReact={toggleReaction}
@@ -815,13 +845,14 @@ export function ChatPage({
                 </div>
               ))}
               {!replies.length ? (
-                <p className="rt-chat-blank">No replies yet. Yours starts the thread.</p>
+                <p className="n-p2 text-text-secondary">No replies yet. Yours starts the thread.</p>
               ) : null}
             </div>
-            <div className="rt-chat-thread-compose">
+            <div className="flex items-end gap-2 border-t border-white/10 p-3" style={composeInset}>
               <textarea
                 rows={1}
                 value={replyDraft}
+                className="max-h-28 min-h-[38px] flex-1 resize-none rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-text-primary outline-none placeholder:text-text-muted"
                 onChange={(e) => setReplyDraft(withEmoji(e.target.value))}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
@@ -835,7 +866,7 @@ export function ChatPage({
                 type="button"
                 onClick={() => void sendReply()}
                 disabled={!replyDraft.trim()}
-                className="rt-chat-send square"
+                className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 text-text-primary disabled:opacity-40"
               >
                 <SendIcon size={14} />
               </button>
@@ -843,10 +874,10 @@ export function ChatPage({
           </div>
         ) : null}
 
-        {error ? <p className="rt-chat-error">{error}</p> : null}
+        {error ? <p className="px-5 pb-2 text-xs text-text-secondary">{error}</p> : null}
 
         {mentionable.length > 0 ? (
-          <div className="rt-chat-mentionbox">
+          <div className="mx-3 mb-1 overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
             {mentionable.map((p, i) => (
               <button
                 key={p.userId}
@@ -857,18 +888,21 @@ export function ChatPage({
                   e.preventDefault();
                   pickMention(p.name, p.userId);
                 }}
-                className={`rt-chat-mentionrow${i === 0 ? ' on' : ''}`}
+                className={
+                  'flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm ' +
+                  (i === 0 ? 'bg-white/5' : 'hover:bg-white/5')
+                }
               >
                 <ChatAvatar name={p.name} avatarUrl={p.avatarUrl} size={18} />
-                <span className="rt-chat-mentionname">{p.name}</span>
-                {i === 0 ? <span className="rt-chat-mentionhint">enter</span> : null}
+                <span className="text-text-primary">{p.name}</span>
+                {i === 0 ? <span className="ml-auto text-[10px] text-text-muted">enter</span> : null}
               </button>
             ))}
           </div>
         ) : null}
 
         {Object.keys(typists).length > 0 ? (
-          <p className="rt-chat-typing">
+          <p className="px-5 pb-1 text-xs italic text-text-muted">
             {Object.keys(typists)
               .map((id) => nameOf(id))
               .join(', ')}{' '}
@@ -876,11 +910,12 @@ export function ChatPage({
           </p>
         ) : null}
 
-        <div className="rt-chat-compose">
+        <div className="flex items-end gap-2 border-t border-white/10 p-3" style={composeInset}>
           <textarea
             value={draft}
             ref={composerRef}
             disabled={Boolean(off)}
+            className="flex-1 resize-none rounded-xl border border-white/10 bg-transparent px-3 py-2 text-sm text-text-primary outline-none"
             onChange={(e) => {
               setDraft(withEmoji(e.target.value));
               setMentionQuery(activeMentionQuery(e.target.value, e.target.selectionStart ?? 0));
@@ -911,24 +946,25 @@ export function ChatPage({
             rows={2}
             placeholder={off ? off.short : `Message ${activeLabel}`}
           />
-          <span className="rt-chat-emoji-wrap">
+          <span className="relative inline-flex">
             <button
               type="button"
               onClick={() => setComposeEmoji((v) => !v)}
               title="Emoji"
               disabled={Boolean(off)}
-              className="rt-chat-emoji-btn"
+              className="grid h-9 w-9 place-items-center rounded-xl text-text-muted transition hover:bg-white/10 hover:text-text-primary disabled:opacity-40"
             >
               <SmilePlusIcon size={16} />
             </button>
             {composeEmoji ? (
               <>
-                <span className="rt-chat-scrim" onClick={() => setComposeEmoji(false)} />
-                <span className="rt-chat-emoji-grid">
+                <span className="fixed inset-0 z-40" onClick={() => setComposeEmoji(false)} />
+                <span className="absolute bottom-full right-0 z-50 mb-2 grid w-[292px] grid-cols-8 gap-0.5 rounded-xl border border-white/10 bg-background p-1.5 shadow-xl">
                   {COMPOSE_EMOJI.map((e) => (
                     <button
                       key={e}
                       type="button"
+                      className="rounded-lg p-1 text-[19px] leading-none hover:bg-white/10"
                       onClick={() => {
                         setDraft((d) => `${d}${e}`);
                         setComposeEmoji(false);
@@ -946,7 +982,7 @@ export function ChatPage({
             type="button"
             onClick={() => void send()}
             disabled={!draft.trim() || sending || Boolean(off)}
-            className="rt-chat-send"
+            className="flex items-center gap-1.5 rounded-xl border border-white/10 px-3 py-2 text-sm text-text-primary disabled:opacity-40"
           >
             <SendIcon size={14} /> Send
           </button>

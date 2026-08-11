@@ -1,0 +1,113 @@
+/* Ropeteam Tailwind v4 theme — the one @theme block both apps compile against. */
+
+@theme {
+  /* Breakpoints */
+  --breakpoint-min-950: 950px;
+  --breakpoint-min-1100: 1100px;
+
+  /* PRIMARY PALETTE — monochrome. The accent is the ink; weight carries emphasis. */
+  --color-primary-400: #c9c9c9;
+  --color-primary: var(--accent); /* main brand */
+  --color-primary-925: #1a1a1a;
+
+  /* Primary semantic tokens */
+  --color-primary-hover: #d4d4d4;
+  --color-primary-light: #d4d4d4;
+  --color-primary-bg: var(--accent-soft);
+  --color-primary-border: color-mix(in oklab, var(--accent) 30%, transparent);
+  --color-primary-text: #d4d4d4;
+
+  /* Violet accent (kept name; now the light end of the accent family) */
+  --color-violet-100: #c9c9c9;
+
+  /* Secondary semantic tokens */
+  --color-secondary-light: #9b9b9b;
+  --color-secondary-bg: rgba(102, 102, 102, 0.1);
+  --color-secondary-border: rgba(102, 102, 102, 0.2);
+
+  /* Status & accent */
+  --color-success: var(--success);
+  --color-success-bg: rgba(87, 167, 115, 0.12);
+  --color-success-border: rgba(87, 167, 115, 0.3);
+
+  --color-error: var(--belay);
+  --color-error-bg: rgba(229, 72, 77, 0.12);
+  --color-error-border: rgba(229, 72, 77, 0.3);
+
+  --color-info: #9b9b9b;
+  --color-info-bg: rgba(155, 155, 155, 0.1);
+  --color-info-border: rgba(155, 155, 155, 0.2);
+
+  --color-accent-amber: #f59e0b;
+  --color-accent-amber-bg: rgba(245, 158, 11, 0.1);
+  --color-accent-amber-border: rgba(245, 158, 11, 0.2);
+
+  --color-accent-rose: #f43f5e;
+  --color-accent-rose-bg: rgba(244, 63, 94, 0.1);
+  --color-accent-rose-border: rgba(244, 63, 94, 0.2);
+
+  --color-accent-indigo: #9b9b9b;
+  --color-accent-indigo-bg: rgba(155, 155, 155, 0.1);
+  --color-accent-indigo-border: rgba(155, 155, 155, 0.2);
+
+  /* Tag colors — text + border + bg variants */
+  --color-tag-purple: #c9c9c9;
+  --color-tag-purple-border: #8a8a8a;
+  --color-tag-purple-bg: rgba(155, 155, 155, 0.14);
+
+  --color-tag-red: #ff6467;
+  --color-tag-red-border: #fb2c36;
+  --color-tag-red-bg: rgba(251, 44, 54, 0.2);
+
+  --color-tag-blue: #adadad;
+  --color-tag-blue-border: #6e6e6e;
+  --color-tag-blue-bg: rgba(155, 155, 155, 0.14);
+
+  --color-tag-orange: #ffb904;
+  --color-tag-orange-border: #e6a200;
+  --color-tag-orange-bg: rgba(255, 185, 4, 0.2);
+
+  /* SURFACE COLORS — neutral steps off the page. */
+  --color-background: #0f0f0f;
+  --color-surface: #141414;
+  --color-card-elevated: #181818;
+  --color-card-hover: #151515;
+  --color-card-muted: #222222;
+  --color-progress-track: #2c2c2c;
+
+  /* Text */
+  --color-text-primary: #ececec;
+  --color-text-secondary: #9b9b9b;
+  --color-text-muted: #7d7d7d;
+  --color-text-dim: rgba(236, 236, 236, 0.55);
+
+  /* Borders */
+  --color-border: rgba(255, 255, 255, 0.06);
+  --color-border-hover: rgba(255, 255, 255, 0.1);
+
+  /* Fonts — Geist everywhere; Geist Mono for numeric/label accents */
+  --font-display: 'Geist', system-ui, sans-serif;
+  --font-body: 'Geist', system-ui, sans-serif;
+  --font-sans: var(--font-display);
+  --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', monospace;
+  --font-dm-sans: 'Geist', system-ui, sans-serif;
+  --font-dm-serif-display: 'DM Serif Display', serif;
+  --font-dm-serif-text: 'DM Serif Text', serif;
+
+  /* Card glow gradients (for .card-glow / .card-glow-soft utilities) */
+  --card-glow-border: var(--border);
+  --card-glow-border-soft: var(--border);
+
+  /*
+   * Atmospheric main page gradient (opt-in via .app-bg).
+   * A single accent bloom from the top-left, fading to the deep base.
+   */
+  --background-image-main-gradient: none;
+
+  /* Hero text gradient — for the load-bearing noun via .gradient-word */
+  --background-image-gradient-hero: none;
+  --background-image-gradient-label: none;
+
+  /* Animation tokens */
+  --animate-spinner: spinner-rotate 1s linear infinite;
+}

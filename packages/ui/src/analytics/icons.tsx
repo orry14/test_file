@@ -100,7 +100,7 @@ export const IconX: React.FC<IconProps> = (p) => (
   </Svg>
 );
 
-/** The spinner arc — pair with the rt-ana-spin class for rotation. */
+/** The spinner arc — carries its own rotation. */
 export const IconSpinner: React.FC<IconProps> = ({ size = 14, className }) => (
   <svg
     width={size}
@@ -111,7 +111,7 @@ export const IconSpinner: React.FC<IconProps> = ({ size = 14, className }) => (
     strokeWidth={2}
     strokeLinecap="round"
     strokeLinejoin="round"
-    className={`rt-ana-spin${className ? ` ${className}` : ''}`}
+    className={`animate-spin${className ? ` ${className}` : ''}`}
     aria-hidden
   >
     <path d="M21 12a9 9 0 1 1-6.219-8.56" />

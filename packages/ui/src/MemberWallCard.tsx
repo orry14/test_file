@@ -13,9 +13,9 @@ import { devClock, displayIdentity, fmtTokens } from '@ropeteam/core';
 /**
  * The Team wall's member card — one implementation for the web dashboard and
  * the desktop app. Presentational: the page owns fetching, filtering and
- * sorting, the card owns everything inside its border. Styles live in
- * member-wall-card.css (plain CSS on tokens.css vars, since Tailwind can't
- * compile inside this package).
+ * sorting, the card owns everything inside its border. Tailwind utilities
+ * throughout — the web wall's original classes; the desktop compiles the same
+ * ones from its own sheet.
  *
  * The live-text fallback chain is computed HERE from the snapshot rather than
  * by each caller — both apps were deriving the same chain from the same
@@ -107,10 +107,11 @@ const teamTrailBaseline = (peers: readonly WallPeer[] | undefined, day: string):
   return effortBaseline(perMember.flat());
 };
 
-const BarsIcon: React.FC = () => (
+const BarsIcon: React.FC<{ className?: string }> = ({ className }) => (
   <svg
     width={13}
     height={13}
+    className={className}
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
@@ -128,9 +129,17 @@ const BarsIcon: React.FC = () => (
 
 const Avatar: React.FC<{ name: string; avatarUrl?: string }> = ({ name, avatarUrl }) =>
   avatarUrl ? (
-    <img className="rt-devcard-avatar" src={avatarUrl} alt={name} />
+    <img
+      className="avatar-pop h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-white/10"
+      src={avatarUrl}
+      alt={name}
+    />
   ) : (
-    <span className="rt-devcard-avatar" title={name} aria-hidden>
+    <span
+      className="grid h-10 w-10 shrink-0 select-none place-items-center rounded-full bg-primary-bg text-[14px] font-semibold text-primary-light ring-1 ring-white/10"
+      title={name}
+      aria-hidden
+    >
       {initialsOf(name)}
     </span>
   );
@@ -140,11 +149,11 @@ const WindowTile: React.FC<{ label: string; win?: UsageWindow; showCost: boolean
   win,
   showCost,
 }) => (
-  <div className="rt-devcard-tile">
-    <span className="rt-devcard-tile-v">{fmtTokens(win?.tokens ?? 0)}</span>
-    <span className="rt-devcard-tile-t">tok{showCost ? ` · ${fmtUsd(win?.cost ?? 0)}` : ''}</span>
-    <span className="rt-devcard-tile-w">✍ {(win?.words ?? 0).toLocaleString()}</span>
-    <span className="rt-devcard-tile-k">{label}</span>
+  <div className="flex min-w-0 flex-col items-center gap-0.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2 py-2 text-center">
+    <span className="text-sm font-bold tabular-nums text-success">{fmtTokens(win?.tokens ?? 0)}</span>
+    <span className="text-xs text-text-dim">tok{showCost ? ` · ${fmtUsd(win?.cost ?? 0)}` : ''}</span>
+    <span className="text-xs tabular-nums text-success/70">✍ {(win?.words ?? 0).toLocaleString()}</span>
+    <span className="mt-0.5 text-xs uppercase tracking-wide text-text-muted">{label}</span>
   </div>
 );
 
@@ -208,9 +217,14 @@ const TrailPanel: React.FC<{ trail: TrailPoint[]; peers?: readonly WallPeer[] }>
   }, [trail, day]);
 
   const picker = (
-    <div className="rt-devcard-trail-head" onClick={(e) => e.stopPropagation()}>
-      <span className="rt-devcard-trail-title">Activity</span>
-      <select value={day} onChange={(e) => setDay(e.target.value)} aria-label="Graph day">
+    <div className="flex items-center justify-between px-1 pb-1.5" onClick={(e) => e.stopPropagation()}>
+      <span className="text-xs uppercase tracking-wide text-text-muted">Activity</span>
+      <select
+        value={day}
+        onChange={(e) => setDay(e.target.value)}
+        aria-label="Graph day"
+        className="cursor-pointer rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-xs text-text-dim outline-none focus:border-primary-border"
+      >
         {days.map((k) => (
           <option key={k} value={k}>
             {dayLabel(k)}
@@ -222,10 +236,10 @@ const TrailPanel: React.FC<{ trail: TrailPoint[]; peers?: readonly WallPeer[] }>
 
   if (!data) {
     return (
-      <div className="rt-devcard-trail">
+      <div className="rounded-lg border border-white/[0.05] bg-white/[0.02] p-2">
         {picker}
-        <div className="rt-devcard-chart rt-devcard-chart-empty">
-          <span>
+        <div className="grid h-20 place-items-center">
+          <span className="text-xs text-text-dim">
             {day === todayKey ? 'No activity yet today' : 'No recorded activity on this day'}
           </span>
         </div>
@@ -235,9 +249,9 @@ const TrailPanel: React.FC<{ trail: TrailPoint[]; peers?: readonly WallPeer[] }>
 
   const clockOf = (ts: number) => devClock(new Date(ts).toISOString());
   return (
-    <div className="rt-devcard-trail">
+    <div className="rounded-lg border border-white/[0.05] bg-white/[0.02] p-2">
       {picker}
-      <div className="rt-devcard-chart">
+      <div className="h-20">
         <ResponsiveContainer width="100%" height="100%">
           {/* The right margin holds the reference labels in full — "team
               median" loses its last letter any tighter. The bottom margin is
@@ -256,11 +270,11 @@ const TrailPanel: React.FC<{ trail: TrailPoint[]; peers?: readonly WallPeer[] }>
                 if (!active || !payload?.length) return null;
                 const p = payload[0].payload as Bucket;
                 return (
-                  <div className="rt-devcard-tt">
-                    <div className="rt-devcard-tt-b">
+                  <div className="max-w-[260px] rounded-lg border border-(--border) bg-[color-mix(in_oklab,var(--bg)_92%,transparent)] px-[9px] py-1.5 text-[11px] text-(--text)">
+                    <div className="font-semibold tabular-nums">
                       {clockOf(p.ts)} · {fmtTokens(p.tok)} tok
                     </div>
-                    {p.top?.label && <div className="rt-devcard-tt-row">“{p.top.label}”</div>}
+                    {p.top?.label && <div className="mt-0.5 text-(--text-dim)">“{p.top.label}”</div>}
                   </div>
                 );
               }}
@@ -298,7 +312,7 @@ const TrailPanel: React.FC<{ trail: TrailPoint[]; peers?: readonly WallPeer[] }>
           </AreaChart>
         </ResponsiveContainer>
       </div>
-      <div className="rt-devcard-times">
+      <div className="flex justify-between px-1 pt-1 text-xs tabular-nums text-text-dim">
         <span>{clockOf(data[0].ts)}</span>
         <span>{clockOf(data[data.length - 1].ts)}</span>
       </div>
@@ -341,7 +355,20 @@ export const MemberWallCard: React.FC<MemberWallCardProps> = ({
   const open = onOpen ? () => onOpen(dev.id) : undefined;
   return (
     <div
-      className={`rt-devcard ${presence}${open ? ' clickable' : ''}`}
+      className={`rt-devcard flex min-w-0 flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 outline-none transition-all${
+        open
+          ? ' cursor-pointer hover:-translate-y-px hover:border-primary-border focus-visible:border-primary-border'
+          : ''
+      }`}
+      style={
+        presence === 'active'
+          ? {
+              borderColor: 'color-mix(in oklab, var(--success) 40%, transparent)',
+              boxShadow:
+                '0 0 0 1px color-mix(in oklab, var(--success) 8%, transparent), 0 6px 22px color-mix(in oklab, var(--success) 5%, transparent)',
+            }
+          : undefined
+      }
       role={open ? 'button' : undefined}
       tabIndex={open ? 0 : undefined}
       onClick={open}
@@ -357,28 +384,33 @@ export const MemberWallCard: React.FC<MemberWallCardProps> = ({
       }
       aria-label={open ? `Open ${name}'s analytics` : undefined}
     >
-      <div className="rt-devcard-head">
-        <div className="rt-devcard-who">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-3">
           <Avatar name={name} avatarUrl={dev.avatarDataUrl} />
-          <div className="rt-devcard-id">
-            <span className="rt-devcard-name">{name}</span>
-            <span className="rt-devcard-sub">
+          <div className="flex min-w-0 flex-col">
+            <span className="truncate text-sm font-medium text-text-primary">{name}</span>
+            <span className="truncate text-xs text-text-muted">
               {live?.project ? (
                 <>
-                  working in <span className="rt-devcard-proj">{live.project}</span> ·{' '}
+                  working in <span className="text-text-secondary">{live.project}</span> ·{' '}
                 </>
               ) : null}
               updated {timeAgo(dev.updatedAt ?? dev.lastActivity ?? null)}
             </span>
           </div>
         </div>
-        <span className={`rt-devcard-dot ${presence}`} title={presence} />
+        <span
+          className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${
+            presence === 'active' ? 'bg-success' : presence === 'idle' ? 'bg-accent-amber' : 'bg-text-muted'
+          }`}
+          title={presence}
+        />
       </div>
 
-      <p className="rt-devcard-now">{liveText}</p>
+      <p className="line-clamp-3 wrap-anywhere text-sm text-text-secondary">{liveText}</p>
 
       {/* The live sitting; today's effort lives in the pill below. */}
-      <div className="rt-devcard-meta">
+      <div className="flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-text-dim">
         {live && dur ? (
           <span>
             session {dur}
@@ -390,18 +422,19 @@ export const MemberWallCard: React.FC<MemberWallCardProps> = ({
         )}
       </div>
 
-      <div className="rt-devcard-pill">
+      <div className="flex items-center justify-between gap-2 rounded-lg border border-success-border bg-success-bg px-3 py-1.5 text-xs text-text-secondary">
         <span>
-          ✍ <b>{(w?.today?.words ?? 0).toLocaleString()}</b> words typed today
+          ✍ <b className="tabular-nums text-success">{(w?.today?.words ?? 0).toLocaleString()}</b>{' '}
+          words typed today
         </span>
         <span>
-          <b>{w?.today?.prompts ?? 0}</b> prompts
+          <b className="tabular-nums text-success">{w?.today?.prompts ?? 0}</b> prompts
         </span>
       </div>
 
       <TrailPanel trail={dev.trail ?? []} peers={peers} />
 
-      <div className="rt-devcard-tiles">
+      <div className="grid grid-cols-4 gap-1.5">
         <WindowTile label="Today" win={w?.today} showCost={showCost} />
         <WindowTile label="Yesterday" win={w?.yesterday} showCost={showCost} />
         <WindowTile label="7 days" win={w?.week} showCost={showCost} />
@@ -411,13 +444,13 @@ export const MemberWallCard: React.FC<MemberWallCardProps> = ({
       {open && (
         <button
           type="button"
-          className="rt-devcard-btn"
+          className="inline-flex h-8 w-full items-center justify-center rounded-[10px] border border-white/10 bg-white/5 text-xs font-semibold text-text-primary transition-colors hover:bg-white/10"
           onClick={(e) => {
             e.stopPropagation();
             open();
           }}
         >
-          <BarsIcon />
+          <BarsIcon className="mr-1.5" />
           Full analytics
         </button>
       )}

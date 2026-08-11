@@ -20,28 +20,38 @@ export const HoverActions: React.FC<{
   onEdit?: (m: ChatMessage) => void;
   onDelete?: (m: ChatMessage) => void;
 }> = ({ msg, onReact, onOpenThread, pickerOpen, onTogglePicker, mine, onEdit, onDelete }) => (
-  <span className="rt-chat-actions">
+  <span className="absolute -top-3 right-2 z-20 hidden items-center gap-0.5 rounded-lg border border-white/10 bg-background p-0.5 shadow-lg group-hover:flex">
     {QUICK_EMOJI.slice(0, 3).map((e) => (
       <button
         key={e}
         type="button"
         title={`React ${e}`}
         onClick={() => onReact(msg.id, e)}
-        className="rt-chat-actions-quick"
+        className="rounded px-1.5 py-1 text-[15px] leading-none hover:bg-white/10"
       >
         {e}
       </button>
     ))}
-    <span className="rt-chat-react-wrap">
-      <button type="button" title="React" onClick={onTogglePicker} className="rt-chat-actions-btn">
+    <span className="relative inline-flex">
+      <button
+        type="button"
+        title="React"
+        onClick={onTogglePicker}
+        className="grid h-7 w-7 place-items-center rounded text-text-muted hover:bg-white/10 hover:text-text-primary"
+      >
         <SmilePlusIcon size={15} />
       </button>
       {pickerOpen ? (
         <>
-          <span className="rt-chat-scrim" onClick={onTogglePicker} />
-          <span className="rt-chat-emoji-menu">
+          <span className="fixed inset-0 z-40" onClick={onTogglePicker} />
+          <span className="absolute right-0 top-full z-50 mt-1 flex gap-0.5 rounded-xl border border-white/10 bg-background p-1.5 shadow-xl">
             {QUICK_EMOJI.map((e) => (
-              <button key={e} type="button" onClick={() => onReact(msg.id, e)}>
+              <button
+                key={e}
+                type="button"
+                className="rounded-lg px-1.5 py-1 text-[17px] leading-none hover:bg-white/10"
+                onClick={() => onReact(msg.id, e)}
+              >
                 {e}
               </button>
             ))}
@@ -53,17 +63,17 @@ export const HoverActions: React.FC<{
       type="button"
       title="Reply in thread"
       onClick={() => onOpenThread(msg)}
-      className="rt-chat-actions-btn"
+      className="grid h-7 w-7 place-items-center rounded text-text-muted hover:bg-white/10 hover:text-text-primary"
     >
       <MessageSquareIcon size={15} />
     </button>
     {/* Yours only. The server checks the stored author too. */}
     {mine ? (
       <>
-        <button type="button" title="Edit" onClick={() => onEdit?.(msg)} className="rt-chat-actions-btn">
+        <button type="button" title="Edit" onClick={() => onEdit?.(msg)} className="grid h-7 w-7 place-items-center rounded text-text-muted hover:bg-white/10 hover:text-text-primary">
           <PencilIcon size={14} />
         </button>
-        <button type="button" title="Delete" onClick={() => onDelete?.(msg)} className="rt-chat-actions-btn">
+        <button type="button" title="Delete" onClick={() => onDelete?.(msg)} className="grid h-7 w-7 place-items-center rounded text-text-muted hover:bg-white/10 hover:text-text-primary">
           <Trash2Icon size={14} />
         </button>
       </>
@@ -81,21 +91,30 @@ export const MessageMarks: React.FC<{
   const reactions = msg.reactions ?? [];
   if (!reactions.length && !msg.replyCount) return null;
   return (
-    <span className="rt-chat-marks">
+    <span className="mt-1 flex flex-wrap items-center gap-1.5">
       {reactions.map((r) => (
         <button
           key={r.emoji}
           type="button"
           onClick={() => onReact(msg.id, r.emoji)}
           title={(r.userIds ?? []).map(nameOf).join(', ') || 'React'}
-          className={`rt-chat-pill${r.mine ? ' mine' : ''}`}
+          className={
+            'inline-flex h-[22px] items-center gap-1 rounded-full border px-2 text-[11px] tabular-nums transition ' +
+            (r.mine
+              ? 'border-primary/45 bg-primary/15 text-primary'
+              : 'border-white/10 bg-white/5 text-text-secondary hover:bg-white/10')
+          }
         >
-          <span className="rt-chat-pill-emoji">{r.emoji}</span>
+          <span className="text-xs leading-none">{r.emoji}</span>
           {r.count}
         </button>
       ))}
       {msg.replyCount ? (
-        <button type="button" onClick={() => onOpenThread(msg)} className="rt-chat-replies-btn">
+        <button
+          type="button"
+          onClick={() => onOpenThread(msg)}
+          className="inline-flex h-[22px] items-center rounded-full px-2 text-[11px] text-primary hover:bg-white/10"
+        >
           {msg.replyCount} {msg.replyCount === 1 ? 'reply' : 'replies'}
         </button>
       ) : null}
@@ -105,16 +124,22 @@ export const MessageMarks: React.FC<{
 
 /** Message body with mentions marked and the (edited) tail. */
 export const MessageText: React.FC<{ msg: ChatMessage; meId?: string }> = ({ msg, meId }) => (
-  <span className="rt-chat-msg-text">
+  <span className="whitespace-pre-wrap text-sm text-text-secondary">
     {splitMentions(msg.text).map((part, i) =>
       part.kind === 'mention' ? (
-        <span key={i} className={`rt-chat-mention${meId && part.userId === meId ? ' me' : ''}`}>
+        <span
+          key={i}
+          className={
+            'rounded px-1 font-medium ' +
+            (meId && part.userId === meId ? 'bg-primary/20 text-primary' : 'bg-white/10 text-text-primary')
+          }
+        >
           {part.text}
         </span>
       ) : (
         <React.Fragment key={i}>{part.text}</React.Fragment>
       ),
     )}
-    {msg.editedAt ? <span className="rt-chat-edited"> (edited)</span> : null}
+    {msg.editedAt ? <span className="text-[11px] text-text-muted opacity-60"> (edited)</span> : null}
   </span>
 );

@@ -38,39 +38,35 @@ const EDGE_FILTERS: { kind: ClimbEdgeKind; label: string }[] = [
   { kind: 'belay', label: 'Blockers' },
 ];
 
-const CORAL = 'var(--rtc-coral, #e5484d)';
-const mix = (color: string, pct: number): string =>
-  `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+const CORAL = 'var(--belay, #e5484d)';
 
-/** Web's INSIGHT_TONE row tints, translated off Tailwind. */
-const ROW_TONE: Record<TeamInsight['kind'], { bc: string; bg: string }> = {
-  'repeat-blocker': { bc: mix(CORAL, 35), bg: mix(CORAL, 9) },
-  'aging-blocker': { bc: mix(CORAL, 30), bg: mix(CORAL, 7) },
-  'quiet-risk': { bc: mix(CORAL, 25), bg: mix(CORAL, 5) },
-  'coverage-gap': { bc: mix('var(--rtc-amber)', 30), bg: mix('var(--rtc-amber)', 7) },
-  'systemic-churn': { bc: mix('var(--rtc-amber)', 30), bg: mix('var(--rtc-amber)', 7) },
-  fragmentation: { bc: mix('var(--rtc-amber)', 25), bg: mix('var(--rtc-amber)', 5) },
-  concentration: { bc: 'rgba(255,255,255,0.1)', bg: 'rgba(255,255,255,0.03)' },
-  ramping: { bc: 'rgba(255,255,255,0.1)', bg: 'rgba(255,255,255,0.03)' },
-  'model-fit': { bc: 'rgba(255,255,255,0.1)', bg: 'rgba(255,255,255,0.03)' },
-  'knowledge-spread': { bc: mix('var(--rtc-green)', 20), bg: mix('var(--rtc-green)', 5) },
-  'unacknowledged-win': { bc: mix('var(--rtc-green)', 25), bg: mix('var(--rtc-green)', 6) },
+/** The web dashboard's INSIGHT_TONE row tints. */
+const INSIGHT_TONE: Record<TeamInsight['kind'], string> = {
+  'repeat-blocker': 'border-error/35 bg-error/[0.09]',
+  'aging-blocker': 'border-error/30 bg-error/[0.07]',
+  'quiet-risk': 'border-error/25 bg-error/[0.05]',
+  'coverage-gap': 'border-accent-amber/30 bg-accent-amber/[0.07]',
+  'systemic-churn': 'border-accent-amber/30 bg-accent-amber/[0.07]',
+  fragmentation: 'border-accent-amber/25 bg-accent-amber/[0.05]',
+  concentration: 'border-white/10 bg-white/[0.03]',
+  ramping: 'border-white/10 bg-white/[0.03]',
+  'model-fit': 'border-white/10 bg-white/[0.03]',
+  'knowledge-spread': 'border-success/20 bg-success/[0.05]',
+  'unacknowledged-win': 'border-success/25 bg-success/[0.06]',
 };
-const BELAY_ROW_TONE = { bc: mix(CORAL, 35), bg: mix(CORAL, 9) };
 
 /** Positive and contextual findings get their own mark — not every row is a problem. */
 const insightIcon = (kind: TeamInsight['kind'], severity: string): React.ReactNode => {
   if (kind === 'unacknowledged-win')
-    return <PartyPopperIcon size={14} className="rt-climb-icn" style={{ color: 'var(--rtc-green)' }} />;
+    return <PartyPopperIcon size={14} className="mt-0.5 shrink-0 text-success" />;
   if (kind === 'knowledge-spread')
-    return <SproutIcon size={14} className="rt-climb-icn" style={{ color: 'var(--rtc-green)' }} />;
+    return <SproutIcon size={14} className="mt-0.5 shrink-0 text-success" />;
   if (kind === 'ramping')
-    return <GraduationCapIcon size={14} className="rt-climb-icn" style={{ color: 'var(--rtc-text2)' }} />;
+    return <GraduationCapIcon size={14} className="mt-0.5 shrink-0 text-text-secondary" />;
   return (
     <AlertTriangleIcon
       size={14}
-      className="rt-climb-icn"
-      style={{ color: severity === 'high' ? CORAL : 'var(--rtc-amber)' }}
+      className={`mt-0.5 shrink-0 ${severity === 'high' ? 'text-error' : 'text-accent-amber'}`}
     />
   );
 };
@@ -206,17 +202,22 @@ export const ClimbSurface: React.FC<ClimbSurfaceProps> = ({
       : emptyText;
 
   const toggles = (
-    <div className="rt-climb-toggles">
+    <div className="flex flex-wrap items-center gap-2">
       {EDGE_FILTERS.map(({ kind, label }) => (
         <button
           key={kind}
           type="button"
           aria-pressed={visible[kind]}
           onClick={() => setVisible((v) => ({ ...v, [kind]: !v[kind] }))}
-          className={`rt-climb-toggle${visible[kind] ? ' active' : ''}`}
+          className={
+            'flex items-center gap-2 rounded-full border px-3.5 py-1.5 n-label-medium transition-colors ' +
+            (visible[kind]
+              ? 'border-primary-border bg-primary-bg text-primary-light'
+              : 'border-white/10 bg-white/[0.03] text-text-secondary hover:text-text-primary')
+          }
         >
           <span
-            className="rt-climb-toggle-swatch"
+            className="inline-block h-1 w-4 rounded-full"
             style={{ background: CLIMB_EDGE_STYLE[kind].color, opacity: visible[kind] ? 1 : 0.35 }}
           />
           {label}
@@ -226,15 +227,15 @@ export const ClimbSurface: React.FC<ClimbSurfaceProps> = ({
   );
 
   return (
-    <div className="rt-climb">
-      <div className="rt-climb-head">
+    <div className="rt-climb flex flex-col gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         {header}
         {toggles}
       </div>
 
       {loadingState ?? (
-        <div className="rt-climb-grid">
-          <div className="rt-climb-wall">
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="relative rounded-2xl border border-white/10 bg-white/[0.03] p-2 sm:p-4">
             <ClimbField
               members={members}
               ropeBasis={ropeBasis}
@@ -249,36 +250,36 @@ export const ClimbSurface: React.FC<ClimbSurfaceProps> = ({
 
             {/* Legend + stat tiles: in-flow below the wall on small screens,
                 overlaid on the faded bottom corners from md up. */}
-            <div className="rt-climb-foot">
-              <div className="rt-climb-legend">
-                <p className="rt-climb-legend-title">Legend</p>
-                <div className="rt-climb-legend-rows">
-                  <span className="rt-climb-legend-row">
+            <div className="pointer-events-none mt-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between md:absolute md:inset-x-4 md:bottom-4 md:mt-0">
+              <div className="pointer-events-auto w-fit rounded-xl border border-white/10 bg-black/40 p-3 backdrop-blur-md">
+                <p className="n-label-semibold text-text-secondary">Legend</p>
+                <div className="mt-2 flex flex-col gap-1.5">
+                  <span className="n-label-regular text-text-muted">
                     {ropeBasis === 'project' ? 'Rope = project · this week' : 'Rope = team'}
                   </span>
                   {EDGE_FILTERS.map(({ kind }) => (
-                    <span key={kind} className="rt-climb-legend-row">
+                    <span key={kind} className="flex items-center gap-2 n-label-regular text-text-muted">
                       <span
-                        className="rt-climb-legend-line"
+                        className="inline-block w-5 border-t border-dashed"
                         style={{ borderColor: CLIMB_EDGE_STYLE[kind].color }}
                       />
                       {CLIMB_EDGE_STYLE[kind].label}
                     </span>
                   ))}
-                  <span className="rt-climb-legend-row">
-                    <span className="rt-climb-legend-dot" style={{ borderColor: CORAL }} />
+                  <span className="flex items-center gap-2 n-label-regular text-text-muted">
+                    <span
+                      className="inline-block h-3 w-3 rounded-full border"
+                      style={{ borderColor: CORAL }}
+                    />
                     Needs help / urgent finding
                   </span>
                   {signals && (
                     <>
-                      <span className="rt-climb-legend-row">
-                        <span
-                          className="rt-climb-legend-dot"
-                          style={{ borderStyle: 'dashed', borderColor: 'rgba(255,255,255,0.3)' }}
-                        />
+                      <span className="flex items-center gap-2 n-label-regular text-text-muted">
+                        <span className="inline-block h-3 w-3 rounded-full border border-dashed border-white/30" />
                         No report in the digest
                       </span>
-                      <span className="rt-climb-legend-row">
+                      <span className="n-label-regular text-text-muted">
                         Bigger disc = more shipped impact
                       </span>
                     </>
@@ -286,25 +287,30 @@ export const ClimbSurface: React.FC<ClimbSurfaceProps> = ({
                 </div>
               </div>
 
-              <div className="rt-climb-tiles">
-                <div className="rt-climb-tile">
-                  <p className="rt-climb-tile-k">Active now</p>
-                  <p className="rt-climb-tile-v">{activeNow}</p>
+              <div className="pointer-events-auto grid grid-cols-3 gap-2">
+                <div className="rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5 backdrop-blur-md">
+                  <p className="whitespace-nowrap n-label-regular text-text-muted">Active now</p>
+                  <p className="mt-1 n-h3 text-text-primary">{activeNow}</p>
                 </div>
                 <div
-                  className="rt-climb-tile"
-                  style={{ borderColor: mix(CORAL, 35), background: mix(CORAL, 10) }}
+                  className="rounded-xl border px-3.5 py-2.5 backdrop-blur-md"
+                  style={{
+                    borderColor: `color-mix(in srgb, ${CORAL} 35%, transparent)`,
+                    background: `color-mix(in srgb, ${CORAL} 10%, transparent)`,
+                  }}
                 >
-                  <p className="rt-climb-tile-k" style={{ color: CORAL }}>
+                  <p className="whitespace-nowrap n-label-regular" style={{ color: CORAL }}>
                     Needs help
                   </p>
-                  <p className="rt-climb-tile-v" style={{ color: CORAL }}>
+                  <p className="mt-1 n-h3" style={{ color: CORAL }}>
                     {belayCount}
                   </p>
                 </div>
-                <div className="rt-climb-tile">
-                  <p className="rt-climb-tile-k">{showCost ? 'AI spend today' : 'Tokens today'}</p>
-                  <p className="rt-climb-tile-v mono">
+                <div className="rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5 backdrop-blur-md">
+                  <p className="whitespace-nowrap n-label-regular text-text-muted">
+                    {showCost ? 'AI spend today' : 'Tokens today'}
+                  </p>
+                  <p className="mt-1 font-mono n-h3 text-text-primary">
                     {deviceCount === 0 ? '—' : showCost ? fmtUsd(spendToday) : fmtTokens(tokensToday)}
                   </p>
                 </div>
@@ -315,13 +321,15 @@ export const ClimbSurface: React.FC<ClimbSurfaceProps> = ({
           {/* Needs you now — the queue the pulses point at. Hover a row and the
               wall dims to the people it's about; the tick is the same
               mark-handled the Overview records. */}
-          <div className="rt-climb-rail">
-            <p className="rt-climb-rail-title">{allClear ? 'All clear' : 'Needs you now'}</p>
+          <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+            <p className="n-label-semibold uppercase tracking-wide text-text-muted">
+              {allClear ? 'All clear' : 'Needs you now'}
+            </p>
 
             {allClear && (
-              <div className="rt-climb-allclear">
-                <CheckCircleIcon size={15} className="rt-climb-icn" style={{ color: 'var(--rtc-green)' }} />
-                <p>
+              <div className="flex items-start gap-2.5 rounded-xl border border-success/25 bg-success/[0.06] px-3.5 py-3">
+                <CheckCircleIcon size={15} className="mt-0.5 shrink-0 text-success" />
+                <p className="n-p3 text-text-secondary">
                   Nothing needs you — no blockers, no findings. The wall below is just the team
                   working.
                 </p>
@@ -329,14 +337,13 @@ export const ClimbSurface: React.FC<ClimbSurfaceProps> = ({
             )}
 
             {!signals && !allClear && rail.length === 0 && (
-              <p className="rt-climb-hint">
+              <p className="n-p3 text-text-muted">
                 Findings appear once a team digest exists — open Overview to generate one, then this
                 rail ranks what to act on and lights up who it's about.
               </p>
             )}
 
             {rail.slice(0, 8).map((row) => {
-              const tone = row.insight ? ROW_TONE[row.insight.kind] : BELAY_ROW_TONE;
               const clickable = row.memberIds.length > 0;
               const open = () => {
                 if (row.memberIds[0]) onOpenMember?.(row.memberIds[0]);
@@ -355,23 +362,26 @@ export const ClimbSurface: React.FC<ClimbSurfaceProps> = ({
                       open();
                     }
                   }}
-                  className={`rt-climb-row${clickable ? ' clickable' : ''}`}
-                  style={
-                    {
-                      '--rt-climb-row-bc': tone.bc,
-                      '--rt-climb-row-bg': tone.bg,
-                    } as React.CSSProperties
+                  className={
+                    'flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-left transition-colors ' +
+                    (clickable ? 'cursor-pointer hover:border-white/25 ' : '') +
+                    (row.insight ? INSIGHT_TONE[row.insight.kind] : 'border-error/35 bg-error/[0.09]')
                   }
                 >
                   {row.insight ? (
                     insightIcon(row.insight.kind, row.insight.severity)
                   ) : (
-                    <span className="rt-climb-dot" />
+                    <span
+                      className="mt-1 inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ background: CORAL }}
+                    />
                   )}
-                  <div className="rt-climb-row-body">
-                    <p className="rt-climb-row-title">{row.title}</p>
-                    {row.detail && <p className="rt-climb-row-detail">{row.detail}</p>}
-                    {row.action && <p className="rt-climb-row-action">→ {row.action}</p>}
+                  <div className="min-w-0 flex-1">
+                    <p className="n-p3-medium text-text-primary">{row.title}</p>
+                    {row.detail && (
+                      <p className="mt-0.5 line-clamp-2 n-label-regular text-text-secondary">{row.detail}</p>
+                    )}
+                    {row.action && <p className="mt-1 n-label-medium text-text-muted">→ {row.action}</p>}
                   </div>
                   {row.insight && (
                     <button
@@ -386,7 +396,7 @@ export const ClimbSurface: React.FC<ClimbSurfaceProps> = ({
                           : 'Mark as handled'
                       }
                       aria-label="Mark as handled"
-                      className="rt-climb-tick"
+                      className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-white/15 text-text-muted transition-colors hover:border-success/60 hover:text-success"
                     >
                       <CheckIcon size={12} />
                     </button>
@@ -396,7 +406,7 @@ export const ClimbSurface: React.FC<ClimbSurfaceProps> = ({
             })}
 
             {rail.length > 8 && (
-              <p className="rt-climb-more">+{rail.length - 8} more on the Overview page.</p>
+              <p className="n-label-regular text-text-muted">+{rail.length - 8} more on the Overview page.</p>
             )}
           </div>
         </div>
