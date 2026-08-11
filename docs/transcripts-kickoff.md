@@ -112,3 +112,11 @@ any transcript work.
 - History floor: use `apps/api/.../history-floor.ts` (`clipSnapshotToFloor`) for
   ANY new snapshot/transcript reader — never read raw repo rows into evidence
 - Retraction (`forgetSessionIds`) must reach every new sink you add
+
+## Housekeeping for the next session
+
+- The shared plan URL (https://claude.ai/code/artifact/b8eee77d-ecee-4676-b42f-0ab19efc301a)
+  is STALE — it predates the finished consolidation. First session with artifact
+  publishing available: republish `docs/transcript-plan.html` to that exact URL
+  (pass it as the `url` parameter so the address is kept). The repo file is the
+  source of truth.
