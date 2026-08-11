@@ -355,7 +355,7 @@ const rangeFor = (k: WindowKey, ws?: ApiRopeWindows): { from: number; to: number
  * quiet, and the page has to say which — showing a truncated buffer under a
  * "This month" heading would be a number that looks complete and isn't.
  */
-const SESSION_CAP = 20;
+const SESSION_CAP = 75; // MAX_SESSIONS_KEPT server-side — raised 20→50→75
 
 /**
  * How many rows the Sessions and Check-ins feeds show before collapsing the
@@ -992,7 +992,7 @@ export const MemberAnalytics: React.FC = () => {
                     : 'border-white/10 bg-white/[0.03] text-text-secondary hover:text-text-primary')
                 }
               >
-                {k === 'work' ? 'Work' : showCost ? 'Cost' : 'Consumption'}
+                {k === 'work' ? 'Work' : showCost ? 'Cost' : 'Usage'}
               </button>
             ))}
           </nav>
@@ -1090,23 +1090,22 @@ export const MemberAnalytics: React.FC = () => {
                     />
                   </>
                 ) : (
+                  // Same tile set and labels as the desktop app — "AI tokens
+                  // out 74M · Output 101K" read as a contradiction when the big
+                  // number was actually the total.
                   <>
                     <StatTile
                       size="lg"
-                      label="AI tokens out"
+                      label="Total tokens"
                       value={fmtTokens(w.tokens)}
-                      color={ACCENT}
-                      sub={
-                        typeof w.outputTokens === 'number'
-                          ? `Output ${fmtTokens(w.outputTokens)}`
-                          : undefined
-                      }
+                      color={GREEN}
+                      sub={`${fmtInt(w.requests)} requests`}
                     />
                     <StatTile
                       size="lg"
-                      label="Requests"
-                      value={fmtInt(w.requests)}
-                      color={SERIES[1]}
+                      label="Output tokens"
+                      value={fmtTokens(w.outputTokens ?? 0)}
+                      color={ACCENT}
                       sub={
                         typeof w.inputTokens === 'number'
                           ? `Input ${fmtTokens(w.inputTokens)}`

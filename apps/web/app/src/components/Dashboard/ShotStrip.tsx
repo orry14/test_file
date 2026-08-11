@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ApiRopeSessionShot } from '@services/api';
 
 export interface StripShot extends ApiRopeSessionShot {
@@ -60,7 +61,10 @@ export const ShotStrip: React.FC<{ shots: StripShot[] }> = ({ shots }) => {
         ))}
       </div>
 
-      {open && (
+      {/* Portalled to body: glass panels use backdrop-filter, which makes them
+          the containing block for fixed children — rendered in place, the
+          lightbox pins to the panel instead of the screen. */}
+      {open && createPortal(
         <div
           className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4 backdrop-blur-sm"
           onClick={() => setOpen(null)}
@@ -83,7 +87,8 @@ export const ShotStrip: React.FC<{ shots: StripShot[] }> = ({ shots }) => {
               {open.ts ? ` · ${when(open.ts)}` : ''}
             </p>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );
