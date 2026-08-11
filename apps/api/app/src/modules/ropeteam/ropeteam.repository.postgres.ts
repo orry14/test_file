@@ -3,6 +3,7 @@ import { DOC_TYPE } from '../storage/doc-types.js';
 import { currentOrgId } from '../../common/context/org-context.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
+import { matchWeekReports, weekMatchBounds } from './report-week-match.js';
 import type {
   DevSnapshot,
   ProgressStory,
@@ -285,7 +286,7 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
     // Today/Month/Quarter push write-only: saved suffixed, read unsuffixed,
     // found by nobody. The unsuffixed retry keeps rows from before the label
     // joined the read key (server fallbacks, old builds) reachable.
-    const doc =
+    let doc =
       (await this.base.pointRead<WorkReport>(
         DOC_TYPE.ROPE_REPORT,
         this.reportDocId(memberId, windowFrom, windowLabel),
@@ -298,6 +299,20 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
             memberId,
           )
         : null);
+    if (!doc && windowLabel === 'This Week') {
+      // A week ask misses when the report was keyed to another machine's
+      // Monday — same range rule as listReportsForWindow, scoped to one
+      // member, so an IST member's report answers a US manager instead of
+      // "no report yet" (and the server stops paying to regenerate it).
+      const { lo, hi } = weekMatchBounds(windowFrom);
+      const docs = await this.base.queryDocs<WorkReport>(
+        `type = $1 AND doc->>'memberId' = $2 AND
+          doc->>'windowFrom' >= $3 AND doc->>'windowFrom' <= $4 AND
+          (doc->>'windowLabel' = 'This Week' OR doc->>'windowLabel' IS NULL)`,
+        [DOC_TYPE.ROPE_REPORT, memberId, lo, hi],
+      );
+      doc = matchWeekReports(docs, windowFrom)[0] ?? null;
+    }
     return doc ? { ...doc, id: `${memberId}:${windowFrom}` } : null;
   }
 
@@ -310,46 +325,17 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
   }
 
   override async listReportsForWindow(windowFrom: string): Promise<WorkReport[]> {
-    // Range-matched: each desktop keys its week to that laptop's Monday, up to
-    // a day either side of the org bucket. Old builds send no windowLabel, so
-    // a null-label row counts as week when it SPANS one — a Today report
-    // spans under a day, so duration separates them.
-    const from = new Date(windowFrom).getTime();
-    const lo = new Date(from - 26 * 3600e3).toISOString();
-    const hi = new Date(from + 26 * 3600e3).toISOString();
+    const { lo, hi } = weekMatchBounds(windowFrom);
     const docs = await this.base.queryDocs<WorkReport>(
       `type = $1 AND ((doc->>'windowFrom' = $2) OR
         (doc->>'windowFrom' >= $3 AND doc->>'windowFrom' <= $4 AND
          (doc->>'windowLabel' = 'This Week' OR doc->>'windowLabel' IS NULL)))`,
       [DOC_TYPE.ROPE_REPORT, windowFrom, lo, hi],
     );
-    // A null-label row (old build) is a WEEK report when its key sits where a
-    // real timezone's Monday can sit: -26h (west of the org tz's date line
-    // edge) to +14h. A Today report from the org tz lands at +24h the next
-    // day, safely outside. Span is useless here — windowTo is the generation
-    // time, so a week report generated on Monday spans under a day.
-    const weekish = (d: WorkReport) => {
-      if (d.windowLabel === 'This Week') return true;
-      if (d.windowLabel) return false;
-      const off = Date.parse(d.windowFrom) - from;
-      return off >= -26 * 3600e3 && off <= 14 * 3600e3;
-    };
-    const candidates = docs.filter((d) => d.windowFrom === windowFrom || weekish(d));
-    // One row per member: exact bucket beats range, week-shaped beats not,
-    // then freshest.
-    const rank = (d: WorkReport) => (d.windowFrom === windowFrom ? 2 : 0) + (weekish(d) ? 1 : 0);
-    const byMember = new Map<string, WorkReport>();
-    for (const d of candidates) {
-      const cur = byMember.get(d.memberId);
-      if (
-        !cur ||
-        rank(d) > rank(cur) ||
-        (rank(d) === rank(cur) && (d.createdAt ?? '') > (cur.createdAt ?? ''))
-      ) {
-        byMember.set(d.memberId, d);
-      }
-    }
-    return [...byMember.values()].map((d) => ({ ...d, id: `${d.memberId}:${d.windowFrom}` }));
+    return matchWeekReports(docs, windowFrom).map((d) => ({
+      ...d,
+      id: `${d.memberId}:${d.windowFrom}`,
+    }));
   }
 
   override async listReportsForMember(memberId: string): Promise<WorkReport[]> {

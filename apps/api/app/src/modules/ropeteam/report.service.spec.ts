@@ -33,7 +33,7 @@ import { InvitesService } from '../invites/invites.service.js';
 import type { MembershipsRepository } from '../orgs/memberships.repository.js';
 import type { OrgsService } from '../orgs/orgs.service.js';
 import { ToolSessionStore } from './tool-session.store.js';
-import type { DevSnapshot } from './ropeteam.types.js';
+import type { DevSnapshot, WorkReport } from './ropeteam.types.js';
 
 /** R2 unconfigured in tests — shots stay inline, exactly like local dev. */
 const shotStorageStub = {
@@ -1143,6 +1143,26 @@ describe('ReportService — one report bucket per org window, whoever asks', () 
     // The fixture's lastActivity predates the pushed report, so the report the
     // IST laptop wrote is exactly what a differently-zoned caller is handed.
     expect(again.status).toBe('up_to_date');
+  });
+
+  it("a week report keyed to another machine's Monday is still found", async () => {
+    // Stored rows predate the zone fixes: they sit under whatever Monday the
+    // writing machine computed. An exact read told a differently-zoned manager
+    // "no report yet" while the report existed — and paid to regenerate it.
+    await repo.saveReport({
+      id: 'abhi:2026-07-26T18:30:00.000Z',
+      memberId: 'abhi',
+      windowFrom: '2026-07-26T18:30:00.000Z',
+      windowTo: '2026-08-02T18:30:00.000Z',
+      windowLabel: 'This Week',
+      headline: REPORT_PAYLOAD.headline,
+      items: [],
+      createdAt: '2026-07-29T09:00:00.000Z',
+    } as unknown as WorkReport);
+    const read = await inOrg('edo', 'admin', () =>
+      service.getReport('edo', 'abhi', undefined, { label: 'This Week' }),
+    );
+    expect(read?.headline).toBe(REPORT_PAYLOAD.headline);
   });
 
   it("serves the freshest finished day while today's is still unwritten", async () => {

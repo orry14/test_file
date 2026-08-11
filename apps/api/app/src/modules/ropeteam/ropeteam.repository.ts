@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { matchWeekReports } from './report-week-match.js';
 import type {
   DevSnapshot,
   ProgressStory,
@@ -189,12 +190,17 @@ export class RopeteamRepository {
     windowFrom: string,
     windowLabel?: string,
   ): Promise<WorkReport | null> {
-    return (
+    const exact =
       this.reports.get(this.reportKey(memberId, windowFrom, windowLabel)) ??
       // Rows from before the label joined the read key live unsuffixed.
       this.reports.get(this.reportKey(memberId, windowFrom)) ??
-      null
-    );
+      null;
+    if (exact || windowLabel !== 'This Week') return exact;
+    // A week ask misses when the report was keyed to another machine's Monday
+    // — same range rule as listReportsForWindow, scoped to one member, so an
+    // IST member's report answers a US manager instead of "no report yet".
+    const mine = [...this.reports.values()].filter((r) => r.memberId === memberId);
+    return matchWeekReports(mine, windowFrom)[0] ?? null;
   }
 
   async saveReport(report: WorkReport): Promise<WorkReport> {
@@ -208,31 +214,7 @@ export class RopeteamRepository {
    * other query because the org predicate is applied inside the base repository.
    */
   async listReportsForWindow(windowFrom: string): Promise<WorkReport[]> {
-    // Mirrors the postgres twin: range match, null labels count as week when
-    // the window spans one, exact bucket preferred, one row per member.
-    const from = new Date(windowFrom).getTime();
-    const weekish = (r: WorkReport) => {
-      if (r.windowLabel === 'This Week') return true;
-      if (r.windowLabel) return false;
-      const off = new Date(r.windowFrom).getTime() - from;
-      return off >= -26 * 3600e3 && off <= 14 * 3600e3;
-    };
-    const inRange = (r: WorkReport) =>
-      r.windowFrom === windowFrom ||
-      (weekish(r) && Math.abs(new Date(r.windowFrom).getTime() - from) <= 26 * 3600e3);
-    const rank = (r: WorkReport) => (r.windowFrom === windowFrom ? 2 : 0) + (weekish(r) ? 1 : 0);
-    const byMember = new Map<string, WorkReport>();
-    for (const r of [...this.reports.values()].filter(inRange)) {
-      const cur = byMember.get(r.memberId);
-      if (
-        !cur ||
-        rank(r) > rank(cur) ||
-        (rank(r) === rank(cur) && (r.createdAt ?? '') > (cur.createdAt ?? ''))
-      ) {
-        byMember.set(r.memberId, r);
-      }
-    }
-    return [...byMember.values()];
+    return matchWeekReports([...this.reports.values()], windowFrom);
   }
 
   /** One member's reports across every window — how retroactive privacy finds
