@@ -8,7 +8,7 @@
     "postinstall": "node -e \"process.platform==='darwin'||process.exit(0)\" && (xattr -cr node_modules/electron/dist/Electron.app 2>/dev/null; true) || true",
     "build": "pnpm --filter ropeteam^... build && vite build",
     "start": "electron .",
-    "dev": "vite build && electron .",
+    "dev": "npm run build && electron .",
     "test:reader": "node electron/testReader.cjs",
     "test:signals": "node --test electron/signals.test.cjs",
     "package": "npm run build && electron-builder --mac --universal",
