@@ -671,14 +671,31 @@ function projectRootOf(dir) {
   return repoRootOf(collapsed) || collapsed;
 }
 
+// The org history floor, same rule the server enforces on reads: entries whose
+// last activity predates it don't show, undated ones stay. Workbench is
+// local-only, so this is about the list matching what the org considers
+// current — not about sync.
+function historyFloorMs() {
+  const raw = (store.getSettings().sync?.historyFrom || '').trim();
+  const ms = Date.parse(raw);
+  return Number.isNaN(ms) ? null : ms;
+}
+function aboveFloor(ts) {
+  const floor = historyFloorMs();
+  if (floor === null) return true;
+  const t = Date.parse(ts || '');
+  return Number.isNaN(t) || t >= floor;
+}
+
 async function workbenchProjects() {
   try {
     const { sessions } = await readAllAsync();
     const byPath = new Map();
     for (const s of sessions) {
       if (!s.projectPath) continue;
-      const root = projectRootOf(s.projectPath);
       const endedAt = s.endedAt || s.startedAt || null;
+      if (!aboveFloor(endedAt)) continue;
+      const root = projectRootOf(s.projectPath);
       const seen = byPath.get(root);
       if (!seen) byPath.set(root, { path: root, name: s.project || null, lastAt: endedAt });
       else if (endedAt && (!seen.lastAt || endedAt > seen.lastAt)) seen.lastAt = endedAt;
@@ -722,6 +739,7 @@ ipcMain.handle('workbench:sessions', async () => {
       // The app's own generation runs live in a marked scratch dir the scanner
       // excludes for the same reason: they are not the member's work.
       .filter((s) => !s.cwd.includes(STORY_SCRATCH_MARKER))
+      .filter((s) => aboveFloor(s.lastTs || s.createdAt))
       .map((s) => {
         const projectPath = projectRootOf(s.cwd);
         return {
