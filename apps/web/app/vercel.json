@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
+  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- ../../../apps/web ../../../packages ../../../pnpm-lock.yaml ../../../package.json",
   "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }],
   "headers": [
     {

@@ -16,8 +16,8 @@ Since the shared packages landed (`@ropeteam/contracts`, `@ropeteam/core`,
 - Settings → General → Root Directory: `apps/web/app`
 - Vercel detects the pnpm workspace from the repo root automatically and
   installs there; the app's `prebuild` compiles the workspace packages
-- Settings → Git → Ignored Build Step: only build when web or packages changed:
-  `git diff --quiet HEAD^ HEAD -- ../../../apps/web ../../../packages ../../../pnpm-lock.yaml`
+- Skipping unrelated builds is handled in the repo: `apps/web/app/vercel.json`
+  carries an `ignoreCommand`, so no dashboard setting is needed
 - Deploy once manually, verify app.ropeteam.ai
 
 ## 1b. Vercel (landing page)
@@ -29,8 +29,8 @@ reconnect, different root:
   `abhitouchcast/ropeteam`
 - Settings → General → Root Directory: `apps/web/home`
 - Framework preset "Other", no build/install commands needed
-- Ignored Build Step: only build when the landing changed:
-  `git diff --quiet HEAD^ HEAD -- .`
+- Skipping unrelated builds is handled in the repo: `apps/web/home/vercel.json`
+  carries an `ignoreCommand`, so no dashboard setting is needed
 - Redeploy once, verify the landing domain
 
 ## 2. Railway (api)
