@@ -234,8 +234,11 @@ export const ClimbSurface: React.FC<ClimbSurfaceProps> = ({
       </div>
 
       {loadingState ?? (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="relative rounded-2xl border border-white/10 bg-white/[0.03] p-2 sm:p-4">
+        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+          {/* self-start: the rail can be far taller than the wall — stretched, the
+              mountain top-aligns over a void and the legend sinks to the card's
+              bottom. Sticky keeps the wall in view while the rail scrolls. */}
+          <div className="relative self-start rounded-2xl border border-white/10 bg-white/[0.03] p-2 sm:p-4 xl:sticky xl:top-4">
             <ClimbField
               members={members}
               ropeBasis={ropeBasis}
