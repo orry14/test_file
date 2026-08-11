@@ -1,0 +1,15 @@
+{
+  "name": "ropeteam-monorepo",
+  "private": true,
+  "packageManager": "pnpm@10.15.1",
+  "scripts": {
+    "dev:web": "pnpm --filter ropeteam-ui dev",
+    "dev:api": "pnpm --filter ropeteam-api start:dev",
+    "dev:desktop": "pnpm --filter ropeteam dev",
+    "build:web": "pnpm --filter ropeteam-ui build",
+    "build:api": "pnpm --filter ropeteam-api build",
+    "build:desktop": "pnpm --filter ropeteam build",
+    "build": "pnpm -r build",
+    "test:api": "pnpm --filter ropeteam-api test"
+  }
+}

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+build/
+release/
+.env
+.env.*
+.DS_Store
+*.local
