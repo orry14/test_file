@@ -86,6 +86,9 @@ importers:
       '@nestjs/websockets':
         specifier: 11.1.28
         version: 11.1.28(@nestjs/common@11.1.27(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.1.27)(@nestjs/platform-socket.io@11.1.28)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@ropeteam/contracts':
+        specifier: workspace:*
+        version: link:../../../packages/contracts
       '@types/mime-types':
         specifier: ^3.0.1
         version: 3.0.1
@@ -189,6 +192,9 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: 0.3.223
         version: 0.3.223(@anthropic-ai/sdk@0.116.0(zod@3.25.76))(@modelcontextprotocol/sdk@1.30.0(zod@3.25.76))(zod@3.25.76)
+      '@ropeteam/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
       '@touchcastllc/napster-companion-api':
         specifier: 1.0.0-alpha.54
         version: 1.0.0-alpha.54(@reduxjs/toolkit@2.12.0(react-redux@9.3.0(@types/react@18.3.31)(react@18.3.1)(redux@5.0.1))(react@18.3.1))
@@ -235,6 +241,12 @@ importers:
       '@reduxjs/toolkit':
         specifier: ^2.5.0
         version: 2.12.0(react-redux@9.3.0(@types/react@18.3.31)(react@18.3.1)(redux@5.0.1))(react@18.3.1)
+      '@ropeteam/contracts':
+        specifier: workspace:*
+        version: link:../../../packages/contracts
+      '@ropeteam/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
       '@tanstack/react-query':
         specifier: 5.101.2
         version: 5.101.2(react@18.3.1)
@@ -302,6 +314,41 @@ importers:
       vite:
         specifier: ^6.0.5
         version: 6.4.3(@types/node@22.20.0)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.49.2)
+
+  packages/contracts:
+    devDependencies:
+      typescript:
+        specifier: ^5.6.3
+        version: 5.9.3
+
+  packages/core:
+    dependencies:
+      '@ropeteam/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+    devDependencies:
+      typescript:
+        specifier: ^5.6.3
+        version: 5.9.3
+
+  packages/ui:
+    dependencies:
+      '@ropeteam/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@ropeteam/core':
+        specifier: workspace:*
+        version: link:../core
+      react:
+        specifier: '>=18'
+        version: 18.3.1
+    devDependencies:
+      '@types/react':
+        specifier: ^18.3.31
+        version: 18.3.31
+      typescript:
+        specifier: ^5.6.3
+        version: 5.9.3
 
 packages:
 

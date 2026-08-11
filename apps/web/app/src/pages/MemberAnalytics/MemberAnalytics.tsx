@@ -235,6 +235,7 @@ const sampleSnapshot = (id: string, name: string): ApiDevSnapshot => {
       all: win(340, 8),
     },
     live: null,
+    lastShot: null,
     trail: Array.from({ length: 14 }, (_, i) => {
       const tok = Math.round((1.8 + r(200 + i) * 8) * 1e6 * scale);
       return {
@@ -1259,7 +1260,7 @@ export const MemberAnalytics: React.FC = () => {
                 <p className="n-label-semibold uppercase tracking-wide text-text-muted">
                   Latest build
                 </p>
-                <ShotStrip shots={[snap.lastShot]} />
+                <ShotStrip shots={[{ ...snap.lastShot, dataUrl: snap.lastShot.dataUrl ?? undefined }]} />
               </div>
             )}
           </div>

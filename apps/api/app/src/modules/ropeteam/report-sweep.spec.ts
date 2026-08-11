@@ -21,6 +21,7 @@ const snapshot = (id: string, lastActivity: string): DevSnapshot =>
     lastShot: null,
     sessions: [],
     checkins: [],
+    signals: {},
   }) as DevSnapshot;
 
 const report = (

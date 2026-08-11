@@ -3,8 +3,47 @@
 // an org, else the identity token — see authStorage), and unwraps the API's
 // `{ success, data }` envelope — throwing the server's error message on failure.
 import { config } from '../config';
+import { displayNameOf, withFreshWindows } from '@ropeteam/core';
 import { clearStoredAuth, loadOrgToken, loadStoredToken } from './authStorage';
 import type { AuthUser } from '@appTypes/models';
+import type {
+  Anchor,
+  BlockOutcome,
+  Checkin,
+  CheckinCall,
+  CheckinTurn,
+  CheckinType,
+  ClimbStage,
+  DayBand,
+  DevSnapshot,
+  DevStatus,
+  JudgmentSignals,
+  LastShot,
+  LiveSitting,
+  ModelUsage,
+  OneOnOnePrep,
+  ProgressStory,
+  ProjectUsage,
+  Rollup,
+  RubricScore,
+  SessionShot,
+  SessionSummary,
+  SubTask,
+  TeamDigest,
+  TeamDigestItem,
+  TeamInsight,
+  TeamInsights,
+  TeamNeed,
+  TeamSnapshot,
+  TrailPoint,
+  UsageWindow,
+  Windows,
+  WorkBlock,
+  WorkDay,
+  WorkItem,
+  WorkItemStatus,
+  WorkReport,
+} from '@ropeteam/contracts';
 
 /** The user shape returned by the API (see users.types.ts on the backend). */
 export interface ApiUser {
@@ -769,17 +808,9 @@ export const twinApi = {
 // member's recorded check-in calls (transcript + Edo's recap). The snapshot
 // carries much more (sessions, windows, signals) — typed loosely as we grow into it.
 
-export interface ApiCheckinTurn {
-  role: 'user' | 'assistant';
-  text: string;
-}
+export type ApiCheckinTurn = CheckinTurn;
 
-export interface ApiCheckinCall {
-  id: string;
-  ts: string;
-  summary: string;
-  transcript: ApiCheckinTurn[];
-}
+export type ApiCheckinCall = CheckinCall;
 
 /* ----------------------------------------------------------------- chat ---- */
 
@@ -977,402 +1008,59 @@ export const activityApi = {
 };
 
 /* -------------------------------------------------------------- ropeteam --- */
-// Mirrors ropeteam.types.ts on the backend. `signals` is client-computed by the
-// Ropeteam desktop app and may be legitimately empty for anyone whose laptop
-// hasn't started syncing judgment signals yet — never treat absence as "fine".
+// The Api* names below are the web's historical spelling of the ropeteam wire
+// contract; each is now an alias to the server-truth type in @ropeteam/contracts.
+// `signals` is client-computed by the Ropeteam desktop app and may be
+// legitimately empty for anyone whose laptop hasn't started syncing judgment
+// signals yet — never treat absence as "fine".
 
-export type RopeDevStatus = 'active' | 'idle' | 'away';
-export type RopeClimbStage = 'asking' | 'delegating' | 'orchestrating' | 'verifying';
-export type RopeCheckinType = 'doing' | 'blocker' | 'win' | 'note';
+export type RopeDevStatus = DevStatus;
+export type RopeClimbStage = ClimbStage;
+export type RopeCheckinType = CheckinType;
 
-/** Cost/tokens/requests split by project, per window — the same idea as
- *  `ApiRopeModelUsage` plus the token-type breakdown a project view wants. */
-export interface ApiRopeProjectUsage {
-  name: string;
-  cost: number;
-  tokens: number;
-  requests: number;
-  inputTokens?: number;
-  outputTokens?: number;
-  cacheWriteTokens?: number;
-  cacheReadTokens?: number;
-}
+export type ApiRopeProjectUsage = ProjectUsage;
+export type ApiRopeUsageWindow = UsageWindow;
+export type ApiRopeWindows = Windows;
+export type ApiRopeTrailPoint = TrailPoint;
+export type ApiRopeLiveSitting = LiveSitting;
+export type ApiRopeCheckin = Checkin;
+export type ApiRopeSubTask = SubTask;
+export type ApiRopeSessionShot = SessionShot;
+export type ApiRopeLastShot = LastShot;
+export type ApiRopeSessionSummary = SessionSummary;
+export type ApiRopeModelUsage = ModelUsage;
+export type ApiRopeJudgmentSignals = JudgmentSignals;
+export type ApiRopeStoryGen = NonNullable<DevSnapshot['storyGen']>;
+export type ApiDevSnapshot = DevSnapshot;
 
-export interface ApiRopeUsageWindow {
-  cost: number;
-  tokens: number;
-  requests: number;
-  words: number;
-  prompts: number;
-  /** Token-type breakdown — present once the desktop app syncs it. */
-  inputTokens?: number;
-  outputTokens?: number;
-  cacheWriteTokens?: number;
-  cacheReadTokens?: number;
-  /** Per-model/per-project rollup scoped to THIS window — present once the
-   *  desktop app syncs the windowed form (older clients only ever sent the
-   *  flat, unwindowed `ApiDevSnapshot.models`). */
-  models?: ApiRopeModelUsage[];
-  projects?: ApiRopeProjectUsage[];
-}
+/** 1-5, low to high. Ordinal — never averaged into one figure. */
+export type ApiRubricScore = RubricScore;
+export type ApiWorkItemStatus = WorkItemStatus;
+export type ApiWorkItem = WorkItem;
 
-export interface ApiRopeWindows {
-  today: ApiRopeUsageWindow;
-  yesterday: ApiRopeUsageWindow;
-  week: ApiRopeUsageWindow;
-  month: ApiRopeUsageWindow;
-  /** Present once the desktop app syncs them. */
-  quarter?: ApiRopeUsageWindow;
-  year?: ApiRopeUsageWindow;
-  all?: ApiRopeUsageWindow;
-  /** Calendar-aligned twins of `week`/`month` — Monday 00:00 and the 1st,
-   *  where `week`/`month` are rolling 7/30 days. Absent on older clients,
-   *  so callers fall back to the rolling window rather than showing zero. */
-  weekCalendar?: ApiRopeUsageWindow;
-  monthCalendar?: ApiRopeUsageWindow;
-}
+/** One member's structured report for a window — the story's successor. */
+export type ApiDayBand = DayBand;
+export type ApiBlockOutcome = BlockOutcome;
+export type ApiWorkBlock = WorkBlock;
+export type ApiWorkDay = WorkDay;
+export type ApiWorkReport = WorkReport;
 
-export interface ApiRopeTrailPoint {
-  t: string;
-  tok: number;
-  label?: string;
-  /** Cost/words for this bucket — present once the desktop app syncs them. */
-  cost?: number;
-  words?: number;
-}
+export type ApiTeamNeed = TeamNeed;
+export type ApiTeamDigestItem = TeamDigestItem;
 
-export interface ApiRopeLiveSitting {
-  project: string;
-  sessionId: string;
-  text: string;
-  trail?: string[];
-  startTs?: string;
-  endTs?: string;
-  tokens?: number;
-  cost?: number;
-}
+/** A pattern the SERVER found in the reports — arithmetic, not a model judgement. */
+export type ApiTeamInsight = TeamInsight;
 
-export interface ApiRopeCheckin {
-  ts: string;
-  type: RopeCheckinType;
-  text: string;
-}
+export type ApiOneOnOnePrep = OneOnOnePrep;
 
-export interface ApiRopeSubTask {
-  summary: string;
-  costUsd: number;
-  resolved?: boolean;
-}
-
-/** Build screenshot riding a shared session — a downscaled picture of the app
- *  that was BUILT (the desktop only captures a window matching the project). */
-export interface ApiRopeSessionShot {
-  ts: string;
-  caption?: string;
-  /** Inline bytes — only when the deploy has no object storage configured. */
-  dataUrl?: string;
-  /** Short-lived presigned GET. Present when shots live in R2; prefer it. */
-  url?: string;
-}
-
-/** The member's newest build screenshot. The team read strips per-session
- *  shots to keep the payload sane and signs only this one. */
-export interface ApiRopeLastShot extends ApiRopeSessionShot {
-  sessionId?: string;
-}
-
-export interface ApiRopeSessionSummary {
-  sessionId: string;
-  title?: string;
-  description?: string;
-  project?: string;
-  startedAt?: string;
-  endedAt?: string;
-  tokens?: { total: number };
-  costUsd: number;
-  private: boolean;
-  subTasks?: ApiRopeSubTask[];
-  shot?: ApiRopeSessionShot;
-}
-
-/** Cost/tokens split by Claude model — Tier-1 aggregate (names + numbers only). */
-export interface ApiRopeModelUsage {
-  name: string;
-  cost: number;
-  tokens: number;
-  requests: number;
-}
-
-export interface ApiRopeJudgmentSignals {
-  promptMix?: { framing: number; spec: number; verification: number; retry: number };
-  leverageRatio?: number;
-  /**
-   * Fraction in 0–1, NOT a percentage — 0.88 means 88%. The desktop client
-   * computes it this way and the API passes the number through untouched.
-   * Read it through `closurePct()` rather than rendering it directly; every
-   * view that interpolated it straight into a `%` printed "0.88%".
-   */
-  closureRate?: number;
-  /** A count of anchors adopted (0, 1, 2…) — not a rate and not a percentage. */
-  anchorAdoption?: number;
-  climbStage?: RopeClimbStage;
-  divergenceFlag?: boolean;
-  anchorForBlocker?: { devId: string; reason: string };
-}
-
-/**
- * Story-generator health, reported by the member's own app on its heartbeat.
- * Stories are generated on the MEMBER's machine (their Claude) and pushed, so
- * this is how a manager can see why a member's stories aren't appearing without
- * touching their laptop. Absent on older desktop builds.
- */
-export interface ApiRopeStoryGen {
-  /** Whether a Claude binary was located on the member's machine. */
-  binary: 'found' | 'missing';
-  /** Epoch ms of the last proactive step (0 = never run). */
-  lastAt: number;
-  /** The window that step targeted. */
-  lastWindow: string;
-  /** Its outcome: 'ok' | a skip reason | 'err:<reason>'. */
-  lastOutcome: string;
-}
-
-export interface ApiDevSnapshot {
-  id: string;
-  name: string;
-  /** Sent on reads so a stale stored `name` (possibly a raw email) can be
-   *  re-derived client-side. */
-  email?: string;
-  role: string;
-  initials: string;
-  /** Profile photo (base64 data URL), refreshed from the User record server-side.
-   *  Absent = fall back to initials. */
-  avatarDataUrl?: string;
-  status: RopeDevStatus;
-  lastActivity: string | null;
-  windows: ApiRopeWindows;
-  live: ApiRopeLiveSitting | null;
-  trail: ApiRopeTrailPoint[];
-  /** Daily-bucketed twin of `trail`, covering the member's full local history
-   *  (not just the ~83 days the hourly trail's point cap reaches) — real data
-   *  for Quarter/Year/All-Time charts instead of a silently-truncated hourly
-   *  view. Present once the desktop app syncs it. */
-  dailyTrail?: ApiRopeTrailPoint[];
-  lastShot?: ApiRopeLastShot | null;
-  sessions: ApiRopeSessionSummary[];
-  checkins: ApiRopeCheckin[];
-  signals: ApiRopeJudgmentSignals;
-  /** Cost/tokens by Claude model — present once the desktop app syncs it. */
-  models?: ApiRopeModelUsage[];
-  privateSessionCount?: number;
-  privateTotalCostUsd?: number;
-  /** Recorded daily check-in calls (Edo/Sami), verbatim transcript + recap. */
-  checkinCalls?: ApiCheckinCall[];
-  /** Story-generator health from the member's app — present once a heartbeat
-   *  from a build that reports it arrives. */
-  storyGen?: ApiRopeStoryGen;
-}
+/** The org-wide digest, served merged with its read-time computed insights. */
+export type ApiTeamDigest = TeamDigest & TeamInsights;
 
 /**
  * A generated Individual Progress Story — the manager-facing narrative for one
- * member over one time window (see ProgressStory in the API's ropeteam.types).
+ * member over one time window.
  */
-/** 1-5, low to high. Ordinal — never averaged into one figure. */
-export type ApiRubricScore = 1 | 2 | 3 | 4 | 5;
-
-export type ApiWorkItemStatus = 'shipped' | 'in_progress' | 'blocked';
-
-export interface ApiWorkItem {
-  id: string;
-  title: string;
-  project: string;
-  status: ApiWorkItemStatus;
-  bullets: string[];
-  rubric: {
-    complexity: ApiRubricScore;
-    impact: ApiRubricScore;
-    execution: ApiRubricScore;
-    executionLabel: string;
-    /** Why these scores — always shown beside them, never a bare number. */
-    rationale: string;
-  };
-  /** The receipts a manager clicks through to. */
-  evidence: {
-    sessionIds: string[];
-    blockIds?: string[];
-    costUsd: number;
-    tokens?: number;
-    files: number;
-    commands: number;
-  };
-  blocker?: { text: string; since: string; suggestedAction?: string };
-}
-
-/** One member's structured report for a window — the story's successor. */
-export type ApiDayBand = 'morning' | 'midday' | 'afternoon';
-export type ApiBlockOutcome = 'landed' | 'progressed' | 'stuck' | 'switched';
-
-/** One stretch of work on the day spine. */
-export interface ApiWorkBlock {
-  id: string;
-  sessionIds: string[];
-  project: string;
-  band: ApiDayBand;
-  spanning: boolean;
-  /** For a spanning block, the local date the session began — "continued since
-   *  7 Apr" and "continued since yesterday" are very different facts. */
-  since?: string;
-  effort: { tokens: number };
-  headline: string;
-  detail?: string;
-  bullets: string[];
-  outcome: ApiBlockOutcome;
-  outcomeReason: string;
-  itemIds: string[];
-}
-
-export interface ApiWorkDay {
-  date: string;
-  effort: { tokens: number; words?: number };
-  summary?: string;
-  blocks: ApiWorkBlock[];
-}
-
-export interface ApiWorkReport {
-  id: string;
-  memberId: string;
-  windowFrom: string;
-  windowTo: string;
-  windowLabel?: string;
-  /**
-   * Read-time decorations: the zone whose clock defined this window, the
-   * business date it covers (YYYY-MM-DD), and whether this is the most recent
-   * FINISHED period standing in for one whose report isn't written yet.
-   */
-  windowTz?: string;
-  windowDate?: string;
-  latest?: boolean;
-  headline: string;
-  items: ApiWorkItem[];
-  /** The day spine. Absent on reports stored before it existed. */
-  days?: ApiWorkDay[];
-  model: string;
-  source: 'device' | 'server';
-  createdAt: string;
-}
-
-export interface ApiTeamNeed {
-  kind: 'blocker' | 'collision' | 'churn';
-  severity: 'high' | 'medium';
-  ageHours: number;
-  text: string;
-  action: string;
-  memberIds: string[];
-}
-
-export interface ApiTeamDigestItem extends ApiWorkItem {
-  memberId: string;
-  memberName: string;
-}
-
-/** A pattern the SERVER found in the reports — arithmetic, not a model judgement. */
-export interface ApiTeamInsight {
-  kind:
-    | 'aging-blocker'
-    | 'repeat-blocker'
-    | 'quiet-risk'
-    | 'coverage-gap'
-    | 'systemic-churn'
-    | 'fragmentation'
-    | 'concentration'
-    | 'ramping'
-    | 'model-fit'
-    | 'knowledge-spread'
-    | 'unacknowledged-win';
-  /** Stable across regenerations — what "handled" is recorded against. */
-  key: string;
-  severity: 'high' | 'medium';
-  title: string;
-  detail: string;
-  action: string;
-  memberIds: string[];
-  ageHours?: number;
-}
-
-export interface ApiOneOnOnePrep {
-  id: string;
-  memberId: string;
-  windowFrom: string;
-  windowLabel?: string;
-  opener: string;
-  wins: string[];
-  blockers: string[];
-  questions: string[];
-  createdAt: string;
-}
-
-/** The org-wide digest: every member's items re-scored by one grader. */
-export interface ApiTeamDigest {
-  id: string;
-  orgId: string;
-  windowFrom: string;
-  windowTo: string;
-  windowLabel?: string;
-  headline: string;
-  needs: ApiTeamNeed[];
-  items: ApiTeamDigestItem[];
-  spendByImpact: { high: number; medium: number; low: number; churn: number };
-  projects: {
-    name: string;
-    costUsd: number;
-    memberIds: string[];
-    shipped: number;
-    trend: 'converging' | 'steady' | 'churning';
-  }[];
-  coveredMemberIds: string[];
-  model: string;
-  source: 'device' | 'server';
-  createdAt: string;
-  /** Computed at read time — always current, never stale with the digest. */
-  insights: ApiTeamInsight[];
-  deltas: {
-    shipped: number;
-    spend: number;
-    blocked: number;
-    churnSpend: number;
-    hasPrevious: boolean;
-    shippedPrev?: number;
-    spendPrev?: number;
-    blockedPrev?: number;
-    churnSpendPrev?: number;
-  };
-  /** How long blockers take to clear — the figure that measures the manager. */
-  clearTime: { cleared: number; medianHours?: number; priorMedianHours?: number };
-  /** What shipped work of each difficulty has historically cost. */
-  scoping: { complexity: number; shipped: number; medianCostUsd: number }[];
-  /** Nothing needs the manager — the most useful thing this page can say. */
-  allClear: boolean;
-}
-
-export interface ApiProgressStory {
-  id: string;
-  memberId: string;
-  /** The account whose request produced it (a manager, or the member's device). */
-  generatedByUserId: string;
-  /** Inclusive window start (ISO) the evidence was filtered to. */
-  windowFrom: string;
-  /** Window end (ISO) — the generation time when open-ended. */
-  windowTo: string;
-  /** Human label for the window (e.g. "This Week"). */
-  windowLabel?: string;
-  /** The narrative: a headline line, a blank line, then the body. */
-  narrative: string;
-  /** Model that produced it, for auditability. */
-  model: string;
-  /** Counts of the evidence that fed the prompt — never the evidence itself. */
-  evidence?: { sessions: number; checkins: number; checkinCalls: number };
-  createdAt: string;
-}
+export type ApiProgressStory = ProgressStory;
 
 /** Body of POST /api/ropeteam/story (see StoryRequestDto on the backend). */
 export interface ApiStoryRequest {
@@ -1387,32 +1075,9 @@ export interface ApiStoryRequest {
   refresh?: boolean;
 }
 
-export interface ApiRopeAnchor {
-  sessionId: string;
-  devId: string;
-  title: string;
-  project: string;
-  costUsd: number;
-  structure: string;
-  adoptedBy: string[];
-}
-
-export interface ApiRopeRollup {
-  memberCount: number;
-  activeNow: number;
-  idle: number;
-  away: number;
-  today: { cost: number; tokens: number; requests: number; prompts: number };
-  week: { cost: number; tokens: number };
-}
-
-export interface ApiTeamSnapshot {
-  protocol: string;
-  generatedAt: string;
-  rollup: ApiRopeRollup;
-  team: Record<string, ApiDevSnapshot>;
-  anchors: ApiRopeAnchor[];
-}
+export type ApiRopeAnchor = Anchor;
+export type ApiRopeRollup = Rollup;
+export type ApiTeamSnapshot = TeamSnapshot;
 
 export type ApiRopeDeviceStatus = 'active' | 'revoked';
 
@@ -1435,30 +1100,9 @@ const withDisplayName = (dev: ApiDevSnapshot): ApiDevSnapshot => ({
   name: displayNameOf(dev.name, dev.email),
 });
 
-/** The today/yesterday windows are computed on the MEMBER's machine at their
- *  last sync and frozen until they sync again. If the day rolled over since,
- *  their synced "today" is actually an older day's numbers — shift them so a
- *  card never shows three-day-old work under TODAY. Mirrors the desktop's
- *  `toDevCardShape` (app/src/lib/devshape.js) exactly, so the two walls agree. */
-const EMPTY_WIN = { cost: 0, tokens: 0, requests: 0, words: 0, prompts: 0 };
-const withFreshWindows = (dev: ApiDevSnapshot): ApiDevSnapshot => {
-  const last = dev.lastActivity ? new Date(dev.lastActivity) : null;
-  if (!last || !dev.windows) return dev;
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  if (last >= startOfToday) return dev;
-  const startOfYesterday = new Date(startOfToday);
-  startOfYesterday.setDate(startOfYesterday.getDate() - 1);
-  return {
-    ...dev,
-    windows: {
-      ...dev.windows,
-      today: { ...EMPTY_WIN },
-      yesterday: last >= startOfYesterday ? dev.windows.today : { ...EMPTY_WIN },
-    },
-  };
-};
-
+/** The today/yesterday window shift (stale "today" rolled into yesterday) is
+ *  @ropeteam/core's `withFreshWindows` — shared with the desktop's
+ *  `toDevCardShape`, so the two walls agree by construction. */
 const atTheBoundary = (dev: ApiDevSnapshot): ApiDevSnapshot => withFreshWindows(withDisplayName(dev));
 
 export const ropeteamApi = {
@@ -1590,28 +1234,10 @@ export const teamsApi = {
     request<ApiTeam>(`/api/teams/${id}/members/${userId}`, { method: 'PATCH', body: { role } }),
 };
 
-// Signup only collects email (no name field), so most accounts have none —
-// derive something nicer than the raw address for greetings/avatars. Uses ALL
-// name segments ("rajeesh.kr" → "Rajeesh Kr"), dropping the "-int" employment
-// tag, so initials chips get a proper two letters (RK, not just R). Exported
-// so authStorage can re-derive names for sessions persisted before this existed.
-export const nameFromEmail = (email: string): string => {
-  const local = (email.split('@')[0] ?? email).replace(/-int$/, '');
-  return local
-    .split(/[._+-]+/)
-    .filter(Boolean)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ');
-};
-
-/** The one display-name rule: a real stored name wins verbatim; a missing or
- *  email-shaped one is derived from the email (or from the name itself). */
-export const displayNameOf = (name?: string | null, email?: string | null): string => {
-  const trimmed = name?.trim() ?? '';
-  if (trimmed && !trimmed.includes('@')) return trimmed;
-  const source = email?.trim() || (trimmed.includes('@') ? trimmed : '');
-  return source ? nameFromEmail(source) : trimmed;
-};
+// The display-name rule lives in @ropeteam/core (shared with the desktop app);
+// re-exported here because authStorage and the team pages import it from this
+// module.
+export { displayNameOf, nameFromEmail } from '@ropeteam/core';
 
 /** Map the API's user shape onto the UI's {@link AuthUser}. */
 export const toAuthUser = (u: ApiUser): AuthUser => ({

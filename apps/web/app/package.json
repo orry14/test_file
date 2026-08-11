@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.5.0",
+    "@ropeteam/contracts": "workspace:*",
+    "@ropeteam/core": "workspace:*",
     "@tanstack/react-query": "^5.101.2",
     "@touchcastllc/napster-companion-api": "^1.0.0-alpha.48",
     "chart.js": "^4.5.1",

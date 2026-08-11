@@ -48,6 +48,7 @@
     "story:probe": "nest build && node build/tools/story-probe.js"
   },
   "dependencies": {
+    "@ropeteam/contracts": "workspace:*",
     "@aws-sdk/client-s3": "^3.1096.0",
     "@aws-sdk/client-sesv2": "^3.1053.0",
     "@aws-sdk/s3-request-presigner": "^3.1096.0",
