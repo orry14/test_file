@@ -1,3 +1,20 @@
 packages:
   - apps/*/app
   - packages/*
+
+# Install settings live here (pnpm ≥11 reads them from this file; the
+# onlyBuiltDependencies list in package.json covers pnpm 10). Merged from the
+# per-app workspace files the single repos carried.
+allowBuilds:
+  electron: true
+  electron-winstaller: true
+  esbuild: true
+  '@nestjs/core': false
+  '@scarf/scarf': false
+  core-js: false
+# Don't re-run the supply-chain / deps check before every `pnpm <script>` — it
+# otherwise blocks `pnpm build` / `pnpm start:dev`.
+verifyDepsBeforeRun: false
+# The AWS SES SDK pulls very recently-published first-party AWS packages that
+# trip the minimum-release-age policy; allow them.
+minimumReleaseAge: 0

@@ -1,0 +1,10 @@
+.git
+**/node_modules
+**/dist
+**/build
+apps/desktop/app/release
+apps/api/app/src/config/coder*.json
+**/.env
+**/.env.*
+**/*.local
+.DS_Store

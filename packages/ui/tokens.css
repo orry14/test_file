@@ -1,0 +1,76 @@
+/* Ropeteam design tokens — the one sheet both apps load.
+ *
+ * Dark is the native look; the apps set `data-theme` on <html> and
+ * `html[data-theme='light']` flips the values. Web token names are
+ * canonical; the desktop names that mean the same thing (--green,
+ * --coral, --text-dim, --text-faint) are aliases of them.
+ *
+ * --tint-rgb / --shade-rgb are the channels behind translucent veils
+ * and scrims: a white veil over a near-black page, flipped to ink on
+ * light because a white veil over a white page is invisible.
+ */
+:root {
+  --tint-rgb: 255, 255, 255;
+  --shade-rgb: 0, 0, 0;
+
+  --bg: #0f0f0f;
+  --surface: rgba(255, 255, 255, 0.04);
+  --border: rgba(255, 255, 255, 0.1);
+  --text: #ececec;
+  --text-secondary: #9b9b9b;
+  --text-muted: #6b6b6b;
+
+  /* Monochrome: the accent IS the ink. Status colours stay semantic but muted. */
+  --accent: #ececec;
+  --on-accent: #0f0f0f;
+  --accent-soft: color-mix(in oklab, var(--accent) 10%, transparent);
+  --belay: #e5484d;
+  --success: #57a773;
+
+  /* ── glass ────────────────────────────────────────────────────────────
+   * Two treatments, and the distinction is the part that matters.
+   * CONTENT panels sit IN the page: a light veil, a hairline border, no
+   * shadow — depth on something that isn't floating reads as a bug.
+   * OVERLAY panels sit ABOVE it: a fill of the page's own colour, a real
+   * blur, and a large shadow in the BACKGROUND colour rather than black,
+   * because a black shadow muddies a tinted page. */
+  --glass-bg: rgba(255, 255, 255, 0.05);
+  --glass-bg-strong: rgba(255, 255, 255, 0.075);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-border-hover: rgba(255, 255, 255, 0.2);
+  --glass-highlight: rgba(255, 255, 255, 0.1);
+  --glass-blur: 20px;
+  --glass-overlay-bg: color-mix(in oklab, var(--bg) 74%, transparent);
+  --glass-overlay-shadow: 0 1px 0 var(--glass-highlight) inset, 0 40px 72px -12px var(--bg);
+
+  /* Desktop names for the same tokens */
+  --text-dim: var(--text-secondary);
+  --text-faint: var(--text-muted);
+  --green: var(--success);
+  --coral: var(--belay);
+}
+
+html[data-theme='light'] {
+  --tint-rgb: 0, 0, 0;
+
+  --bg: #ffffff;
+  --surface: rgba(0, 0, 0, 0.03);
+  --border: rgba(0, 0, 0, 0.1);
+  --text: #171717;
+  --text-secondary: #575757;
+  --text-muted: #8f8f8f;
+
+  --accent: #171717;
+  --on-accent: #ffffff;
+  --belay: #d33d41;
+  --success: #3d8f62;
+
+  /* Light glass tints from the ink side — the fill darkens rather than lightens. */
+  --glass-bg: rgba(10, 14, 30, 0.035);
+  --glass-bg-strong: rgba(10, 14, 30, 0.055);
+  --glass-border: rgba(10, 14, 30, 0.1);
+  --glass-border-hover: rgba(10, 14, 30, 0.2);
+  --glass-highlight: rgba(255, 255, 255, 0.7);
+  --glass-overlay-bg: color-mix(in oklab, var(--bg) 82%, transparent);
+  --glass-overlay-shadow: 0 1px 0 var(--glass-highlight) inset, 0 30px 60px -16px rgba(10, 14, 30, 0.28);
+}

@@ -4,12 +4,12 @@
   "type": "module",
   "private": true,
   "packageManager": "pnpm@10.15.1",
-  "description": "Ropeteam API — NestJS backend with email + OTP authentication",
+  "description": "Ropeteam API \u2014 NestJS backend with email + OTP authentication",
   "engines": {
     "node": ">= 20.0.0"
   },
   "scripts": {
-    "build": "nest build",
+    "build": "pnpm --filter ropeteam-api^... build && nest build",
     "build:docker": "nest build",
     "start": "nest start",
     "start:dev": "nest start --watch",

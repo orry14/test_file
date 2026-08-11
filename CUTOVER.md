@@ -2,50 +2,61 @@
 
 The monorepo is live at github.com/abhitouchcast/ropeteam. Production still
 deploys from the three old repos until each step below is flipped. Until the
-last step, treat the monorepo as read-only — work stays in the old repos and
-gets re-merged, or wait for cutover. Cutover is ~30 minutes of dashboard work.
+last step, work lands here and gets mirrored only if something urgent must ship
+from the old repos. Cutover is ~30 minutes of dashboard work.
+
+Since the shared packages landed (`@ropeteam/contracts`, `@ropeteam/core`,
+`@ropeteam/ui`), each app's `prebuild` builds them first — a plain
+`npm run build` in any app dir works locally, on Vercel and in Docker.
 
 ## 1. Vercel (web)
 
 - Vercel project → Settings → Git → disconnect `ropeteam-ui`, connect
   `abhitouchcast/ropeteam`
 - Settings → General → Root Directory: `apps/web/app`
-- Settings → Git → Ignored Build Step:
-  `git diff --quiet HEAD^ HEAD -- ../../web` — from the root directory, i.e.
-  only build when `apps/web/` changed (Vercel runs it inside the root dir;
-  simplest working form: `git diff --quiet HEAD^ HEAD -- .` after setting root)
+- Vercel detects the pnpm workspace from the repo root automatically and
+  installs there; the app's `prebuild` compiles the workspace packages
+- Settings → Git → Ignored Build Step: only build when web or packages changed:
+  `git diff --quiet HEAD^ HEAD -- ../../../apps/web ../../../packages ../../../pnpm-lock.yaml`
 - Deploy once manually, verify app.ropeteam.ai
 
 ## 2. Railway (api)
 
+The api image now builds from the REPO ROOT (it needs `packages/contracts`);
+`railway.json` lives at the repo root with
+`dockerfilePath: apps/api/app/Dockerfile`.
+
 - api service → Settings → Source → switch repo to `abhitouchcast/ropeteam`,
   branch `main`
-- Root Directory: `apps/api/app` (the Dockerfile lives there; `railway.json`
-  rides along)
-- Watch Paths: `apps/api/**`
+- Root Directory: `/` (repo root — NOT apps/api/app anymore)
+- Watch Paths: `apps/api/**`, `packages/**`, `pnpm-lock.yaml`, `package.json`,
+  `railway.json`
 - Trigger a deploy, verify `https://api.ropeteam.ai/health/liveness`
-- `railway up` from `apps/api/app` keeps working as the manual path
+- The first build validates the reworked workspace Dockerfile — there is no
+  local Docker on the dev machine, so watch this build's logs
+- Manual path: `railway up --service api` from the REPO ROOT now
 
 ## 3. Desktop (DMG)
 
-- Nothing server-side: build from `apps/desktop/app` exactly as before
-  (`pnpm install` at monorepo root first; electron binary fetched via the
-  approved build scripts)
+- `pnpm install` at the monorepo root once, then build from `apps/desktop/app`
+  as before (`prebuild` compiles the shared packages)
 - Update any release script paths that assumed the old repo root
 
 ## 4. Retire the old repos
 
 Only after 1–3 are verified in production:
 
-- GitHub → each old repo → Settings → Archive (read-only; history, issues and
-  links survive; original SHAs stay reachable there — the monorepo's rewritten
+- GitHub → each old repo → Settings → Archive (read-only; history and links
+  survive; original SHAs stay reachable there — the monorepo's rewritten
   history has new SHAs by design)
 - Update local clones/bookmarks to the monorepo
 
 ## Notes
 
-- One lockfile now: `pnpm-lock.yaml` at the root. Per-app lockfiles were
-  superseded; if a per-app `pnpm-lock.yaml`/`package-lock.json` causes tooling
-  confusion, delete them in a follow-up commit.
+- One lockfile: root `pnpm-lock.yaml`. Direct deps are pinned via root
+  `pnpm.overrides` to the exact versions production ran at migration time —
+  remove those pins in one deliberate dependency-refresh commit once cutover
+  has soaked. 42 transitive patch-level bumps were accepted (documented in the
+  migration session).
 - pnpm 10 blocks postinstall scripts except the approved list in root
   `package.json` (`electron`, `electron-winstaller`, `esbuild`).

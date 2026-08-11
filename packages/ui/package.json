@@ -10,14 +10,16 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./tokens.css": "./tokens.css"
+    "./tokens.css": "./tokens.css",
+    "./member-wall-card.css": "./src/member-wall-card.css"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@ropeteam/contracts": "workspace:*",
-    "@ropeteam/core": "workspace:*"
+    "@ropeteam/core": "workspace:*",
+    "recharts": "^3.9.2"
   },
   "peerDependencies": {
     "react": ">=18"

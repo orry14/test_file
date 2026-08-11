@@ -6,7 +6,7 @@
   "main": "electron/main.cjs",
   "scripts": {
     "postinstall": "node -e \"process.platform==='darwin'||process.exit(0)\" && (xattr -cr node_modules/electron/dist/Electron.app 2>/dev/null; true) || true",
-    "build": "vite build",
+    "build": "pnpm --filter ropeteam^... build && vite build",
     "start": "electron .",
     "dev": "vite build && electron .",
     "test:reader": "node electron/testReader.cjs",
@@ -69,6 +69,7 @@
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.222",
     "@ropeteam/core": "workspace:*",
+    "@ropeteam/ui": "workspace:*",
     "@touchcastllc/napster-companion-api": "^1.0.0-alpha.43",
     "lucide-react": "^1.24.0",
     "react": "^18.3.1",

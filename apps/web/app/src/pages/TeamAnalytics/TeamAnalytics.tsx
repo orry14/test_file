@@ -1,23 +1,20 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Area, AreaChart, ReferenceLine, ResponsiveContainer } from 'recharts';
-import { BarChart3, RefreshCw, Search } from 'lucide-react';
+import { RefreshCw, Search } from 'lucide-react';
+import { MemberWallCard } from '@ropeteam/ui';
+import '@ropeteam/ui/member-wall-card.css';
 import {
   ropeteamApi,
   teamsApi,
   type ApiTeam,
   type ApiTeamSnapshot,
   type ApiDevSnapshot,
-  type ApiRopeUsageWindow,
 } from '@services/api';
 import { fmtTokens } from '@data/format';
-import { teamEffortBaseline, type EffortBaseline } from '@data/effortBaseline';
 import { fmtUsd, useShowCost } from '@data/showCost';
-import { UserAvatar } from '@components/UserAvatar';
 import { useAppSelector } from '@store/store';
 import { selectCurrentUser, selectIsAdmin } from '@store/slices/userSlice';
 import { makeSelectIsManagerAnywhere } from '@store/slices/teamsSlice';
-import { cssVar, withAlpha } from '@services/theme';
 
 /**
  * "Team analytics" — the manager's card wall: one card per person who has the
@@ -30,342 +27,9 @@ import { cssVar, withAlpha } from '@services/theme';
  * a non-manager simply gets their own card back.
  */
 
-const AXIS = cssVar('--color-text-secondary', '#9BA2BC');
-
-const PRESENCE_DOT: Record<'active' | 'idle' | 'away', string> = {
-  active: cssVar('--success', '#57a773'),
-  idle: cssVar('--color-accent-amber', '#f59e0b'),
-  away: cssVar('--color-text-muted', '#5e657e'),
-};
-
-const timeAgo = (iso: string | null): string => {
-  if (!iso) return 'never';
-  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.round(hrs / 24)}d ago`;
-};
-
-const clock = (iso?: string | null): string =>
-  iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-
-/** Live-session duration, e.g. "1h 27m" — mirrors the desktop card's line. */
-const sessionDuration = (dev: ApiDevSnapshot): string | null => {
-  const start = dev.live?.startTs;
-  if (!start) return null;
-  const end = dev.live?.endTs ? new Date(dev.live.endTs).getTime() : Date.now();
-  const mins = Math.max(0, Math.round((end - new Date(start).getTime()) / 60_000));
-  const h = Math.floor(mins / 60);
-  return h > 0 ? `${h}h ${mins % 60}m` : `${mins}m`;
-};
-
-/**
- * One usage window on a member's card. Tokens lead, and cost is absent
- * entirely — including for a reader who has dollars switched on.
- *
- * This is a wall of PEOPLE, so a dollar here sits under a name and lets anyone
- * rank the team by money at a glance. Money belongs beside the work it bought,
- * on that member's own page, never beside a person. The team-wide rollup above
- * is the one honest place for a figure on this screen, and it is gated.
- */
-const WindowTile: React.FC<{ label: string; win: ApiRopeUsageWindow }> = ({ label, win }) => (
-  <div className="flex flex-col items-center gap-0.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2 py-2 text-center">
-    <span className="text-sm font-bold tabular-nums text-success">{fmtTokens(win.tokens)}</span>
-    <span className="text-xs text-text-dim">tok</span>
-    <span className="text-xs tabular-nums text-success/70">✍ {win.words.toLocaleString()}</span>
-    <span className="mt-0.5 text-xs uppercase tracking-wide text-text-muted">{label}</span>
-  </div>
-);
-
-/** Local calendar-day key, e.g. "2026-07-15" — buckets trail points per day. */
-const dayKeyOf = (d: string | number | Date) => new Date(d).toLocaleDateString('en-CA');
-
-/**
- * Per-day token trail as a filled area — mirrors the desktop app's Team card:
- * a day dropdown (Today default, then every synced day, newest first) scopes
- * the chart. The trail carries hourly buckets back to the team-wide
- * historyFrom date, so managers can flip through past days. Sparse days
- * render a padded flat segment with dots instead of nothing.
- *
- * `baseline` is the TEAM's, computed once by the page and handed to every card,
- * so all the cards on the wall carry the same lines to read against.
- */
-const Trail: React.FC<{ dev: ApiDevSnapshot; baseline: EffortBaseline | null }> = ({
-  dev,
-  baseline,
-}) => {
-  const todayKey = dayKeyOf(new Date());
-  const [day, setDay] = useState(todayKey);
-
-  const days = useMemo(() => {
-    const keys = new Set((dev.trail ?? []).map((p) => dayKeyOf(p.t)));
-    keys.add(todayKey); // today is always offered, even before any data
-    return [...keys].sort().reverse().slice(0, 31);
-  }, [dev.trail, todayKey]);
-
-  const dayLabel = (k: string) => {
-    if (k === todayKey) return 'Today';
-    if (k === dayKeyOf(Date.now() - 24 * 3600e3)) return 'Yesterday';
-    return new Date(`${k}T12:00:00`).toLocaleDateString([], {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    });
-  };
-
-  const data = useMemo(() => {
-    const points = (dev.trail ?? [])
-      .filter((p) => dayKeyOf(p.t) === day)
-      .map((p) => ({ t: p.t, tok: p.tok }));
-    // A single hourly bucket can't draw an area — pad a flat hour so early-
-    // morning (or one-burst) days are visible rather than blank.
-    if (points.length === 1) {
-      points.push({
-        t: new Date(new Date(points[0].t).getTime() + 3600e3).toISOString(),
-        tok: points[0].tok,
-      });
-    }
-    return points;
-  }, [dev.trail, day]);
-
-  const picker = (
-    <div
-      className="flex items-center justify-between px-1 pb-1.5"
-      onClick={(e) => e.stopPropagation()}
-    >
-      <span className="text-xs uppercase tracking-wide text-text-muted">Activity</span>
-      <select
-        value={day}
-        onChange={(e) => setDay(e.target.value)}
-        aria-label="Graph day"
-        className="rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-xs text-text-dim outline-none focus:border-primary-border"
-      >
-        {days.map((k) => (
-          <option key={k} value={k}>{dayLabel(k)}</option>
-        ))}
-      </select>
-    </div>
-  );
-
-  if (data.length === 0) {
-    return (
-      <div className="rounded-lg border border-white/[0.05] bg-white/[0.02] p-2">
-        {picker}
-        <div className="grid h-20 place-items-center">
-          <span className="text-xs text-text-dim">
-            {day === todayKey ? 'No activity yet today' : 'No recorded activity on this day'}
-          </span>
-        </div>
-      </div>
-    );
-  }
-  const first = clock(data[0].t);
-  const last = clock(data[data.length - 1].t);
-  const accent = cssVar('--accent', '#ececec');
-  return (
-    <div className="rounded-lg border border-white/[0.05] bg-white/[0.02] p-2">
-      {picker}
-      <div className="h-20">
-        <ResponsiveContainer width="100%" height="100%">
-          {/* The right margin holds the reference labels in full — "team
-              median" was losing its last letter at 56. The bottom margin is
-              for "team low": its line sits near zero, and half of a label
-              centred on it hangs below the plot. */}
-          <AreaChart data={data} margin={{ top: 4, right: 66, bottom: 6, left: 2 }}>
-            <defs>
-              <linearGradient id="ta-trail" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={accent} stopOpacity={0.35} />
-                <stop offset="100%" stopColor={accent} stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            {/* extendDomain, because these lines are no longer this person's
-                own range: recharts discards a reference line that falls outside
-                the plotted data, so a quiet day would drop the team lines
-                silently — losing them exactly where they say the most. */}
-            {baseline && (
-              <>
-                <ReferenceLine
-                  y={baseline.p90}
-                  ifOverflow="extendDomain"
-                  stroke={AXIS}
-                  strokeDasharray="4 4"
-                  strokeOpacity={0.45}
-                  label={{ value: 'team top', position: 'right', fill: AXIS, fontSize: 9 }}
-                />
-                <ReferenceLine
-                  y={baseline.p50}
-                  ifOverflow="extendDomain"
-                  stroke={AXIS}
-                  strokeDasharray="6 3"
-                  strokeOpacity={0.4}
-                  label={{ value: 'team median', position: 'right', fill: AXIS, fontSize: 9 }}
-                />
-                <ReferenceLine
-                  y={baseline.p10}
-                  ifOverflow="extendDomain"
-                  stroke={AXIS}
-                  strokeDasharray="4 4"
-                  strokeOpacity={0.3}
-                  label={{ value: 'team low', position: 'right', fill: AXIS, fontSize: 9 }}
-                />
-              </>
-            )}
-            <Area
-              type="monotone"
-              dataKey="tok"
-              stroke={accent}
-              strokeWidth={1.5}
-              fill="url(#ta-trail)"
-              isAnimationActive={false}
-              // Sparse days: visible dots so one or two buckets read as activity.
-              dot={data.length <= 4 ? { r: 2.5, fill: accent, strokeWidth: 0 } : false}
-            />
-          </AreaChart>
-        </ResponsiveContainer>
-      </div>
-      <div className="flex justify-between px-1 pt-1 text-xs tabular-nums text-text-dim">
-        <span>{first}</span>
-        <span>{last}</span>
-      </div>
-    </div>
-  );
-};
-
-const DevCard: React.FC<{ dev: ApiDevSnapshot; baseline: EffortBaseline | null }> = ({
-  dev,
-  baseline,
-}) => {
-  const navigate = useNavigate();
-  const presence = (['active', 'idle', 'away'] as const).includes(
-    dev.status as 'active' | 'idle' | 'away',
-  )
-    ? (dev.status as 'active' | 'idle' | 'away')
-    : 'away';
-  // The card used to read `live.text` and nothing else, so a member with the app
-  // open but no sitting in the last ten minutes got the placeholder "Working…" —
-  // asserting something the payload does not actually say. Their most recent
-  // session is already here (the team read strips only screenshots), and its
-  // description is the AI summary, so there is a real answer to show.
-  const newest = [...(dev.sessions ?? [])]
-    .filter((s) => !s.private)
-    .sort((a, b) => (b.endedAt ?? '').localeCompare(a.endedAt ?? ''))[0];
-  const liveText =
-    dev.live?.text?.trim() ||
-    newest?.description ||
-    newest?.title ||
-    (presence === 'active' ? 'Working now.' : 'No active session right now.');
-  const dur = sessionDuration(dev);
-  const w = dev.windows;
-
-  // The whole card opens this person's full analytics page — same destination
-  // the Climb nodes and the Overview graph's hover card navigate to. Nested
-  // controls (the day picker, the Full-analytics button) stop propagation.
-  const openAnalytics = () => navigate(`/analytics/${dev.id}`, { state: { name: dev.name } });
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={openAnalytics}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          openAnalytics();
-        }
-      }}
-      aria-label={`Open ${dev.name}'s analytics`}
-      className="flex cursor-pointer flex-col gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 outline-none transition-all hover:-translate-y-px hover:border-primary-border focus-visible:border-primary-border"
-      // Working right now reads at a glance, the way the desktop card does it —
-      // green border + soft glow while a live sitting is fresh. Inline style only
-      // when active, so the resting border keeps its hover.
-      style={
-        presence === 'active'
-          ? {
-              borderColor: withAlpha(cssVar('--success', '#57a773'), 0.4),
-              boxShadow: `0 0 0 1px ${withAlpha(cssVar('--success', '#57a773'), 0.08)}, 0 6px 22px ${withAlpha(cssVar('--success', '#57a773'), 0.05)}`,
-            }
-          : undefined
-      }
-    >
-      {/* Header */}
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-3">
-          <UserAvatar
-            name={dev.name}
-            avatarUrl={dev.avatarDataUrl}
-            size={40}
-            className={dev.avatarDataUrl ? 'avatar-pop ring-1 ring-white/10' : 'ring-1 ring-white/10'}
-          />
-          <div className="flex min-w-0 flex-col">
-            <span className="truncate text-sm font-medium text-text-primary">{dev.name}</span>
-            <span className="truncate text-xs text-text-muted">
-              {dev.live?.project ? (
-                <>
-                  working in <span className="text-text-secondary">{dev.live.project}</span> ·{' '}
-                </>
-              ) : null}
-              updated {timeAgo(dev.lastActivity)}
-            </span>
-          </div>
-        </div>
-        <span
-          className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
-          style={{ background: PRESENCE_DOT[presence] }}
-          title={presence}
-        />
-      </div>
-
-      {/* Live line */}
-      <p className="line-clamp-3 text-sm text-text-secondary">{liveText}</p>
-
-      {/* session meta — the live sitting; today's effort lives in the pill below */}
-      <div className="flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-text-dim">
-        {dur ? (
-          <span>
-            session {dur}
-            {typeof dev.live?.tokens === 'number' ? ` · ${fmtTokens(dev.live.tokens)} tok` : ''}
-          </span>
-        ) : (
-          <span>{fmtTokens(w.today.tokens)} tok today</span>
-        )}
-      </div>
-
-      {/* Words typed today — the green effort pill, same as the desktop card */}
-      <div className="flex items-center justify-between gap-2 rounded-lg border border-success-border bg-success-bg px-3 py-1.5 text-xs text-text-secondary">
-        <span>
-          ✍ <b className="tabular-nums text-success">{w.today.words.toLocaleString()}</b> words typed today
-        </span>
-        <span>
-          <b className="tabular-nums text-success">{w.today.prompts}</b> prompts
-        </span>
-      </div>
-
-      {/* Trail */}
-      <Trail dev={dev} baseline={baseline} />
-
-      {/* Four windows */}
-      <div className="grid grid-cols-4 gap-1.5">
-        <WindowTile label="Today" win={w.today} />
-        <WindowTile label="Yesterday" win={w.yesterday} />
-        <WindowTile label="7 days" win={w.week} />
-        <WindowTile label="30 days" win={w.month} />
-      </div>
-
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          navigate(`/analytics/${dev.id}`, { state: { name: dev.name } });
-        }}
-        className="inline-flex h-8 w-full items-center justify-center rounded-[10px] border border-white/10 bg-white/5 text-xs font-semibold text-text-primary transition-colors hover:bg-white/10"
-      >
-        <BarChart3 size={13} className="mr-1.5" />
-        Full analytics
-      </button>
-    </div>
-  );
-};
+/* The member card itself — header, live line, trail chart, window tiles —
+ * is @ropeteam/ui's MemberWallCard, shared verbatim with the desktop app's
+ * Team tab. This page keeps only the wall around it. */
 
 const Stat: React.FC<{ label: string; value: string; tone?: 'success' }> = ({
   label,
@@ -403,6 +67,7 @@ const SORTS = [
 type SortKey = (typeof SORTS)[number]['key'];
 
 export const TeamAnalytics: React.FC = () => {
+  const navigate = useNavigate();
   const [snapshot, setSnapshot] = useState<ApiTeamSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -505,18 +170,6 @@ export const TeamAnalytics: React.FC = () => {
     }
     return all;
   }, [snapshot, teamFilter, teams]);
-
-  // One set of reference lines for the whole wall, pooled from everyone in
-  // scope instead of each person's own past. Pooled from `allMembers` — before
-  // the status filter and the search box — so typing a name cannot redraw the
-  // lines, or quietly narrow "the team" down to the one person on screen.
-  // Hourly buckets, because that is what these cards plot: daily totals would
-  // sit an order of magnitude above the area and never cross it.
-  const teamBaseline = useMemo(
-    () =>
-      teamEffortBaseline(allMembers, (d) => (d.trail ?? []).map((p) => p.tok)),
-    [allMembers],
-  );
 
   // Filter (status + name search) then sort — the same order the app applies.
   const members = useMemo(() => {
@@ -681,8 +334,17 @@ export const TeamAnalytics: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {/* `peers` pools the cards' team band from everyone in scope —
+              before the status filter and the search box — so typing a name
+              cannot redraw the lines, or quietly narrow "the team" down to
+              the one person on screen. */}
           {members.map((dev) => (
-            <DevCard key={dev.id} dev={dev} baseline={teamBaseline} />
+            <MemberWallCard
+              key={dev.id}
+              dev={dev}
+              peers={allMembers}
+              onOpen={(id) => navigate(`/analytics/${id}`, { state: { name: dev.name } })}
+            />
           ))}
         </div>
       )}

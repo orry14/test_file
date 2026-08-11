@@ -1,3 +1,9 @@
+@import '@ropeteam/ui/tokens.css';
+
+/* Shared palette (--bg, --text, --accent, glass, --tint-rgb, aliases like
+ * --green/--coral/--text-dim) comes from @ropeteam/ui/tokens.css. This file
+ * keeps the desktop-only tokens plus the few values this app tunes
+ * differently — surface/border alphas and the accent wash. */
 :root {
   /* Native controls follow this, and it was only ever declared on the LIGHT
    * theme — so the dark default fell back to `light` and macOS drew every
@@ -6,24 +12,10 @@
    * effort and model pickers, plus every other native control. */
   color-scheme: dark;
 
-  /* Ropeteam token system — mirrors the web app's src/index.css palette.
-   *
-   * --tint-rgb / --shade-rgb are the channels behind every translucent veil
-   * and scrim in this file. The design is dark-native: surfaces are a white
-   * veil over a near-black page. A white veil over a WHITE page is invisible,
-   * so light mode flips the channel to ink rather than restating 125 rules.
-   * Dark keeps its exact original values. */
-  --tint-rgb: 255, 255, 255;
-  --shade-rgb: 0, 0, 0;
-
-  --bg: #0f0f0f;
   --surface: rgba(var(--tint-rgb),0.04);
   --bg-elev: rgba(var(--tint-rgb),0.03);
   --bg-elev2: rgba(var(--tint-rgb),0.06);
   --border: rgba(var(--tint-rgb),0.08);
-  --text: #ececec;
-  --text-dim: #9b9b9b;
-  --text-faint: #6b6b6b;
   /* Brighter than --text (emphasis) and the accent used AS type. */
   --text-strong: #FFFFFF;
   --accent-text: #ececec;
@@ -36,40 +28,14 @@
   --chart-tooltip-bg: #1a1a1a;
   --chart-tooltip-border: rgba(var(--tint-rgb),0.10);
   --chart-cursor: rgba(var(--tint-rgb),0.04);
-  --accent: #ececec;
-  --on-accent: #0f0f0f;
+
   --accent-soft: rgba(255,255,255,0.1);
   --accent2: #b3b3b3;
-  --success: #57a773;
-  --green: #57a773;
   --amber: #c9a35c;
   --pink: #b3b3b3;
   --cyan: #8a8a8a;
-  /* "needs help" / error state — same role as the web dashboard's --belay. */
-  --belay: #e5484d;
-  --coral: #e5484d;
 
-  /* ── glass ────────────────────────────────────────────────────────────
-   * Identical to the web app's system, so the two surfaces match.
-   *
-   * Two treatments, and the distinction is the part that matters. CONTENT
-   * panels sit IN the page: a light veil, a hairline border, no shadow —
-   * depth on something that isn't floating reads as a bug. OVERLAY panels
-   * sit ABOVE it: a fill made of the page's own colour, a real blur, and a
-   * large shadow in the BACKGROUND colour rather than black, because a black
-   * shadow muddies a tinted page.
-   *
-   * Borders lean toward the accent rather than pure white — invisible on one
-   * edge, but it stops a screenful of panels reading as grey furniture. */
-  --glass-bg: rgba(var(--tint-rgb),0.05);
-  --glass-bg-strong: rgba(var(--tint-rgb),0.075);
-  --glass-border: rgba(255,255,255,0.1);
-  --glass-border-hover: rgba(255,255,255,0.2);
-  --glass-highlight: rgba(var(--tint-rgb),0.1);
-  --glass-blur: 20px;
-  --glass-overlay-bg: color-mix(in oklab, var(--bg) 74%, transparent);
   --overlay: #1a1a1a;
-  --glass-overlay-shadow: 0 1px 0 var(--glass-highlight) inset, 0 40px 72px -12px var(--bg);
   --font: 'Geist', -apple-system, system-ui, sans-serif;
   --mono: 'Geist Mono', 'SF Mono', ui-monospace, Menlo, monospace;
 }
@@ -106,13 +72,13 @@ html, body, #root {
 html[data-theme='light'] {
   color-scheme: light;
 
-  --tint-rgb: 0, 0, 0;
   --overlay: #ffffff;
 
-  --bg: #ffffff;
-  --text: #171717;
-  --text-dim: #575757;
-  --text-faint: #8f8f8f;
+  /* Shared light values arrive from tokens.css; these restate the desktop's
+   * own alphas at the same specificity so the sheet's web values don't win. */
+  --surface: rgba(var(--tint-rgb),0.04);
+  --border: rgba(var(--tint-rgb),0.08);
+
   --text-strong: #0a0a0a;
   --accent-text: #171717;
 
@@ -121,25 +87,17 @@ html[data-theme='light'] {
   --chart-tooltip-bg: #FFFFFF;
 
   /* Accent holds, but the pale variants darken or they vanish on white. */
-  --accent: #171717;
-  --on-accent: #ffffff;
   --accent2: #4d4d4d;
   --accent-soft: rgba(0,0,0,0.07);
-  --success: #3d8f62;
-  --green: #3d8f62;
   --amber: #8f7020;
   --pink: #5c5c5c;
   --cyan: #6e6e6e;
-  --belay: #d33d41;
-  --coral: #d33d41;
 
   --glass-bg: rgba(var(--tint-rgb),0.035);
   --glass-bg-strong: rgba(var(--tint-rgb),0.055);
   --glass-border: rgba(0,0,0,0.12);
   --glass-border-hover: rgba(0,0,0,0.24);
-  --glass-highlight: rgba(255,255,255,0.7);
   --glass-overlay-bg: color-mix(in oklab, var(--bg) 84%, transparent);
-  --glass-overlay-shadow: 0 1px 0 var(--glass-highlight) inset, 0 30px 60px -16px rgba(10,14,30,0.28);
 }
 
 /* The ambient orbs are sized for a near-black page; at those alphas they read
