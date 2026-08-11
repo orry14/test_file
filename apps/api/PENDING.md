@@ -9,32 +9,14 @@ Ordered roughly by what blocks whom.
 
 ## Product — decided, not built
 
-- [ ] **A member report is looked up by an EXACT week bucket, so two managers
-      see different answers for the same person.** `getReport` does
-      `repo.getReport(memberId, resolvedFrom)` where `resolvedFrom` is the week
-      start the VIEWER's machine computed. Measured on live data: reports are
-      stored under five different buckets —
-
-          2026-08-02T18:30Z  23   (IST Monday)
-          2026-08-03T04:00Z   1   (a US machine)
-          2026-07-27T00:00Z   1   (UTC)
-
-      so an IST manager finds Varsha's report and a US manager, asking for
-      `…T04:00Z`, misses and is told "No report for This Week yet". The token
-      totals differ for the same reason (58.0M vs 51.0M) — different windows,
-      not different data.
-
-      **The symptom to recognise:** a report still blank after ~90 seconds for
-      someone who clearly worked this week. Under 90s it is just being
-      generated — the clients now retry with backoff and say so.
-
-      **The fix already exists one layer over:** `listReportsForWindow` matches
-      week reports by RANGE (±26h around the org bucket), pinned to
-      `windowLabel === 'This Week'`, one report per member with the exact
-      bucket preferred. That was written for the digest when Napster's org
-      timezone was UTC while the team worked in IST. The single-member read
-      never got it. Copy the same rule into `getReport` rather than inventing a
-      second one, or the two will drift.
+- [x] **A member report is looked up by an EXACT week bucket, so two managers
+      see different answers for the same person.** Fixed: `getReport` now falls
+      back to the same range rule as `listReportsForWindow` — extracted into
+      `report-week-match.ts` and shared by both reads in both repository twins,
+      so they cannot drift. Week asks only; day buckets stay exact by design.
+      The symptom it removes: a report blank after ~90s for someone who clearly
+      worked this week, plus the server paying to regenerate a report that
+      existed in a neighbor bucket.
 
 
 - [x] **Web theme toggle switches live.** `window.location.reload()` is gone, so
@@ -65,13 +47,11 @@ Ordered roughly by what blocks whom.
       single global env var — this needs a per-org field on the org record plus per-org
       provisioning, and the twin-assignment UI gated to admins/managers.
 
-- [ ] **Build screenshots: fix the copy, or build the upload.** Screenshots are captured only
-      to the member's own Mac (`~/Library/Application Support/Ropeteam/screenshots/`, newest
-      200, never uploaded — verified), but the Feed tells members "Build screenshots appear in
-      your team's manager view", which the code does not do. Either correct the copy (one line
-      in `ropeteam-app/app/src/components/Feed.jsx`, ~line 161 — the honest option, and
-      consistent with "scaffolding, never surveillance") or actually build the upload path and
-      a manager-side viewer. Decide before testers read that line and expect one or the other.
+- [x] **Build screenshots: fix the copy, or build the upload.** The upload was built:
+      `shotToSend` in `apps/desktop/app/electron/sync.cjs` ships the newest shot per
+      session and managers see it, so the Feed line is accurate now. Captions were
+      the remaining leak — they embedded raw prompt + raw command text — and now
+      carry only the whitelisted build phrase (`shot-caption.cjs`, pinned by tests).
 
 ## Vendor — needs Edo / a commercial conversation
 
