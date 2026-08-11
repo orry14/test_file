@@ -1,0 +1,29 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "home-static",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8931",
+        "--directory",
+        "/Users/abhijithbabu/Documents/works/www/ropeteam-ui/home"
+      ],
+      "port": 8931
+    },
+    {
+      "name": "app-dev",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "dev",
+        "--port",
+        "5273",
+        "--strictPort"
+      ],
+      "cwd": "/Users/abhijithbabu/Documents/works/www/ropeteam-ui/app",
+      "port": 5273
+    }
+  ]
+}

@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ropeteam — the team layer of the agent stack</title>
+<meta name="description" content="Ropeteam is a team layer for agent-assisted development. Track work automatically, replace standups with 3-minute voice check-ins, and keep teams coordinated without surveillance.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Ropeteam — the team layer of the agent stack">
+<meta property="og:description" content="When everyone has agents, the team is the edge. Work that reports itself, and a three-minute voice check-in instead of the standup.">
+<meta property="og:image" content="https://www.ropeteam.ai/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:url" content="https://www.ropeteam.ai/">
+<meta property="og:site_name" content="Ropeteam">
+<meta property="og:image:alt" content="Four climbers of light roped together on a mountain — Ropeteam, the AI team OS.">
+<link rel="canonical" href="https://www.ropeteam.ai/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Ropeteam — the team layer of the agent stack">
+<meta name="twitter:description" content="When everyone has agents, the team is the edge. Work that reports itself, and a three-minute voice check-in instead of the standup.">
+<meta name="twitter:image" content="https://www.ropeteam.ai/assets/og.jpg">
+<meta name="twitter:image:alt" content="Four climbers of light roped together on a mountain — Ropeteam, the AI team OS.">
+<link rel="icon" type="image/png" href="assets/appicon-light-256.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="preload" as="image" href="assets/rope.jpg">
+<style>
+  html { scroll-behavior:smooth; }
+  body { margin:0; background:#08090F; color:#F5F6FA; font-family:'Geist',system-ui,sans-serif; -webkit-font-smoothing:antialiased; }
+  a { color:#F5F6FA; text-decoration:none; }
+  ::placeholder { color:rgba(245,246,250,0.28); }
+  input:focus { outline:none; border-color:rgba(110,139,255,0.55) !important; box-shadow:0 0 0 3px rgba(78,107,255,0.15); }
+  ::selection { background:rgba(78,107,255,0.4); }
+  @keyframes riseIn { from { opacity:0; transform:translateY(24px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes growBar { from { transform:scaleY(0); } to { transform:scaleY(1); } }
+  @keyframes chipFloat { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-9px); } }
+  @keyframes wave { 0%,100% { transform:scaleY(0.3); } 50% { transform:scaleY(1); } }
+  @keyframes borderSpin { from { transform:rotate(0deg); } to { transform:rotate(360deg); } }
+  @keyframes caretBlink { 0%,45% { opacity:1; } 55%,100% { opacity:0; } }
+  @keyframes beamTravel { from { stroke-dashoffset:100; } to { stroke-dashoffset:0; } }
+  @keyframes nodePulse { 0%,100% { opacity:0.5; } 50% { opacity:1; } }
+  @media (max-width: 920px) {
+    [data-stage] { height:auto !important; }
+    [data-card-pos] { position:static !important; left:auto !important; transform:none !important; margin:0 auto !important; }
+  }
+  /* Value-prop carousel — ported from the desktop app's About page. Slides are
+     stacked absolutely and cross-faded, so the stage needs its own height. */
+  .cx-stage { position:relative; min-height:360px; }
+  .cx-slide { position:absolute; inset:0; display:grid; grid-template-columns:1fr 0.92fr; gap:34px; align-items:center;
+    opacity:0; transform:translateY(10px); pointer-events:none; transition:opacity 0.5s ease, transform 0.5s ease; }
+  .cx-slide.active { opacity:1; transform:none; pointer-events:auto; }
+  .cx-eyebrow { font-family:'Geist Mono',monospace; font-size:11px; letter-spacing:0.24em; font-weight:600; }
+  .cx-title { font-size:clamp(28px,3.4vw,41px); font-weight:600; letter-spacing:-0.035em; line-height:1.05; margin:14px 0 16px; text-wrap:balance; }
+  .cx-title em { font-style:italic; color:#8FA2FF; }
+  .cx-text { font-size:15px; line-height:1.7; color:#9CA1B2; max-width:44ch; margin:0; text-wrap:pretty; }
+  .cx-media { position:relative; display:grid; place-items:center; min-height:300px; }
+  .cx-media img { max-width:100%; max-height:340px; object-fit:contain; border-radius:16px; display:block; box-shadow:0 30px 80px rgba(0,0,0,0.5); }
+  .cx-glow { position:absolute; width:120%; height:120%; z-index:-1; }
+  .cx-dots { display:flex; gap:10px; justify-content:center; margin-top:26px; }
+  .cx-dot { width:46px; height:4px; border-radius:4px; border:none; padding:0; background:rgba(255,255,255,0.10); cursor:pointer; overflow:hidden; position:relative; }
+  .cx-fill { position:absolute; left:0; top:0; height:100%; width:0; background:linear-gradient(90deg,#4E6BFF,#8FA2FF); }
+  .cx-dot.active .cx-fill { animation:cxfill linear forwards; animation-duration:6500ms; }
+  @keyframes cxfill { from { width:0; } to { width:100%; } }
+  @media (max-width: 780px) {
+    .cx-stage { min-height:0; }
+    .cx-slide { position:relative; grid-template-columns:1fr; gap:22px; display:none; }
+    .cx-slide.active { display:grid; }
+    .cx-media { min-height:0; }
+  }
+  /* ── Mirrored About-page sections ────────────────────────────────── */
+  .rt-statband { display:grid; grid-template-columns:repeat(6,1fr); gap:10px; border:1px solid rgba(255,255,255,0.07); border-radius:18px; padding:26px 24px; background:rgba(255,255,255,0.02); }
+  .rt-stat { text-align:center; }
+  .rt-stat-v { font-size:clamp(20px,2.2vw,29px); font-weight:700; letter-spacing:-0.03em; }
+  .rt-stat-k { margin-top:6px; font-family:'Geist Mono',monospace; font-size:10.5px; letter-spacing:0.1em; text-transform:uppercase; color:#62677A; }
+
+  .rt-demo-grid { display:grid; grid-template-columns:1fr 1fr; gap:22px; align-items:start; }
+  .rt-demo-label { font-size:12.5px; color:#62677A; margin-bottom:10px; line-height:1.5; }
+  .rt-live, .rt-feedcard { border:1px solid rgba(255,255,255,0.07); border-radius:16px; padding:18px 20px; background:rgba(255,255,255,0.025); }
+  .rt-live-head { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+  .rt-livechip { display:inline-flex; align-items:center; gap:6px; font-family:'Geist Mono',monospace; font-size:10px; letter-spacing:0.14em; color:#7FD1AE; }
+  .rt-livedot { width:6px; height:6px; border-radius:50%; background:#7FD1AE; animation:rtpulse 2s infinite; }
+  @keyframes rtpulse { 0%,100% { opacity:1; } 50% { opacity:0.3; } }
+  .rt-live-proj { font-family:'Geist Mono',monospace; font-size:11.5px; color:#8FA2FF; }
+  .rt-trail { display:flex; flex-direction:column; gap:8px; margin-bottom:12px; }
+  .rt-crumb { display:grid; grid-template-columns:74px minmax(0,1fr); gap:10px; align-items:start; }
+  .rt-crumb-t { font-family:'Geist Mono',monospace; font-size:10px; color:#62677A; padding-top:2px; }
+  .rt-crumb-x { font-size:12.5px; line-height:1.55; color:#8A8FA0; }
+  .rt-live-text { margin:0; font-size:13.5px; line-height:1.65; color:#D3D6E0; }
+  .rt-caret { display:inline-block; width:7px; height:14px; margin-left:2px; background:#8FA2FF; vertical-align:-2px; animation:rtblink 1s step-start infinite; }
+  @keyframes rtblink { 50% { opacity:0; } }
+  .rt-live-meta { margin-top:12px; font-family:'Geist Mono',monospace; font-size:10.5px; color:#62677A; }
+
+  .rt-fc-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; }
+  .rt-fc-title { font-size:15px; font-weight:600; letter-spacing:-0.015em; }
+  .rt-fc-meta { display:flex; align-items:center; gap:8px; margin-top:7px; flex-wrap:wrap; }
+  .rt-chip, .rt-mchip { font-family:'Geist Mono',monospace; font-size:10.5px; color:#9CA1B2; }
+  .rt-chip { background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.08); border-radius:99px; padding:2px 9px; }
+  .rt-mchip { display:inline-flex; align-items:center; gap:5px; }
+  .rt-dot { width:8px; height:8px; border-radius:50%; }
+  .rt-fc-time { font-size:10.5px; color:#62677A; }
+  .rt-fc-cost { font-size:18px; font-weight:700; color:#7FD1AE; font-variant-numeric:tabular-nums; }
+  .rt-fc-sub { font-family:'Geist Mono',monospace; font-size:10px; color:#62677A; margin-top:3px; }
+  .rt-fc-desc { margin:12px 0 0; font-size:12.5px; line-height:1.6; color:#8A8FA0; }
+  .rt-spark { display:flex; align-items:flex-end; gap:3px; height:46px; margin-top:14px; padding:6px 8px 0; background:rgba(255,255,255,0.03); border-radius:8px 8px 0 0; }
+  .rt-spark span { flex:1; min-width:4px; border-radius:2px 2px 0 0; background:linear-gradient(180deg, rgba(78,107,255,0.5), rgba(78,107,255,0.18)); }
+  .rt-spark .rt-peak { background:linear-gradient(180deg,#4E6BFF,#3A50C4); }
+  .rt-stage { margin-top:14px; }
+  .rt-stage-head { font-family:'Geist Mono',monospace; font-size:10px; color:#62677A; padding-bottom:9px; border-bottom:1px solid rgba(255,255,255,0.06); }
+  .rt-step { display:grid; grid-template-columns:70px minmax(0,1fr); gap:12px; padding:11px 0; border-bottom:1px solid rgba(255,255,255,0.05); }
+  .rt-step:last-child { border-bottom:none; }
+  .rt-step-when { font-family:'Geist Mono',monospace; font-size:10px; color:#62677A; padding-top:2px; }
+  .rt-step-label { font-size:12.5px; line-height:1.5; color:#B7BBC9; }
+  .rt-step-meta { margin-top:4px; font-family:'Geist Mono',monospace; font-size:10px; color:#62677A; }
+
+  .rt-ra { display:flex; flex-direction:column; }
+  .rt-ra-item { display:grid; grid-template-columns:26px minmax(0,1fr); gap:12px; align-items:start; padding:16px 0; border-top:1px solid rgba(255,255,255,0.06); }
+  .rt-ra-item:first-child { border-top:none; }
+  .rt-ra-node { width:10px; height:10px; border-radius:50%; background:#4E6BFF; box-shadow:0 0 0 4px rgba(78,107,255,0.14); margin-top:5px; justify-self:center; }
+  .rt-ra-top { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; }
+  .rt-ra-title { font-size:15px; color:#E8EAF2; letter-spacing:-0.01em; }
+  .rt-ra-chip { font-family:'Geist Mono',monospace; font-size:10.5px; color:#9CA1B2; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.08); border-radius:99px; padding:2px 9px; }
+  .rt-ra-meta { margin-top:6px; font-family:'Geist Mono',monospace; font-size:11px; color:#62677A; }
+  .rt-ra-meta b { color:#7FD1AE; font-weight:600; }
+
+  .rt-manifesto { border:1px solid rgba(255,255,255,0.07); border-radius:20px; padding:34px 36px; background:rgba(255,255,255,0.02); }
+  .rt-trustgrid { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin-top:26px; }
+  .rt-trust { font-size:13.5px; line-height:1.6; color:#9CA1B2; border:1px solid rgba(255,255,255,0.06); border-radius:12px; padding:15px 17px; }
+  .rt-trust b { color:#F5F6FA; font-weight:600; }
+
+  @media (max-width: 900px) { .rt-statband { grid-template-columns:repeat(3,1fr); gap:18px 10px; } }
+  @media (max-width: 780px) {
+    .rt-demo-grid { grid-template-columns:1fr !important; }
+    .rt-trustgrid { grid-template-columns:1fr; }
+    .rt-manifesto { padding:26px 22px; }
+  }
+  @media (max-width: 460px) { .rt-statband { grid-template-columns:repeat(2,1fr); } }
+  [data-reveal] { animation: riseIn 0.9s cubic-bezier(0.2,0.8,0.2,1) both; }
+  @media (max-width: 920px) {
+    [data-chip] { display:none !important; }
+    [data-nav-links] { display:none !important; }
+    [data-hero-art] { width:100% !important; height:640px !important; object-position:64% top !important; }
+  }
+  /* The 44px clamp floor needs ~430px of line for "Fewer meetings." — small
+     phones clip it. One size down keeps the line whole. */
+  @media (max-width: 460px) {
+    h1 { font-size:36px !important; }
+  }
+  @media (max-width: 780px) {
+    [data-grid] { grid-template-columns:1fr !important; }
+    [data-sticky-col] { position:static !important; }
+    /* One column, and the screenshot always follows the copy it illustrates —
+       otherwise the alternating panels read image, text, text, image. */
+    [data-feature] { grid-template-columns:1fr !important; gap:26px !important; padding:26px 22px !important; }
+    [data-feature-media] { order:2; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
+
+  .nav-link { color:#9CA1B2; transition:color 180ms; }
+  .nav-link:hover { color:#8FA2FF; }
+  .foot-link { color:#9CA1B2; transition:color 180ms; }
+  .foot-link:hover { color:#F5F6FA; }
+  .foot-link:focus-visible { color:#F5F6FA; outline:2px solid #8FA2FF; outline-offset:3px; border-radius:4px; }
+  .nav-cta { display:inline-flex; align-items:center; gap:6px; color:#F5F6FA; font-weight:500; font-size:13.5px; padding:8px 16px; border:1px solid rgba(255,255,255,0.13); border-radius:9px; transition:border-color 200ms, background 200ms; }
+  .nav-cta:hover { border-color:rgba(255,255,255,0.28); background:rgba(255,255,255,0.04); color:#F5F6FA; }
+  .btn-accent { display:flex; align-items:center; justify-content:center; gap:8px; background:var(--accent,#4E6BFF); color:#fff; border:none; font-weight:600; font-size:14px; font-family:'Geist',sans-serif; padding:12px; border-radius:10px; cursor:pointer; box-shadow:0 1px 0 rgba(255,255,255,0.2) inset; transition:filter 180ms; }
+  .btn-accent:hover { filter:brightness(1.12); color:#fff; }
+  .cta-accent { display:inline-flex; align-items:center; gap:8px; background:var(--accent,#4E6BFF); color:#fff; font-weight:600; font-size:14.5px; padding:13px 26px; border-radius:10px; box-shadow:0 1px 0 rgba(255,255,255,0.2) inset, 0 10px 30px color-mix(in oklab, var(--accent,#4E6BFF) 35%, transparent); transition:filter 200ms; }
+  .cta-accent:hover { filter:brightness(1.12); color:#fff; }
+  .link-quiet { background:none; border:none; color:#62677A; font-size:12px; font-family:'Geist',sans-serif; cursor:pointer; padding:2px 0 0; transition:color 180ms; }
+  .link-quiet:hover { color:#9CA1B2; }
+  .link-underline { color:#9CA1B2; border-bottom:1px solid rgba(255,255,255,0.15); padding-bottom:1px; transition:color 180ms; }
+  .link-underline:hover { color:#F5F6FA; }
+  .faq-btn { width:100%; display:flex; align-items:center; justify-content:space-between; gap:16px; background:none; border:none; text-align:left; padding:22px 4px; cursor:pointer; font-family:'Geist',sans-serif; color:#F5F6FA; transition:color 180ms; }
+  .faq-btn:hover { color:#8FA2FF; }
+  /* Frosted panels — the artwork behind them is what makes this read as glass
+     rather than as a lighter rectangle, so it is used on the sections that sit
+     over imagery and on the bento cards that sit over the accent washes. */
+  .glass {
+    background:rgba(255,255,255,0.05) !important;
+    border-color:rgba(186,197,255,0.14) !important;
+    backdrop-filter:blur(20px) saturate(130%);
+    -webkit-backdrop-filter:blur(20px) saturate(130%);
+  }
+  .glass-strong {
+    background:rgba(8,9,15,0.62) !important;
+    border-color:rgba(186,197,255,0.16) !important;
+    backdrop-filter:blur(22px) saturate(140%);
+    -webkit-backdrop-filter:blur(22px) saturate(140%);
+    box-shadow:0 1px 0 rgba(255,255,255,0.10) inset, 0 40px 72px -12px #08090F !important;
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .glass { background:rgba(24,26,40,0.92) !important; }
+    .glass-strong { background:rgba(11,13,22,0.96) !important; }
+  }
+  .faq-chev { display:grid; place-items:center; width:26px; height:26px; flex-shrink:0; border-radius:99px; border:1px solid rgba(255,255,255,0.12); color:#9CA1B2; transition:transform 250ms; }
+  .faq-item.open .faq-chev { transform:rotate(180deg); }
+  .faq-a { margin:0; padding:0 40px 22px 4px; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty; animation:riseIn 0.35s cubic-bezier(0.2,0.8,0.2,1) both; }
+  .faq-item:not(.open) .faq-a { display:none; }
+  [hidden] { display:none !important; }
+.btn-quiet{display:inline-flex; align-items:center; gap:8px; padding:12px 22px; border-radius:11px;
+  border:1px solid rgba(255,255,255,0.14); color:#C6CAD8; font-size:14px; font-weight:500;
+  text-decoration:none; transition:border-color 180ms, color 180ms;}
+.btn-quiet:hover{border-color:rgba(255,255,255,0.3); color:#F5F6FA;}
+</style>
+</head>
+<body>
+<div style="--accent:#4E6BFF; background:#08090F; min-height:100vh; font-family:'Geist',system-ui,sans-serif; color:#F5F6FA; overflow-x:clip; position:relative;">
+
+  <!-- Hero backdrop: rope-team artwork under the spotlight + dot grid, parallax -->
+  <div style="position:absolute; inset:0 0 auto 0; height:1200px; pointer-events:none; z-index:0; overflow:hidden;">
+    <img data-px="0.1" data-hero-art="1" src="assets/rope.jpg" alt="" aria-hidden="true" decoding="async" style="position:absolute; left:50%; top:0; transform:translateX(-50%); width:max(100%, 1400px); max-width:none; height:980px; object-fit:cover; object-position:center top; opacity:0.5; -webkit-mask-image:linear-gradient(180deg, #000 0%, rgba(0,0,0,0.85) 52%, transparent 94%); mask-image:linear-gradient(180deg, #000 0%, rgba(0,0,0,0.85) 52%, transparent 94%);">
+    <div style="position:absolute; inset:0; background:linear-gradient(180deg, rgba(8,9,15,0.66) 0%, rgba(8,9,15,0.45) 26%, rgba(8,9,15,0.55) 62%, #08090F 92%);"></div>
+    <div data-px="0.14" style="position:absolute; inset:0; background:radial-gradient(52% 44% at 50% 18%, color-mix(in oklab, var(--accent,#4E6BFF) 13%, transparent) 0%, transparent 70%), radial-gradient(40% 34% at 68% 10%, rgba(138,92,246,0.1) 0%, transparent 70%);"></div>
+    <div data-px="0.05" style="position:absolute; inset:0; background-image:radial-gradient(rgba(255,255,255,0.055) 1px, transparent 1.4px); background-size:26px 26px; -webkit-mask-image:radial-gradient(46% 40% at 50% 24%, #000 20%, transparent 100%); mask-image:radial-gradient(46% 40% at 50% 24%, #000 20%, transparent 100%);"></div>
+  </div>
+
+  <!-- Nav -->
+  <nav style="position:sticky; top:0; z-index:50; backdrop-filter:blur(16px); background:rgba(8,9,15,0.72); border-bottom:1px solid rgba(255,255,255,0.06);">
+    <div style="max-width:1160px; margin:0 auto; padding:15px 36px; display:flex; align-items:center; justify-content:space-between; gap:24px;">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <img src="assets/appicon-256.png" alt="Ropeteam" width="28" height="28" style="border-radius:7px; display:block;">
+        <span style="font-size:16px; font-weight:600; letter-spacing:-0.02em;">ropeteam</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:28px; font-size:13.5px;"><span data-nav-links="1" style="display:contents;">
+        <a href="#premise" class="nav-link">Premise</a>
+        <a href="#product" class="nav-link">Product</a>
+        <a href="#rope" class="nav-link">The rope</a>
+        <a href="#trust" class="nav-link">Trust</a></span>
+        <a href="https://app.ropeteam.ai" class="nav-cta">Open app
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>
+        </a>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Hero: headline + live sign-in card centerpiece -->
+  <header style="position:relative; z-index:1; max-width:1160px; margin:0 auto; padding:88px 36px 40px; display:flex; flex-direction:column; align-items:center; text-align:center;">
+    <p style="margin:0 0 18px; display:inline-flex; align-items:center; gap:8px; font-family:'Geist Mono',monospace; font-size:12px; letter-spacing:0.12em; text-transform:uppercase; color:#8FA2FF; animation:riseIn 0.8s cubic-bezier(0.2,0.8,0.2,1) both;">
+      <span style="width:5px; height:5px; border-radius:99px; background:#8FA2FF;"></span>
+      The team layer of the agent stack
+    </p>
+    <h1 style="margin:0; max-width:17ch; font-size:clamp(44px,6vw,84px); font-weight:600; line-height:1.02; letter-spacing:-0.042em; text-wrap:balance; animation:riseIn 0.8s cubic-bezier(0.2,0.8,0.2,1) 0.07s both;">When everyone has agents, the <span style="color:#8FA2FF;">team</span> is the edge.</h1>
+    <p style="margin:24px 0 0; font-size:17px; line-height:1.6; color:#9CA1B2; max-width:56ch; text-wrap:pretty; animation:riseIn 0.8s cubic-bezier(0.2,0.8,0.2,1) 0.14s both;">Your agents already multiply what one person can ship. Ropeteam multiplies what a team can do together — following the AI-assisted work as it happens, and replacing the standup with three minutes of voice.</p>
+
+    <!-- Centerpiece stage: auth card + chips + connector beams (fixed 900px geometry) -->
+    <div data-stage="1" data-px="-0.03" style="position:relative; margin-top:64px; width:900px; max-width:100%; height:500px; margin-left:auto; margin-right:auto; animation:riseIn 1s cubic-bezier(0.2,0.8,0.2,1) 0.24s both;">
+      <!-- connector beams -->
+      <svg data-chip="1" viewBox="0 0 900 500" fill="none" preserveAspectRatio="xMidYMid meet" style="position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible;" aria-hidden="true">
+        <defs>
+          <linearGradient id="beamBlue" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#4E6BFF" stop-opacity="0"></stop>
+            <stop offset="0.5" stop-color="#6E8BFF"></stop>
+            <stop offset="1" stop-color="#3FC1FF"></stop>
+          </linearGradient>
+          <linearGradient id="beamViolet" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#8A5CF6" stop-opacity="0"></stop>
+            <stop offset="0.5" stop-color="#A78BFF"></stop>
+            <stop offset="1" stop-color="#6E8BFF"></stop>
+          </linearGradient>
+        </defs>
+        <path d="M180,65 C240,65 205,135 252,158" stroke="rgba(255,255,255,0.08)" stroke-width="1.5"></path>
+        <path d="M710,120 C662,120 688,138 648,152" stroke="rgba(255,255,255,0.08)" stroke-width="1.5"></path>
+        <path d="M712,400 C660,400 692,262 648,232" stroke="rgba(255,255,255,0.08)" stroke-width="1.5"></path>
+        <path d="M186,360 C244,360 212,242 252,216" stroke="rgba(255,255,255,0.08)" stroke-width="1.5"></path>
+        <path d="M180,65 C240,65 205,135 252,158" pathLength="100" stroke="url(#beamViolet)" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="14 86" style="animation:beamTravel 3.4s linear infinite;"></path>
+        <path d="M710,120 C662,120 688,138 648,152" pathLength="100" stroke="url(#beamBlue)" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="14 86" style="animation:beamTravel 4.2s linear 0.8s infinite;"></path>
+        <path d="M712,400 C660,400 692,262 648,232" pathLength="100" stroke="url(#beamBlue)" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="14 86" style="animation:beamTravel 3.8s linear 1.6s infinite;"></path>
+        <path d="M186,360 C244,360 212,242 252,216" pathLength="100" stroke="url(#beamViolet)" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="14 86" style="animation:beamTravel 4.6s linear 2.2s infinite;"></path>
+        <circle cx="252" cy="158" r="3" fill="#A78BFF" style="animation:nodePulse 3.4s ease-in-out infinite;"></circle>
+        <circle cx="648" cy="152" r="3" fill="#6E8BFF" style="animation:nodePulse 4.2s ease-in-out 0.8s infinite;"></circle>
+        <circle cx="648" cy="232" r="3" fill="#6E8BFF" style="animation:nodePulse 3.8s ease-in-out 1.6s infinite;"></circle>
+        <circle cx="252" cy="216" r="3" fill="#A78BFF" style="animation:nodePulse 4.6s ease-in-out 2.2s infinite;"></circle>
+      </svg>
+      <!-- chips (fixed stage coordinates so the beams meet them exactly) -->
+      <div data-chip="1" style="position:absolute; left:0; top:36px;">
+        <div style="display:flex; align-items:center; gap:10px; background:rgba(16,18,28,0.72); border:1px solid rgba(186,197,255,0.14); border-radius:13px; padding:12px 16px; backdrop-filter:blur(20px) saturate(140%); -webkit-backdrop-filter:blur(20px) saturate(140%); box-shadow:0 16px 40px rgba(0,0,0,0.45); width:180px; box-sizing:border-box;">
+          <span style="display:flex; align-items:flex-end; gap:2px; height:16px;">
+            <span style="width:3px; height:60%; border-radius:99px; background:#8A5CF6; animation:wave 1.1s ease-in-out infinite;"></span>
+            <span style="width:3px; height:100%; border-radius:99px; background:#8A5CF6; animation:wave 0.9s ease-in-out 0.15s infinite;"></span>
+            <span style="width:3px; height:75%; border-radius:99px; background:#8A5CF6; animation:wave 1.3s ease-in-out 0.3s infinite;"></span>
+          </span>
+          <div style="text-align:left;">
+            <p style="margin:0; font-size:12px; font-weight:500;">Morning check-in</p>
+            <p style="margin:1px 0 0; font-size:11px; color:#62677A;">3 min · by voice</p>
+          </div>
+        </div>
+      </div>
+      <div data-chip="1" style="position:absolute; right:0; top:91px;">
+        <div style="display:flex; align-items:center; gap:10px; background:rgba(16,18,28,0.72); border:1px solid rgba(186,197,255,0.14); border-radius:13px; padding:12px 16px; backdrop-filter:blur(20px) saturate(140%); -webkit-backdrop-filter:blur(20px) saturate(140%); box-shadow:0 16px 40px rgba(0,0,0,0.45); width:190px; box-sizing:border-box;">
+          <span style="font-family:'Geist Mono',monospace; font-size:14px; font-weight:500; color:#7FD1AE;"><span class="js-spend">0.0M tok</span></span>
+          <div style="text-align:left;">
+            <p style="margin:0; font-size:12px; font-weight:500;">Team effort</p>
+            <p style="margin:1px 0 0; font-size:11px; color:#62677A;">this week · team</p>
+          </div>
+        </div>
+      </div>
+      <div data-chip="1" style="position:absolute; right:0; top:371px;">
+        <div style="display:flex; align-items:center; gap:10px; background:rgba(16,18,28,0.72); border:1px solid rgba(186,197,255,0.14); border-radius:13px; padding:12px 16px; backdrop-filter:blur(20px) saturate(140%); -webkit-backdrop-filter:blur(20px) saturate(140%); box-shadow:0 16px 40px rgba(0,0,0,0.45); width:188px; box-sizing:border-box;">
+          <span style="width:8px; height:8px; border-radius:99px; background:#FF7A7A; box-shadow:0 0 10px rgba(255,122,122,0.7);"></span>
+          <div style="text-align:left;">
+            <p style="margin:0; font-size:12px; font-weight:500;">2 need help</p>
+            <p style="margin:1px 0 0; font-size:11px; color:#62677A;">reach out privately</p>
+          </div>
+        </div>
+      </div>
+      <div data-chip="1" style="position:absolute; left:6px; top:331px;">
+        <div style="display:flex; align-items:center; gap:9px; background:rgba(16,18,28,0.72); border:1px solid rgba(186,197,255,0.14); border-radius:13px; padding:12px 16px; backdrop-filter:blur(20px) saturate(140%); -webkit-backdrop-filter:blur(20px) saturate(140%); box-shadow:0 16px 40px rgba(0,0,0,0.45); width:180px; box-sizing:border-box;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8FA2FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+          <div style="text-align:left;">
+            <p style="margin:0; font-size:12px; font-weight:500;">44 checked in</p>
+            <p style="margin:1px 0 0; font-size:11px; color:#62677A;">before 10am</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- The login box (rotating conic sheen behind it) -->
+      <div data-card-pos="1" style="position:absolute; left:50%; top:24px; transform:translateX(-50%); width:100%; max-width:392px;">
+      <div style="position:absolute; inset:-1.5px; border-radius:19px; overflow:hidden; pointer-events:none;">
+        <div style="position:absolute; left:50%; top:50%; width:200%; aspect-ratio:1; margin:-100% 0 0 -100%; background:conic-gradient(from 0deg, transparent 0%, color-mix(in oklab, var(--accent,#4E6BFF) 55%, transparent) 8%, transparent 18%); animation:sheen 7s linear infinite;"></div>
+      </div>
+      <!-- The product, not a sign-in form: one manager's Overview with sample data. -->
+      <div id="heroApp" style="position:relative; background:linear-gradient(180deg, rgba(20,22,34,0.985), rgba(13,15,25,0.99)); border:1px solid rgba(255,255,255,0.11); border-radius:18px; overflow:hidden; box-shadow:0 1px 0 rgba(255,255,255,0.09) inset, 0 40px 100px rgba(0,0,0,0.6), 0 0 90px color-mix(in oklab, var(--accent,#4E6BFF) 14%, transparent);">
+        <div style="display:flex; align-items:center; gap:9px; padding:12px 16px; border-bottom:1px solid rgba(255,255,255,0.07);">
+          <img src="assets/appicon-256.png" alt="" width="18" height="18" style="border-radius:5px; display:block;">
+          <span style="font-size:12.5px; font-weight:600;">Overview</span>
+          <span style="margin-left:auto; font-family:'Geist Mono',monospace; font-size:10.5px; color:#62677A;">this week</span>
+        </div>
+        <div style="padding:15px 16px 17px; display:flex; flex-direction:column; gap:14px; text-align:left;">
+          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px;">
+            <div style="background:rgba(255,255,255,0.05); border:1px solid rgba(186,197,255,0.12); border-radius:10px; padding:10px 11px;"><p style="margin:0; font-size:9.5px; letter-spacing:0.04em; color:#62677A;">Checked in</p><p style="margin:3px 0 0; font-size:17px; font-weight:600;">44</p></div>
+            <div style="background:rgba(255,122,122,0.07); border:1px solid rgba(255,122,122,0.24); border-radius:10px; padding:10px 11px;"><p style="margin:0; font-size:9.5px; letter-spacing:0.04em; color:#FF8585;">Need help</p><p style="margin:3px 0 0; font-size:17px; font-weight:600; color:#FF8585;">2</p></div>
+            <div style="background:rgba(255,255,255,0.05); border:1px solid rgba(186,197,255,0.12); border-radius:10px; padding:10px 11px;"><p style="margin:0; font-size:9.5px; letter-spacing:0.04em; color:#62677A;">On the rope</p><p style="margin:3px 0 0; font-size:17px; font-weight:600;">52</p></div>
+          </div>
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:8px;">
+              <span style="font-family:'Geist Mono',monospace; font-size:9.5px; letter-spacing:0.12em; text-transform:uppercase; color:#62677A;">Team activity</span>
+              <span style="font-family:'Geist Mono',monospace; font-size:10px; color:#4E5366;">14 days</span>
+            </div>
+            <div style="display:flex; align-items:flex-end; gap:4px; height:74px;"><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:38%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:62%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:45%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:78%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:55%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:#FF7A7A; height:90%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:41%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:70%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:84%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:52%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:#FF7A7A; height:96%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:60%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:47%;"></span><span style="flex:1; border-radius:2px 2px 1px 1px; background:var(--accent,#4E6BFF); height:74%;"></span></div>
+          </div>
+          <div style="border-top:1px solid rgba(255,255,255,0.06); padding-top:12px; display:flex; flex-direction:column; gap:9px;">
+            <span style="font-family:'Geist Mono',monospace; font-size:9.5px; letter-spacing:0.12em; text-transform:uppercase; color:#62677A;">Needs you now</span>
+            <div style="display:flex; align-items:center; gap:9px;"><span style="width:7px; height:7px; border-radius:99px; background:#FF7A7A; flex:none;"></span><span style="font-size:12px; font-weight:500; flex:none;">Maya</span><span style="font-size:11.5px; color:#62677A; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">circling on deploy — 3 retries</span></div>
+            <div style="display:flex; align-items:center; gap:9px;"><span style="width:7px; height:7px; border-radius:99px; background:#7FD1AE; flex:none;"></span><span style="font-size:12px; font-weight:500; flex:none;">Leo</span><span style="font-size:11.5px; color:#62677A; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">unblocked after a 10-min call</span></div>
+          </div>
+        </div>
+      </div>
+      </div>
+    </div>
+
+    <div style="display:flex; align-items:center; justify-content:center; gap:12px; margin-top:44px; flex-wrap:wrap; animation:riseIn 0.9s cubic-bezier(0.2,0.8,0.2,1) 0.36s both;">
+      <a href="https://app.ropeteam.ai" class="cta-accent">Put your team on one rope</a>
+      <a href="#premise" class="btn-quiet">Why this exists</a>
+    </div>
+
+    <div style="display:flex; align-items:center; gap:8px; margin-top:22px; font-size:13px; color:#62677A; animation:riseIn 0.9s cubic-bezier(0.2,0.8,0.2,1) 0.4s both;">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+      <a href="#download" class="link-underline">Get the desktop app</a>
+      <span>·</span>
+      <span>Private by design — sharing is always opt-in</span>
+    </div>
+  </header>
+
+  <!-- ── The desktop companion's own About page, mirrored here ──────────
+       Same sections in the same order as ropeteam-app's Home.jsx: carousel,
+       stat band, live-narration demo, usage, recent activity, feature panels,
+       manifesto. Figures and copy are representative — the real ones only
+       exist on a member's own machine. -->
+
+    <!-- Value-prop carousel — the desktop app's own, auto-rotating with a timer bar. -->
+    <div class="cx" data-cx="1" style="max-width:1160px; margin:0 auto; padding:0 36px 30px;">
+      <div class="cx-stage">
+        <div class="cx-slide active" data-cx-slide="0" aria-hidden="false">
+          <div class="cx-copy">
+            <div class="cx-eyebrow" style="color:#6FB5D8;">ANALYTICS</div>
+            <h2 class="cx-title">Every token, <em>priced and charted</em>.</h2>
+            <p class="cx-text">Cost and tokens by model across today, week, quarter, or all-time — cache writes and reads priced correctly, duplicate requests collapsed, so the totals are honest enough to bring to a board meeting.</p>
+          </div>
+          <div class="cx-media"><span class="cx-glow" style="background:radial-gradient(closest-side, #6FB5D833, transparent 70%);"></span><img src="assets/feat-analytics.png" alt="" loading="lazy"></div>
+        </div>
+        <div class="cx-slide" data-cx-slide="1" aria-hidden="true">
+          <div class="cx-copy">
+            <div class="cx-eyebrow" style="color:#8FA2FF;">THE STORY VIEW</div>
+            <h2 class="cx-title">Work, <em>reconstructed as a narrative</em>.</h2>
+            <p class="cx-text">Sessions cluster into projects and sittings, split automatically by real breaks. Open one and it becomes a timeline — an account grounded in the files touched and the commands run, not a status update someone performed.</p>
+          </div>
+          <div class="cx-media"><span class="cx-glow" style="background:radial-gradient(closest-side, #8FA2FF33, transparent 70%);"></span><img src="assets/feat-feed.png" alt="" loading="lazy"></div>
+        </div>
+        <div class="cx-slide" data-cx-slide="2" aria-hidden="true">
+          <div class="cx-copy">
+            <div class="cx-eyebrow" style="color:#4E6BFF;">THE MANAGER AGENT</div>
+            <h2 class="cx-title">The whole team, <em>in one context</em>.</h2>
+            <p class="cx-text">Consented summaries flow to an agent with a million-token window that holds every teammate at once — briefing the lead, connecting people around a blocker, surfacing the anchors worth following.</p>
+          </div>
+          <div class="cx-media"><span class="cx-glow" style="background:radial-gradient(closest-side, #4E6BFF33, transparent 70%);"></span><img src="assets/agent.jpg" alt="" loading="lazy"></div>
+        </div>
+        <div class="cx-slide" data-cx-slide="3" aria-hidden="true">
+          <div class="cx-copy">
+            <div class="cx-eyebrow" style="color:#D9B96C;">ALWAYS ON</div>
+            <h2 class="cx-title">Lives in the menu bar, <em>out of the way</em>.</h2>
+            <p class="cx-text">Today's spend rides in the tray title. It starts at login, keeps tracking when every window is closed, and never phones home.</p>
+          </div>
+          <div class="cx-media"><span class="cx-glow" style="background:radial-gradient(closest-side, #D9B96C33, transparent 70%);"></span><img src="assets/feat-menubar.png" alt="" loading="lazy"></div>
+        </div>
+      </div>
+      <div class="cx-dots">
+        <button class="cx-dot active" data-cx-dot="0" aria-label="Slide 1"><span class="cx-fill"></span></button>
+        <button class="cx-dot" data-cx-dot="1" aria-label="Slide 2"><span class="cx-fill"></span></button>
+        <button class="cx-dot" data-cx-dot="2" aria-label="Slide 3"><span class="cx-fill"></span></button>
+        <button class="cx-dot" data-cx-dot="3" aria-label="Slide 4"><span class="cx-fill"></span></button>
+      </div>
+    </div>
+
+  <!-- LIVE STAT BAND -->
+  <section style="position:relative; z-index:1;">
+    <div style="max-width:1160px; margin:0 auto; padding:10px 36px 70px;">
+      <div data-reveal="1" class="rt-statband">
+        <div class="rt-stat"><div class="rt-stat-v" style="color:#7FD1AE;">3,184</div><div class="rt-stat-k">hours of AI-assisted work</div></div>
+        <div class="rt-stat"><div class="rt-stat-v" style="color:#7FD1AE;">776,944</div><div class="rt-stat-k">words you typed</div></div>
+        <div class="rt-stat"><div class="rt-stat-v" style="color:#4E6BFF;">23.33B</div><div class="rt-stat-k">AI tokens out</div></div>
+        <div class="rt-stat"><div class="rt-stat-v" style="color:#8FA2FF;">5,250</div><div class="rt-stat-k">prompts sent</div></div>
+        <div class="rt-stat"><div class="rt-stat-v" style="color:#5FC7D4;">739</div><div class="rt-stat-k">sessions</div></div>
+        <div class="rt-stat"><div class="rt-stat-v" style="color:#9D8CFF;">43</div><div class="rt-stat-k">projects</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PRODUCT DEMO -->
+  <section style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
+    <div style="max-width:1160px; margin:0 auto; padding:90px 36px;">
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:13px; max-width:70ch; margin-bottom:40px;">
+        <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#7FD1AE;">SEE IT WORK</span>
+        <h2 style="margin:0; font-size:clamp(28px,3.4vw,44px); font-weight:600; letter-spacing:-0.035em; text-wrap:balance;">Live narration &amp; the detailed feed</h2>
+        <p style="margin:0; font-size:15.5px; line-height:1.65; color:#9CA1B2; max-width:62ch; text-wrap:pretty;">The app narrating a session as it happens, and the same session written up afterwards.</p>
+      </div>
+      <div data-grid="1" class="rt-demo-grid">
+        <div>
+          <div class="rt-demo-label">The live module — narrates as you work, breadcrumbs mark each phase</div>
+          <div class="rt-live">
+            <div class="rt-live-head">
+              <span class="rt-livechip"><span class="rt-livedot"></span>LIVE</span>
+              <span class="rt-live-proj">ropeteam-api</span>
+            </div>
+            <div class="rt-trail">
+              <div class="rt-crumb"><span class="rt-crumb-t">09:45 AM</span><span class="rt-crumb-x">Building the onboarding flow — wiring the invite screen to the enrolment endpoint and checking the six-digit path end to end…</span></div>
+              <div class="rt-crumb"><span class="rt-crumb-t">09:55 AM</span><span class="rt-crumb-x">Refactoring the email templates so the invite and the one-time code share one layout and one set of brand tokens…</span></div>
+              <div class="rt-crumb"><span class="rt-crumb-t">10:07 AM</span><span class="rt-crumb-x">Verifying the whole path on a clean install: invite, code, first sync, first session summary.</span></div>
+            </div>
+            <p class="rt-live-text">Working through the onboarding path end to end — the invite screen, the one-time code, and the first sync — then rebuilding to confirm a clean install lands on a real session summary.<span class="rt-caret"></span></p>
+            <div class="rt-live-meta">started 09:43 AM · 24m · 24.5M tok</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="rt-demo-label">The detailed feed — summary, token curve with explainable spikes, stages newest-first</div>
+          <div class="rt-feedcard">
+            <div class="rt-fc-head">
+              <div>
+                <div class="rt-fc-title">Onboarding flow and branded invite emails</div>
+                <div class="rt-fc-meta"><span class="rt-chip">ropeteam-api</span><span class="rt-mchip"><span class="rt-dot" style="background:#9D8CFF;"></span>Opus 4.8</span><span class="rt-fc-time">just now</span></div>
+              </div>
+              <div style="text-align:right; white-space:nowrap;">
+                <div class="rt-fc-cost">336.3M tok</div>
+                <div class="rt-fc-sub">336.3M · 721 req · over 3d 21h</div>
+              </div>
+            </div>
+            <p class="rt-fc-desc">Wired the invite screen to the enrolment endpoint, unified the two email templates on one set of brand tokens, then rebuilt and walked a clean install through to its first synced session.</p>
+            <div class="rt-spark"><span class="" style="height:8%;"></span><span class="" style="height:14%;"></span><span class="" style="height:6%;"></span><span class="" style="height:4%;"></span><span class="" style="height:3%;"></span><span class="" style="height:5%;"></span><span class="" style="height:4%;"></span><span class="" style="height:6%;"></span><span class="" style="height:30%;"></span><span class="rt-peak" style="height:88%;"></span><span class="" style="height:34%;"></span><span class="" style="height:12%;"></span><span class="" style="height:18%;"></span><span class="" style="height:46%;"></span><span class="" style="height:22%;"></span></div>
+            <div class="rt-stage">
+              <div class="rt-stage-head">28 Jul 09:43–10:07 AM · 24m · 24.5M tok</div>
+              <div class="rt-step"><div class="rt-step-when">10:03 AM</div><div><div class="rt-step-label">Make the invite email and the OTP email share one layout…</div><div class="rt-step-meta">✎ invite.template.ts · 5 calls · 3.4M tok</div></div></div>
+              <div class="rt-step"><div class="rt-step-when">09:43 AM</div><div><div class="rt-step-label">Wire the onboarding screen to the enrolment endpoint…</div><div class="rt-step-meta">✎ onboarding.tsx, enroll.service.ts +2 · 18 calls · 15.2M tok</div></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- USAGE AT A GLANCE -->
+  <section id="usage" style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
+<div style="max-width:1160px; margin:0 auto; padding:100px 36px;">
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:14px; max-width:70ch; margin-bottom:44px;">
+        <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">On your machine</span>
+        <h2 style="margin:0; font-size:clamp(28px,3.4vw,44px); font-weight:600; letter-spacing:-0.035em; text-wrap:balance;">Your usage at a glance.</h2>
+        <p style="margin:0; font-size:15.5px; line-height:1.65; color:#9CA1B2; max-width:60ch; text-wrap:pretty;">Human input in, AI output out — parsed locally from <code style="font-family:'Geist Mono',monospace; font-size:14px; color:#B7BBC9;">~/.claude/projects</code>, deduplicated, priced, updated every 30 seconds. <span style="color:#62677A;">Figures below are illustrative.</span></p>
+      </div>
+
+      <div data-grid="1" style="display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:16px;">
+        <div class="glass" style="border:1px solid rgba(255,255,255,0.07); border-radius:18px; padding:24px 26px;">
+          <p style="margin:0 0 20px; font-size:15px; font-weight:600;">Effort over time <span style="font-weight:400; color:#62677A;">· all-time, monthly</span></p>
+          <svg viewBox="0 0 1120 300" preserveAspectRatio="xMidYMid meet" style="width:100%; height:auto; display:block;" role="img" aria-label="Effort over time, illustrative"><defs><linearGradient id="spendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#4E6BFF" stop-opacity="0.42"></stop><stop offset="100%" stop-color="#4E6BFF" stop-opacity="0"></stop></linearGradient></defs><line x1="62.0" y1="266.0" x2="1106.0" y2="266.0" stroke="rgba(255,255,255,0.07)"></line><line x1="62.0" y1="203.0" x2="1106.0" y2="203.0" stroke="rgba(255,255,255,0.07)"></line><line x1="62.0" y1="140.0" x2="1106.0" y2="140.0" stroke="rgba(255,255,255,0.07)"></line><line x1="62.0" y1="77.0" x2="1106.0" y2="77.0" stroke="rgba(255,255,255,0.07)"></line><line x1="62.0" y1="14.0" x2="1106.0" y2="14.0" stroke="rgba(255,255,255,0.07)"></line><text x="52.0" y="266.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="end" dominant-baseline="middle">0</text><text x="52.0" y="203.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="end" dominant-baseline="middle">6M</text><text x="52.0" y="140.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="end" dominant-baseline="middle">12M</text><text x="52.0" y="77.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="end" dominant-baseline="middle">18M</text><text x="52.0" y="14.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="end" dominant-baseline="middle">24M</text><text x="62.0" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">6 Mar</text><text x="192.5" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">1 Apr</text><text x="323.0" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">22 Apr</text><text x="453.5" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">7 May</text><text x="584.0" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">22 May</text><text x="714.5" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">7 Jun</text><text x="845.0" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">23 Jun</text><text x="975.5" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">7 Jul</text><text x="1106.0" y="290.0" fill="#62677A" font-size="13" font-family="Geist Mono,monospace" text-anchor="middle">27 Jul</text><path d="M62.0,266.0 L62.0,257.6 L78.6,179.5 L95.1,182.5 L111.7,200.7 L128.3,219.5 L144.9,266.0 L161.4,266.0 L178.0,245.6 L194.6,209.1 L211.1,219.0 L227.7,220.6 L244.3,261.4 L260.9,266.0 L277.4,266.0 L294.0,266.0 L310.6,266.0 L327.1,224.9 L343.7,174.5 L360.3,203.5 L376.9,266.0 L393.4,266.0 L410.0,246.8 L426.6,233.9 L443.1,178.3 L459.7,140.1 L476.3,197.1 L492.9,265.5 L509.4,266.0 L526.0,266.0 L542.6,266.0 L559.1,234.8 L575.7,187.5 L592.3,211.5 L608.9,225.0 L625.4,239.8 L642.0,266.0 L658.6,251.2 L675.1,163.2 L691.7,127.2 L708.3,131.9 L724.9,135.3 L741.4,193.4 L758.0,266.0 L774.6,263.5 L791.1,216.5 L807.7,201.1 L824.3,172.9 L840.9,155.3 L857.4,214.9 L874.0,266.0 L890.6,239.5 L907.1,201.7 L923.7,162.0 L940.3,84.1 L956.9,55.3 L973.4,115.0 L990.0,158.3 L1006.6,166.4 L1023.1,186.4 L1039.7,161.6 L1056.3,90.4 L1072.9,58.1 L1089.4,39.2 L1106.0,20.3 L1106.0,266.0 Z" fill="url(#spendFill)"></path><polyline points="62.0,257.6 78.6,179.5 95.1,182.5 111.7,200.7 128.3,219.5 144.9,266.0 161.4,266.0 178.0,245.6 194.6,209.1 211.1,219.0 227.7,220.6 244.3,261.4 260.9,266.0 277.4,266.0 294.0,266.0 310.6,266.0 327.1,224.9 343.7,174.5 360.3,203.5 376.9,266.0 393.4,266.0 410.0,246.8 426.6,233.9 443.1,178.3 459.7,140.1 476.3,197.1 492.9,265.5 509.4,266.0 526.0,266.0 542.6,266.0 559.1,234.8 575.7,187.5 592.3,211.5 608.9,225.0 625.4,239.8 642.0,266.0 658.6,251.2 675.1,163.2 691.7,127.2 708.3,131.9 724.9,135.3 741.4,193.4 758.0,266.0 774.6,263.5 791.1,216.5 807.7,201.1 824.3,172.9 840.9,155.3 857.4,214.9 874.0,266.0 890.6,239.5 907.1,201.7 923.7,162.0 940.3,84.1 956.9,55.3 973.4,115.0 990.0,158.3 1006.6,166.4 1023.1,186.4 1039.7,161.6 1056.3,90.4 1072.9,58.1 1089.4,39.2 1106.0,20.3" fill="none" stroke="#4E6BFF" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"></polyline></svg>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:16px;">
+          <div class="glass" style="border:1px solid rgba(255,255,255,0.07); border-radius:18px; padding:24px 26px;">
+            <p style="margin:0 0 16px; font-size:15px; font-weight:600;">Tokens by model</p>
+            <div style="display:grid; place-items:center; margin-bottom:18px;">
+              <svg viewBox="0 0 200 200" style="width:170px; height:170px;" aria-hidden="true"><circle cx="100" cy="100" r="70" fill="none" stroke="#4E6BFF" stroke-width="30" stroke-dasharray="178.96 260.86" stroke-dashoffset="0.00" transform="rotate(-90 100 100)"></circle><circle cx="100" cy="100" r="70" fill="none" stroke="#8FA2FF" stroke-width="30" stroke-dasharray="121.84 317.98" stroke-dashoffset="-181.96" transform="rotate(-90 100 100)"></circle><circle cx="100" cy="100" r="70" fill="none" stroke="#5FC7D4" stroke-width="30" stroke-dasharray="117.45 322.37" stroke-dashoffset="-306.80" transform="rotate(-90 100 100)"></circle><circle cx="100" cy="100" r="70" fill="none" stroke="#7FD1AE" stroke-width="30" stroke-dasharray="9.57 430.25" stroke-dashoffset="-427.25" transform="rotate(-90 100 100)"></circle></svg>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:10px;"><div style="display:flex; align-items:center; gap:10px; font-size:13.5px;"><span style="width:9px; height:9px; border-radius:50%; background:#4E6BFF; flex:0 0 auto;"></span><span style="flex:1; color:#B7BBC9;">Opus 4.7</span><span style="font-family:'Geist Mono',monospace; color:#F5F6FA;">9.1B</span></div><div style="display:flex; align-items:center; gap:10px; font-size:13.5px;"><span style="width:9px; height:9px; border-radius:50%; background:#8FA2FF; flex:0 0 auto;"></span><span style="flex:1; color:#B7BBC9;">Opus 4.8</span><span style="font-family:'Geist Mono',monospace; color:#F5F6FA;">6.2B</span></div><div style="display:flex; align-items:center; gap:10px; font-size:13.5px;"><span style="width:9px; height:9px; border-radius:50%; background:#5FC7D4; flex:0 0 auto;"></span><span style="flex:1; color:#B7BBC9;">Fable 5</span><span style="font-family:'Geist Mono',monospace; color:#F5F6FA;">5.9B</span></div><div style="display:flex; align-items:center; gap:10px; font-size:13.5px;"><span style="width:9px; height:9px; border-radius:50%; background:#7FD1AE; flex:0 0 auto;"></span><span style="flex:1; color:#B7BBC9;">Opus 4.6</span><span style="font-family:'Geist Mono',monospace; color:#F5F6FA;">0.6B</span></div></div>
+          </div>
+          <div class="glass" style="border:1px solid rgba(255,255,255,0.07); border-radius:18px; padding:24px 26px;">
+            <p style="margin:0 0 16px; font-size:15px; font-weight:600;">Top projects by tokens</p>
+            <div style="display:flex; flex-direction:column; gap:9px;"><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">orangepill</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:100.0%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">ui</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:49.1%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">mobile</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:31.9%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">speakthrough</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:29.3%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">api</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:24.3%;"></span></div><div style="display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center; gap:12px;"><span style="font-size:13px; color:#9CA1B2; text-align:right;">virels</span><span style="height:22px; border-radius:5px; background:linear-gradient(90deg,#5FC7D4,#7FB6E8); width:20.7%;"></span></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RECENT ACTIVITY -->
+  <section style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
+    <div style="max-width:1160px; margin:0 auto; padding:90px 36px;">
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:13px; max-width:70ch; margin-bottom:40px;">
+        <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">RECENT ACTIVITY</span>
+        <h2 style="margin:0; font-size:clamp(28px,3.4vw,44px); font-weight:600; letter-spacing:-0.035em; text-wrap:balance;">What just happened</h2>
+        
+      </div>
+      <div class="rt-ra">
+        <div data-reveal="1" class="rt-ra-item">
+          <span class="rt-ra-node"></span>
+          <div>
+            <div class="rt-ra-top"><span class="rt-ra-title">Onboarding flow and branded invite emails</span><span class="rt-ra-chip">ropeteam-api</span></div>
+            <div class="rt-ra-meta">28 Jul, 09:43 · 24m · 24.5M tok</div>
+          </div>
+        </div>
+        <div data-reveal="1" class="rt-ra-item">
+          <span class="rt-ra-node"></span>
+          <div>
+            <div class="rt-ra-top"><span class="rt-ra-title">Desktop analytics brought to parity with the web</span><span class="rt-ra-chip">ropeteam-app</span></div>
+            <div class="rt-ra-meta">27 Jul, 14:02 · 1h 12m · 57.8M tok</div>
+          </div>
+        </div>
+        <div data-reveal="1" class="rt-ra-item">
+          <span class="rt-ra-node"></span>
+          <div>
+            <div class="rt-ra-top"><span class="rt-ra-title">History floor now prunes stored sessions retroactively</span><span class="rt-ra-chip">ropeteam-api</span></div>
+            <div class="rt-ra-meta">27 Jul, 11:20 · 35m · 47.5M tok</div>
+          </div>
+        </div>
+        <div data-reveal="1" class="rt-ra-item">
+          <span class="rt-ra-node"></span>
+          <div>
+            <div class="rt-ra-top"><span class="rt-ra-title">Team feed moved to its own route with click-to-expand</span><span class="rt-ra-chip">ropeteam-ui</span></div>
+            <div class="rt-ra-meta">26 Jul, 16:38 · 52m · 29.4M tok</div>
+          </div>
+        </div>
+        <div data-reveal="1" class="rt-ra-item">
+          <span class="rt-ra-node"></span>
+          <div>
+            <div class="rt-ra-top"><span class="rt-ra-title">Check-in call recap wired into the 1:1 prep card</span><span class="rt-ra-chip">ropeteam-api</span></div>
+            <div class="rt-ra-meta">26 Jul, 09:05 · 18m · 7.4M tok</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FEATURE PANELS -->
+  <section id="inside" style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
+    <div style="max-width:1160px; margin:0 auto; padding:0 36px 90px; display:flex; flex-direction:column; gap:18px;">
+
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:12px; max-width:62ch; padding-top:84px;">
+        <span style="font-family:'Geist Mono',monospace; font-size:11px; letter-spacing:0.16em; text-transform:uppercase; color:#8FA2FF;">What the app does</span>
+        <h2 style="margin:0; font-size:clamp(28px,3.4vw,44px); font-weight:600; letter-spacing:-0.035em; text-wrap:balance;">The work reports itself.</h2>
+        <p style="margin:0; font-size:15.5px; line-height:1.7; color:#9CA1B2; text-wrap:pretty;">A small desktop companion reads what Claude Code already writes to your machine — locally, every 30 seconds. No instrumentation, no forms, no one summarising their own week from memory.</p>
+      </div>
+
+      <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
+        <div style="position:relative;" data-feature-media="1">
+          <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(111,181,216,0.28), transparent 70%); filter:blur(6px);"></span>
+          <img src="assets/feat-analytics.png" alt="Ropeteam analytics — cost and tokens by model, charted over time" loading="lazy" style="position:relative; display:block; width:100%; max-height:340px; height:auto; object-fit:contain; border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.5);">
+        </div>
+        <div style="display:flex; flex-direction:column; gap:11px;">
+          <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#6FB5D8;">Analytics</span>
+          <h3 style="margin:0; font-size:clamp(21px,2.4vw,29px); font-weight:600; letter-spacing:-0.025em; text-wrap:balance;">Every token, priced and charted</h3>
+          <p style="margin:0; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty;">Cost and tokens by model across today, week, quarter, or all-time — cache writes and reads priced correctly, duplicate requests collapsed, so the totals are honest enough to bring to a board meeting.</p>
+        </div>
+      </div>
+
+      <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
+        <div style="display:flex; flex-direction:column; gap:11px;">
+          <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">The story view</span>
+          <h3 style="margin:0; font-size:clamp(21px,2.4vw,29px); font-weight:600; letter-spacing:-0.025em; text-wrap:balance;">Work, reconstructed as a narrative</h3>
+          <p style="margin:0; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty;">Sessions cluster into projects and sittings, split automatically by real breaks. Open one and it becomes a timeline — an account grounded in the files touched and the commands run, not a status update someone performed.</p>
+        </div>
+        <div style="position:relative;" data-feature-media="1">
+          <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(124,144,255,0.28), transparent 70%); filter:blur(6px);"></span>
+          <img src="assets/feat-feed.png" alt="Ropeteam feed — a session opened into a narrative timeline" loading="lazy" style="position:relative; display:block; width:100%; max-height:340px; height:auto; object-fit:contain; border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.5);">
+        </div>
+      </div>
+
+      <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
+        <div style="position:relative;" data-feature-media="1">
+          <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(127,209,174,0.26), transparent 70%); filter:blur(6px);"></span>
+          <img src="assets/feat-checkin.png" alt="Ropeteam check-ins — logging what you're doing, what's blocking you, what worked" loading="lazy" style="position:relative; display:block; width:100%; max-height:340px; height:auto; object-fit:contain; border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.5);">
+        </div>
+        <div style="display:flex; flex-direction:column; gap:11px;">
+          <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#7FD1AE;">Check-ins</span>
+          <h3 style="margin:0; font-size:clamp(21px,2.4vw,29px); font-weight:600; letter-spacing:-0.025em; text-wrap:balance;">The telemetry shows what — you add why</h3>
+          <p style="margin:0; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty;">Log what you are doing, what is blocking you, and what worked — right from the chat box in the Activity window. Blockers are the signal a lead acts on fastest; wins become routes others can follow.</p>
+        </div>
+      </div>
+
+      <div data-reveal="1" data-feature="1" style="display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:52px; align-items:center; padding:30px 0;">
+        <div style="display:flex; flex-direction:column; gap:11px;">
+          <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#D9B96C;">Always on</span>
+          <h3 style="margin:0; font-size:clamp(21px,2.4vw,29px); font-weight:600; letter-spacing:-0.025em; text-wrap:balance;">Lives in the menu bar, out of the way</h3>
+          <p style="margin:0; font-size:14.5px; line-height:1.65; color:#9CA1B2; text-wrap:pretty;">Today's spend rides in the tray title. It starts at login, keeps tracking when every window is closed, and never phones home.</p>
+        </div>
+        <div style="position:relative;" data-feature-media="1">
+          <span aria-hidden="true" style="position:absolute; inset:-8%; background:radial-gradient(closest-side, rgba(217,185,108,0.24), transparent 70%); filter:blur(6px);"></span>
+          <img src="assets/feat-menubar.png" alt="Ropeteam in the macOS menu bar, showing today's spend" loading="lazy" style="position:relative; display:block; width:100%; max-height:340px; height:auto; object-fit:contain; border-radius:16px; box-shadow:0 26px 70px rgba(0,0,0,0.5);">
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- MANIFESTO -->
+  <section id="rope" style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
+    <div style="max-width:1160px; margin:0 auto; padding:90px 36px;">
+      <div data-reveal="1" class="rt-manifesto">
+        <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">Why it's called Ropeteam</span>
+        <h2 style="margin:12px 0 14px; font-size:clamp(26px,3vw,38px); font-weight:600; letter-spacing:-0.035em;">The rope is what makes a team visible to itself.</h2>
+        <p style="margin:0; font-size:15.5px; line-height:1.7; color:#9CA1B2; max-width:74ch; text-wrap:pretty;">On an alpine rope team the strong climber sets anchors the rest can follow, a slip is felt down the line instantly, and nobody falls through a crack unnoticed. The rope doesn't make anyone a lesser climber. It's what lets a small party attempt a face that none of them could take alone. This app is one climber's harness. When a team runs it together, the metrics serve the relationships — never the other way round.</p>
+        <div class="rt-trustgrid">
+        <div data-reveal="1" class="rt-trust"><b>Local-first.</b> Raw transcripts and prompts stay on the machine that made them. Only summaries you agree to share ever leave.</div>
+        <div data-reveal="1" class="rt-trust"><b>Opt out per session.</b> Every session has a private toggle. Its name, prompts and files stay local, and a copy that already synced is deleted.</div>
+        <div data-reveal="1" class="rt-trust"><b>No leaderboards, ever.</b> Tokens are a cost, not a score. You are compared only to your own past.</div>
+        <div data-reveal="1" class="rt-trust"><b>Honest accounting.</b> The app's own AI calls are metered separately and excluded from your totals.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Quiet principles strip -->
+  <div style="position:relative; z-index:1; max-width:1160px; margin:0 auto; padding:72px 36px 0; display:flex; justify-content:center; gap:14px 34px; flex-wrap:wrap; font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#4E5366;">
+    <span>No standups</span><span>·</span><span>No leaderboards</span><span>·</span><span>No status reports</span><span>·</span><span>Opt-in by design</span>
+  </div>
+
+  <!-- Product -->
+  <section id="product" style="position:relative; z-index:1; max-width:1160px; margin:0 auto; padding:110px 36px 60px;">
+    <div data-reveal="1" style="display:flex; flex-direction:column; gap:10px; margin-bottom:40px;">
+      <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">The manager view</span>
+      <h2 style="margin:0; font-size:clamp(28px,3.4vw,44px); font-weight:600; letter-spacing:-0.035em; max-width:20ch; text-wrap:balance;">The whole team, on one rope.</h2>
+    </div>
+    <div style="perspective:1400px; position:relative;">
+      <div style="position:absolute; inset:auto 10% -50px 10%; height:160px; background:radial-gradient(50% 100% at 50% 0%, color-mix(in oklab, var(--accent,#4E6BFF) 22%, transparent), transparent 75%); filter:blur(26px); pointer-events:none;"></div>
+      <div data-tilt="1" class="glass-strong" style="transform:rotateX(4deg); transform-origin:center top; will-change:transform; border-radius:16px; overflow:hidden;">
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:13px 20px; border-bottom:1px solid rgba(255,255,255,0.06);">
+          <div style="display:flex; align-items:center; gap:9px;">
+            <img src="assets/appicon-256.png" alt="" width="18" height="18" style="border-radius:4px; display:block;">
+            <span style="font-size:12.5px; font-weight:600;">Team overview</span>
+          </div>
+          <span style="font-family:'Geist Mono',monospace; font-size:11px; color:#62677A;">this week</span>
+        </div>
+        <div style="padding:22px 24px 24px; display:flex; flex-direction:column; gap:16px;">
+          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:11px;">
+            <div style="background:rgba(255,255,255,0.05); border:1px solid rgba(186,197,255,0.12); border-radius:11px; padding:12px 14px;">
+              <p style="margin:0; font-size:10.5px; color:#62677A;">Members</p>
+              <p style="margin:4px 0 0; font-size:18px; font-weight:600;">52</p>
+            </div>
+            <div style="background:rgba(255,122,122,0.07); border:1px solid rgba(255,122,122,0.24); border-radius:11px; padding:12px 14px;">
+              <p style="margin:0; font-size:10.5px; color:#FF8585;">Need help</p>
+              <p style="margin:4px 0 0; font-size:18px; font-weight:600; color:#FF8585;">2</p>
+            </div>
+            <div style="background:rgba(255,255,255,0.05); border:1px solid rgba(186,197,255,0.12); border-radius:11px; padding:12px 14px;">
+              <p style="margin:0; font-size:10.5px; color:#62677A;">Checked in today</p>
+              <p style="margin:4px 0 0; font-size:18px; font-weight:600;">44</p>
+            </div>
+          </div>
+          <div id="heroBars" style="display:flex; align-items:flex-end; gap:4px; height:140px;"></div>
+          <div style="display:flex; gap:20px; font-size:11.5px; color:#62677A;">
+            <span style="display:inline-flex; align-items:center; gap:7px;"><span style="width:8px; height:8px; border-radius:2.5px; background:var(--accent,#4E6BFF);"></span>on the rope</span>
+            <span style="display:inline-flex; align-items:center; gap:7px;"><span style="width:8px; height:8px; border-radius:2.5px; background:#FF7A7A;"></span>needs help — reach out privately</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Bento -->
+  <section data-grid="1" style="position:relative; z-index:1; max-width:1160px; margin:0 auto; padding:60px 36px 110px; display:grid; grid-template-columns:repeat(3,1fr); gap:16px;">
+    <div data-reveal="1" class="glass" style="display:flex; flex-direction:column; justify-content:space-between; gap:18px; border:1px solid rgba(255,255,255,0.08); border-radius:16px; padding:28px;">
+      <div style="display:flex; flex-direction:column; gap:9px;">
+        <h3 style="margin:0; font-size:17px; font-weight:600; letter-spacing:-0.015em;">Check in by voice</h3>
+        <p style="margin:0; font-size:13.5px; line-height:1.6; color:#9CA1B2; text-wrap:pretty;">Three minutes each morning with an AI companion. What you did, what's in the way, what you need. That's the standup — done.</p>
+      </div>
+      <div id="waveBars" style="display:flex; align-items:center; gap:3px; height:30px;"></div>
+    </div>
+    <div data-reveal="1" class="glass" style="display:flex; flex-direction:column; justify-content:space-between; gap:18px; border:1px solid rgba(255,255,255,0.08); border-radius:16px; padding:28px;">
+      <div style="display:flex; flex-direction:column; gap:9px;">
+        <h3 style="margin:0; font-size:17px; font-weight:600; letter-spacing:-0.015em;">Blockers surface early</h3>
+        <p style="margin:0; font-size:13.5px; line-height:1.6; color:#9CA1B2; text-wrap:pretty;">High effort with no closure turns a bar coral: someone is stuck. Leads find out in hours, not at the retro.</p>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:7px;">
+        <div style="display:flex; align-items:center; gap:9px; border:1px solid rgba(255,122,122,0.22); background:rgba(255,122,122,0.06); border-radius:9px; padding:8px 12px;">
+          <span style="width:7px; height:7px; border-radius:99px; background:#FF7A7A;"></span>
+          <span style="font-size:12px; color:#D8DAE3;">Maya · circling on deploy — 3 retries</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:9px; border:1px solid rgba(255,255,255,0.07); background:rgba(255,255,255,0.03); border-radius:9px; padding:8px 12px;">
+          <span style="width:7px; height:7px; border-radius:99px; background:#7FD1AE;"></span>
+          <span style="font-size:12px; color:#9CA1B2;">Leo · unblocked after a 10-min call</span>
+        </div>
+      </div>
+    </div>
+    <div data-reveal="1" class="glass" style="display:flex; flex-direction:column; justify-content:space-between; gap:18px; border:1px solid rgba(255,255,255,0.08); border-radius:16px; padding:28px;">
+      <div style="display:flex; flex-direction:column; gap:9px;">
+        <h3 style="margin:0; font-size:17px; font-weight:600; letter-spacing:-0.015em;">Team effort, visible</h3>
+        <p style="margin:0; font-size:13.5px; line-height:1.6; color:#9CA1B2; text-wrap:pretty;">Where your team's AI effort actually goes — per person, project, and model. Cost is there too, if you turn it on.</p>
+      </div>
+      <div style="display:flex; align-items:baseline; gap:9px;">
+        <span style="font-family:'Geist Mono',monospace; font-size:26px; font-weight:500; letter-spacing:-0.02em;"><span class="js-spend">0.0M tok</span></span>
+        <span style="font-size:11.5px; color:#62677A;">this week · whole team</span>
+      </div>
+    </div>
+  </section>
+
+
+
+
+  <!-- Check-in story -->
+  <section style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06); background:radial-gradient(60% 80% at 80% 20%, rgba(138,92,246,0.07), transparent 70%);">
+    <div style="max-width:1160px; margin:0 auto; padding:110px 36px; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); gap:72px; align-items:center;" data-grid="1">
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:14px;">
+        <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#A78BFF;">The morning check-in</span>
+        <h2 style="margin:0; font-size:clamp(28px,3.4vw,44px); font-weight:600; letter-spacing:-0.035em; text-wrap:balance;">Three minutes of voice.<br>Zero meetings.</h2>
+        <p style="margin:0; font-size:15px; line-height:1.65; color:#9CA1B2; max-width:46ch; text-wrap:pretty;">Your companion already knows yesterday's sessions, so it asks the only three things it can't infer: what you did, what's in the way, what you need. The summary becomes your status. The blocker goes straight to your lead, privately, the day it happens — while it's still cheap to fix.</p>
+        <div style="display:flex; gap:22px; margin-top:8px; font-size:13px; color:#62677A;">
+          <span style="display:inline-flex; align-items:center; gap:7px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#A78BFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>3 min average</span>
+          <span style="display:inline-flex; align-items:center; gap:7px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#A78BFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="22"></line></svg>voice-first</span>
+        </div>
+      </div>
+      <div data-reveal="1" class="glass-strong" style="display:flex; flex-direction:column; gap:10px; border:1px solid rgba(255,255,255,0.09); border-radius:18px; padding:24px;">
+        <div style="display:flex; align-items:center; gap:9px; padding-bottom:12px; border-bottom:1px solid rgba(255,255,255,0.06); margin-bottom:6px;">
+          <img src="assets/appicon-256.png" alt="" width="20" height="20" style="border-radius:5px;">
+          <span style="font-size:12.5px; font-weight:600;">Check-in · Tue 08:42</span>
+          <span style="margin-left:auto; font-family:'Geist Mono',monospace; font-size:11px; color:#62677A;">02:47</span>
+        </div>
+        <div style="align-self:flex-start; max-width:82%; background:rgba(255,255,255,0.045); border:1px solid rgba(255,255,255,0.08); border-radius:14px 14px 14px 5px; padding:11px 14px;">
+          <p style="margin:0; font-size:13px; line-height:1.55; color:#D8DAE3;">Morning, Ava. Yesterday you closed the rate-limit fix and started on the session cache. What's the plan today?</p>
+        </div>
+        <div style="align-self:flex-end; max-width:82%; display:flex; align-items:center; gap:10px; background:rgba(138,92,246,0.12); border:1px solid rgba(138,92,246,0.28); border-radius:14px 14px 5px 14px; padding:11px 14px;">
+          <span style="display:flex; align-items:flex-end; gap:2.5px; height:18px;">
+            <span style="width:3px; height:50%; border-radius:99px; background:#A78BFF; animation:wave 1s ease-in-out infinite;"></span>
+            <span style="width:3px; height:100%; border-radius:99px; background:#A78BFF; animation:wave 0.8s ease-in-out 0.12s infinite;"></span>
+            <span style="width:3px; height:70%; border-radius:99px; background:#A78BFF; animation:wave 1.2s ease-in-out 0.25s infinite;"></span>
+            <span style="width:3px; height:90%; border-radius:99px; background:#A78BFF; animation:wave 0.9s ease-in-out 0.4s infinite;"></span>
+          </span>
+          <p style="margin:0; font-size:13px; color:#D8DAE3;">"Finishing the cache refactor — but staging deploys keep failing…"</p>
+        </div>
+        <div style="align-self:flex-start; max-width:88%; display:flex; flex-direction:column; gap:8px; background:rgba(255,255,255,0.045); border:1px solid rgba(255,255,255,0.08); border-radius:14px 14px 14px 5px; padding:11px 14px;">
+          <p style="margin:0; font-size:13px; line-height:1.55; color:#D8DAE3;">Got it — flagging the staging deploys for Sam. Logged: cache refactor in progress, one blocker.</p>
+          <div style="display:flex; align-items:center; gap:8px; border:1px solid rgba(255,122,122,0.24); background:rgba(255,122,122,0.07); border-radius:8px; padding:7px 10px;">
+            <span style="width:6px; height:6px; border-radius:99px; background:#FF7A7A;"></span>
+            <span style="font-size:11.5px; color:#E8B4B4;">Blocker → sent to your lead, privately</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Stat band -->
+
+    <div data-grid="1" style="position:relative; z-index:1; max-width:1160px; margin:0 auto; padding:72px 36px 0; display:grid; grid-template-columns:repeat(2,1fr); gap:44px; text-align:left;">
+      <div data-reveal="1" style="border-left:1px solid rgba(255,255,255,0.1); padding-left:26px;">
+        <p style="margin:0; font-family:'Geist Mono',monospace; font-size:11px; letter-spacing:0.16em; text-transform:uppercase; color:#8FA2FF;">Instead of</p>
+        <p style="margin:11px 0 0; font-size:19px; line-height:1.45; color:#F5F6FA; text-wrap:pretty;">A thirty-minute standup on twelve calendars, where nine people listen to three.</p>
+      </div>
+      <div data-reveal="1" style="border-left:1px solid rgba(255,255,255,0.1); padding-left:26px;">
+        <p style="margin:0; font-family:'Geist Mono',monospace; font-size:11px; letter-spacing:0.16em; text-transform:uppercase; color:#7FD1AE;">You get</p>
+        <p style="margin:11px 0 0; font-size:19px; line-height:1.45; color:#F5F6FA; text-wrap:pretty;">A picture that stays current on its own, and a lead who hears about the slip in hours rather than at the retro.</p>
+      </div>
+    </div>
+
+  <section style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
+    <div style="max-width:1160px; margin:0 auto; padding:52px 36px 72px; display:grid; grid-template-columns:repeat(5,1fr); gap:16px;" data-grid="1">
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:6px; border-left:1px solid rgba(255,255,255,0.1); padding-left:24px;">
+        <span style="font-size:clamp(34px,4vw,52px); font-weight:600; letter-spacing:-0.04em; line-height:1;">3 min</span>
+        <span style="font-size:13.5px; color:#9CA1B2;">Average check-in — instead of a thirty-minute standup</span>
+      </div>
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:6px; border-left:1px solid rgba(255,255,255,0.1); padding-left:24px;">
+        <span style="font-size:clamp(34px,4vw,52px); font-weight:600; letter-spacing:-0.04em; line-height:1;">0</span>
+        <span style="font-size:13.5px; color:#9CA1B2;">Status reports written by anyone, ever</span>
+      </div>
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:6px; border-left:1px solid rgba(255,255,255,0.1); padding-left:24px;">
+        <span style="font-size:clamp(34px,4vw,52px); font-weight:600; letter-spacing:-0.04em; line-height:1;">100%</span>
+        <span style="font-size:13.5px; color:#9CA1B2;">Sharing opt-in, scoped by reporting lines</span>
+      </div>
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:6px; border-left:1px solid rgba(255,255,255,0.1); padding-left:24px;">
+        <span style="font-size:clamp(34px,4vw,52px); font-weight:600; letter-spacing:-0.04em; line-height:1;">30s</span>
+        <span style="font-size:13.5px; color:#9CA1B2;">Refresh interval — the picture keeps itself current</span>
+      </div>
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:6px; border-left:1px solid rgba(255,255,255,0.1); padding-left:24px;">
+        <span style="font-size:clamp(34px,4vw,52px); font-weight:600; letter-spacing:-0.04em; line-height:1;">Local</span>
+        <span style="font-size:13.5px; color:#9CA1B2;">Where the raw work stays, always</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- The shift, full-bleed. This used to repeat the rope metaphor verbatim —
+       same eyebrow and same paragraph as the manifesto above it. Re-pointed at
+       the thing the page doesn't otherwise say: what stops happening. -->
+  <section id="premise" style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06); overflow:hidden;">
+    <img src="assets/flow.jpg" alt="" aria-hidden="true" loading="lazy" decoding="async" style="position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center 62%; opacity:0.52;">
+    <div style="position:absolute; inset:0; background:linear-gradient(180deg, #08090F 0%, rgba(8,9,15,0.5) 32%, rgba(8,9,15,0.5) 68%, #08090F 100%);"></div>
+    <div style="position:relative; max-width:1160px; margin:0 auto; padding:150px 36px 160px; display:flex; flex-direction:column; align-items:center; text-align:center; gap:18px;">
+      <span data-reveal="1" style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#A78BFF;">The premise</span>
+      <h2 data-reveal="1" style="margin:0; font-size:clamp(30px,4vw,52px); font-weight:600; letter-spacing:-0.04em; line-height:1.06; text-wrap:balance; max-width:24ch;">Leverage got cheap. Coherence didn't.</h2>
+      <p data-reveal="1" style="margin:0; font-size:16px; line-height:1.7; color:#C6CAD8; max-width:64ch; text-wrap:pretty;">One engineer with agents now ships what a squad used to. That part is solved, and it keeps getting more solved every quarter.</p>
+      <p data-reveal="1" style="margin:0; font-size:16px; line-height:1.7; color:#C6CAD8; max-width:64ch; text-wrap:pretty;">What no agent hands you is the picture: who has been circling the same problem since Tuesday, which project quietly absorbed half the spend, which route already worked so nobody has to find it twice. The scarce thing is no longer output. It's a team that knows what it is doing.</p>
+
+    <div data-grid="1" style="position:relative; z-index:1; max-width:1160px; margin:0 auto; padding:34px 0 0; display:grid; grid-template-columns:repeat(2,1fr); gap:44px; text-align:left;">
+      <div data-reveal="1" style="border-left:1px solid rgba(255,255,255,0.1); padding-left:26px;">
+        <p style="margin:0; font-family:'Geist Mono',monospace; font-size:11px; letter-spacing:0.16em; text-transform:uppercase; color:#8FA2FF;">Got abundant</p>
+        <p style="margin:11px 0 0; font-size:19px; line-height:1.45; color:#F5F6FA; text-wrap:pretty;">Code, drafts, analysis, throughput — anything one person can direct a model to produce.</p>
+      </div>
+      <div data-reveal="1" style="border-left:1px solid rgba(255,255,255,0.1); padding-left:26px;">
+        <p style="margin:0; font-family:'Geist Mono',monospace; font-size:11px; letter-spacing:0.16em; text-transform:uppercase; color:#E8944A;">Stayed scarce</p>
+        <p style="margin:11px 0 0; font-size:19px; line-height:1.45; color:#F5F6FA; text-wrap:pretty;">Knowing where the work actually stands. Catching the slip early. Judgment about what to climb next.</p>
+      </div>
+    </div>
+    </div>
+  </section>
+
+  <!-- How it works -->
+  <section id="how" style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
+    <div data-grid="1" style="max-width:1160px; margin:0 auto; padding:100px 36px; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); gap:72px; align-items:start;">
+      <div data-sticky-col="1" style="position:sticky; top:100px; display:flex; flex-direction:column; gap:13px;">
+        <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">How it works</span>
+        <h2 style="margin:0; font-size:clamp(28px,3.4vw,44px); font-weight:600; letter-spacing:-0.035em;">Tie in once.<br>Stay tied in.</h2>
+        <p style="margin:0; font-size:14.5px; line-height:1.6; color:#9CA1B2; max-width:36ch; text-wrap:pretty;">Setup takes minutes. After that, the picture keeps itself current.</p>
+      </div>
+      <div style="display:flex; flex-direction:column;">
+        <div data-reveal="1" style="display:grid; grid-template-columns:64px minmax(0,1fr); gap:24px; align-items:start; border-top:1px solid rgba(255,255,255,0.07); padding:26px 4px;">
+          <span style="font-family:'Geist Mono',monospace; font-size:13px; color:#62677A; padding-top:3px;">01</span>
+          <div style="display:flex; flex-direction:column; gap:7px;">
+            <h3 style="margin:0; font-size:17px; font-weight:600; letter-spacing:-0.015em;">Install the desktop app</h3>
+            <p style="margin:0; font-size:14px; line-height:1.6; color:#9CA1B2; text-wrap:pretty;">A small companion that runs quietly in the menu bar and follows your AI-assisted work as it happens.</p>
+          </div>
+        </div>
+        <div data-reveal="1" style="display:grid; grid-template-columns:64px minmax(0,1fr); gap:24px; align-items:start; border-top:1px solid rgba(255,255,255,0.07); padding:26px 4px;">
+          <span style="font-family:'Geist Mono',monospace; font-size:13px; color:#62677A; padding-top:3px;">02</span>
+          <div style="display:flex; flex-direction:column; gap:7px;">
+            <h3 style="margin:0; font-size:17px; font-weight:600; letter-spacing:-0.015em;">It builds your day</h3>
+            <p style="margin:0; font-size:14px; line-height:1.6; color:#9CA1B2; text-wrap:pretty;">Sessions, progress, and cost roll up automatically — summaries only, shared on your terms.</p>
+          </div>
+        </div>
+        <div data-reveal="1" style="display:grid; grid-template-columns:64px minmax(0,1fr); gap:24px; align-items:start; border-top:1px solid rgba(255,255,255,0.07); padding:26px 4px;">
+          <span style="font-family:'Geist Mono',monospace; font-size:13px; color:#62677A; padding-top:3px;">03</span>
+          <div style="display:flex; flex-direction:column; gap:7px;">
+            <h3 style="margin:0; font-size:17px; font-weight:600; letter-spacing:-0.015em;">Check in each morning</h3>
+            <p style="margin:0; font-size:14px; line-height:1.6; color:#9CA1B2; text-wrap:pretty;">Three minutes of voice with your AI companion. Doing, blocked, won. No meeting on anyone's calendar.</p>
+          </div>
+        </div>
+        <div data-reveal="1" style="display:grid; grid-template-columns:64px minmax(0,1fr); gap:24px; align-items:start; border-top:1px solid rgba(255,255,255,0.07); padding:26px 4px;">
+          <span style="font-family:'Geist Mono',monospace; font-size:13px; color:#62677A; padding-top:3px;">04</span>
+          <div style="display:flex; flex-direction:column; gap:7px;">
+            <h3 style="margin:0; font-size:17px; font-weight:600; letter-spacing:-0.015em;">Your lead sees the rope</h3>
+            <p style="margin:0; font-size:14px; line-height:1.6; color:#9CA1B2; text-wrap:pretty;">One dashboard: activity, blockers, wins, spend, reporting lines. The picture without the standups.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Trust -->
+  <section id="trust" style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
+    <div style="max-width:1160px; margin:0 auto; padding:100px 36px;">
+      <div data-reveal="1" style="display:flex; flex-direction:column; gap:14px; max-width:70ch; margin-bottom:48px;">
+        <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">Trust</span>
+        <h2 style="margin:0; font-size:clamp(30px,4vw,52px); font-weight:600; letter-spacing:-0.04em; line-height:1.05; text-wrap:balance;">Scaffolding, never surveillance.</h2>
+        <p style="margin:0; font-size:15.5px; line-height:1.65; color:#9CA1B2; max-width:58ch; text-wrap:pretty;">Ropeteam watches the work so people don't have to report it. That only holds if the rules are structural rather than a promise in a policy page — so they're enforced server-side, scoped by reporting lines, and there is no view anywhere in the product that ranks one person against another.</p>
+        <p style="margin:0; font-size:15.5px; line-height:1.65; color:#9CA1B2; max-width:58ch; text-wrap:pretty;">You see everything about your own work, and the same rolled-up summaries about the people you share a team with — what they're on, who's blocked. That is the point of a rope: the line runs sideways, not just up. Nobody sees another team's detail, nobody sees a raw prompt, and nothing here is built to feed a performance review.</p>
+      </div>
+      <div data-grid="1" style="display:grid; grid-template-columns:repeat(2,1fr); gap:14px;">
+        <div data-reveal="1" class="glass" style="display:flex; gap:13px; align-items:flex-start; border:1px solid rgba(255,255,255,0.07); border-radius:14px; padding:22px 24px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8FA2FF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; margin-top:3px;" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+          <span style="font-size:14.5px; line-height:1.6; color:#B7BBC9;"><strong style="color:#F5F6FA; font-weight:600;">Your data stays in your org.</strong> The detail of your work never leaves your machine — only summaries you agree to share.</span>
+        </div>
+        <div data-reveal="1" class="glass" style="display:flex; gap:13px; align-items:flex-start; border:1px solid rgba(255,255,255,0.07); border-radius:14px; padding:22px 24px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8FA2FF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; margin-top:3px;" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+          <span style="font-size:14.5px; line-height:1.6; color:#B7BBC9;"><strong style="color:#F5F6FA; font-weight:600;">You see your own data; leads see their teams.</strong> Scoped by reporting lines, enforced everywhere.</span>
+        </div>
+        <div data-reveal="1" class="glass" style="display:flex; gap:13px; align-items:flex-start; border:1px solid rgba(255,255,255,0.07); border-radius:14px; padding:22px 24px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8FA2FF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; margin-top:3px;" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+          <span style="font-size:14.5px; line-height:1.6; color:#B7BBC9;"><strong style="color:#F5F6FA; font-weight:600;">No leaderboards, no scores.</strong> Activity never appears as rankings or in performance reviews.</span>
+        </div>
+        <div data-reveal="1" class="glass" style="display:flex; gap:13px; align-items:flex-start; border:1px solid rgba(255,255,255,0.07); border-radius:14px; padding:22px 24px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8FA2FF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; margin-top:3px;" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+          <span style="font-size:14.5px; line-height:1.6; color:#B7BBC9;"><strong style="color:#F5F6FA; font-weight:600;">Passwordless sign-in.</strong> A 6-digit code to your work email. Nothing to remember, nothing to leak.</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06);">
+    <div style="max-width:1160px; margin:0 auto; padding:100px 36px; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:72px; align-items:start;" data-grid="1">
+      <div data-sticky-col="1" style="position:sticky; top:100px; display:flex; flex-direction:column; gap:13px;">
+        <span style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">FAQ</span>
+        <h2 style="margin:0; font-size:clamp(28px,3.4vw,44px); font-weight:600; letter-spacing:-0.035em;">Fair questions.</h2>
+        <p style="margin:0; font-size:14.5px; line-height:1.6; color:#9CA1B2; max-width:34ch; text-wrap:pretty;">The honest answers — especially to the uncomfortable one.</p>
+      </div>
+      <div id="faqList" style="display:flex; flex-direction:column;">
+        <div class="faq-item open" style="border-top:1px solid rgba(255,255,255,0.07);">
+          <button class="faq-btn" aria-expanded="true">
+            <span style="font-size:16px; font-weight:500; letter-spacing:-0.01em;">What is Ropeteam?</span>
+            <span class="faq-chev"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></span>
+          </button>
+          <p class="faq-a">An operating system for engineering teams that build with AI. A small desktop companion follows each person's AI-assisted work, a three-minute voice check-in replaces the standup, and leads get one live picture: activity, blockers, wins, and spend.</p>
+        </div>
+        <div class="faq-item" style="border-top:1px solid rgba(255,255,255,0.07);">
+          <button class="faq-btn" aria-expanded="false">
+            <span style="font-size:16px; font-weight:500; letter-spacing:-0.01em;">Is this surveillance?</span>
+            <span class="faq-chev"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></span>
+          </button>
+          <p class="faq-a">No — and the rules are structural, not policy. The detail of your work never leaves your machine; only summaries you agree to share sync at all. You always see your own data. There are no rankings, no scores, and nothing here is built to feed a performance review.</p>
+        </div>
+        <div class="faq-item" style="border-top:1px solid rgba(255,255,255,0.07);">
+          <button class="faq-btn" aria-expanded="false">
+            <span style="font-size:16px; font-weight:500; letter-spacing:-0.01em;">Who sees what?</span>
+            <span class="faq-chev"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></span>
+          </button>
+          <p class="faq-a">You see everything about your own work, and rolled-up summaries about your teammates — what they're on, who's blocked — so you can help without asking. Only managers and admins can change anything. Nobody sees another team's detail, and scoping is enforced server-side rather than hidden in the interface.</p>
+        </div>
+        <div class="faq-item" style="border-top:1px solid rgba(255,255,255,0.07);">
+          <button class="faq-btn" aria-expanded="false">
+            <span style="font-size:16px; font-weight:500; letter-spacing:-0.01em;">What does the desktop app do?</span>
+            <span class="faq-chev"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></span>
+          </button>
+          <p class="faq-a">It runs quietly in the menu bar and follows your AI-assisted work as it happens — sessions, progress, cost. It builds your day for you, so the morning check-in takes three minutes instead of a memory exercise.</p>
+        </div>
+        <div class="faq-item" style="border-top:1px solid rgba(255,255,255,0.07);">
+          <button class="faq-btn" aria-expanded="false">
+            <span style="font-size:16px; font-weight:500; letter-spacing:-0.01em;">How do teams sign in?</span>
+            <span class="faq-chev"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></span>
+          </button>
+          <p class="faq-a">Passwordless: work email in, 6-digit code back. The first sign-in creates your workspace; invites bring the team in. Nothing to remember, nothing to leak.</p>
+        </div>
+        <div style="border-top:1px solid rgba(255,255,255,0.07);"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CTA + footer -->
+  <footer style="position:relative; z-index:1; border-top:1px solid rgba(255,255,255,0.06); overflow:hidden;">
+    <img src="assets/agent.jpg" alt="" loading="lazy" decoding="async" aria-hidden="true" style="position:absolute; left:50%; top:44%; transform:translate(-50%,-50%); width:min(1300px,160%); max-width:none; opacity:0.38; pointer-events:none; -webkit-mask-image:radial-gradient(58% 58% at 50% 50%, #000 28%, transparent 74%); mask-image:radial-gradient(58% 58% at 50% 50%, #000 28%, transparent 74%);">
+    <div aria-hidden="true" style="position:absolute; inset:0; pointer-events:none; background:linear-gradient(180deg, transparent 38%, rgba(8,9,15,0.78) 76%, #08090F 100%);"></div>
+    <div style="position:relative; max-width:1160px; margin:0 auto; padding:100px 36px 44px; display:flex; flex-direction:column; align-items:center; gap:24px; text-align:center;">
+      <img data-reveal="1" id="download" src="assets/appicon-256.png" alt="" width="60" height="60" style="border-radius:15px; display:block; box-shadow:0 10px 44px color-mix(in oklab, var(--accent,#4E6BFF) 40%, transparent);">
+      <span data-reveal="1" style="font-family:'Geist Mono',monospace; font-size:11.5px; letter-spacing:0.14em; text-transform:uppercase; color:#8FA2FF;">Passwordless — a six-digit code to your work email</span>
+      <h2 data-reveal="1" style="margin:0; font-size:clamp(28px,3.8vw,48px); font-weight:600; letter-spacing:-0.04em; text-wrap:balance;">Put your team on one rope.</h2>
+      <a data-reveal="1" href="https://app.ropeteam.ai" class="cta-accent">Get started
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>
+      </a>
+      <div style="display:flex; gap:24px; font-size:13px; color:#62677A; margin-top:16px;">
+        <a href="https://app.ropeteam.ai" class="foot-link">App</a>
+        <a href="#" class="foot-link">Privacy</a>
+        <a href="#" class="foot-link">Terms</a>
+        <span>© 2026 Ropeteam</span>
+      </div>
+    </div>
+    <div style="text-align:center; font-size:clamp(90px,16vw,220px); font-weight:700; letter-spacing:-0.05em; line-height:0.8; margin-bottom:-0.18em; background:linear-gradient(180deg, rgba(143,162,255,0.13), rgba(143,162,255,0)); -webkit-background-clip:text; background-clip:text; color:transparent; -webkit-text-fill-color:transparent; user-select:none; pointer-events:none;">ropeteam</div>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var reduced = motionQuery.matches;
+  // Honour a mid-session toggle too: stop and reset the parallax'd layers.
+  if (motionQuery.addEventListener) motionQuery.addEventListener('change', function (e) {
+    reduced = e.matches;
+    if (reduced) document.querySelectorAll('[data-px]').forEach(function (el) { el.style.translate = '0 0'; });
+  });
+  function rand(i) { var x = Math.sin((i + 1) * 12.9898) * 43758.5453; return x - Math.floor(x); }
+
+  // Manager-view activity bars (bars 3 and 11 are the coral "needs help" pair)
+  var heroBars = document.getElementById('heroBars');
+  for (var i = 0; i < 34; i++) {
+    var stuck = i === 3 || i === 11;
+    var h = Math.min(100, Math.max(10, Math.round(100 * Math.pow(0.93, i) * (0.7 + 0.6 * rand(i)))));
+    var d = document.createElement('div');
+    d.style.cssText = 'flex:1; border-radius:3px 3px 0 0; height:' + h + '%; background:' + (stuck ? '#FF7A7A' : 'var(--accent,#4E6BFF)') + '; opacity:' + (stuck ? 1 : 0.7) + '; transform-origin:bottom; animation:growBar 0.9s cubic-bezier(0.2,0.8,0.2,1) ' + (0.3 + i * 0.025) + 's both;';
+    heroBars.appendChild(d);
+  }
+  var waveBars = document.getElementById('waveBars');
+  for (var j = 0; j < 26; j++) {
+    var s = document.createElement('span');
+    s.style.cssText = 'flex:1; max-width:5px; height:100%; border-radius:99px; background:rgba(138,92,246,' + (0.4 + rand(j) * 0.5).toFixed(2) + '); transform-origin:center; animation:wave ' + (0.9 + rand(j + 40) * 0.9).toFixed(2) + 's ease-in-out ' + (rand(j + 80) * 0.8).toFixed(2) + 's infinite;';
+    waveBars.appendChild(s);
+  }
+
+  // Effort counter — eased count-up to the real value
+  var spendEls = document.querySelectorAll('.js-spend');
+  function fmt(n) { return (n / 1000).toFixed(1) + 'M tok'; }
+  function setSpend(n) { spendEls.forEach(function (el) { el.textContent = fmt(n); }); }
+  setSpend(reduced ? 1284 : 0);
+  if (!reduced) setTimeout(function () {
+    var T = 1200, start = Date.now(), target = 1284;
+    var t = setInterval(function () {
+      var p = Math.min(1, (Date.now() - start) / T);
+      setSpend(Math.round(target * (1 - Math.pow(1 - p, 3))));
+      if (p >= 1) clearInterval(t);
+    }, 40);
+  }, 600);
+
+
+  // Value-prop carousel — auto-advance with a timer bar, pause on hover, dots jump.
+  var cx = document.querySelector('[data-cx]');
+  if (cx) {
+    var cxSlides = cx.querySelectorAll('[data-cx-slide]');
+    var cxDots = cx.querySelectorAll('[data-cx-dot]');
+    var cxAt = 0, cxTimer = null, cxPaused = false;
+    var CX_MS = 6500;
+    function cxShow(n) {
+      cxAt = (n + cxSlides.length) % cxSlides.length;
+      cxSlides.forEach(function (el, i) {
+        el.classList.toggle('active', i === cxAt);
+        el.setAttribute('aria-hidden', i === cxAt ? 'false' : 'true');
+      });
+      cxDots.forEach(function (d, i) {
+        d.classList.remove('active');
+        // Re-adding the class on a fresh node restarts the fill animation;
+        // without the reflow the browser coalesces remove+add into a no-op.
+        if (i === cxAt) { void d.offsetWidth; d.classList.add('active'); }
+      });
+    }
+    function cxTick() { if (!cxPaused) cxShow(cxAt + 1); cxSchedule(); }
+    function cxSchedule() { clearTimeout(cxTimer); if (!reduced) cxTimer = setTimeout(cxTick, CX_MS); }
+    cxDots.forEach(function (d, i) {
+      d.addEventListener('click', function () { cxShow(i); cxSchedule(); });
+    });
+    cx.addEventListener('mouseenter', function () { cxPaused = true; });
+    cx.addEventListener('mouseleave', function () { cxPaused = false; });
+    cxShow(0);
+    cxSchedule();
+  }
+
+  // FAQ accordion — one open at a time
+  document.querySelectorAll('.faq-item').forEach(function (item) {
+    item.querySelector('.faq-btn').addEventListener('click', function () {
+      var wasOpen = item.classList.contains('open');
+      document.querySelectorAll('.faq-item').forEach(function (o) {
+        o.classList.remove('open');
+        o.querySelector('.faq-btn').setAttribute('aria-expanded', 'false');
+      });
+      if (!wasOpen) { item.classList.add('open'); item.querySelector('.faq-btn').setAttribute('aria-expanded', 'true'); }
+    });
+  });
+
+  // Parallax + tilt
+  if (!reduced) {
+    var ticking = false;
+    window.addEventListener('scroll', function () {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(function () {
+        if (reduced) { ticking = false; return; }
+        var y = window.scrollY;
+        document.querySelectorAll('[data-px]').forEach(function (el) {
+          el.style.translate = '0 ' + (-(y * parseFloat(el.dataset.px))).toFixed(1) + 'px';
+        });
+        var tiltEl = document.querySelector('[data-tilt]');
+        if (tiltEl) {
+          var r = tiltEl.getBoundingClientRect();
+          var progress = Math.min(1, Math.max(0, 1 - (r.top - 90) / (window.innerHeight * 0.55)));
+          tiltEl.style.transform = 'rotateX(' + (4 * (1 - progress)).toFixed(2) + 'deg)';
+        }
+        ticking = false;
+      });
+    }, { passive: true });
+  }
+
+})();
+</script>
+</body>
+</html>
