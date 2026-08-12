@@ -437,6 +437,10 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
     return { ...stored, id: project.id };
   }
 
+  override async deleteProject(projectKey: string): Promise<void> {
+    await this.base.pointDelete(DOC_TYPE.ROPE_PROJECT, `project:${projectKey}`, currentOrgId());
+  }
+
   // ── transcripts ───────────────────────────────────────────────────────────
   // pk = memberId, like the snapshot: a conversation is the member's data, and
   // every id is prefixed so it cannot collide with report:/story: rows.

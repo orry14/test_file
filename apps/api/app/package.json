@@ -42,6 +42,7 @@
     "verify": "pnpm format && pnpm check:all && pnpm test && pnpm build",
     "rope:purge": "nest build && node build/tools/purge-member-data.js",
     "rope:purge-floor": "nest build && node build/tools/purge-below-floor.js",
+    "rope:purge-dated": "nest build && node build/tools/purge-dated-projects.js",
     "rope:digest-events": "nest build && node build/tools/digest-event-bodies.js",
     "digest:probe": "nest build && node build/tools/digest-probe.js",
     "report:probe": "nest build && node build/tools/report-probe.js",

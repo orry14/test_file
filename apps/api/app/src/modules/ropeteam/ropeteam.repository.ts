@@ -296,6 +296,10 @@ export class RopeteamRepository {
     return project;
   }
 
+  async deleteProject(projectKey: string): Promise<void> {
+    this.projects.delete(projectKey);
+  }
+
   // ── transcripts (Tier 2 — encrypted chunks + per-session index) ───────────
   async getTranscriptIndex(sessionId: string): Promise<RopeTranscriptIndex | null> {
     return this.transcriptIndexes.get(sessionId) ?? null;
