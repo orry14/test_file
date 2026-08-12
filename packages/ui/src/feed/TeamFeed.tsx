@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import type { DevSnapshot, SessionSummary, SubTask, TrailPoint } from '@ropeteam/contracts';
+import type { DevSnapshot, SessionSummary, SubTask, TrailPoint, TranscriptTurn } from '@ropeteam/contracts';
 import { displayIdentity, fmtTokens } from '@ropeteam/core';
 
 /**
@@ -30,6 +30,12 @@ interface FeedEntry {
   session?: SessionSummary;
   /** The member's own hourly series, unsliced — the card windows it itself. */
   trail?: TrailPoint[];
+}
+
+/** The stored conversation for one session — the same shape the read door returns. */
+export interface FeedTranscript {
+  turns: TranscriptTurn[];
+  omittedTurns: number;
 }
 
 const FILTERS: { key: 'all' | EntryKind; label: string }[] = [
@@ -270,16 +276,58 @@ const ActivityCurve: React.FC<{ points: CurvePoint[]; gradientId: string }> = ({
   );
 };
 
+const turnClock = (iso: string): string => {
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? '' : fmtClock(t);
+};
+
+const TurnLine: React.FC<{ turn: TranscriptTurn }> = ({ turn }) => (
+  <div className="mb-2.5">
+    <span className="flex items-baseline gap-2">
+      <span
+        className={
+          'n-label-medium ' + (turn.role === 'user' ? 'text-primary-light' : 'text-text-secondary')
+        }
+      >
+        {turn.role === 'user' ? 'They asked' : 'Claude'}
+      </span>
+      <span className="n-label-regular text-text-muted">{turnClock(turn.ts)}</span>
+    </span>
+    <p className="whitespace-pre-wrap break-words n-p3 leading-[150%] text-text-primary">
+      {turn.text}
+    </p>
+  </div>
+);
+
 const SessionDetail: React.FC<{
   entry: FeedEntry;
   session: SessionSummary;
   domId: string;
   showCost: boolean;
-}> = ({ entry, session, domId, showCost }) => {
+  getTranscript?: (memberId: string, sessionId: string) => Promise<FeedTranscript | null>;
+}> = ({ entry, session, domId, showCost, getTranscript }) => {
   const curve = useMemo(
     () => windowedTrail(entry.trail, session.startedAt, session.endedAt),
     [entry.trail, session.startedAt, session.endedAt],
   );
+  const [convoOpen, setConvoOpen] = useState(false);
+  const [convo, setConvo] = useState<FeedTranscript | 'loading' | 'missing' | null>(null);
+
+  // A private session never syncs its turns, so the door would refuse it — no
+  // point offering a control that can only say no.
+  const canView = Boolean(getTranscript) && session.private !== true;
+  const openConvo = () => {
+    const next = !convoOpen;
+    setConvoOpen(next);
+    // Refetch on open when we have no turns yet — 'missing' can be a transient
+    // fetch failure the reader should be able to retry, not just a hard no.
+    if (next && (convo === null || convo === 'missing') && getTranscript) {
+      setConvo('loading');
+      getTranscript(entry.memberId, session.sessionId)
+        .then((r) => setConvo(r && r.turns.length ? r : 'missing'))
+        .catch(() => setConvo('missing'));
+    }
+  };
 
   const subTasks = (session.subTasks ?? []).map(normSubTask);
   const span = fmtSpan(session.startedAt, session.endedAt);
@@ -356,6 +404,43 @@ const SessionDetail: React.FC<{
           })}
         </div>
       )}
+
+      {canView && (
+        <div className="flex flex-col gap-2 border-t border-white/[0.06] pt-3">
+          <button
+            type="button"
+            onClick={openConvo}
+            aria-expanded={convoOpen}
+            className="w-fit n-label-medium text-text-secondary transition-colors hover:text-text-primary"
+          >
+            {convoOpen ? 'Hide conversation' : 'View conversation'}
+          </button>
+          {convoOpen && (
+            <div className="max-h-80 overflow-y-auto rounded-lg border border-white/10 bg-white/[0.02] p-3">
+              {convo === 'loading' || convo === null ? (
+                <p className="n-p3 text-text-secondary">Loading…</p>
+              ) : convo === 'missing' ? (
+                <p className="n-p3 text-text-secondary">
+                  No conversation to show — it may not be stored (transcript sync off, or the
+                  session predates their consent), or it didn't load just now. Close and reopen to
+                  try again.
+                </p>
+              ) : (
+                <>
+                  {convo.omittedTurns > 0 && (
+                    <p className="mb-2 italic n-label-regular text-text-muted">
+                      {convo.omittedTurns} earlier turns not shown
+                    </p>
+                  )}
+                  {convo.turns.map((t) => (
+                    <TurnLine key={t.uuid} turn={t} />
+                  ))}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -369,6 +454,10 @@ export interface TeamFeedProps {
   onOpenMember?: (memberId: string, memberName: string) => void;
   /** Restricts the feed to a scope — omit for everyone the caller can see. */
   memberIds?: string[];
+  /** Fetch a session's stored conversation. Omitted, expanded cards show no
+   *  "View conversation" control — the shared component holds no door of its
+   *  own; each client injects the read it is allowed to make. */
+  getTranscript?: (memberId: string, sessionId: string) => Promise<FeedTranscript | null>;
   limit?: number;
   /** What to render when nothing merges into the stream. Omitted, the panel
    *  renders nothing — right for a section among others, wrong for a page
@@ -381,6 +470,7 @@ export const TeamFeed: React.FC<TeamFeedProps> = ({
   showCost = false,
   onOpenMember,
   memberIds,
+  getTranscript,
   limit = 40,
   emptyState,
 }) => {
@@ -569,7 +659,13 @@ export const TeamFeed: React.FC<TeamFeedProps> = ({
                   </div>
                 </div>
                 {isOpen && e.session && (
-                  <SessionDetail entry={e} session={e.session} domId={domId} showCost={showCost} />
+                  <SessionDetail
+                    entry={e}
+                    session={e.session}
+                    domId={domId}
+                    showCost={showCost}
+                    getTranscript={getTranscript}
+                  />
                 )}
               </div>
             );
