@@ -1396,6 +1396,52 @@ export class RopeteamService {
     const orgId = currentOrgId();
     const org = await this.orgs.findById(orgId);
     if (org?.transcriptSync !== true) return out;
+    return this.collectExcerpts(orgId, memberId, sessionIds, budget);
+  }
+
+  /**
+   * The same excerpts, for a PEER's conversations, to ground a 1:1 prep a
+   * manager is entitled to read. One extra gate on top of the own-only door:
+   * the actor must be able to SEE the member — the same admin/teammate check
+   * that governs the transcript view — or nothing comes back. Best-effort by
+   * design: a member the actor cannot see yields an empty map instead of an
+   * error, so enrichment never breaks the prep it grounds. Deliberately NOT
+   * logged as a view — this is derived-artifact assembly, not a human opening
+   * the conversation, and per-tick prep runs would drown the real read log.
+   */
+  async getVisibleTranscriptExcerpts(
+    actorId: string,
+    memberId: string,
+    sessionIds: string[],
+    budget: { perSession: number; total: number },
+    actorRole?: OrgRole,
+  ): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (!sessionIds.length || !transcriptCryptoConfigured()) return out;
+    if (actorId !== memberId && !callerIsOrgStaff(actorRole)) {
+      const visible = await this.teams.listTeammateIds(actorId);
+      if (!visible.has(memberId)) return out;
+    }
+    const orgId = currentOrgId();
+    const org = await this.orgs.findById(orgId);
+    if (org?.transcriptSync !== true) return out;
+    return this.collectExcerpts(orgId, memberId, sessionIds, budget);
+  }
+
+  /**
+   * Head-and-tail excerpt of each session, deduped, already-redacted and
+   * budget-capped. A session is skipped unless its stored index names this
+   * member — defence in depth, since every caller already scopes to sessions
+   * it is allowed to read. Only the first and last chunk of a session decrypt,
+   * so a months-long thread costs two reads.
+   */
+  private async collectExcerpts(
+    orgId: string,
+    memberId: string,
+    sessionIds: string[],
+    budget: { perSession: number; total: number },
+  ): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
     let remaining = Math.max(0, Math.floor(budget.total));
     for (const sessionId of sessionIds) {
       if (remaining <= 0) break;

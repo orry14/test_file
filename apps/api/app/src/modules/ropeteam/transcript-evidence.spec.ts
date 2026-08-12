@@ -4,16 +4,20 @@ import { join } from 'node:path';
 
 /**
  * S13, extended — a member's OWN conversations may ground their OWN report and
- * story, and nothing else. Same shape as the chat firewall spec: the guarantee
- * is structural, so it is pinned in the source rather than in one run's inputs,
- * which fails the moment someone wires a peer's turns into an artifact.
+ * story; a PEER's may ground only a 1:1 prep the reader is already cleared to
+ * see. Same shape as the chat firewall spec: the guarantee is structural, so it
+ * is pinned in the source rather than in one run's inputs, which fails the
+ * moment someone wires a peer's turns into an artifact they shouldn't.
  *
- * Three lines hold it:
- *  - the excerpt door refuses unless org transcript sync is on AND the stored
+ * Lines that hold it:
+ *  - the own-only door refuses unless org transcript sync is on AND the stored
  *    index names the same member, so a peer's turns cannot leak through it;
  *  - report and story enrichment call that door only when actorId === memberId,
  *    so a peer- or manager-prepared artifact never carries someone else's turns;
- *  - only those two services reach the door — digest and 1:1-prep never do.
+ *  - the peer door adds an admin-or-teammate visibility gate — the same door
+ *    that governs viewing the conversation — before it decrypts anything;
+ *  - only the report service reaches the peer door (prep); story never does,
+ *    and the digest stays summary-only on the device path.
  */
 
 const LAYER = join(process.cwd(), 'src/modules/ropeteam');
@@ -47,11 +51,27 @@ describe('own-transcript excerpts stay own-only (S13, extended)', () => {
     });
   }
 
-  it('only the report and story services reach the excerpt door', () => {
+  it('only the report and story services reach the own excerpt door', () => {
     const callers = readdirSync(LAYER)
       .filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts') && f !== 'ropeteam.service.ts')
       .filter((f) => read(f).includes('getOwnTranscriptExcerpts'))
       .sort();
     expect(callers).toEqual(['report.service.ts', 'story.service.ts']);
+  });
+
+  it('the peer excerpt door adds an admin-or-teammate visibility gate', () => {
+    const src = read('ropeteam.service.ts');
+    expect(src).toContain('async getVisibleTranscriptExcerpts(');
+    expect(src).toContain('if (actorId !== memberId && !callerIsOrgStaff(actorRole)) {');
+    expect(src).toContain('if (!visible.has(memberId)) return out;');
+    expect(src).toContain('if (org?.transcriptSync !== true) return out;');
+  });
+
+  it('only the report service reaches the peer excerpt door', () => {
+    const callers = readdirSync(LAYER)
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts') && f !== 'ropeteam.service.ts')
+      .filter((f) => read(f).includes('getVisibleTranscriptExcerpts'))
+      .sort();
+    expect(callers).toEqual(['report.service.ts']);
   });
 });

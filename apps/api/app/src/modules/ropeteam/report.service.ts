@@ -145,6 +145,13 @@ const REPORT_EXCERPT_SESSIONS = 5;
 const REPORT_EXCERPT_PER_SESSION = 1200;
 const REPORT_EXCERPT_TOTAL = 6000;
 
+// A 1:1 prep grounds on the member's recent work the manager may already read —
+// tighter than a report, since prep leans on check-ins and only needs the
+// excerpts to know what a session was about.
+const PREP_EXCERPT_SESSIONS = 3;
+const PREP_EXCERPT_PER_SESSION = 800;
+const PREP_EXCERPT_TOTAL = 2400;
+
 /**
  * Which sessions the report shows in detail is decided by volume and sub-task
  * count, never by money — spend must not silently choose what work the model is
@@ -1080,7 +1087,13 @@ export class ReportService {
 
     const name = displayNameFrom(snap.name, snap.email) || 'This contributor';
     const to = window.to || new Date().toISOString();
-    const { text } = this.buildReportEvidence(snap, name, from, to, await this.orgTimeZone());
+    const excerpts = await this.ropeteam.getVisibleTranscriptExcerpts(
+      actorId,
+      memberId,
+      excerptSessionIds(snap, from, to, PREP_EXCERPT_SESSIONS),
+      { perSession: PREP_EXCERPT_PER_SESSION, total: PREP_EXCERPT_TOTAL },
+    );
+    const { text } = this.buildReportEvidence(snap, name, from, to, await this.orgTimeZone(), excerpts);
     try {
       const json = (await this.llm.generateJson(
         this.llm.buildPrepPrompt({
@@ -1145,12 +1158,20 @@ export class ReportService {
       const cached = await this.repo.getPrep(snap.id, from);
       if (cached && !hasActivitySince(cached.createdAt, snap)) continue;
       const name = displayNameFrom(snap.name, snap.email) || 'This contributor';
+      const excerpts = await this.ropeteam.getVisibleTranscriptExcerpts(
+        actorId,
+        snap.id,
+        excerptSessionIds(snap, from, to, PREP_EXCERPT_SESSIONS),
+        { perSession: PREP_EXCERPT_PER_SESSION, total: PREP_EXCERPT_TOTAL },
+        actorRole,
+      );
       const { text, counts } = this.buildReportEvidence(
         snap,
         name,
         from,
         to,
         await this.orgTimeZone(),
+        excerpts,
       );
       // Prep is built from their own words; with no check-ins there is nothing
       // to build it from, and inventing one would defeat the point.
