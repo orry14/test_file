@@ -389,12 +389,22 @@ async function refreshLiveSummaries(sessions, settings, broadcast) {
   try {
     for (const { s, si } of jobs.slice(0, 1)) {
       const k = liveKey(s, si);
+      // The lines the reader has already seen. Without them every generation
+      // re-establishes the session from scratch, and a long single-focus
+      // sitting becomes fifteen rewordings of one sentence — the trail must
+      // read as phases, and only the model can keep it from repeating itself.
+      const prevEntry = cache.live[k];
+      const previousStatusLines = [
+        ...((prevEntry && prevEntry.trail) || []).slice(-2).map((t) => t.text),
+        ...(prevEntry && prevEntry.text ? [prevEntry.text] : []),
+      ].map((t) => String(t).slice(0, 200));
       const payload = {
         developer: name || undefined,
         project: s.projectName || s.project,
         sessionTitle: s.title,
         minutesSoFar: Math.round((new Date(si.endTs) - new Date(si.startTs)) / 60000),
         costUsdSoFar: Number(si.cost.toFixed(2)),
+        previousStatusLines,
         recentPromptsChronological: (si.steps || []).slice(-8).map((st) => ({
           prompt: st.label.slice(0, 160),
           did: st.actions ? {
@@ -407,6 +417,7 @@ async function refreshLiveSummaries(sessions, settings, broadcast) {
       const prompt =
               'You are the live status line of a developer-activity monitor. Below is the CURRENT, still-in-progress Claude Code working session: the developer\'s recent prompts in chronological order, each with what was actually done (files, commands, tools).\n\n' +
               'Write 2-3 sentences, present tense, describing what the developer is working on RIGHT NOW and how it is unfolding — end with the most recent work. Ground every claim in the did-data; name real files/features; never quote prompts verbatim. ' +
+              'The reader has already read previousStatusLines — write what has ADVANCED since them: do not restate the project, the feature or the mission they already name, and never open with the same words they open with. If the work genuinely has not changed shape, say only the newest concrete step. ' +
               (name ? `Refer to the developer by name — "${name}" (then he/she/they as natural). ` : '') +
               'Max 45 words. Respond with ONLY the sentences — no JSON, no preamble.\n\n' +
               JSON.stringify(payload);
