@@ -287,7 +287,7 @@ function openMain() {
     },
   });
 
-  win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), { hash: 'activity' });
+  win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
 
   // Closing hides to the tray — same "keep the agent alive" behavior the old
   // Activity window had, now the whole app's behavior since it's one window.

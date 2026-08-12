@@ -1760,8 +1760,12 @@ export default function App() {
   const [nav, setNav] = useState<NavState>(() => {
     const raw = (window.location.hash || '').replace(/^#/, '');
     const [modeRaw, hashArg] = raw.split('/');
-    const mode = NAV_ITEMS.some((n) => n.key === modeRaw) ? modeRaw : 'activity';
-    return { mode, arg: hashArg };
+    // No deep-link hash: open on Activity right away — it reads local data and
+    // needs no backend, so it paints instantly even offline. Managers are then
+    // promoted to Overview once the role resolves (effect below). The old
+    // neutral '' left the content pane blank until a network round-trip.
+    if (!NAV_ITEMS.some((n) => n.key === modeRaw)) return { mode: 'activity', from: 'default' };
+    return { mode: modeRaw, arg: hashArg };
   });
   const [focusTick, setFocusTick] = useState(0);
 
@@ -1784,6 +1788,16 @@ export default function App() {
   useEffect(() => {
     if (isManager === false && MANAGER_PAGES.has(nav.mode)) setNav({ mode: 'mywork', arg: null });
   }, [isManager, nav.mode]);
+
+  // Fresh open with no deep-link starts on Activity; promote a manager to
+  // Overview once the role resolves. Guarded on `from === 'default'` so a user
+  // who has already navigated (or was deep-linked to Activity) is never yanked,
+  // and only while still on that landing Activity — so it fires at most once.
+  useEffect(() => {
+    if (nav.from === 'default' && nav.mode === 'activity' && isManager === true) {
+      setNav({ mode: 'overview', arg: null });
+    }
+  }, [isManager, nav.from, nav.mode]);
 
   // One source of truth for whether dollars render at all. Polled with the
   // usage tick so flipping the setting reaches every open window.
