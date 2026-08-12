@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from 'node:crypto';
 
 /**
  * Encryption at rest for transcript chunks — app-layer AES-256-GCM, so a
@@ -81,4 +81,28 @@ export function secondPassRedact(text: string): string {
     );
   }
   return out;
+}
+
+const searchKey = (orgId: string): Buffer => {
+  const master = masterKey();
+  if (!master) throw new Error('Transcript encryption is not configured');
+  return Buffer.from(hkdfSync('sha256', master, 'ropeteam-search', orgId, 32));
+};
+
+/**
+ * A transcript's searchable form: each word keyed through a per-org HMAC, so
+ * the search index holds only opaque tokens. A raw tsvector would have voided
+ * the encryption — `to_tsvector('simple', …)` keeps word POSITIONS, and
+ * sorting lexemes by position reads the conversation back without the key.
+ * Hashed tokens keep exact-word matching (the query side runs through the
+ * same function) and surrender phrase search, which was never promised. What
+ * a database reader still learns: how many words, and which repeat.
+ */
+export function searchTokens(orgId: string, text: string): string {
+  const key = searchKey(orgId);
+  const words = text.toLowerCase().match(/[\p{L}\p{N}_][\p{L}\p{N}_.-]*/gu) ?? [];
+  return words
+    .slice(0, 15000)
+    .map((w) => createHmac('sha256', key).update(w).digest('hex').slice(0, 16))
+    .join(' ');
 }

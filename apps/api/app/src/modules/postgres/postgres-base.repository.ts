@@ -205,10 +205,11 @@ export class PostgresBaseRepository {
       typeof (domain as { projectKey?: unknown }).projectKey === 'string'
         ? ((domain as { projectKey?: string }).projectKey ?? null)
         : null;
-    // search_tsv is the third sidecar: a writer hands the text in transiently
-    // and it is STRIPPED from the stored doc — a transcript chunk's plaintext
-    // may exist in this table only as the index's stemmed lexemes, never as
-    // json beside its own ciphertext.
+    // search_tsv is the third sidecar: a writer hands searchable text in
+    // transiently and it is STRIPPED from the stored doc. What the writer
+    // hands over is its own promise to keep — transcript chunks pass per-org
+    // KEYED tokens, never raw words, because a tsvector keeps positions and
+    // raw lexemes would read back as the conversation beside its ciphertext.
     const { doc, searchText } = splitSearchText(domain);
     const params: unknown[] = [
       orgId,
@@ -336,17 +337,31 @@ export class PostgresBaseRepository {
    * every read; rows come back as pointers-plus-doc and EVERY hit must still
    * pass its own door at the caller — a match is not a grant.
    */
-  async searchDocs<T>(types: string[], query: string, limit = 100): Promise<SearchDocHit<T>[]> {
+  async searchDocs<T>(
+    types: string[],
+    query: string,
+    opts: { limit?: number; offset?: number; pkIn?: string[] } = {},
+  ): Promise<SearchDocHit<T>[]> {
     const q = query.trim();
     if (!q) return [];
-    const capped = Math.min(Math.max(1, Number(limit) || 1), DEFAULT_PAGE_SIZE);
+    const capped = Math.min(Math.max(1, Number(opts.limit ?? 100) || 1), DEFAULT_PAGE_SIZE);
+    const offset = Math.max(0, Number(opts.offset ?? 0) || 0);
+    // pkIn narrows the CANDIDATE set to partitions the caller may open —
+    // without it, a ranked LIMIT fills with rows the caller's doors then
+    // discard, starving accessible hits behind inaccessible ones.
+    const params: unknown[] = [currentOrgId(), q, types];
+    let pkSql = '';
+    if (opts.pkIn) {
+      params.push(opts.pkIn);
+      pkSql = ` AND pk = ANY($${params.length}::text[])`;
+    }
     const res = await this.pg.query<SearchDocHit<T>>(
       `SELECT type, pk, id, doc, ts_rank(search_tsv, q)::float8 AS rank
          FROM ${this.pg.liveView()}, plainto_tsquery('simple', $2) q
-        WHERE org_id = $1 AND type = ANY($3::text[]) AND search_tsv @@ q
+        WHERE org_id = $1 AND type = ANY($3::text[]) AND search_tsv @@ q${pkSql}
         ORDER BY rank DESC, updated_at DESC
-        LIMIT ${capped}`,
-      [currentOrgId(), q, types],
+        OFFSET ${offset} LIMIT ${capped}`,
+      params,
     );
     return res.rows;
   }

@@ -54,11 +54,17 @@ const dataSource: ChatDataSource = {
     const res = await window.tokenAPI.chatProjectWork({ projectKey }).catch(() => null);
     return res && Array.isArray(res.items) ? res.items : [];
   },
-  search: async (q: string) => {
-    if (!window.tokenAPI?.chatSearch) return []; // older build — the box stays a list filter
-    const res = await window.tokenAPI.chatSearch({ q }).catch(() => null);
-    return res && Array.isArray(res.results) ? res.results : [];
-  },
+  // An older bridge has no search door — the member absent entirely is what
+  // keeps ChatPage from rendering an "In conversations" section that can
+  // only ever say "No matches". Preload runs before any renderer script.
+  ...(window.tokenAPI?.chatSearch
+    ? {
+        search: async (q: string) => {
+          const res = await window.tokenAPI.chatSearch({ q }).catch(() => null);
+          return res && Array.isArray(res.results) ? res.results : [];
+        },
+      }
+    : {}),
   getTranscript: async (memberId: string, sessionId: string) => {
     if (!window.tokenAPI?.chatTranscript) return null; // older build — cards stay Tier-1
     const res = await window.tokenAPI.chatTranscript({ memberId, sessionId }).catch(() => null);

@@ -84,14 +84,17 @@ export const MIGRATIONS: Migration[] = [
   },
   {
     // Search over conversations. A sidecar tsvector, same pattern as 001/003:
-    // never an expression index over doc. Writers hand the text in as a
-    // transient `searchText` the upsert strips from the stored doc — for
-    // transcript chunks that is the ONLY place their plaintext touches the
-    // database, as stemmed lexemes, while the doc keeps the ciphertext. The
-    // GIN index is partial; on a big live table create it CONCURRENTLY by
+    // never an expression index over doc. Writers hand text in as a transient
+    // `searchText` the upsert strips from the stored doc. Chat rows index
+    // their plaintext (the doc already holds it); transcript chunks index
+    // per-org KEYED tokens only — a raw tsvector keeps word positions and
+    // reads back as the conversation, voiding the ciphertext one column over.
+    // The GIN index is partial; on a big live table create it CONCURRENTLY by
     // hand first and this IF NOT EXISTS becomes a no-op. Chat rows backfill
-    // from their stored text; transcript rows cannot (nothing may decrypt at
-    // boot) and index forward from ingest.
+    // from their stored text; transcript rows index forward from ingest. The
+    // view re-create is because boot runs the baseline DDL (which replaces
+    // the view) BEFORE migrations — without it the new column reaches the
+    // view only on the boot after this one.
     id: '004-search-tsv-column',
     sql: (table) => `
       ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS search_tsv tsvector;

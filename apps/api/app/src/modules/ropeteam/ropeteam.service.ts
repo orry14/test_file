@@ -24,6 +24,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   decryptJson,
   encryptJson,
+  searchTokens,
   secondPassRedact,
   transcriptCryptoConfigured,
 } from './transcript-crypto.js';
@@ -1196,6 +1197,13 @@ export class RopeteamService {
         stored.push(raw.sessionId);
         continue;
       }
+      // A private flag that somehow reached the snapshot still refuses turns
+      // — counted as stored, like every per-session refusal, so the client's
+      // cursor advances instead of resending a conversation nobody will keep.
+      if (session.private) {
+        stored.push(raw.sessionId);
+        continue;
+      }
       const turns = normalizeTurns(raw.turns);
       if (turns.length) {
         await this.appendTranscriptTurns(orgId, memberId, session, turns, raw);
@@ -1282,9 +1290,10 @@ export class RopeteamService {
           createdAt: now,
           updatedAt: now,
         },
-        // The chunk's searchable text — already twice-redacted; it reaches
-        // the database only as the search sidecar's lexemes.
-        current.map((t) => t.text).join('\n'),
+        // The chunk's searchable form — per-org keyed tokens, never raw
+        // lexemes: a raw tsvector keeps word positions and reads back as the
+        // conversation, which would void the encryption one column over.
+        searchTokens(orgId, current.map((t) => t.text).join('\n')),
       );
       if (queue.length) {
         chunkIndex += 1;

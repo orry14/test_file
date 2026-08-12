@@ -9,7 +9,11 @@ import { PostgresBaseRepository, type SearchDocHit } from '../postgres/postgres-
  */
 @Injectable()
 export class SearchRepository {
-  async search(_types: string[], _query: string, _limit: number): Promise<SearchDocHit<unknown>[]> {
+  async search(
+    _types: string[],
+    _query: string,
+    _opts: { limit?: number; offset?: number; pkIn?: string[] },
+  ): Promise<SearchDocHit<unknown>[]> {
     return [];
   }
 }
@@ -20,7 +24,11 @@ export class PostgresSearchRepository extends SearchRepository {
     super();
   }
 
-  override search(types: string[], query: string, limit: number): Promise<SearchDocHit<unknown>[]> {
-    return this.base.searchDocs(types, query, limit);
+  override search(
+    types: string[],
+    query: string,
+    opts: { limit?: number; offset?: number; pkIn?: string[] },
+  ): Promise<SearchDocHit<unknown>[]> {
+    return this.base.searchDocs(types, query, opts);
   }
 }
