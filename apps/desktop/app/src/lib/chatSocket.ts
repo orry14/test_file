@@ -109,6 +109,9 @@ export function openChatSocket(handlers: ChatHandlers = {}) {
       // The agent is summoned by a message, so the socket is where it starts.
       if (d.message) handlers.onAgentAsked?.(d.message);
     });
+    socket.on('session-message', (d) => {
+      if (d?.threadKey) handlers.onMessage?.(d.threadKey, d.message);
+    });
     socket.on('typing', (d) => d?.threadKey && d?.userId && handlers.onTyping?.(d.threadKey, d.userId));
     socket.on('presence', (d) => handlers.onPresence?.(d?.online ?? []));
     // Counts only — `mine` is per reader and the server cannot broadcast it,

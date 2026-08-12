@@ -1283,15 +1283,23 @@ async function sendTranscripts(cfg, sessions, privateIds, settings, results) {
     return;
   }
   if (!body) return;
-  results.push(await sendPayload(cfg.endpoint, 'session_transcripts', body));
-  transcript.commitTranscriptBatch(body);
+  const wire = {
+    consentAt: body.consentAt,
+    sessions: body.sessions.map(({ _stat, ...s }) => s),
+  };
+  const res = await sendPayload(cfg.endpoint, 'session_transcripts', wire);
+  results.push(res);
+  const stored = res && res.receipt && Array.isArray(res.receipt.transcriptSessions)
+    ? res.receipt.transcriptSessions
+    : [];
+  transcript.commitTranscriptBatch(body, stored);
 }
 
 async function sendPayload(endpoint, payloadType, body) {
   const { envelope, header } = makeEnvelope(payloadType, body);
   const receipt = await postSigned(endpoint, '/sync', envelope, header);
   audit({ seq: envelope.seq, payloadType, contentHash: envelope.contentHash, receipt: receipt && receipt.signature });
-  return { type: payloadType, seq: envelope.seq };
+  return { type: payloadType, seq: envelope.seq, receipt };
 }
 
 // ---- signed reads (Team tab) ----

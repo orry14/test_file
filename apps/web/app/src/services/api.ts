@@ -1148,13 +1148,13 @@ export const ropeteamApi = {
   transcript: (memberId: string, sessionId: string) =>
     request<{ sessionId: string; turns: { uuid: string; ts: string; role: 'user' | 'assistant'; text: string }[]; omittedTurns: number }>(
       '/api/ropeteam/transcript',
-      { method: 'POST', body: JSON.stringify({ memberId, sessionId }) },
+      { method: 'POST', body: { memberId, sessionId } },
     ).catch(() => null),
   /** Who viewed MY conversations — self only. */
   transcriptViews: () =>
     request<{ views: { viewerId: string; viewerName: string; sessionId: string; at: string }[] }>(
       '/api/ropeteam/transcript-views',
-      { method: 'POST', body: JSON.stringify({}) },
+      { method: 'POST', body: {} },
     ),
   member: (userId: string) =>
     request<ApiDevSnapshot>(`/api/ropeteam/members/${userId}`).then(atTheBoundary),

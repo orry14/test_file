@@ -118,6 +118,9 @@ export function openChatSocket(handlers: ChatSocketHandlers): ChatSocket {
   socket.on('read', (d: { threadKey?: string }) => {
     if (d?.threadKey) handlers.onRead?.(d.threadKey);
   });
+  socket.on('session-message', (d: { threadKey?: string; message?: ApiChatMessage }) => {
+    if (d?.threadKey) handlers.onMessage?.(d.threadKey, d.message);
+  });
   socket.on('notification', (d: { notification?: ApiNotification }) => {
     if (d?.notification) handlers.onNotification?.(d.notification);
   });

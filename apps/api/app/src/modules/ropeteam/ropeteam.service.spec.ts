@@ -703,7 +703,10 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
     it('nothing stores without the org knob, consent, or a snapshot session', async () => {
       await summaries(1, [sess(SID, started)]);
       orgKnobs = {};
-      await pushTurns(2, [turn('u1', 'x')]);
+      const dropped = await pushTurns(2, [turn('u1', 'x')]);
+      // The receipt names nothing, so the client keeps its cursor and the
+      // turns resend once the org turns the knob on.
+      expect(dropped.transcriptSessions).toEqual([]);
       expect(await repo.listTranscriptChunks(SID)).toHaveLength(0);
       orgKnobs = { transcriptSync: true };
       await service.acceptSync(ctxFor('abhi'), {
@@ -716,7 +719,10 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
         contentHash: 'unused-in-these-tests',
       });
       expect(await repo.listTranscriptChunks(SID)).toHaveLength(0);
-      await pushTurns(4, [turn('u1', 'x')], { sessionId: 'never-synced' });
+      const refused = await pushTurns(4, [turn('u1', 'x')], { sessionId: 'never-synced' });
+      // Per-session refusals COUNT as stored — a private or excluded session
+      // must never wedge the client's cursor into resending forever.
+      expect(refused.transcriptSessions).toContain('never-synced');
       expect(await repo.listTranscriptChunks('never-synced')).toHaveLength(0);
     });
 

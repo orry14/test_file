@@ -11,7 +11,7 @@
 const fs = require('fs');
 const path = require('path');
 const { redact } = require('./redact.cjs');
-const { forEachLine, resolveProjectDirs } = require('./dataReader.cjs');
+const { forEachLine, isInjection, resolveProjectDirs } = require('./dataReader.cjs');
 
 const MAX_TURN_CHARS = 16000;
 const MAX_TURNS = 500;
@@ -20,6 +20,10 @@ const HEAD_TURNS = 50;
 // in which the private toggle still keeps the whole conversation home.
 const IDLE_BEFORE_SYNC_MS = 10 * 60 * 1000;
 const POST_BUDGET_BYTES = 512 * 1024;
+// Mirrors the server's per-envelope session cap — a session past it waits for
+// the next tick; a session the server silently dropped would lose its turns
+// forever once the cursor advanced.
+const MAX_SESSIONS_PER_POST = 40;
 
 let dataDir = null;
 function init(userDataPath) {
@@ -79,15 +83,23 @@ function turnFromLine(line) {
   } catch {
     return null; // oversized/salvaged lines (image payloads) never serialize
   }
-  if (!obj || !obj.uuid || obj.isSidechain) return null;
+  if (!obj || !obj.uuid || obj.isSidechain || obj.isMeta) return null;
   const msg = obj.message;
   if (!msg || typeof msg !== 'object') return null;
   let role = null;
   if (obj.type === 'user' && msg.role === 'user' && !hasToolResult(msg.content)) role = 'user';
   else if (obj.type === 'assistant' && msg.role === 'assistant') role = 'assistant';
   if (!role) return null;
-  const raw = textOf(msg.content).trim();
+  let raw = textOf(msg.content).trim();
   if (!raw) return null;
+  if (role === 'user') {
+    // The transcript records plenty under role:user the member never typed —
+    // slash-command wrappers, bang-command stdout, system reminders, resume
+    // summaries. dataReader's injection filter already names them; a turn it
+    // refuses is not conversation. Reminders glued to a real prompt strip.
+    raw = raw.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
+    if (!raw || isInjection(raw)) return null;
+  }
   let text;
   try {
     text = redact(raw).slice(0, MAX_TURN_CHARS);
@@ -127,6 +139,16 @@ function buildTranscriptBatch(sessions, privateIds, settings, now = Date.now()) 
   if (!consentAt) return null;
   if (!(settings.sync && settings.sync.transcriptSync)) return null;
   const cursors = readCursors();
+  // A session marked private forgets its cursor too: if it is ever unmarked,
+  // everything re-uploads from the start — the server holds nothing anymore.
+  let cursorsDirty = false;
+  for (const id of privateIds) {
+    if (cursors[id] !== undefined) {
+      delete cursors[id];
+      cursorsDirty = true;
+    }
+  }
+  if (cursorsDirty) writeCursors(cursors);
   const out = [];
   let bytes = 0;
   const eligible = (sessions || [])
@@ -136,13 +158,24 @@ function buildTranscriptBatch(sessions, privateIds, settings, now = Date.now()) 
     .filter((s) => s.lastTs && now - new Date(s.lastTs).getTime() >= IDLE_BEFORE_SYNC_MS)
     .sort((a, b) => (b.lastTs || '').localeCompare(a.lastTs || ''));
   for (const s of eligible) {
-    if (bytes >= POST_BUDGET_BYTES) break;
+    if (bytes >= POST_BUDGET_BYTES || out.length >= MAX_SESSIONS_PER_POST) break;
+    const cursor = typeof cursors[s.id] === 'string' ? { uuid: cursors[s.id] } : cursors[s.id];
+    // Unchanged file since the last commit → nothing new; skip the parse. A
+    // stat miss falls through to the full read — the server dedupes by uuid.
+    const file = findSessionFile(s.id);
+    if (!file) continue;
+    let stat = null;
+    try {
+      stat = fs.statSync(file);
+    } catch {
+      continue;
+    }
+    if (cursor && cursor.mtimeMs === stat.mtimeMs && cursor.size === stat.size) continue;
     const { turns, omittedTurns } = readTurns(s.id);
     if (!turns.length) continue;
-    const lastSent = cursors[s.id];
     let from = 0;
-    if (lastSent) {
-      const at = turns.findIndex((t) => t.uuid === lastSent);
+    if (cursor && cursor.uuid) {
+      const at = turns.findIndex((t) => t.uuid === cursor.uuid);
       // Cursor uuid gone (truncation shifted the window) → resend the window;
       // the server upserts by uuid, so a resend is never a duplicate.
       from = at >= 0 ? at + 1 : 0;
@@ -162,18 +195,31 @@ function buildTranscriptBatch(sessions, privateIds, settings, now = Date.now()) 
       entry.turns.push(t);
       bytes += size;
     }
+    // The freshness stat commits only when this send drains the session —
+    // a budget-cut tail must re-read next tick, not be skipped as unchanged.
+    if (entry.turns.length === fresh.length) {
+      entry._stat = { mtimeMs: stat.mtimeMs, size: stat.size };
+    }
     if (entry.turns.length) out.push(entry);
   }
   if (!out.length) return null;
   return { consentAt, sessions: out };
 }
 
-/** After a successful POST: remember the newest uuid the server now holds. */
-function commitTranscriptBatch(body) {
+/**
+ * After a POST: advance cursors ONLY for sessions the server says it stored —
+ * an ack that stored nothing (org knob raced off, key unset) must not eat the
+ * turns. The file stat rides along so an unchanged file skips its next parse.
+ */
+function commitTranscriptBatch(body, storedIds) {
+  const stored = storedIds instanceof Set ? storedIds : new Set(storedIds || []);
   const cursors = readCursors();
   for (const s of body.sessions) {
+    if (!stored.has(s.sessionId)) continue;
     const last = s.turns[s.turns.length - 1];
-    if (last) cursors[s.sessionId] = last.uuid;
+    if (last) {
+      cursors[s.sessionId] = { uuid: last.uuid, ...(s._stat || {}) };
+    }
   }
   writeCursors(cursors);
 }

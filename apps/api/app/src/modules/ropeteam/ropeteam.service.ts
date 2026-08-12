@@ -1074,7 +1074,7 @@ export class RopeteamService {
       body: Record<string, unknown>;
       contentHash: string;
     },
-  ): Promise<{ accepted: boolean; seq: number }> {
+  ): Promise<{ accepted: boolean; seq: number; transcriptSessions?: string[] }> {
     if (ctx.duplicateOf) return { accepted: true, seq: ctx.duplicateOf.seq };
 
     // The payload is applied below and then dropped. Keeping it verbatim for 90
@@ -1104,7 +1104,13 @@ export class RopeteamService {
     if (envelope.payloadType === 'profile') {
       await this.applyProfile(envelope.memberId, envelope.body);
     } else if (envelope.payloadType === 'session_transcripts') {
-      await this.applyTranscripts(envelope.memberId, envelope.deviceId, envelope.body, ctx.orgId);
+      const transcriptSessions = await this.applyTranscripts(
+        envelope.memberId,
+        envelope.deviceId,
+        envelope.body,
+        ctx.orgId,
+      );
+      return { accepted: true, seq: envelope.seq, transcriptSessions };
     } else {
       await this.applyToSnapshot(
         envelope.memberId,
@@ -1138,20 +1144,27 @@ export class RopeteamService {
     deviceId: string,
     body: Record<string, unknown>,
     orgId: string,
-  ): Promise<void> {
+  ): Promise<string[]> {
+    // The return value is the RECEIPT: the client advances a session's cursor
+    // only when its id comes back, so a payload-wide drop (knob raced off,
+    // key unset) never eats turns — they resend next tick. Per-session
+    // refusals (not in the snapshot, before the consent floor) DO count as
+    // stored: those turns must never resend, or a private session would wedge
+    // its cursor forever.
+    const stored: string[] = [];
     const org = await this.orgs.findById(orgId);
-    if (org?.transcriptSync !== true) return;
+    if (org?.transcriptSync !== true) return stored;
     if (!transcriptCryptoConfigured()) {
       this.logger.warn('Transcript payload dropped — encryption is not configured');
-      return;
+      return stored;
     }
     const device = await this.repo.findDevice(memberId, deviceId);
-    if (!device) return;
+    if (!device) return stored;
     // The FIRST consent this device ever reported wins — a later backdate
     // cannot widen what the original acceptance allowed.
     if (!device.transcriptConsentAt) {
       const claimed = typeof body.consentAt === 'string' ? body.consentAt : '';
-      if (!claimed || Number.isNaN(Date.parse(claimed))) return;
+      if (!claimed || Number.isNaN(Date.parse(claimed))) return stored;
       device.transcriptConsentAt = claimed;
       await this.repo.saveDevice(device);
     }
@@ -1164,12 +1177,21 @@ export class RopeteamService {
     for (const raw of rawSessions) {
       if (!raw || typeof raw.sessionId !== 'string') continue;
       const session = known.get(raw.sessionId);
-      if (!session) continue;
-      if (!session.startedAt || session.startedAt < consentAt) continue;
+      if (!session) {
+        stored.push(raw.sessionId);
+        continue;
+      }
+      if (!session.startedAt || session.startedAt < consentAt) {
+        stored.push(raw.sessionId);
+        continue;
+      }
       const turns = normalizeTurns(raw.turns);
-      if (!turns.length) continue;
-      await this.appendTranscriptTurns(orgId, memberId, session, turns, raw);
+      if (turns.length) {
+        await this.appendTranscriptTurns(orgId, memberId, session, turns, raw);
+      }
+      stored.push(raw.sessionId);
     }
+    return stored;
   }
 
   private async appendTranscriptTurns(
@@ -1192,6 +1214,17 @@ export class RopeteamService {
       updatedAt: new Date().toISOString(),
     };
     const seen = new Set(index.uuids);
+    // The index saves AFTER the chunk writes, so a crash between the two
+    // leaves stored turns the index does not know — re-read the tail so a
+    // retry cannot double-append them.
+    if (index.chunks > 0) {
+      const tailChunk = (await this.repo.listTranscriptChunks(sessionId)).find(
+        (c) => c.chunkIndex === index.chunks - 1,
+      );
+      if (tailChunk) {
+        for (const t of decryptJson<TranscriptTurn[]>(orgId, tailChunk.enc)) seen.add(t.uuid);
+      }
+    }
     let fresh = turns.filter((t) => !seen.has(t.uuid));
     // Bounded per session: past the cap, new turns count as omitted rather
     // than growing the row set without limit.
@@ -1270,7 +1303,10 @@ export class RopeteamService {
     }
     const chunks = await this.repo.listTranscriptChunks(sessionId);
     if (!chunks.length) throw new NotFoundException('No conversation is stored for that session');
-    const turns = chunks.flatMap((c) => decryptJson<TranscriptTurn[]>(orgId, c.enc));
+    const seenUuids = new Set<string>();
+    const turns = chunks
+      .flatMap((c) => decryptJson<TranscriptTurn[]>(orgId, c.enc))
+      .filter((t) => (seenUuids.has(t.uuid) ? false : (seenUuids.add(t.uuid), true)));
     const index = await this.repo.getTranscriptIndex(sessionId);
     if (actorId !== memberId) {
       await this.repo.appendTranscriptAccess({

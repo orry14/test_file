@@ -517,12 +517,6 @@ export function ChatPage({
     return () => clearInterval(id);
   }, []);
 
-  useEffect(() => {
-    // scrollTop on the list itself — scrollIntoView also scrolls every
-    // scrollable ancestor, which yanks the page under the reader.
-    const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length]);
 
   const send = useCallback(async () => {
     const text = draft.trim();
@@ -646,6 +640,18 @@ export function ChatPage({
 
   const activeSession = useMemo(() => sessionThreadOf(active), [active]);
 
+  // Pinned-to-bottom follows the reader, not the data: a card group resolving
+  // mid-scroll must not yank the view, but a reader at the bottom stays there
+  // whatever kind of row arrives.
+  const atBottomRef = useRef(true);
+  useEffect(() => {
+    // scrollTop on the list itself — scrollIntoView also scrolls every
+    // scrollable ancestor, which yanks the page under the reader.
+    const el = listRef.current;
+    if (el && atBottomRef.current) el.scrollTop = el.scrollHeight;
+  }, [timeline.length, messages.length]);
+
+
   const activeLabel = useMemo(() => {
     const ch = dir.channels.find((c) => c.threadKey === active);
     if (ch) return `# ${ch.name}`;
@@ -766,11 +772,13 @@ export function ChatPage({
             <span className="flex min-w-0 items-center gap-2">
               <span className="relative inline-flex shrink-0">
                 <ChatAvatar name={activePerson.name} avatarUrl={activePerson.avatarUrl} size={22} />
-                {online.has(activePerson.userId) ? <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-background bg-emerald-500" /> : null}
+                {!peer && online.has(activePerson.userId) ? <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-background bg-emerald-500" /> : null}
               </span>
               <p className="truncate text-sm text-text-primary">{activeLabel}</p>
-              {/* The dot alone is an 8px cue nobody finds. Say the word too. */}
-              {online.has(activePerson.userId) ? (
+              {/* One presence vocabulary per surface: when the strip renders,
+                  ITS DevStatus dot speaks and the socket dot stays silent —
+                  two greens with two meanings an inch apart read as a bug. */}
+              {!peer && online.has(activePerson.userId) ? (
                 <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-500">
                   Online
                 </span>
@@ -804,7 +812,7 @@ export function ChatPage({
             <span className="text-[12px] text-text-secondary">
               A thread about one session — replies reach its owner, quietly.
             </span>
-            {myId ? (
+            {myId && activeSession.ownerId !== myId ? (
               <button
                 type="button"
                 className="ml-auto text-[11px] font-semibold text-primary hover:opacity-80"
@@ -816,7 +824,14 @@ export function ChatPage({
           </div>
         ) : null}
 
-        <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div
+          ref={listRef}
+          className="min-h-0 flex-1 overflow-y-auto px-5 py-4"
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+          }}
+        >
           {off ? (
             <div className="py-7">
               <p className="mb-1 text-[17px] font-[650] text-text-primary">{off.title}</p>

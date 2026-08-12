@@ -25,11 +25,16 @@ export class PostgresChatRepository extends ChatRepository {
     // Messages, reactions and the header share pk = threadKey; memberships
     // are user-partitioned, so those are found by field and deleted per user.
     for (const type of [DOC_TYPE.CHAT_MESSAGE, DOC_TYPE.CHAT_REACTION]) {
-      const rows = await this.base.queryDocs<{ id: string }>(`type = $1 AND pk = $2`, [
-        type,
-        threadKey,
-      ]);
-      for (const row of rows) await this.base.pointDelete(type, row.id, threadKey);
+      // Drain past the query page cap — one page per pass until empty, since
+      // each pass deletes what it fetched.
+      for (;;) {
+        const rows = await this.base.queryDocs<{ id: string }>(`type = $1 AND pk = $2`, [
+          type,
+          threadKey,
+        ]);
+        for (const row of rows) await this.base.pointDelete(type, row.id, threadKey);
+        if (rows.length < 1000) break;
+      }
     }
     await this.base.pointDelete(DOC_TYPE.CHAT_THREAD, threadKey, threadKey);
     const members = await this.base.queryDocs<ChatThreadMember>(

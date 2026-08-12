@@ -1140,4 +1140,4 @@ function hasClaudeCodeData() {
   return refreshRoots().some((root) => listJsonlFiles(root).length > 0);
 }
 
-module.exports = { cacheNote: () => _cacheFullNote, projectNameFromContent, projectLabelFromPath, collapseWorktree, repoRootOf, readAll, readAllCached, readAllUsage, hasClaudeCodeData, PROJECTS_DIR, STORY_SCRATCH_MARKER, resolveProjectDirs, resolveCoworkDirs, forEachLine };
+module.exports = { cacheNote: () => _cacheFullNote, projectNameFromContent, projectLabelFromPath, collapseWorktree, repoRootOf, readAll, readAllCached, readAllUsage, hasClaudeCodeData, PROJECTS_DIR, STORY_SCRATCH_MARKER, resolveProjectDirs, resolveCoworkDirs, forEachLine, isInjection };

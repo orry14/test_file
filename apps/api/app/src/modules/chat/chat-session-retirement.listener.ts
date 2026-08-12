@@ -19,12 +19,22 @@ export class ChatSessionRetirementListener {
   @OnEvent(ROPETEAM_EVENTS.SESSIONS_DROPPED)
   async onSessionsDropped(evt: SessionsDroppedEvent): Promise<void> {
     for (const sessionId of evt.sessionIds) {
-      try {
-        await this.repo.deleteThreadCascade(sessionThreadKey(evt.memberId, sessionId));
-      } catch (err) {
-        this.logger.warn(
-          `Retiring the thread for a dropped session failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
+      const threadKey = sessionThreadKey(evt.memberId, sessionId);
+      // Best-effort with retries: the event fires once, so a persistent
+      // failure here is the one gap retraction has — logged loudly.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await this.repo.deleteThreadCascade(threadKey);
+          break;
+        } catch (err) {
+          if (attempt >= 3) {
+            this.logger.error(
+              `Retiring a dropped session's thread failed after ${attempt} tries: ${err instanceof Error ? err.message : String(err)}`,
+            );
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 250 * attempt));
+        }
       }
     }
   }
