@@ -294,18 +294,39 @@ function repoRootOf(dir) {
  * genuine single-owner risk, where wrongly splitting at least shows up as a
  * strange card somebody can question.
  *
- * So collapse a worktree to its repo, walk up to the repo root, and fall back
- * to the directory name only when the work is not in a repo at all — HR notes,
- * content, a one-off script — where the folder name really is the best answer.
+ * So collapse a worktree to its repo, walk up to the repo root, and take the
+ * nearest manifest name on the way — a monorepo's apps each carry their own
+ * (ropeteam-api, ropeteam-ui, …), so they no longer collapse into the single
+ * name at the repo root. Fall back to the directory name only when the work is
+ * not in a repo at all — HR notes, content, a one-off script — where the folder
+ * name really is the best answer.
  */
-function projectNameFromContent(content, fallbackLabel) {
-  const m = content.match(/"cwd"\s*:\s*"([^"]+)"/);
-  if (!m) return fallbackLabel;
-  const dir = collapseWorktree(m[1].replace(/\\\\/g, '/').replace(/\/+$/, ''));
+function nearestManifestName(dir, root) {
+  let cur = dir;
+  for (let i = 0; i < 40; i += 1) {
+    const name = manifestNameOf(cur);
+    if (name) return name;
+    if (cur === root) return null;
+    const parent = path.dirname(cur);
+    if (parent === cur) return null;
+    cur = parent;
+  }
+  return null;
+}
+
+function projectNameFromDir(rawDir, fallbackLabel) {
+  const dir = collapseWorktree(String(rawDir).replace(/\\+/g, '/').replace(/\/+$/, ''));
   if (!dir) return fallbackLabel;
   const root = repoRootOf(dir);
-  const base = root ? manifestNameOf(root) || root.split('/').pop() : dir.split('/').pop();
+  const base = root
+    ? nearestManifestName(dir, root) || root.split('/').pop()
+    : dir.split('/').pop();
   return base || fallbackLabel;
+}
+
+function projectNameFromContent(content, fallbackLabel) {
+  const m = content.match(/"cwd"\s*:\s*"([^"]+)"/);
+  return m ? projectNameFromDir(m[1], fallbackLabel) : fallbackLabel;
 }
 
 function projectLabelFromPath(filePath) {
@@ -897,8 +918,10 @@ function parseSessionFile(file, source, seen, seenBlocks) {
     });
 
     if (!ok) return null; // unreadable — same as the old readFileSync catch
-    // Resolve the project from the sampled head.
-    project = projectNameFromContent(headSample, pathLabel);
+    // The head sample can miss a cwd pushed past its 64KB window; the full-scan
+    // `cwd` above never does, so prefer it and fall back to the sample only when
+    // the file carried no cwd at all.
+    project = cwd ? projectNameFromDir(cwd, pathLabel) : projectNameFromContent(headSample, pathLabel);
     for (const r of fileRecords) r.project = project;
     for (const i of fileInputs) i.project = project;
 
