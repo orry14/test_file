@@ -249,7 +249,7 @@ Phases 1–4 = the PRD's locked V1 slice of our workstream. 5 → V1.5. 6–9 �
 ## 9. Decisions needed (blocking specific phases)
 
 1. **Member twins (Phase 10)** — validate twin-per-member with Edo; PRD V1/V2 only has leader/manager twins. _(Blocks 10 only.)_
-2. **Napp compliance (NFR-6)** — PRD says Lead ships as a Napster napp with AI via `runtime.ai.*`; we're standalone NestJS+React calling Omniagent directly. Confirm the deviation once with Abby/Edo. _(Blocks nothing today; affects packaging.)_
+2. **Packaging (NFR-6)** — the PRD's packaging language does not apply: "napps" are a separate Napster product unrelated to the avatar API this product consumes. We're standalone NestJS+React calling the avatar API directly. _(Blocks nothing today.)_
 3. **Privacy sign-off (§16 / open Q3)** — gates storing real member data; voice recording needs consent (SEC-8). _(Blocks 7 on real users.)_
 4. **Widget corner** — bottom-right (original) vs bottom-left (later mention). _(Blocks 8; trivial.)_
 5. **Photo source** — is 256px `avatarDataUrl` enough for avatar generation, or require a dedicated upload? Recommendation: dedicated upload. _(Blocks 6.)_

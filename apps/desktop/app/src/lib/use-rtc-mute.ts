@@ -1,5 +1,5 @@
 // Reliable WebRTC microphone mute, regardless of how the underlying SDK
-// acquires its audio. Ported from the companion-napp sales-coach napp.
+// acquires its audio. Ported from the avatar vendor's reference client.
 //
 // @touchcastllc/napster-companion-api has no public mute API on the instance,
 // and setting track.enabled=false on our own getUserMedia stream doesn't help

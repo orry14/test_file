@@ -401,9 +401,10 @@ describe('ReportService — structured work reports and the team digest', () => 
     });
   });
 
-  describe('team digest — the NAPP week, grounded', () => {
-    // The digest once wrote "NAPP work spread across three people, no visible
-    // coordination" about three members building DIFFERENT parts of one API —
+  describe('team digest — the incident week, grounded', () => {
+    // The digest once wrote that one project's work was "spread across three
+    // people, no visible coordination" — three members building DIFFERENT
+    // parts of one API —
     // the model doing what it was asked with only project names and titles to
     // go on. The prompt now carries the edited AREAS, the computed OVERLAP and
     // per-member coverage, and the collision instruction reads only from them.
@@ -415,7 +416,7 @@ describe('ReportService — structured work reports and the team digest', () => 
         sessions: [
           {
             sessionId: `${id}-s1`,
-            project: 'napp-api',
+            project: 'atlas-api',
             startedAt: '2026-07-28T08:00:00.000Z',
             endedAt: '2026-07-28T10:00:00.000Z',
             costUsd: 5,
@@ -442,20 +443,20 @@ describe('ReportService — structured work reports and the team digest', () => 
         createdAt: '2026-01-01T00:00:00.000Z',
         workDetail: true,
       } as Org);
-      await usersRepo.create(user('arun'));
-      await usersRepo.create(user('danie'));
+      await usersRepo.create(user('jonas'));
+      await usersRepo.create(user('mara'));
       await repo.saveSnapshot(
         withWork(
-          'arun',
-          'Arun',
+          'jonas',
+          'Jonas',
           ['outputs/distribution/router.ts', 'outputs/distribution/feed.ts'],
           true,
         ),
       );
-      await repo.saveSnapshot(withWork('danie', 'Danie', ['api/split/gateway.ts'], false));
+      await repo.saveSnapshot(withWork('mara', 'Mara', ['api/split/gateway.ts'], false));
       await repo.saveSnapshot(snapshot('abhi', { name: 'Abhi' }));
-      await saveFor('arun');
-      await saveFor('danie');
+      await saveFor('jonas');
+      await saveFor('mara');
       await saveFor('abhi');
     });
 
@@ -471,14 +472,14 @@ describe('ReportService — structured work reports and the team digest', () => 
 
     it('carries AREAS per member and project, edits only', async () => {
       const p = await digestPrompt();
-      expect(p).toContain('Arun on napp-api: outputs/distribution/ (2)');
-      expect(p).toContain('Danie on napp-api: api/split/ (1)');
+      expect(p).toContain('Jonas on atlas-api: outputs/distribution/ (2)');
+      expect(p).toContain('Mara on atlas-api: api/split/ (1)');
       expect(p).not.toContain('docs/readme.md');
     });
 
     it('computes the overlap — disjoint areas say so in the evidence', async () => {
       const p = await digestPrompt();
-      expect(p).toContain('Arun + Danie on napp-api: no shared edited files');
+      expect(p).toContain('Jonas + Mara on atlas-api: no shared edited files');
     });
 
     it('names who has no file data instead of leaving absence silent', async () => {
@@ -492,7 +493,7 @@ describe('ReportService — structured work reports and the team digest', () => 
       // invisible — so the evidence names only positives and says so.
       const p = await digestPrompt();
       expect(p).toContain(
-        'COMMITTED — git commits observed inside synced sessions this window: Arun (1)',
+        'COMMITTED — git commits observed inside synced sessions this window: Jonas (1)',
       );
       expect(p).toContain('Absence here is NOT evidence');
       expect(p).not.toContain('no commit evidence:');
@@ -510,15 +511,15 @@ describe('ReportService — structured work reports and the team digest', () => 
     it('shared edited files surface in the OVERLAP evidence', async () => {
       await repo.saveSnapshot(
         withWork(
-          'danie',
-          'Danie',
+          'mara',
+          'Mara',
           ['outputs/distribution/router.ts', 'outputs/distribution/feed.ts'],
           false,
         ),
       );
       const p = await digestPrompt();
       expect(p).toContain(
-        'Arun + Danie on napp-api: outputs/distribution/feed.ts, outputs/distribution/router.ts',
+        'Jonas + Mara on atlas-api: outputs/distribution/feed.ts, outputs/distribution/router.ts',
       );
     });
 
@@ -535,8 +536,8 @@ describe('ReportService — structured work reports and the team digest', () => 
       // names both people and their shared file paths.
       await repo.saveSnapshot(
         withWork(
-          'danie',
-          'Danie',
+          'mara',
+          'Mara',
           ['outputs/distribution/router.ts', 'outputs/distribution/feed.ts'],
           false,
         ),

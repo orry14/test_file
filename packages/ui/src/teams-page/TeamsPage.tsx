@@ -938,7 +938,7 @@ const TeamFormModal: React.FC<TeamFormModalProps> = ({
             autoFocus
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Napp Team"
+            placeholder="e.g. Platform Team"
             className="w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 n-p3 text-text-primary placeholder-text-dim transition-all focus:border-primary-border focus:bg-white/[0.08] focus:outline-none"
           />
         </div>

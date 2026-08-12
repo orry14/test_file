@@ -26,7 +26,13 @@ Verify commands: API `pnpm check:all && pnpm test` (432 tests). Web `pnpm build`
 
 ## How this product works
 
-Spun out of Napster/Touchcast into a standalone product. A desktop app follows
+An independent product and company. Napster's relationship to it is exactly
+two things: their team is a CLIENT running the product in production, and we
+consume their avatar API as a VENDOR for the check-in call. Nothing else —
+not a parent, not an owner, and no relation to Napster's separate "napps"
+product. Keep client names and client project codenames out of code,
+comments, fixtures and shared docs; the ops notes below reference the live
+client deployment only where a runbook needs it. A desktop app follows
 each member's Claude Code work, a voice check-in replaces the standup, and
 managers get one live picture.
 

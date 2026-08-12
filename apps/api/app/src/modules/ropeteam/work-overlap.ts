@@ -4,8 +4,9 @@ import type { DevSnapshot } from './ropeteam.types.js';
  * Deterministic Tier-1½ evidence: who edited WHAT part of each project this
  * window. Collision detection is arithmetic on these sets — the model only
  * ever narrates the result, because "same project" told it nothing and it
- * filled the gap with confident prose (the NAPP digest named a coordination
- * problem three people building different parts of one API never had).
+ * filled the gap with confident prose — the measured incident where the digest
+ * named a coordination problem three people building different parts of one
+ * client API never had.
  *
  * Rules that keep it from crying wolf: EDITS only (reading isn't colliding),
  * lockfiles/generated/vendored paths never count, and a pair fires only on

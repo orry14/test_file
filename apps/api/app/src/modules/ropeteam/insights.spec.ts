@@ -215,13 +215,13 @@ describe('insights — systemic churn', () => {
 
 describe('insights — collision (deterministic, from Tier-1½ overlap)', () => {
   const names = new Map([
-    ['arun', 'Arun'],
-    ['danie', 'Danie'],
+    ['jonas', 'Jonas'],
+    ['mara', 'Mara'],
   ]);
   const overlap = (sharedFiles: string[], sharedDirs: string[] = []) => ({
-    project: 'napp-api',
-    a: 'arun',
-    b: 'danie',
+    project: 'atlas-api',
+    a: 'jonas',
+    b: 'mara',
     sharedFiles,
     sharedDirs,
   });
@@ -230,11 +230,11 @@ describe('insights — collision (deterministic, from Tier-1½ overlap)', () => 
     const found = detectCollision([overlap(['src/a.ts', 'src/b.ts'])], names);
     expect(found).toHaveLength(1);
     expect(found[0].kind).toBe('collision');
-    expect(found[0].key).toBe('collision:napp-api:arun:danie');
-    expect(found[0].title).toContain('Arun');
-    expect(found[0].title).toContain('Danie');
+    expect(found[0].key).toBe('collision:atlas-api:jonas:mara');
+    expect(found[0].title).toContain('Jonas');
+    expect(found[0].title).toContain('Mara');
     expect(found[0].detail).toContain('src/a.ts');
-    expect(found[0].memberIds).toEqual(['arun', 'danie']);
+    expect(found[0].memberIds).toEqual(['jonas', 'mara']);
   });
 
   it('stays silent on disjoint areas — complementary work is not a finding', () => {

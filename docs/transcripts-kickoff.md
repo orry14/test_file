@@ -16,7 +16,8 @@ digests that stop inventing coordination problems.
 
 ## Why (the original bug)
 
-The digest wrote "NAPP work spread across Arun/Danie/Saju, no visible
+The digest wrote that one client project's work was "spread across three
+members, no visible
 coordination" — wrong; they worked different parts of one API. Root cause: the
 digest prompt *asks* for collisions (`apps/api/app/src/modules/ropeteam/report-llm.client.ts`
 ~L227-232) but only ever sees project names + item titles; no file/area data
@@ -70,7 +71,7 @@ any transcript work.
 - Fix `getReport` exact-week-bucket lookup (old PENDING.md #1)
 - Copy-rewrite PR prepared (~20 surfaces listed in the plan §02) — flips at P2
 
-**P1 — work detail (Tier 1½) + digest grounding** ← the NAPP fix, no consent needed
+**P1 — work detail (Tier 1½) + digest grounding** ← the collision fix, no consent needed
 - Repo-relative paths + per-session file sets (edited vs read) behind
   `org.workDetail`; path scoping rules in plan §02 (own repo root only, org-bound)
 - Server: area fingerprints + pairwise overlap (deterministic Jaccard, stoplist
@@ -78,7 +79,7 @@ any transcript work.
 - Digest prompt: AREAS + OVERLAP blocks, coverage lines per member, three-branch
   collision rule (shared→candidate, disjoint→complementary, no-data→silence);
   committed-evidence grounding for "landed" (closure.committed already syncs)
-- Gate: replay the NAPP week — complementary workstreams with commit evidence
+- Gate: replay the measured incident week — complementary workstreams with commit evidence
 
 **P2 — transcripts (Tier 2), dogfooded**
 - Client redaction pipeline (sync.cjs + new module): code SHIPS per the 12 Aug

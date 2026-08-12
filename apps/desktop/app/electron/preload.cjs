@@ -116,7 +116,7 @@ contextBridge.exposeInMainWorld('tokenAPI', {
   },
 });
 
-// Practice call bridge. The companion-napp's Sami embed calls
+// Practice call bridge. The vendor's Sami embed calls
 // `window.app.napsterCreateConnection(...)`, so we expose the same shape here
 // and route it to the main process (which holds the Napster API key).
 contextBridge.exposeInMainWorld('app', {

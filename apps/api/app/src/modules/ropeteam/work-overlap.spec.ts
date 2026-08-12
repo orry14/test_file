@@ -23,10 +23,10 @@ describe('area fingerprints', () => {
   it('one per member per project, edits only, window on LAST activity', () => {
     const fps = areaFingerprints(
       [
-        snap('arun', [
-          { project: 'napp-api', edited: ['outputs/distribution/router.ts'] },
-          { project: 'napp-api', edited: ['outputs/distribution/feed.ts'] },
-          { project: 'napp-api', edited: ['old/work.ts'], endedAt: '2026-07-01T00:00:00.000Z' },
+        snap('jonas', [
+          { project: 'atlas-api', edited: ['outputs/distribution/router.ts'] },
+          { project: 'atlas-api', edited: ['outputs/distribution/feed.ts'] },
+          { project: 'atlas-api', edited: ['old/work.ts'], endedAt: '2026-07-01T00:00:00.000Z' },
         ]),
       ],
       FROM,
@@ -66,14 +66,14 @@ describe('pairwise overlap and the collision threshold', () => {
   const fps = (edits: Record<string, string[]>) =>
     areaFingerprints(
       Object.entries(edits).map(([id, files]) =>
-        snap(id, [{ project: 'napp-api', edited: files }]),
+        snap(id, [{ project: 'atlas-api', edited: files }]),
       ),
       FROM,
     );
 
   it('disjoint areas overlap on nothing', () => {
     const o = pairwiseOverlap(
-      fps({ arun: ['outputs/distribution/a.ts'], danie: ['api/split/b.ts'] }),
+      fps({ jonas: ['outputs/distribution/a.ts'], mara: ['api/split/b.ts'] }),
     );
     expect(o).toHaveLength(1);
     expect(o[0].sharedFiles).toEqual([]);
@@ -83,22 +83,22 @@ describe('pairwise overlap and the collision threshold', () => {
   it('two shared edited files fire, once per pair, id-sorted', () => {
     const o = pairwiseOverlap(
       fps({
-        danie: ['src/a.ts', 'src/b.ts', 'src/own.ts'],
-        arun: ['src/a.ts', 'src/b.ts'],
+        mara: ['src/a.ts', 'src/b.ts', 'src/own.ts'],
+        jonas: ['src/a.ts', 'src/b.ts'],
       }),
     );
     const fired = collisionPairs(o);
     expect(fired).toHaveLength(1);
-    expect(fired[0].a).toBe('arun');
-    expect(fired[0].b).toBe('danie');
+    expect(fired[0].a).toBe('jonas');
+    expect(fired[0].b).toBe('mara');
     expect(fired[0].sharedFiles).toEqual(['src/a.ts', 'src/b.ts']);
   });
 
   it('one shared barrel file with otherwise disjoint areas stays quiet', () => {
     const o = pairwiseOverlap(
       fps({
-        arun: ['src/index.ts', 'src/auth/a.ts'],
-        danie: ['src/index.ts', 'src/billing/b.ts'],
+        jonas: ['src/index.ts', 'src/auth/a.ts'],
+        mara: ['src/index.ts', 'src/billing/b.ts'],
       }),
     );
     expect(collisionPairs(o)).toHaveLength(0);
