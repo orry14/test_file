@@ -224,6 +224,9 @@ function getSettings() {
         // itself, never a server-forced `||` like `enabled` above.
         workDetail: rs.workDetail === true || rs.transcriptSync === true,
         transcriptSync: rs.transcriptSync === true,
+        // The server holds a key and answers @ropeteam itself — this device
+        // stands down so one question never gets two answers.
+        serverAnswersMentions: rs.serverAnswersMentions === true,
       };
     })(),
   };

@@ -13,9 +13,13 @@ import { displayNameFrom } from './display-name.js';
 import { ProjectRegistry, normalizeProjectKey } from './project-registry.js';
 import {
   ROPETEAM_EVENTS,
+  type BlockerRaisedEvent,
+  type CollisionDetectedEvent,
   type SessionsDroppedEvent,
   type WorkArrivedEvent,
 } from './ropeteam.events.js';
+import { areaFingerprints, collisionPairs, pairwiseOverlap } from './work-overlap.js';
+import { digestWindowFrom } from './digest-window.js';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   decryptJson,
@@ -1396,6 +1400,83 @@ export class RopeteamService {
     return { items: items.slice(0, 60) };
   }
 
+  /**
+   * The card-data context an agent answer may see — door-checked as the asker
+   * (the same teammate rule as every snapshot read), floored, Tier-1 fields
+   * only. One compact line per session or blocker: this is the pre-compressed
+   * form BOTH agent paths get, the server prompt and the device fallback —
+   * verbatim conversation turns never ride in agent context.
+   */
+  async buildMentionContext(actorId: string, actorRole?: OrgRole): Promise<{ lines: string[] }> {
+    const staff = callerIsOrgStaff(actorRole);
+    const visible = staff ? null : await this.teams.listTeammateIds(actorId);
+    const floor = this.historyFloorMs();
+    const snapshots = (await this.repo.listAllSnapshots()).filter(
+      (s) => s.id === actorId || staff || visible!.has(s.id),
+    );
+    const users = await this.users.findManyByIds(snapshots.map((s) => s.id));
+    const rows: { at: string; line: string }[] = [];
+    for (const snap of snapshots) {
+      const clipped = clipSnapshotToFloor(snap, floor);
+      const user = users.get(snap.id);
+      const name = displayNameFrom(user?.name ?? snap.name, user?.email ?? snap.email) || snap.id;
+      for (const s of clipped.sessions ?? []) {
+        const at = s.endedAt ?? s.startedAt ?? '';
+        const title = (s.title ?? '').slice(0, 120);
+        if (!title) continue;
+        const detail = (s.description ?? '').slice(0, 140);
+        rows.push({
+          at,
+          line:
+            `${name} — ${title}` +
+            (s.project ? ` [${s.project}${s.committed ? ', committed' : ''}]` : '') +
+            (at ? ` · ${at.slice(0, 10)}` : '') +
+            (detail ? ` — ${detail}` : ''),
+        });
+      }
+      for (const c of (clipped.checkins ?? []).filter((c) => c.type === 'blocker').slice(0, 3)) {
+        rows.push({ at: c.ts, line: `${name} — blocker: ${c.text.slice(0, 200)}` });
+      }
+    }
+    rows.sort((a, b) => b.at.localeCompare(a.at));
+    return { lines: rows.slice(0, 60).map((r) => r.line) };
+  }
+
+  /** The project a member is on right now — their newest session that names one. */
+  private newestProjectKeyOf(snap: DevSnapshot): string | null {
+    let best: SessionSummary | null = null;
+    for (const s of snap.sessions ?? []) {
+      if (!s.project) continue;
+      const at = s.endedAt ?? s.startedAt ?? '';
+      if (!best || at > (best.endedAt ?? best.startedAt ?? '')) best = s;
+    }
+    return best?.project ? normalizeProjectKey(best.project) : null;
+  }
+
+  /** Blockers the store had not seen, if they survived the merge and the floor. */
+  private emitFreshBlockers(
+    orgId: string,
+    memberId: string,
+    snap: DevSnapshot,
+    incoming: Checkin[],
+    known: Set<string>,
+  ): void {
+    const projectKey = this.newestProjectKeyOf(snap);
+    if (!projectKey) return;
+    const kept = new Set((snap.checkins ?? []).map((c) => `${c.ts} ${c.text}`));
+    for (const c of incoming) {
+      const id = `${c.ts} ${c.text}`;
+      if (c.type !== 'blocker' || known.has(id) || !kept.has(id)) continue;
+      this.domainEvents?.emit(ROPETEAM_EVENTS.BLOCKER_RAISED, {
+        orgId,
+        memberId,
+        projectKey,
+        ts: c.ts,
+        text: c.text,
+      } satisfies BlockerRaisedEvent);
+    }
+  }
+
   /** Who opened MY conversations — the member-visible half of access logging. */
   async getTranscriptViews(
     actorId: string,
@@ -1639,6 +1720,43 @@ export class RopeteamService {
             projectKeys: arrivedKeys,
           } satisfies WorkArrivedEvent);
         }
+        // Deterministic collision check, no model: this member's fresh areas
+        // against everyone else's, only for projects this batch touched. Files
+        // exist only when the org runs workDetail, so the whole check is off
+        // with the knob. The chat side dedupes per pair per week and posts.
+        if (workDetailOn && arrivedKeys.length && admitted.some((s) => s.files?.edited?.length)) {
+          try {
+            const weekFrom = digestWindowFrom(org?.timezone);
+            const snaps = (await this.repo.listAllSnapshots()).map((s) =>
+              s.id === memberId ? { ...s, sessions: next.sessions } : s,
+            );
+            const overlaps = pairwiseOverlap(areaFingerprints(snaps, Date.parse(weekFrom))).filter(
+              (o) =>
+                (o.a === memberId || o.b === memberId) &&
+                arrivedKeys.includes(normalizeProjectKey(o.project)),
+            );
+            const byProject = new Map<string, CollisionDetectedEvent['pairs']>();
+            for (const o of collisionPairs(overlaps)) {
+              const key = normalizeProjectKey(o.project);
+              const list = byProject.get(key) ?? [];
+              list.push({ a: o.a, b: o.b, sharedDirs: o.sharedDirs.slice(0, 4) });
+              byProject.set(key, list);
+            }
+            for (const [projectKey, pairs] of byProject) {
+              this.domainEvents?.emit(ROPETEAM_EVENTS.COLLISION_DETECTED, {
+                orgId,
+                projectKey,
+                windowFrom: weekFrom,
+                pairs,
+              } satisfies CollisionDetectedEvent);
+            }
+          } catch (err) {
+            // A heads-up that cannot be computed must never fail the sync.
+            this.logger.warn(
+              `Collision check failed: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        }
         // "Latest build" for real synced members — derived from the kept
         // sessions, so the floor, private exclusion and retraction all apply
         // to it for free.
@@ -1746,10 +1864,15 @@ export class RopeteamService {
         // (see its doc comment) — not just the incoming batch against what's
         // already stored, so snapshots that already picked up repeats before
         // this existed also collapse back down.
+        const known = new Set((next.checkins ?? []).map((c) => `${c.ts} ${c.text}`));
         next.checkins = this.aboveHistoryFloor(
           mergeCheckins(next.checkins, normalized),
           (c) => c.ts,
         );
+        // A blocker the store had not seen — and that survived the merge and
+        // the floor — surfaces in the member's project room. The chat side
+        // holds the persisted dedupe, so the whole-history resend is harmless.
+        this.emitFreshBlockers(orgId, memberId, next, normalized, known);
         break;
       }
       case 'checkin_calls': {
@@ -2812,6 +2935,15 @@ export class RopeteamService {
     const merged = mergeCheckins(snap.checkins, entries);
     await this.repo.saveSnapshot({ ...snap, checkins: merged, lastActivity: ts });
     this.logger.log(`Tool save_checkin wrote ${entries.length} entries for ${memberId}`);
+    // A spoken blocker relays to the member's project room, same as a synced
+    // one — the check-in call is where blockers actually get said out loud.
+    this.emitFreshBlockers(
+      currentOrgId(),
+      memberId,
+      { ...snap, checkins: merged },
+      entries,
+      new Set((snap.checkins ?? []).map((c) => `${c.ts} ${c.text}`)),
+    );
     return { saved: entries.length, entries };
   }
 
@@ -2835,7 +2967,12 @@ export class RopeteamService {
   async getCompanionConfig(ctx: RopeSyncContext): Promise<{
     napster: { apiKey: string; companionId: string; voiceId: string };
     titling: { apiKey: string };
-    sync: { historyFrom: string; workDetail: boolean; transcriptSync: boolean };
+    sync: {
+      historyFrom: string;
+      workDetail: boolean;
+      transcriptSync: boolean;
+      serverAnswersMentions: boolean;
+    };
   }> {
     // Same resolution the rest of the omniagent flow uses: config.ropeteam
     // (coder.json / Azure App Configuration) with ROPETEAM_* env overrides.
@@ -2858,6 +2995,9 @@ export class RopeteamService {
         // Tier 2 implies Tier 1½ on the way out too, whatever is stored.
         workDetail: org?.workDetail === true || org?.transcriptSync === true,
         transcriptSync: org?.transcriptSync === true,
+        // With a server key the mention agent answers centrally — devices
+        // stand down so one question never gets two answers.
+        serverAnswersMentions: this.cfg.isStoryConfigured(),
       },
     };
   }

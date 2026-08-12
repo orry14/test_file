@@ -257,6 +257,18 @@ export class RopeteamController {
     return this.ropeteam.getProjectWork(ctx.device.memberId, projectKey, ctx.role);
   }
 
+  @Post('mention-context-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Pre-compressed card lines for the local @ropeteam fallback — door-checked as ' +
+      'the device member, Tier-1 fields only, never a conversation turn.',
+  })
+  mentionContextForDevice(@RopeSync() ctx: RopeSyncContext) {
+    return this.ropeteam.buildMentionContext(ctx.device.memberId, ctx.role);
+  }
+
   @Post('transcript-device')
   @Public()
   @UseGuards(DeviceSignatureGuard)

@@ -607,6 +607,70 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       });
       expect(pings).toHaveLength(0);
     });
+
+    it('two people in the same files raise a collision — ids only, no titles', async () => {
+      orgKnobs = { workDetail: true };
+      try {
+        await usersRepo.create(user('bea'));
+        const found: unknown[] = [];
+        domainEvents.on('ropeteam.collision-detected', (e) => found.push(e));
+        const withFiles = (sessionId: string) => ({
+          ...sess(sessionId, 'acme-checkout'),
+          files: { edited: ['src/auth/login.ts', 'src/auth/guard.ts'], read: [] },
+        });
+        await service.acceptSync(ctxFor('bea'), {
+          memberId: 'bea',
+          deviceId: 'bea-device',
+          seq: 1,
+          issuedAt: new Date().toISOString(),
+          payloadType: 'session_summaries',
+          body: { sessions: [withFiles('b1')] },
+          contentHash: 'unused-in-these-tests',
+        });
+        // One person editing alone is the normal shape of work.
+        expect(found).toHaveLength(0);
+        await send(1, [withFiles('s1')]);
+        expect(found).toHaveLength(1);
+        expect(found[0]).toMatchObject({
+          projectKey: 'acme-checkout',
+          pairs: [{ a: 'abhi', b: 'bea' }],
+        });
+        expect(JSON.stringify(found[0])).not.toContain('work in');
+      } finally {
+        orgKnobs = {};
+      }
+    });
+
+    it('a fresh blocker check-in raises the relay once, resends never', async () => {
+      const raised: unknown[] = [];
+      domainEvents.on('ropeteam.blocker-raised', (e) => raised.push(e));
+      await send(1, [sess('s1', 'acme-checkout')]);
+      const checkin = {
+        ts: new Date().toISOString(),
+        type: 'blocker',
+        text: 'stuck on the proxy config',
+      };
+      const sendCheckins = (seq: number) =>
+        service.acceptSync(ctxFor('abhi'), {
+          memberId: 'abhi',
+          deviceId: 'abhi-device',
+          seq,
+          issuedAt: new Date().toISOString(),
+          payloadType: 'checkins',
+          body: { checkins: [checkin] },
+          contentHash: 'unused-in-these-tests',
+        });
+      await sendCheckins(2);
+      expect(raised).toHaveLength(1);
+      expect(raised[0]).toMatchObject({
+        memberId: 'abhi',
+        projectKey: 'acme-checkout',
+        text: 'stuck on the proxy config',
+      });
+      // The desktop resends its whole check-in history every tick.
+      await sendCheckins(3);
+      expect(raised).toHaveLength(1);
+    });
   });
 
   describe('tier 1½ file sets at ingest', () => {

@@ -197,6 +197,8 @@ export type ThreadKind = 'dm' | 'channel' | 'session';
 export const AGENT_PREFIX = 'agent:';
 export const ROPETEAM_AGENT = 'agent:ropeteam';
 export const isAgentSender = (id: string): boolean => id.startsWith(AGENT_PREFIX);
+/** What summons the agent — the same test the desktop fallback runs. */
+export const ROPETEAM_MENTION_RE = /(^|\s)@ropeteam\b/i;
 
 export const orgChannelKey = (orgId: string): string => `channel:${orgId}:org`;
 export const managersChannelKey = (orgId: string): string => `channel:${orgId}:managers`;

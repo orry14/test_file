@@ -1608,6 +1608,20 @@ async function fetchProjectWork({ settings, projectKey } = {}) {
   }
 }
 
+// The @ropeteam fallback's context: pre-compressed card lines, door-checked
+// server-side as this member. Never a conversation turn.
+async function fetchMentionContext({ settings } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const { envelope, header } = makeEnvelope('query', {});
+  try {
+    const res = await postSigned(cfg.endpoint, '/mention-context-device', envelope, header);
+    return res && res.data !== undefined ? res.data : res;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchTranscript({ settings, memberId, sessionId } = {}) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
@@ -2084,7 +2098,7 @@ module.exports = {
   fetchMembersList, fetchMyOrgs, switchOrg,
   adminOpForDevice, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
-  fetchTeamDigest, fetchWorkReport, fetchTranscript, fetchTranscriptViews, fetchProjectWork, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
+  fetchTeamDigest, fetchWorkReport, fetchTranscript, fetchTranscriptViews, fetchProjectWork, fetchMentionContext, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
   chatInbox, chatDirectory, chatThread, chatPost, chatMarkRead, chatStreamTicket, chatAgentReply,
   chatReact, chatReplies, chatEdit, chatDelete,
   audit, readAudit, contentHash, canonical,

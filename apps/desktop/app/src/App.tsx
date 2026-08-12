@@ -1708,6 +1708,9 @@ export default function App() {
         // Edits and delete-tombstones are not new activity — the server never
         // moves the thread header for them, so neither badge nor chime should.
         if (message.editedAt || message.deletedAt) return;
+        // Agent posts are quiet by design: never badge, never chime, never a
+        // native notification. The recap and heads-up wait to be read.
+        if (String(message.fromId).startsWith('agent:')) return;
         if (message.fromId === meIdRef.current) {
           // My message from another client marks the thread read server-side.
           gen += 1;

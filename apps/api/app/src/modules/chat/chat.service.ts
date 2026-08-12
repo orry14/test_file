@@ -8,6 +8,7 @@ import {
 import { v4 as uuidv4 } from 'uuid';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CHAT_EVENTS, type SessionReplyEvent } from './chat.events.js';
+import { ROPETEAM_EVENTS, type AgentAskedEvent } from '../ropeteam/ropeteam.events.js';
 import { currentOrgId, runInOrg } from '../../common/context/org-context.js';
 import { callerIsOrgStaff } from '../teams/org-staff.js';
 import {
@@ -28,9 +29,11 @@ import {
   canonicalThreadKey,
   cursorOf,
   dmPeerOf,
+  isAgentSender,
   PREVIEW_LENGTH,
   reservedChannelOf,
   ROPETEAM_AGENT,
+  ROPETEAM_MENTION_RE,
   teamIdFromChannelKey,
   threadKeyFor,
   threadKindOf,
@@ -412,6 +415,19 @@ export class ChatService {
         preview: message.text.slice(0, PREVIEW_LENGTH),
       } satisfies SessionReplyEvent);
     }
+    // @ropeteam in a channel wakes the server-side agent. The event lives in
+    // ropeteam.events so the listener never has to import chat (S13); keyless
+    // deployments simply have no listener answer, and the asker's own device
+    // fallback covers it.
+    if (kind === 'channel' && ROPETEAM_MENTION_RE.test(message.text)) {
+      this.events.emit(ROPETEAM_EVENTS.AGENT_ASKED, {
+        orgId: currentOrgId(),
+        threadKey,
+        actorId,
+        actorRole: opts.actorRole,
+        question: message.text,
+      } satisfies AgentAskedEvent);
+    }
     return message;
   }
   /**
@@ -468,8 +484,14 @@ export class ChatService {
       throw new ConflictException('An agent may only post in a channel');
     }
     const reserved = reservedChannelOf(threadKey);
+    const project = projectChannelOf(threadKey);
     const teamId = teamIdFromChannelKey(threadKey);
-    if (reserved ? reserved.orgId !== orgId : !teamId) {
+    const orgOk = reserved
+      ? reserved.orgId === orgId
+      : project
+        ? project.orgId === orgId
+        : Boolean(teamId);
+    if (!orgOk) {
       throw new ConflictException('That channel does not belong to this org');
     }
     const trimmed = text.trim();
@@ -585,7 +607,14 @@ export class ChatService {
             // to the newest post, so "my cursor is not the newest" is exact —
             // whereas a `>` compare would tie-break on a random uuid and miss a
             // message that landed in the same millisecond as the one I read.
-            unread: t.lastMessageFrom !== actorId && cursor !== lastCursor,
+            // An agent tail never lights the dot — agent posts are quiet by
+            // design (they also never chime), at the accepted cost that an
+            // agent posting right after an unread human message mutes that
+            // thread until the next human post.
+            unread:
+              t.lastMessageFrom !== actorId &&
+              !isAgentSender(t.lastMessageFrom) &&
+              cursor !== lastCursor,
             ...(threadKindOf(t.threadKey) === 'dm'
               ? { peerId: dmPeerOf(t.threadKey, actorId) ?? undefined }
               : {}),

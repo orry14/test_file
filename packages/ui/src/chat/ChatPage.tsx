@@ -206,7 +206,9 @@ export function ChatPage({
       return;
     }
     const mine = !!meIdRef.current && message.fromId === meIdRef.current;
-    const unread = !mine && key !== activeRef.current;
+    // Agent posts never light the dot — quiet by design, matching the
+    // server's own unread rule.
+    const unread = !mine && !message.fromId.startsWith(AGENT_PREFIX) && key !== activeRef.current;
     const preview = (message.text || '').slice(0, 140);
     const at = message.createdAt;
     setDir((prev) => ({

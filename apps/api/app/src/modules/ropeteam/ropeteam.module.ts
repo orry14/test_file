@@ -21,6 +21,8 @@ import { StoryService } from './story.service.js';
 import { ReportLlmClient } from './report-llm.client.js';
 import { ReportService } from './report.service.js';
 import { ReportSweepService } from './report-sweep.service.js';
+import { RecapService } from './recap.service.js';
+import { MentionAgentService } from './mention-agent.service.js';
 import { DigestMailService } from './digest-mail.service.js';
 import { ToolKeyGuard } from './tool-key.guard.js';
 import { ToolSessionStore } from './tool-session.store.js';
@@ -40,6 +42,8 @@ import { ToolSessionStore } from './tool-session.store.js';
     ReportService,
     ReportLlmClient,
     ReportSweepService,
+    RecapService,
+    MentionAgentService,
     DigestMailService,
     NapsterClient,
     ShotStorageService,

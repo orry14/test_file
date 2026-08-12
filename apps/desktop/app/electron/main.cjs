@@ -561,11 +561,18 @@ ipcMain.handle('chat:inbox', async () => {
 // their question. main runs it so the renderer never holds a model call.
 ipcMain.handle('chat:agentAnswer', async (_e, { message } = {}) => {
   try {
+    const settings = store.getSettings();
+    // The server answers mentions itself when it holds a key — standing down
+    // here is what keeps one question from getting two answers.
+    if (settings?.sync?.serverAnswersMentions) return null;
     const memberId = syncClient.getStatus()?.memberId;
-    const reply = await chatAgent.answer(message, { memberId });
+    const reply = await chatAgent.answer(message, {
+      memberId,
+      fetchContext: () => syncClient.fetchMentionContext({ settings }),
+    });
     if (!reply) return null;
     return await syncClient.chatAgentReply({
-      settings: store.getSettings(),
+      settings,
       threadKey: message.threadKey,
       text: reply,
     });
