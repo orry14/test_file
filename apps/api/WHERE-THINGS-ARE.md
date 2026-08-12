@@ -73,8 +73,9 @@ desktop app.
 Recorded so these read as decisions rather than gaps:
 
 - No wellbeing or burnout inference from activity patterns.
-- No after-hours or presence signals; hourly activity never reaches a manager
-  view (day granularity is the floor).
+- No after-hours or work-hours inference. Hourly activity does reach team views
+  now (the trail sparkline, the Right-now line, presence dots), but it is never
+  turned into an hours report or an after-hours flag.
 - No per-person aggregate score, and the member list cannot be sorted by any
   metric — scores describe work items, never people.
 - No cost figure next to a person's name; cost only ever sits beside the work it

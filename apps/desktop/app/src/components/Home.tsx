@@ -376,8 +376,8 @@ export default function Home({ records = [], sessions = [], inputs = [] }: { rec
         <h2>The Rope Team</h2>
         <p>On an alpine rope team, the rope makes the team visible to itself: the strong set anchors the rest can follow, a slip is felt instantly, and nobody falls through the cracks. This app is one climber's harness — and when a team runs it together, the metrics serve the relationships, never the other way round.</p>
         <div className="trust-grid">
-          <div className="trust"><b>Local-first.</b> Raw transcripts and prompts physically never leave this machine.</div>
-          <div className="trust"><b>Opt-out, per session.</b> Every session has a private toggle: its name, prompts and files stay on this machine, and a copy that already synced is deleted.</div>
+          <div className="trust"><b>Your secrets never leave.</b> Anything that looks like a key, token or password is stripped before a session syncs; the conversation itself — code included — is stored encrypted in your org, and nowhere else.</div>
+          <div className="trust"><b>Opt-out, per session.</b> Every session has a private toggle: its name, conversation and files stay on this machine, and a copy that already synced is deleted.</div>
           <div className="trust"><b>No leaderboards, ever.</b> Tokens are a cost, not a score — you are compared only to your own past.</div>
           <div className="trust"><b>Honest accounting.</b> The app's own AI calls are metered separately and excluded from your totals.</div>
         </div>
@@ -388,7 +388,7 @@ export default function Home({ records = [], sessions = [], inputs = [] }: { rec
         <div className="sec-head"><div className="eyebrow">Getting started</div><h2>Three steps in</h2></div>
         <div className="steps2">
           {[
-            ['Just use Claude Code', 'The tracker reads its transcripts automatically — nothing to configure, no network.'],
+            ['Just use Claude Code', 'The tracker reads its transcripts automatically — nothing to configure, and nothing syncs until you say so.'],
             ['Sign in to Claude Code', 'Readable session names, narrative storytelling and code-review commentary all run on your own Claude — no API key, nothing extra billed.'],
             ['Check in as you work', 'One line in the chat box keeps your future self — and your team — in the story.'],
           ].map(([h, b], i) => (

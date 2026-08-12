@@ -136,8 +136,9 @@ export class RopeteamController {
   @UseGuards(DeviceSignatureGuard)
   @ApiOperation({
     summary:
-      'Accept a signed Tier-1 sync envelope: session_summaries | checkins | signals | ' +
-      'heartbeat | profile (avatar). Never raw transcripts or prompt text.',
+      'Accept a signed sync envelope: session_summaries | checkins | signals | ' +
+      'heartbeat | profile (avatar) | session_transcripts (org-enabled, secrets ' +
+      'redacted at source, stored encrypted).',
   })
   sync(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
     return this.ropeteam.acceptSync(ctx, dto);

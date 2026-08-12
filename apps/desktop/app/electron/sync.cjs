@@ -217,19 +217,22 @@ function nextSeq() {
   return seq;
 }
 
-// ---- payload building (Tier-1 ONLY — titles/summaries/spend, never prompts) ----
+// ---- payload building (summary tier — titles/summaries/spend; conversation
+// turns travel only through the transcript pipeline, secrets redacted) ----
 //
 // `s.title`/`s.description` from dataReader.cjs are frequently raw-prompt-
 // derived (dataReader falls back to a truncated excerpt of what the person
 // actually typed when there's no native Claude Code title, and `description`
 // is ALWAYS the first human prompt's text, full stop — there is no "native,
 // non-raw" description). Same for `st.label` on sub-tasks: it's the sub-
-// task's own prompt text, truncated. None of that may leave the machine.
-// The only things allowed off this machine are: the session's native
+// task's own prompt text, truncated. None of that may leave through THESE
+// builders. The only things allowed here are: the session's native
 // Claude-Code-assigned title (a label the person or Claude Code itself gave
 // it, not conversation content), a Haiku-generated summary once cached
 // (titler.cjs's `s.aiSummary`), or safe "what was done" metadata (files
-// touched, commands run) — never prompt/response text itself.
+// touched, commands run). Raw prompt/response text belongs to the transcript
+// pipeline, which redacts secrets first and runs only where the org enables
+// it — never to a summary field.
 
 /** Native title (custom/Claude-Code AI title) or a Haiku one — never the raw-prompt fallback. */
 function safeTitle(s) {
@@ -663,11 +666,12 @@ function buildCheckins(checkins, settings = null) {
 }
 
 // ---- check-in calls (FULL transcript — the deliberate exception to Tier-1) ----
-// Everything else in this file is titles/summaries/spend only, never raw
-// conversation. A recorded check-in call is the documented exception: it's the
-// member's OWN daily standup, captured on purpose, so the manager dashboard can
-// replay it. We ship the verbatim transcript plus Edo's spoken recap as the
-// summary — this is not Claude Code prompt content.
+// The summary builders in this file are titles/summaries/spend only, never raw
+// conversation — session transcripts go through their own redacted, org-gated
+// pipeline. A recorded check-in call is different: it's the member's OWN daily
+// standup, captured on purpose, so the manager dashboard can replay it. We ship
+// the verbatim transcript plus Edo's spoken recap as the summary — this is not
+// Claude Code prompt content.
 function buildCheckinCalls(calls, settings = null) {
   // Same floor as check-ins: a pre-floor call transcript must not leave the
   // machine even though the server would drop it at ingest.
