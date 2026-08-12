@@ -641,8 +641,12 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       }
     });
 
-    it('a fresh blocker check-in raises the relay once, resends never', async () => {
-      const raised: unknown[] = [];
+    it('a recent blocker is re-offered with one stable identity every sync', async () => {
+      // Emitted once would need a freshness key, and any key disagrees with
+      // the check-in merge in some ordering — so the ingest re-offers and the
+      // chat side's persisted day+text claim is the single dedupe. What must
+      // hold HERE: the resent event is byte-identical, so that claim matches.
+      const raised: Record<string, unknown>[] = [];
       domainEvents.on('ropeteam.blocker-raised', (e) => raised.push(e));
       await send(1, [sess('s1', 'acme-checkout')]);
       const checkin = {
@@ -669,7 +673,31 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       });
       // The desktop resends its whole check-in history every tick.
       await sendCheckins(3);
-      expect(raised).toHaveLength(1);
+      expect(raised).toHaveLength(2);
+      expect(raised[1]).toEqual(raised[0]);
+    });
+
+    it('the mention context never carries a hidden member, even for staff', async () => {
+      // The answer lands in a shared channel — hideFromPeers must hold there
+      // whatever the asker's own read scope says.
+      await usersRepo.create(user('hid', { hideFromPeers: true }));
+      await service.acceptSync(ctxFor('hid'), {
+        memberId: 'hid',
+        deviceId: 'hid-device',
+        seq: 1,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions: [sess('h1', 'secret-ops')] },
+        contentHash: 'unused-in-these-tests',
+      });
+      await send(1, [sess('s1', 'acme-checkout')]);
+      const ctx = await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'admin' }, () =>
+        service.buildMentionContext('abhi', 'admin'),
+      );
+      const joined = ctx.lines.join('\n');
+      expect(joined).toContain('work in acme-checkout');
+      expect(joined).not.toContain('hid');
+      expect(joined).not.toContain('secret-ops');
     });
   });
 

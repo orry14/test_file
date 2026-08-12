@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { runInOrg, runUnscoped } from '../../common/context/org-context.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
+import { TeamsService } from '../teams/teams.service.js';
 import { UsersService } from '../users/users.service.js';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AppConfigService } from '../config/config.service.js';
@@ -27,22 +28,29 @@ const MAX_LINES = 6;
  * moved yesterday" — assembled from the same Tier-1 card facts the room's
  * Work tab shows. With a server key the prose comes from a model run over
  * those facts; keyless it is the announcer style, deterministic text from
- * computed data. The chat side owns the persisted once-per-day dedupe and the
- * post; this service never imports chat (S13) — it emits.
+ * computed data.
+ *
+ * The chat side owns the persisted once-per-day claim and the post; this
+ * service never imports chat (S13) — it emits, EVERY tick for the rest of the
+ * org-day, from a compose-once cache. Re-emitting is what makes a failed post
+ * retryable at all: the listener releases its claim on failure, and without a
+ * next event that release would be dead code and the day's recap silently
+ * lost.
  */
 @Injectable()
 export class RecapService {
   private readonly logger = new Logger(RecapService.name);
   private timer: NodeJS.Timeout | null = null;
   private running = false;
-  /** Org-days already composed by THIS process — the cheap first gate. The
-   *  chat side's persisted announce row is the one that survives restarts. */
-  private readonly composed = new Set<string>();
+  /** `${orgId}|${day}|${projectKey}` → composed text. Compose (and any model
+   *  call) runs once; the emit repeats until the chat side has posted. */
+  private readonly composed = new Map<string, string>();
 
   constructor(
     private readonly orgs: OrgsRepository,
     private readonly repo: RopeteamRepository,
     private readonly users: UsersService,
+    private readonly teams: TeamsService,
     private readonly llm: ReportLlmClient,
     private readonly cfg: AppConfigService,
     private readonly events: EventEmitter2,
@@ -58,12 +66,12 @@ export class RecapService {
   async tick(): Promise<number> {
     if (!this.isEnabled() || this.running) return 0;
     this.running = true;
-    let posted = 0;
+    let emitted = 0;
     try {
       const orgs = await runUnscoped('project recap: enumerate orgs', () => this.orgs.listAll());
       for (const org of orgs) {
         try {
-          posted += await runInOrg({ orgId: org.id, userId: 'system', role: 'owner' }, () =>
+          emitted += await runInOrg({ orgId: org.id, userId: 'system', role: 'owner' }, () =>
             this.recapOrg(org.id, org.timezone),
           );
         } catch (err) {
@@ -75,7 +83,7 @@ export class RecapService {
     } finally {
       this.running = false;
     }
-    return posted;
+    return emitted;
   }
 
   private async recapOrg(orgId: string, timezone: string | undefined): Promise<number> {
@@ -89,16 +97,18 @@ export class RecapService {
     const d = prev.getUTCDate();
     const dayStart = zonedMidnightUtc(y, m, d, zone);
     const day = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-    if (this.composed.has(`${orgId}|${day}`)) return 0;
+    // Yesterday moved on — compose-once entries for older days are done.
+    for (const key of this.composed.keys()) {
+      if (key.startsWith(`${orgId}|`) && !key.startsWith(`${orgId}|${day}|`)) {
+        this.composed.delete(key);
+      }
+    }
 
     const activeCutoff = now.getTime() - PROJECT_ACTIVE_WINDOW_MS;
     const rooms = (await this.repo.listProjects()).filter(
       (p) => p.members.filter((mm) => Date.parse(mm.lastActiveAt) >= activeCutoff).length >= 2,
     );
-    if (!rooms.length) {
-      this.composed.add(`${orgId}|${day}`);
-      return 0;
-    }
+    if (!rooms.length) return 0;
     // Sessions may still carry a pre-rename name — every name resolves.
     const roomByName = new Map<string, (typeof rooms)[number]>();
     for (const p of rooms) {
@@ -115,20 +125,20 @@ export class RecapService {
     const startMs = dayStart.getTime();
     const endMs = dayEnd.getTime();
 
-    type Row = { name: string; session: SessionSummary };
+    type Row = { memberId: string; name: string; session: SessionSummary };
     const byProject = new Map<string, Row[]>();
     for (const snap of snapshots) {
       const clipped = clipSnapshotToFloor(snap, floor);
       const user = users.get(snap.id);
       const name = displayNameFrom(user?.name ?? snap.name, user?.email ?? snap.email) || snap.id;
       for (const s of clipped.sessions ?? []) {
-        if (!s.project || !s.title) continue;
+        if (s.private || !s.project || !s.title) continue;
         const at = Date.parse(s.endedAt ?? s.startedAt ?? '');
         if (Number.isNaN(at) || at < startMs || at >= endMs) continue;
         const room = roomByName.get(normalizeProjectKey(s.project));
         if (!room) continue;
         const rows = byProject.get(room.key) ?? [];
-        rows.push({ name, session: s });
+        rows.push({ memberId: snap.id, name, session: s });
         byProject.set(room.key, rows);
       }
     }
@@ -140,9 +150,46 @@ export class RecapService {
         `Recap: org ${orgId} has ${eligible.length} active projects, capping at ${MAX_PROJECTS_PER_TICK} today`,
       );
     }
+    // Teammate sets are read per active roster member across rooms — memoized
+    // for the tick so a member on five rosters costs one read.
+    const teammatesOf = new Map<string, Set<string>>();
+    const canSee = async (viewerId: string, candidateId: string): Promise<boolean> => {
+      if (viewerId === candidateId) return true;
+      let set = teammatesOf.get(viewerId);
+      if (!set) {
+        set = await this.teams.listTeammateIds(viewerId);
+        teammatesOf.set(viewerId, set);
+      }
+      return set.has(candidateId);
+    };
     for (const p of eligible.slice(0, MAX_PROJECTS_PER_TICK)) {
-      const rows = byProject.get(p.key)!;
-      const text = await this.compose(p.name, day, rows);
+      const cacheKey = `${orgId}|${day}|${p.key}`;
+      let text = this.composed.get(cacheKey);
+      if (text === undefined) {
+        // A name goes in only when the room's whole active roster could open
+        // that member's cards anyway — same rule as the chat listener's, held
+        // here because the text is composed here.
+        const audience = p.members
+          .filter((mm) => Date.parse(mm.lastActiveAt) >= activeCutoff)
+          .map((mm) => mm.memberId);
+        const rows: Row[] = [];
+        for (const row of byProject.get(p.key)!) {
+          let visible = true;
+          for (const viewer of audience) {
+            if (!(await canSee(viewer, row.memberId))) {
+              visible = false;
+              break;
+            }
+          }
+          if (visible) rows.push(row);
+        }
+        if (!rows.length) {
+          this.composed.set(cacheKey, '');
+          continue;
+        }
+        text = (await this.compose(p.name, day, rows)) ?? '';
+        this.composed.set(cacheKey, text);
+      }
       if (!text) continue;
       this.events.emit(ROPETEAM_EVENTS.RECAP_READY, {
         orgId,
@@ -152,26 +199,29 @@ export class RecapService {
       } satisfies RecapReadyEvent);
       emitted += 1;
     }
-    this.composed.add(`${orgId}|${day}`);
     return emitted;
   }
 
   /**
    * The keyless shape is the contract; the model only rewrites it as prose.
    * Either way the facts are the same card fields the room already shows —
-   * titles and summaries, never money, never a conversation turn.
+   * titles and summaries, never money, never a conversation turn. Member
+   * text flattens to one line per record: a newline inside a title must not
+   * mint extra records.
    */
   private async compose(
     projectName: string,
     day: string,
     rows: { name: string; session: SessionSummary }[],
   ): Promise<string | null> {
+    const flat = (v: string | undefined, max: number) =>
+      (v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
     const people = [...new Set(rows.map((r) => r.name))];
     const lines = rows
       .slice(0, MAX_LINES)
       .map(
         (r) =>
-          `• ${r.name} — ${(r.session.title ?? '').slice(0, 120)}${r.session.committed ? ' (committed)' : ''}`,
+          `• ${r.name} — ${flat(r.session.title, 120)}${r.session.committed ? ' (committed)' : ''}`,
       );
     const more = rows.length - MAX_LINES;
     const assembled = [
@@ -186,7 +236,7 @@ export class RecapService {
         .slice(0, 20)
         .map(
           (r) =>
-            `${r.name} — ${(r.session.title ?? '').slice(0, 120)}${r.session.committed ? ' [committed]' : ''}${r.session.description ? ` — ${r.session.description.slice(0, 160)}` : ''}`,
+            `${r.name} — ${flat(r.session.title, 120)}${r.session.committed ? ' [committed]' : ''}${r.session.description ? ` — ${flat(r.session.description, 160)}` : ''}`,
         )
         .join('\n');
       const raw = await this.llm.generateJson(

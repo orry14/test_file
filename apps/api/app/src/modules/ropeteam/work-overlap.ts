@@ -96,6 +96,20 @@ export interface AreaOverlap {
   sharedDirs: string[];
 }
 
+/** What one pair shares, ids sorted so a pair has one identity per window. */
+export function overlapOf(x: AreaFingerprint, y: AreaFingerprint): AreaOverlap {
+  const [p, q] = x.memberId < y.memberId ? [x, y] : [y, x];
+  const qFiles = new Set(q.files);
+  const qDirs = new Set(q.dirs);
+  return {
+    project: p.project,
+    a: p.memberId,
+    b: q.memberId,
+    sharedFiles: p.files.filter((f) => qFiles.has(f)),
+    sharedDirs: p.dirs.filter((d) => qDirs.has(d)),
+  };
+}
+
 /** Every same-project pair where both members edited — with what they share. */
 export function pairwiseOverlap(fps: AreaFingerprint[]): AreaOverlap[] {
   const byProject = new Map<string, AreaFingerprint[]>();
@@ -105,20 +119,10 @@ export function pairwiseOverlap(fps: AreaFingerprint[]): AreaOverlap[] {
     byProject.set(f.project, list);
   }
   const out: AreaOverlap[] = [];
-  for (const [project, list] of byProject) {
+  for (const [, list] of byProject) {
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
-        const [x, y] =
-          list[i].memberId < list[j].memberId ? [list[i], list[j]] : [list[j], list[i]];
-        const yFiles = new Set(y.files);
-        const yDirs = new Set(y.dirs);
-        out.push({
-          project,
-          a: x.memberId,
-          b: y.memberId,
-          sharedFiles: x.files.filter((f) => yFiles.has(f)),
-          sharedDirs: x.dirs.filter((d) => yDirs.has(d)),
-        });
+        out.push(overlapOf(list[i], list[j]));
       }
     }
   }

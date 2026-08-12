@@ -13,7 +13,7 @@ import { TeamsService } from '../teams/teams.service.js';
 import { ChatRepository } from './chat.repository.js';
 
 /** "Active in the window" for a project room — the digest's week, roughly. */
-const PROJECT_ACTIVE_WINDOW_MS = 7 * 24 * 3600e3;
+export const PROJECT_ACTIVE_WINDOW_MS = 7 * 24 * 3600e3;
 
 export const hourQuantized = (iso: string): string => {
   const t = Date.parse(iso);

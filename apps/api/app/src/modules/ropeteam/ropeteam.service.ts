@@ -18,7 +18,7 @@ import {
   type SessionsDroppedEvent,
   type WorkArrivedEvent,
 } from './ropeteam.events.js';
-import { areaFingerprints, collisionPairs, pairwiseOverlap } from './work-overlap.js';
+import { areaFingerprints, collisionPairs, overlapOf } from './work-overlap.js';
 import { digestWindowFrom } from './digest-window.js';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
@@ -407,6 +407,8 @@ function normalizeShot(raw: unknown): SessionShot | undefined {
 
 const TURNS_PER_CHUNK = 40;
 const MAX_STORED_TURNS = 2000;
+/** A blocker older than this stops being offered to the room relay. */
+const BLOCKER_RELAY_WINDOW_MS = 48 * 3600e3;
 const MAX_TURNS_PER_POST = 600;
 const MAX_TURN_TEXT = 16000;
 
@@ -1376,6 +1378,9 @@ export class RopeteamService {
       const ownerName =
         displayNameFrom(user?.name ?? snap.name, user?.email ?? snap.email) || snap.id;
       for (const s of clipped.sessions ?? []) {
+        // Private sessions should never reach a snapshot; a hostile payload
+        // that smuggles the flag in still never reaches a card.
+        if (s.private) continue;
         if (!s.project || !accepted.has(normalizeProjectKey(s.project))) continue;
         items.push({
           ownerId: snap.id,
@@ -1410,32 +1415,43 @@ export class RopeteamService {
   async buildMentionContext(actorId: string, actorRole?: OrgRole): Promise<{ lines: string[] }> {
     const staff = callerIsOrgStaff(actorRole);
     const visible = staff ? null : await this.teams.listTeammateIds(actorId);
+    // The answer lands in a shared channel and cannot be scoped per reader —
+    // so a hidden member's lines never enter it, even for their own manager
+    // or an admin, whose PRIVATE reads rightly still include them.
+    const hidden = await this.users.listHiddenFromPeers();
     const floor = this.historyFloorMs();
     const snapshots = (await this.repo.listAllSnapshots()).filter(
-      (s) => s.id === actorId || staff || visible!.has(s.id),
+      (s) =>
+        (s.id === actorId || staff || visible!.has(s.id)) &&
+        (s.id === actorId || !hidden.has(s.id)),
     );
     const users = await this.users.findManyByIds(snapshots.map((s) => s.id));
+    // Teammate-typed text goes in as ONE line per record — a newline inside a
+    // title must not mint extra "records" for the model.
+    const flat = (v: string | undefined, max: number) =>
+      (v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
     const rows: { at: string; line: string }[] = [];
     for (const snap of snapshots) {
       const clipped = clipSnapshotToFloor(snap, floor);
       const user = users.get(snap.id);
       const name = displayNameFrom(user?.name ?? snap.name, user?.email ?? snap.email) || snap.id;
       for (const s of clipped.sessions ?? []) {
+        if (s.private) continue;
         const at = s.endedAt ?? s.startedAt ?? '';
-        const title = (s.title ?? '').slice(0, 120);
+        const title = flat(s.title, 120);
         if (!title) continue;
-        const detail = (s.description ?? '').slice(0, 140);
+        const detail = flat(s.description, 140);
         rows.push({
           at,
           line:
             `${name} — ${title}` +
-            (s.project ? ` [${s.project}${s.committed ? ', committed' : ''}]` : '') +
+            (s.project ? ` [${flat(s.project, 60)}${s.committed ? ', committed' : ''}]` : '') +
             (at ? ` · ${at.slice(0, 10)}` : '') +
             (detail ? ` — ${detail}` : ''),
         });
       }
       for (const c of (clipped.checkins ?? []).filter((c) => c.type === 'blocker').slice(0, 3)) {
-        rows.push({ at: c.ts, line: `${name} — blocker: ${c.text.slice(0, 200)}` });
+        rows.push({ at: c.ts, line: `${name} — blocker: ${flat(c.text, 200)}` });
       }
     }
     rows.sort((a, b) => b.at.localeCompare(a.at));
@@ -1453,20 +1469,24 @@ export class RopeteamService {
     return best?.project ? normalizeProjectKey(best.project) : null;
   }
 
-  /** Blockers the store had not seen, if they survived the merge and the floor. */
-  private emitFreshBlockers(
-    orgId: string,
-    memberId: string,
-    snap: DevSnapshot,
-    incoming: Checkin[],
-    known: Set<string>,
-  ): void {
+  /**
+   * Offer every recent stored blocker to the relay. Deliberately re-offered
+   * on each sync rather than emitted once: "once" here would need a freshness
+   * key, and any key disagrees with mergeCheckins' day-content dedupe in some
+   * ordering (the save_checkin-tool vs recap-fallback race double-posted; a
+   * blocker arriving before the member's first session was swallowed for
+   * good). The chat side's persisted claim — day plus text — is the single
+   * dedupe, so a re-offer is one point read and a blocker relays as soon as a
+   * project exists to relay it into.
+   */
+  private emitRecentBlockers(orgId: string, memberId: string, snap: DevSnapshot): void {
     const projectKey = this.newestProjectKeyOf(snap);
     if (!projectKey) return;
-    const kept = new Set((snap.checkins ?? []).map((c) => `${c.ts} ${c.text}`));
-    for (const c of incoming) {
-      const id = `${c.ts} ${c.text}`;
-      if (c.type !== 'blocker' || known.has(id) || !kept.has(id)) continue;
+    const cutoff = Date.now() - BLOCKER_RELAY_WINDOW_MS;
+    for (const c of snap.checkins ?? []) {
+      if (c.type !== 'blocker') continue;
+      const at = Date.parse(c.ts);
+      if (Number.isNaN(at) || at < cutoff) continue;
       this.domainEvents?.emit(ROPETEAM_EVENTS.BLOCKER_RAISED, {
         orgId,
         memberId,
@@ -1723,17 +1743,26 @@ export class RopeteamService {
         // Deterministic collision check, no model: this member's fresh areas
         // against everyone else's, only for projects this batch touched. Files
         // exist only when the org runs workDetail, so the whole check is off
-        // with the knob. The chat side dedupes per pair per week and posts.
+        // with the knob. One-vs-others, never all-pairs — this runs inside a
+        // sync request every three minutes, and O(members²) here would pay
+        // quadratically for O(members) results. The chat side dedupes per
+        // pair per week and posts.
         if (workDetailOn && arrivedKeys.length && admitted.some((s) => s.files?.edited?.length)) {
           try {
             const weekFrom = digestWindowFrom(org?.timezone);
-            const snaps = (await this.repo.listAllSnapshots()).map((s) =>
-              s.id === memberId ? { ...s, sessions: next.sessions } : s,
-            );
-            const overlaps = pairwiseOverlap(areaFingerprints(snaps, Date.parse(weekFrom))).filter(
-              (o) =>
-                (o.a === memberId || o.b === memberId) &&
-                arrivedKeys.includes(normalizeProjectKey(o.project)),
+            const arrived = new Set(arrivedKeys);
+            const inArrived = (s: SessionSummary) =>
+              !!s.project && arrived.has(normalizeProjectKey(s.project));
+            const snaps = (await this.repo.listAllSnapshots()).map((s) => ({
+              id: s.id,
+              sessions: (s.id === memberId ? next.sessions : (s.sessions ?? [])).filter(inArrived),
+            }));
+            const fps = areaFingerprints(snaps, Date.parse(weekFrom));
+            const mine = fps.filter((f) => f.memberId === memberId);
+            const overlaps = mine.flatMap((m) =>
+              fps
+                .filter((f) => f.memberId !== memberId && f.project === m.project)
+                .map((f) => overlapOf(m, f)),
             );
             const byProject = new Map<string, CollisionDetectedEvent['pairs']>();
             for (const o of collisionPairs(overlaps)) {
@@ -1864,15 +1893,14 @@ export class RopeteamService {
         // (see its doc comment) — not just the incoming batch against what's
         // already stored, so snapshots that already picked up repeats before
         // this existed also collapse back down.
-        const known = new Set((next.checkins ?? []).map((c) => `${c.ts} ${c.text}`));
         next.checkins = this.aboveHistoryFloor(
           mergeCheckins(next.checkins, normalized),
           (c) => c.ts,
         );
-        // A blocker the store had not seen — and that survived the merge and
-        // the floor — surfaces in the member's project room. The chat side
-        // holds the persisted dedupe, so the whole-history resend is harmless.
-        this.emitFreshBlockers(orgId, memberId, next, normalized, known);
+        // Recent blockers surface in the member's project room. The chat
+        // side holds the persisted dedupe, so the whole-history resend is
+        // exactly what makes the relay reliable, not a hazard.
+        this.emitRecentBlockers(orgId, memberId, next);
         break;
       }
       case 'checkin_calls': {
@@ -2937,13 +2965,7 @@ export class RopeteamService {
     this.logger.log(`Tool save_checkin wrote ${entries.length} entries for ${memberId}`);
     // A spoken blocker relays to the member's project room, same as a synced
     // one — the check-in call is where blockers actually get said out loud.
-    this.emitFreshBlockers(
-      currentOrgId(),
-      memberId,
-      { ...snap, checkins: merged },
-      entries,
-      new Set((snap.checkins ?? []).map((c) => `${c.ts} ${c.text}`)),
-    );
+    this.emitRecentBlockers(currentOrgId(), memberId, { ...snap, checkins: merged });
     return { saved: entries.length, entries };
   }
 

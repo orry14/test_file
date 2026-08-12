@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { displayNameFrom } from '../ropeteam/display-name.js';
@@ -8,22 +9,25 @@ import {
   type CollisionDetectedEvent,
   type RecapReadyEvent,
 } from '../ropeteam/ropeteam.events.js';
+import { TeamsService } from '../teams/teams.service.js';
 import { UsersService } from '../users/users.service.js';
 import { ChatRepository } from './chat.repository.js';
 import { ChatService } from './chat.service.js';
 import { projectChannelKey } from './chat.types.js';
+import { PROJECT_ACTIVE_WINDOW_MS } from './thread-access.js';
 
 /**
  * The project-room agents' chat half: the work layer computes and emits, this
  * listener speaks. Quiet by the house style — agent posts never badge and
  * never chime — and idempotent the same way the digest announcer is: a
- * persisted row per announce key, written before the post, so a redeploy or a
- * second instance cannot say the same thing twice.
+ * persisted claim per announce key, written FIRST, so re-offered events and a
+ * second instance are one point read, never a second post.
  *
- * A hidden member never surfaces here. The room door is not the member-
- * visibility door, and a stored post cannot be scoped per reader — so a pair
- * or a blocker naming someone with hideFromPeers is skipped outright; their
- * manager still sees the same collision in the digest, where reads scope.
+ * A stored post cannot be scoped per reader, so a name goes in only when the
+ * room's whole active roster could open that member's cards anyway: never a
+ * hideFromPeers member, never someone outside a roster member's teammate
+ * view. A suppressed post keeps its claim — the digest is where a manager
+ * sees what a room could not be told.
  */
 @Injectable()
 export class WorkAgentListener {
@@ -33,6 +37,7 @@ export class WorkAgentListener {
     private readonly chat: ChatService,
     private readonly repo: ChatRepository,
     private readonly users: UsersService,
+    private readonly teams: TeamsService,
   ) {}
 
   @OnEvent(ROPETEAM_EVENTS.COLLISION_DETECTED)
@@ -59,12 +64,11 @@ export class WorkAgentListener {
 
   /** Once per pair per project per week: worth a sync, said quietly. */
   async headsUp(evt: CollisionDetectedEvent): Promise<number> {
-    const hidden = await this.users.listHiddenFromPeers();
     let posted = 0;
     for (const pair of evt.pairs.slice(0, 3)) {
-      if (hidden.has(pair.a) || hidden.has(pair.b)) continue;
       const key = `collision:${evt.projectKey}:${pair.a}:${pair.b}:${evt.windowFrom}`;
       if (!(await this.claim(evt.orgId, key))) continue;
+      if (!(await this.mayName(evt.projectKey, [pair.a, pair.b]))) continue;
       const names = await this.namesOf([pair.a, pair.b]);
       const dirs = pair.sharedDirs.filter((d) => d !== '.').slice(0, 3);
       const where = dirs.length ? ` (${dirs.join(', ')})` : '';
@@ -74,18 +78,24 @@ export class WorkAgentListener {
     return posted;
   }
 
-  /** A blocker in the member's own words, once, in the room they work in. */
+  /**
+   * A blocker in the member's own words, once, in the room they work in.
+   * Keyed on day + text, matching the store's own check-in dedupe — the same
+   * words re-timestamped by the tool/recap-fallback race must not post twice,
+   * and the ingest re-offers recent blockers on every sync by design.
+   */
   async relayBlocker(evt: BlockerRaisedEvent): Promise<boolean> {
-    const hidden = await this.users.listHiddenFromPeers();
-    if (hidden.has(evt.memberId)) return false;
-    const key = `blocker:${evt.memberId}:${evt.ts}`;
+    const digest = createHash('sha256').update(evt.text).digest('hex').slice(0, 16);
+    const key = `blocker:${evt.memberId}:${evt.ts.slice(0, 10)}:${digest}`;
     if (!(await this.claim(evt.orgId, key))) return false;
+    if (!(await this.mayName(evt.projectKey, [evt.memberId]))) return false;
     const names = await this.namesOf([evt.memberId]);
-    const text = `**Blocker** — ${names[evt.memberId]}: ${evt.text.slice(0, 300)}`;
+    const text = `**Blocker** — ${names[evt.memberId]}: ${evt.text.replace(/\s+/g, ' ').trim().slice(0, 300)}`;
     return this.post(evt.orgId, evt.projectKey, key, text);
   }
 
-  /** One recap per project per local day — the text arrives composed. */
+  /** One recap per project per local day — the text arrives composed, and
+   *  the composer already applied the naming rules this file holds. */
   async postRecap(evt: RecapReadyEvent): Promise<boolean> {
     const key = `recap:${evt.projectKey}:${evt.day}`;
     if (!(await this.claim(evt.orgId, key))) return false;
@@ -99,6 +109,21 @@ export class WorkAgentListener {
     return true;
   }
 
+  /** May the room's whole active roster see every one of these members? */
+  private async mayName(projectKey: string, ids: string[]): Promise<boolean> {
+    const hidden = await this.users.listHiddenFromPeers();
+    if (ids.some((id) => hidden.has(id))) return false;
+    const doc = await this.repo.findChannelProject(projectKey);
+    const now = Date.now();
+    const audience = (doc?.members ?? [])
+      .filter((m) => now - Date.parse(m.lastActiveAt) <= PROJECT_ACTIVE_WINDOW_MS)
+      .map((m) => m.memberId);
+    for (const id of ids) {
+      if (!(await this.teams.visibleToAll(audience, id))) return false;
+    }
+    return true;
+  }
+
   private async post(
     orgId: string,
     projectKey: string,
@@ -109,8 +134,7 @@ export class WorkAgentListener {
       const posted = await this.chat.postAsAgent(orgId, projectChannelKey(orgId, projectKey), text);
       return Boolean(posted);
     } catch (e) {
-      // A failed send retries on the next event; a thrown one must not leak
-      // out of a listener that runs inside somebody's sync request.
+      // A failed send releases the claim — the re-offered event retries it.
       this.logger.warn(`Agent post failed: ${e instanceof Error ? e.message : 'unknown'}`);
       await this.repo.clearAnnounced(orgId, key).catch(() => {});
       return false;

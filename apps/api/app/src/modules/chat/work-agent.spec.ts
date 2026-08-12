@@ -27,27 +27,30 @@ describe('the project-room agents', () => {
   let chat: ChatService;
   let listener: WorkAgentListener;
   let hidden: Set<string>;
+  let visibleToAll: jest.Mock;
 
   beforeEach(() => {
     repo = new ChatRepository();
     hidden = new Set<string>();
+    visibleToAll = jest.fn(async () => true);
     const users = {
       findByIdOrNull: async () => null,
       findManyByIds: async (ids: string[]) =>
         new Map(ids.map((id) => [id, { id, name: `Name of ${id}`, email: '' }])),
       listHiddenFromPeers: async () => hidden,
     } as never;
+    const teams = { listTeammateIds: async () => new Set<string>(), visibleToAll } as never;
     const access = { assertCanAccess: jest.fn(async () => undefined) } as never as ThreadAccess;
     chat = new ChatService(
       repo,
       {} as TasksService,
       access as never,
-      { listTeammateIds: async () => new Set<string>() } as never,
+      teams,
       users,
       new InProcessChatStreamBus(),
       new EventEmitter2(),
     );
-    listener = new WorkAgentListener(chat, repo, users);
+    listener = new WorkAgentListener(chat, repo, users, teams);
   });
 
   itInOrg('a collision posts once per pair per week, as the agent', async () => {
@@ -92,6 +95,35 @@ describe('the project-room agents', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].text).toContain('waiting on the staging database');
     expect(rows[0].text).toContain('Name of u-3');
+  });
+
+  itInOrg('the same words re-timestamped the same day post once', async () => {
+    // The save_checkin tool and the desktop's recap fallback record one spoken
+    // blocker minutes apart — the claim keys on day + text, never the ts.
+    const evt = {
+      orgId: TEST_ORG,
+      memberId: 'u-3',
+      projectKey: 'atlas-api',
+      ts: '2026-08-12T09:00:00.000Z',
+      text: 'waiting on the staging database',
+    };
+    expect(await listener.relayBlocker(evt)).toBe(true);
+    expect(await listener.relayBlocker({ ...evt, ts: '2026-08-12T09:03:00.000Z' })).toBe(false);
+    expect(await repo.listThread(ROOM)).toHaveLength(1);
+  });
+
+  itInOrg('a name part of the room cannot see never lands in a post', async () => {
+    // The audience rule: a stored post cannot scope per reader, so a member
+    // is named only when the whole active roster could open their cards.
+    visibleToAll.mockImplementation(async (...args: unknown[]) => args[1] !== 'u-2');
+    const posted = await listener.headsUp({
+      orgId: TEST_ORG,
+      projectKey: 'atlas-api',
+      windowFrom: '2026-08-10T00:00:00.000Z',
+      pairs: [{ a: 'u-1', b: 'u-2', sharedDirs: ['src/auth'] }],
+    });
+    expect(posted).toBe(0);
+    expect(await repo.listThread(ROOM)).toEqual([]);
   });
 
   itInOrg('a hidden member’s blocker stays out of the room', async () => {

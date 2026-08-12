@@ -240,6 +240,22 @@ export class TeamsService {
   }
 
   /**
+   * May EVERY one of `viewerIds` see `candidateId`? The gate for naming
+   * someone in a stored, room-wide artifact — an agent post cannot scope per
+   * reader, so a name goes in only when the room's whole roster could open
+   * that member's cards anyway. Over-suppresses for an admin viewer whose
+   * teammate set doesn't carry the candidate; a dropped heads-up is the
+   * right failure direction.
+   */
+  async visibleToAll(viewerIds: string[], candidateId: string): Promise<boolean> {
+    for (const v of viewerIds) {
+      if (v === candidateId) continue;
+      if (!(await this.listTeammateIds(v)).has(candidateId)) return false;
+    }
+    return true;
+  }
+
+  /**
    * The user ids of a team's managers. Unscoped (no actor check) — this backs
    * system-side fan-out like notifying every manager when a member's task is
    * blocked, not a user-facing read. Empty array for an unknown team.
