@@ -586,6 +586,15 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       });
     });
 
+    it('turning the knob off strips what earlier batches stored', async () => {
+      orgKnobs = { workDetail: true };
+      await sendFiles(1, { edited: ['src/a.ts'], read: [] });
+      orgKnobs = {};
+      await sendFiles(2, undefined);
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions[0].files).toBeUndefined();
+    });
+
     it('committed is a bare boolean fact, never trusted as anything else', async () => {
       await sendFiles(1, undefined, 'yes');
       const snap = await service.getMemberSnapshot('abhi', 'abhi');

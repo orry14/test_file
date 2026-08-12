@@ -1183,7 +1183,8 @@ export class RopeteamService {
         // Tier 1½ never enters the store unless the org turned it on — the
         // client gates too, but the server holds the line whatever arrives.
         const org = await this.orgs.findById(orgId);
-        if (!(org?.workDetail === true || org?.transcriptSync === true)) {
+        const workDetailOn = org?.workDetail === true || org?.transcriptSync === true;
+        if (!workDetailOn) {
           for (const s of admitted) s.files = undefined;
         }
         // Offload new shots to object storage before they ever reach a row.
@@ -1247,6 +1248,9 @@ export class RopeteamService {
           if (s.shot && s.shot.caption !== safeShotCaption(s.shot.caption)) {
             s.shot = { ...s.shot, caption: safeShotCaption(s.shot.caption) };
           }
+          // An org that turns work detail OFF takes stored rows with it —
+          // revocation must not wait for each session to be resent.
+          if (!workDetailOn && s.files) s.files = undefined;
         }
         registry.setMemberActivity(memberId, next.sessions);
         for (const p of registry.changed()) await this.repo.saveProject(p);
