@@ -1,8 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { ROPETEAM_EVENTS, type SessionsDroppedEvent } from '../ropeteam/ropeteam.events.js';
+import {
+  ROPETEAM_EVENTS,
+  type SessionsDroppedEvent,
+  type WorkArrivedEvent,
+} from '../ropeteam/ropeteam.events.js';
 import { ChatRepository } from './chat.repository.js';
-import { sessionThreadKey } from './chat.types.js';
+import { projectChannelKey, sessionThreadKey } from './chat.types.js';
+import { ChatStreamBus } from './chat-stream.bus.js';
 
 /**
  * When sessions leave a member's snapshot — retraction, purge, the history
@@ -14,7 +19,28 @@ import { sessionThreadKey } from './chat.types.js';
 export class ChatSessionRetirementListener {
   private readonly logger = new Logger(ChatSessionRetirementListener.name);
 
-  constructor(private readonly repo: ChatRepository) {}
+  constructor(
+    private readonly repo: ChatRepository,
+    private readonly bus: ChatStreamBus,
+  ) {}
+
+  /**
+   * New work landed for some projects — ping their rooms so an open Work tab
+   * refreshes. Card summaries changed is ALL this says: who, which project.
+   * The registry runs the door per subscriber, so nobody hears about a room
+   * they could not open.
+   */
+  @OnEvent(ROPETEAM_EVENTS.WORK_ARRIVED)
+  onWorkArrived(evt: WorkArrivedEvent): void {
+    for (const projectKey of evt.projectKeys) {
+      this.bus.publish({
+        orgId: evt.orgId,
+        threadKey: projectChannelKey(evt.orgId, projectKey),
+        kind: 'work',
+        work: { projectKey, memberId: evt.memberId },
+      });
+    }
+  }
 
   @OnEvent(ROPETEAM_EVENTS.SESSIONS_DROPPED)
   async onSessionsDropped(evt: SessionsDroppedEvent): Promise<void> {

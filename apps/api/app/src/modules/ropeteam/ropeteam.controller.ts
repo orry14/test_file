@@ -27,6 +27,7 @@ import { RotateKeyDto } from './dto/rotate-key.dto.js';
 import { StoryRequestDto } from './dto/story-request.dto.js';
 import { AdjustItemDto, ReportRequestDto, TeamDigestRequestDto } from './dto/report-request.dto.js';
 import { TranscriptRequestDto } from './dto/transcript-request.dto.js';
+import { ProjectWorkRequestDto } from './dto/project-work.dto.js';
 import { SyncEnvelopeDto } from './dto/sync-envelope.dto.js';
 import { JwtService } from '@nestjs/jwt';
 import { STREAM_TICKET_TTL_SECONDS, STREAM_TOKEN_TYPE } from '../chat/chat-stream.tokens.js';
@@ -231,6 +232,29 @@ export class RopeteamController {
     const memberId =
       typeof b.memberId === 'string' && b.memberId ? b.memberId : ctx.device.memberId;
     return this.ropeteam.getMemberSnapshot(ctx.device.memberId, memberId);
+  }
+
+  @Post('project-work')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: "Every visible member's sessions for one project — a project room's Work tab.",
+    description:
+      'Tier-1 card fields only: titles, summaries, times, committed. No cost or token ' +
+      'figures (cards carry names), no shots, no file sets. Teammate-scoped like every ' +
+      'other member read; org staff see the whole roster.',
+  })
+  projectWork(@CurrentUser() user: AuthenticatedUser, @Body() dto: ProjectWorkRequestDto) {
+    return this.ropeteam.getProjectWork(user.id, dto.projectKey);
+  }
+
+  @Post('project-work-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of project-work — same door, same fields.' })
+  projectWorkForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const projectKey = typeof b.projectKey === 'string' ? b.projectKey : '';
+    return this.ropeteam.getProjectWork(ctx.device.memberId, projectKey, ctx.role);
   }
 
   @Post('transcript-device')

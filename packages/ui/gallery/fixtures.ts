@@ -511,6 +511,18 @@ const wait = <T,>(v: T): Promise<T> => new Promise((r) => setTimeout(() => r(v),
 
 export const analyticsSource: AnalyticsDataSource = {
   getMember: (memberId) => wait(devsById[memberId] ?? null),
+  getProjectWork: (projectKey) =>
+    wait(
+      Object.values(devsById)
+        .slice(0, 3)
+        .flatMap((d: any) =>
+          (d.sessions ?? []).slice(0, 2).map((s: any) => ({
+            ownerId: d.id,
+            ownerName: d.name,
+            session: { ...s, project: projectKey },
+          })),
+        ),
+    ),
   getTeam: () => wait(devs),
   getReport: ({ memberId, window }) => {
     const d = devsById[memberId];

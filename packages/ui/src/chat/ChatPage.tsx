@@ -28,7 +28,8 @@ import {
   type ChatReactionTally,
   type ChatUnavailableKind,
 } from './types.js';
-import { sessionThreadKeyFor, sessionThreadOf } from './types.js';
+import { projectChannelOf, sessionThreadKeyFor, sessionThreadOf, type ChatWorkItem } from './types.js';
+import { twoTierSort } from './sort.js';
 import {
   groupSessionsByDay,
   PeerStrip,
@@ -143,6 +144,8 @@ export function ChatPage({
   const [timelineFilter, setTimelineFilter] = useState<TimelineFilter>('all');
   const [openDays, setOpenDays] = useState<Set<string>>(new Set());
   const [transcripts, setTranscripts] = useState<Record<string, ChatTranscript | 'loading' | 'missing'>>({});
+  const [projectWork, setProjectWork] = useState<ChatWorkItem[] | null>(null);
+  const workPingRef = useRef<(() => void) | null>(null);
 
   // The default comes from the DIRECTORY, never a hardcoded key. Reserved
   // channels are namespaced per org (`channel:<orgId>:org`), so a constant here
@@ -454,6 +457,9 @@ export function ChatPage({
     // event or reconnect picks it up. The slow interval underneath is a safety
     // net for a stream that dies without telling us, not the delivery path.
     const unsubscribe = ds.subscribe({
+      onWork: (threadKey) => {
+        if (threadKey === activeRef.current) workPingRef.current?.();
+      },
       // Reconnect means missed events — re-read the thread AND the sidebar.
       onReady: () => {
         tail(false);
@@ -540,11 +546,11 @@ export function ChatPage({
 
   const q = filter.trim().toLowerCase();
   const channels = useMemo(
-    () => dir.channels.filter((c) => !q || c.name.toLowerCase().includes(q)),
+    () => twoTierSort(dir.channels.filter((c) => !q || c.name.toLowerCase().includes(q))),
     [dir.channels, q],
   );
   const people = useMemo(
-    () => dir.people.filter((p) => !q || p.name.toLowerCase().includes(q)),
+    () => twoTierSort(dir.people.filter((p) => !q || p.name.toLowerCase().includes(q))),
     [dir.people, q],
   );
 
@@ -609,21 +615,34 @@ export function ChatPage({
   // Cards and messages, one stream: day groups sort among the messages by
   // their newest activity. Cards are rendered data — they never unread a
   // thread and never chime, whatever the server's row flags say.
-  const dayGroups = useMemo(
-    () => (activePerson && peer && timelineFilter !== 'chat' ? groupSessionsByDay(peer.sessions ?? []) : []),
-    [activePerson, peer, timelineFilter],
-  );
+  const activeProject = useMemo(() => projectChannelOf(active), [active]);
+
+  const workOwner = useMemo(() => {
+    const m = new Map<string, ChatWorkItem>();
+    for (const w of projectWork ?? []) m.set(w.session.sessionId, w);
+    return m;
+  }, [projectWork]);
+
+  const dayGroups = useMemo(() => {
+    if (timelineFilter === 'chat') return [];
+    if (activePerson && peer) return groupSessionsByDay(peer.sessions ?? []);
+    if (activeProject && projectWork) return groupSessionsByDay(projectWork.map((w) => w.session));
+    return [];
+  }, [activePerson, peer, activeProject, projectWork, timelineFilter]);
   const timeline = useMemo(() => {
-    const msgs =
-      timelineFilter === 'work' && activePerson
-        ? []
-        : messages.filter((m) => !m.replyTo).map((m) => ({ kind: 'msg' as const, ts: m.createdAt, m }));
+    const hideMsgs = timelineFilter === 'work' && (activePerson || activeProject);
+    const msgs = hideMsgs
+      ? []
+      : messages.filter((m) => !m.replyTo).map((m) => ({ kind: 'msg' as const, ts: m.createdAt, m }));
     const groups = dayGroups.map((g) => ({ kind: 'day' as const, ts: g.ts, g }));
     return [...msgs, ...groups].sort((a, b) => a.ts.localeCompare(b.ts));
-  }, [messages, dayGroups, timelineFilter, activePerson]);
+  }, [messages, dayGroups, timelineFilter, activePerson, activeProject]);
+
+  const ownerOf = (session: SessionSummary): string | undefined =>
+    activePerson?.userId ?? workOwner.get(session.sessionId)?.ownerId;
 
   const expandTranscript = (session: SessionSummary) => {
-    const peerId = activePerson?.userId;
+    const peerId = ownerOf(session);
     if (!peerId || !ds.getTranscript) return;
     setTranscripts((t) => ({ ...t, [session.sessionId]: 'loading' }));
     ds.getTranscript(peerId, session.sessionId)
@@ -634,11 +653,43 @@ export function ChatPage({
   };
 
   const replyToSession = (session: SessionSummary) => {
-    const peerId = activePerson?.userId;
+    const peerId = ownerOf(session);
     if (peerId) select(sessionThreadKeyFor(peerId, session.sessionId));
   };
 
   const activeSession = useMemo(() => sessionThreadOf(active), [active]);
+
+  // A project room's Work tab: every visible member's cards for the project,
+  // on the same visible-gated 60s cadence as the DM strip, refreshed early
+  // when a 'work' ping names this room.
+  useEffect(() => {
+    setProjectWork(null);
+    const key = activeProject?.projectKey;
+    if (!key || !ds.getProjectWork) return;
+    let dead = false;
+    const load = () => {
+      if (document.visibilityState !== 'visible') return;
+      ds.getProjectWork!(key)
+        .then((items) => {
+          if (!dead) setProjectWork(items);
+        })
+        .catch(() => {
+          if (!dead) setProjectWork(null);
+        });
+    };
+    load();
+    const t = setInterval(load, 60_000);
+    const onPing = () => load();
+    workPingRef.current = onPing;
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      dead = true;
+      clearInterval(t);
+      workPingRef.current = null;
+      document.removeEventListener('visibilitychange', load);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProject?.projectKey]);
 
   // Pinned-to-bottom follows the reader, not the data: a card group resolving
   // mid-scroll must not yank the view, but a reader at the bottom stays there
@@ -788,7 +839,7 @@ export function ChatPage({
             <p className="text-sm text-text-primary">{activeLabel}</p>
           )}
         </header>
-        {activePerson && ds.getMember ? (
+        {(activePerson && ds.getMember) || (activeProject && ds.getProjectWork) ? (
           <div className="flex items-center gap-1 border-b border-white/10 px-5 py-1.5">
             {(['all', 'chat', 'work'] as const).map((f) => (
               <button
@@ -863,6 +914,7 @@ export function ChatPage({
                     <SessionCard
                       key={sess.sessionId}
                       session={sess}
+                      ownerName={activeProject ? workOwner.get(sess.sessionId)?.ownerName : undefined}
                       transcript={transcripts[sess.sessionId]}
                       onExpand={ds.getTranscript ? expandTranscript : undefined}
                       onReply={replyToSession}

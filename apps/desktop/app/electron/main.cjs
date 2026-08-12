@@ -533,6 +533,11 @@ ipcMain.handle('checkin:finalizeCall', async (_e, data) => {
 // ── Chat ─────────────────────────────────────────────────────────────────────
 // Same read/write contract as every other device call: signed envelope in, data
 // out, and a failure returns null rather than throwing into the renderer.
+ipcMain.handle('chat:projectWork', async (_e, args) => {
+  try {
+    return await syncClient.fetchProjectWork({ settings: store.getSettings(), ...(args || {}) });
+  } catch (e) { return { error: String((e && e.message) || e) }; }
+});
 ipcMain.handle('chat:transcript', async (_e, args) => {
   try {
     return await syncClient.fetchTranscript({ settings: store.getSettings(), ...(args || {}) });

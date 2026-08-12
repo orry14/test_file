@@ -1144,6 +1144,12 @@ export const ropeteamApi = {
       windowsStale: boolean;
     }>('/api/ropeteam/admin/purge', { method: 'POST', body }),
   /** One member's snapshot — admin/manager, or the member themself. */
+  /** A project room's Work tab — every visible member's cards, never money. */
+  projectWork: (projectKey: string) =>
+    request<{ items: { ownerId: string; ownerName: string; session: SessionSummary }[] }>(
+      '/api/ropeteam/project-work',
+      { method: 'POST', body: { projectKey } },
+    ),
   /** One session's stored conversation — null when nothing is stored. */
   transcript: (memberId: string, sessionId: string) =>
     request<{ sessionId: string; turns: { uuid: string; ts: string; role: 'user' | 'assistant'; text: string }[]; omittedTurns: number }>(

@@ -10,6 +10,8 @@ export interface ChatHandlers {
   onRead?: (threadKey: string) => void;
   /** Bell-style events addressed to THIS user (e.g. session_reply). */
   onNotification?: (n: any) => void;
+  /** Card summaries changed for a project room — a pointer, never content. */
+  onWork?: (threadKey: string, projectKey: string, memberId: string) => void;
 }
 
 /**
@@ -111,6 +113,9 @@ export function openChatSocket(handlers: ChatHandlers = {}) {
     });
     socket.on('session-message', (d) => {
       if (d?.threadKey) handlers.onMessage?.(d.threadKey, d.message);
+    });
+    socket.on('work', (d) => {
+      if (d?.threadKey) handlers.onWork?.(d.threadKey, d.projectKey ?? '', d.memberId ?? '');
     });
     socket.on('typing', (d) => d?.threadKey && d?.userId && handlers.onTyping?.(d.threadKey, d.userId));
     socket.on('presence', (d) => handlers.onPresence?.(d?.online ?? []));

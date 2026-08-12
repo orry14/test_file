@@ -87,8 +87,11 @@ export function SessionCard({
   onReply,
   onExpand,
   transcript,
+  ownerName,
 }: {
   session: SessionSummary;
+  /** Set in project rooms, where one stream mixes everyone's cards. */
+  ownerName?: string;
   /** Opens the session's thread — set only when the surface can reply. */
   onReply?: (session: SessionSummary) => void;
   /** Fetch the conversation; absent = the surface has no transcript door. */
@@ -106,6 +109,9 @@ export function SessionCard({
     <div className="mb-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
       <span className="flex min-w-0 items-baseline gap-2">
         <TerminalIcon size={12} className="shrink-0 translate-y-0.5 opacity-60" />
+        {ownerName ? (
+          <span className="shrink-0 text-[12px] font-[600] text-text-secondary">{ownerName}</span>
+        ) : null}
         <span className="min-w-0 flex-1 truncate text-[13px] font-[550] text-text-primary">{title}</span>
         {session.project ? (
           <span className="shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-text-secondary">

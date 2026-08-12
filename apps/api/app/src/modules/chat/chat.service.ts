@@ -10,12 +10,20 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CHAT_EVENTS, type SessionReplyEvent } from './chat.events.js';
 import { currentOrgId, runInOrg } from '../../common/context/org-context.js';
 import { callerIsOrgStaff } from '../teams/org-staff.js';
-import { reactionId, sessionThreadOf, type ReactionSummary } from './chat.types.js';
+import {
+  projectChannelOf,
+  reactionId,
+  sessionThreadOf,
+  type ReactionSummary,
+} from './chat.types.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { UsersService } from '../users/users.service.js';
 import { ChatRepository } from './chat.repository.js';
+
+/** A project room with no chat AND no work this long leaves the sidebar. */
+const ARCHIVE_AFTER_MS = 30 * 24 * 3600e3;
 import {
   canonicalThreadKey,
   cursorOf,
@@ -601,9 +609,10 @@ export class ChatService {
    * has no way to start anything.
    */
   async directory(actorId: string, actorRole?: OrgRole): Promise<ChatDirectory> {
-    const [channelDefs, rows] = await Promise.all([
+    const [channelDefs, rows, lastWork] = await Promise.all([
       this.access.listChannelsFor(actorId, actorRole),
       this.inbox(actorId, actorRole),
+      this.access.lastWorkByMember(),
     ]);
     const byKey = new Map(rows.map((r) => [r.threadKey, r]));
 
@@ -615,8 +624,35 @@ export class ChatService {
         unread: row?.unread ?? false,
         preview: row?.preview ?? '',
         lastMessageAt: row?.lastMessageAt ?? null,
+        ...(c.lastWorkAt ? { lastWorkAt: c.lastWorkAt } : {}),
       };
     });
+    // A project room you ever touched stays yours after the roster forgets
+    // you — membership mutes on decay, never evicts. It only leaves the list
+    // when BOTH its chat and its work have been quiet past the archive line.
+    const listed = new Set(channels.map((c) => c.threadKey));
+    for (const row of rows) {
+      const project = projectChannelOf(row.threadKey);
+      if (!project || listed.has(row.threadKey)) continue;
+      const doc = await this.repo.findChannelProject(project.projectKey);
+      const newestWork = (doc?.members ?? []).reduce(
+        (top, m) => (m.lastActiveAt > top ? m.lastActiveAt : top),
+        '',
+      );
+      const cutoff = Date.now() - ARCHIVE_AFTER_MS;
+      const chatQuiet = !row.lastMessageAt || Date.parse(row.lastMessageAt) < cutoff;
+      const workQuiet = !newestWork || Date.parse(newestWork) < cutoff;
+      if (chatQuiet && workQuiet) continue;
+      channels.push({
+        threadKey: row.threadKey,
+        name: doc?.name ?? project.projectKey,
+        unread: row.unread ?? false,
+        preview: row.preview ?? '',
+        lastMessageAt: row.lastMessageAt ?? null,
+        ...(newestWork ? { lastWorkAt: newestWork } : {}),
+      });
+      listed.add(row.threadKey);
+    }
 
     // People I may message: my teammates, minus anyone hidden, minus me.
     const peerIds = [...(await this.teams.listTeammateIds(actorId))].filter((id) => id !== actorId);
@@ -640,6 +676,7 @@ export class ChatService {
           unread: row?.unread ?? false,
           preview: row?.preview ?? '',
           lastMessageAt: row?.lastMessageAt ?? null,
+          ...(lastWork.get(id) ? { lastWorkAt: lastWork.get(id) } : {}),
           ...(user.avatarDataUrl ? { avatarUrl: user.avatarDataUrl } : {}),
         };
       }),

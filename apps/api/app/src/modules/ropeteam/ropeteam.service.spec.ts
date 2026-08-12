@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from '@jest/globals';
 import { BadRequestException } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { runInOrg } from '../../common/context/org-context.js';
 import type { AppConfigService } from '../config/config.service.js';
 import { MailService } from '../mail/mail.service.js';
@@ -104,6 +105,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
   let users: UsersService;
   let teamsService: TeamsService;
   let service: RopeteamService;
+  let domainEvents: EventEmitter2;
   let toolSessions: ToolSessionStore;
   let repo: RopeteamRepository;
   /** Members whose knowledge base ingestion asked to be resynced. */
@@ -130,6 +132,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
     const cfg = { ropeteam: { titlingApiKey: '', historyFrom: '' } } as unknown as AppConfigService;
     toolSessions = new ToolSessionStore();
     repo = new RopeteamRepository();
+    domainEvents = new EventEmitter2();
     service = new RopeteamService(
       repo,
       users,
@@ -144,6 +147,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       orgsStub,
       orgsServiceStub,
       membershipsStub,
+      domainEvents,
     );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
@@ -532,6 +536,61 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
         repo.listProjects(),
       );
       expect(projects[0].members).toEqual([]);
+    });
+  });
+
+  describe('project rooms — the Work tab data and the work ping', () => {
+    const send = (seq: number, sessions: Record<string, unknown>[]) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions },
+        contentHash: 'unused-in-these-tests',
+      });
+
+    const sess = (sessionId: string, project: string) => ({
+      sessionId,
+      title: `work in ${project}`,
+      project,
+      startedAt: new Date(Date.now() - 3600e3).toISOString(),
+      endedAt: new Date().toISOString(),
+      tokens: { total: 5 },
+      costUsd: 1.25,
+      committed: true,
+    });
+
+    it('serves visible members only, with no money anywhere on a card', async () => {
+      await send(1, [sess('s1', 'acme-checkout')]);
+      const mine = await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'member' }, () =>
+        service.getProjectWork('abhi', 'acme-checkout'),
+      );
+      expect(mine.items).toHaveLength(1);
+      expect(mine.items[0].ownerId).toBe('abhi');
+      expect(mine.items[0].session.title).toBe('work in acme-checkout');
+      const json = JSON.stringify(mine);
+      expect(json).not.toContain('costUsd');
+      expect(json).not.toContain('tokens');
+      // A stranger sharing no team sees an empty room, not someone's work.
+      await usersRepo.create(user('zed'));
+      const theirs = await runInOrg({ orgId: TEST_ORG, userId: 'zed', role: 'member' }, () =>
+        service.getProjectWork('zed', 'acme-checkout'),
+      );
+      expect(theirs.items).toHaveLength(0);
+    });
+
+    it('ingest pings the project room — keys only, never turns', async () => {
+      const pings: unknown[] = [];
+      domainEvents.on('ropeteam.work-arrived', (e) => pings.push(e));
+      await send(1, [sess('s1', 'acme-checkout')]);
+      expect(pings).toHaveLength(1);
+      expect(pings[0]).toMatchObject({
+        memberId: 'abhi',
+        projectKeys: ['acme-checkout'],
+      });
+      expect(JSON.stringify(pings[0])).not.toContain('work in');
     });
   });
 

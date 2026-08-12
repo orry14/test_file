@@ -174,6 +174,7 @@ describe('chat substrate', () => {
       const access = {
         assertCanAccess: jest.fn(async () => undefined),
         listChannelsFor: async () => [],
+        lastWorkByMember: async () => new Map(),
       };
       const teams = {
         listTeammateIds: async () => new Set(['u-1', 'mate', 'removed', 'gone']),

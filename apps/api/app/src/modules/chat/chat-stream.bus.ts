@@ -13,7 +13,7 @@ export interface ChatStreamEvent {
   orgId: string;
   /** Absent on `notification`. */
   threadKey?: string;
-  kind: 'message' | 'typing' | 'reaction' | 'read' | 'notification';
+  kind: 'message' | 'typing' | 'reaction' | 'read' | 'notification' | 'work';
   /** Present for `message`. The stream is an accelerator; REST stays canonical. */
   message?: ChatMessage;
   /**
@@ -30,6 +30,9 @@ export interface ChatStreamEvent {
   reaction?: { messageId: string; reactions: { emoji: string; count: number }[] };
   /** Present for `notification` — the stored record, as the list endpoint returns it. */
   notification?: unknown;
+  /** Present for `work` — card summaries changed for a project room. Only
+   *  the pointer travels: WHO worked in WHICH project, never a turn of it. */
+  work?: { projectKey: string; memberId: string };
 }
 
 /**

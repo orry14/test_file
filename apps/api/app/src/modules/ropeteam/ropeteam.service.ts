@@ -9,8 +9,13 @@ import {
 } from '@nestjs/common';
 import { currentOrgId, runInOrg } from '../../common/context/org-context.js';
 import { clipSnapshotToFloor } from './history-floor.js';
+import { displayNameFrom } from './display-name.js';
 import { ProjectRegistry, normalizeProjectKey } from './project-registry.js';
-import { ROPETEAM_EVENTS, type SessionsDroppedEvent } from './ropeteam.events.js';
+import {
+  ROPETEAM_EVENTS,
+  type SessionsDroppedEvent,
+  type WorkArrivedEvent,
+} from './ropeteam.events.js';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   decryptJson,
@@ -1320,6 +1325,74 @@ export class RopeteamService {
     return { sessionId, turns, omittedTurns: index?.omittedTurns ?? 0 };
   }
 
+  /**
+   * Every visible member's sessions for one project — the Work tab of a
+   * project room. Tier-1 card fields only: no cost or token figures (a card
+   * carries its owner's name, and money never sits beside a name), no shots,
+   * no file sets. Floored like every read.
+   */
+  async getProjectWork(
+    actorId: string,
+    projectKey: string,
+    actorRole?: OrgRole,
+  ): Promise<{
+    items: {
+      ownerId: string;
+      ownerName: string;
+      session: Pick<
+        SessionSummary,
+        'sessionId' | 'title' | 'description' | 'project' | 'startedAt' | 'endedAt' | 'committed'
+      >;
+    }[];
+  }> {
+    const key = normalizeProjectKey(projectKey);
+    const staff = callerIsOrgStaff(actorRole);
+    const visible = staff ? null : await this.teams.listTeammateIds(actorId);
+    const floor = this.historyFloorMs();
+    const snapshots = await this.repo.listAllSnapshots();
+    const items: {
+      ownerId: string;
+      ownerName: string;
+      session: Pick<
+        SessionSummary,
+        'sessionId' | 'title' | 'description' | 'project' | 'startedAt' | 'endedAt' | 'committed'
+      >;
+    }[] = [];
+    const ownerIds = snapshots
+      .map((s) => s.id)
+      .filter((id) => id === actorId || staff || visible!.has(id));
+    const users = await this.users.findManyByIds(ownerIds);
+    for (const snap of snapshots) {
+      if (!(snap.id === actorId || staff || visible!.has(snap.id))) continue;
+      const clipped = clipSnapshotToFloor(snap, floor);
+      const user = users.get(snap.id);
+      const ownerName =
+        displayNameFrom(user?.name ?? snap.name, user?.email ?? snap.email) || snap.id;
+      for (const s of clipped.sessions ?? []) {
+        if (!s.project || normalizeProjectKey(s.project) !== key) continue;
+        items.push({
+          ownerId: snap.id,
+          ownerName,
+          session: {
+            sessionId: s.sessionId,
+            title: s.title,
+            description: s.description,
+            project: s.project,
+            startedAt: s.startedAt,
+            endedAt: s.endedAt,
+            committed: s.committed,
+          },
+        });
+      }
+    }
+    items.sort((a, b) =>
+      (b.session.endedAt ?? b.session.startedAt ?? '').localeCompare(
+        a.session.endedAt ?? a.session.startedAt ?? '',
+      ),
+    );
+    return { items: items.slice(0, 60) };
+  }
+
   /** Who opened MY conversations — the member-visible half of access logging. */
   async getTranscriptViews(
     actorId: string,
@@ -1544,6 +1617,22 @@ export class RopeteamService {
         }
         registry.setMemberActivity(memberId, next.sessions);
         for (const p of registry.changed()) await this.repo.saveProject(p);
+        // The chat side turns this into a quiet 'work' stream ping — card
+        // summaries only, never turns — so an open project room refreshes.
+        const arrivedKeys = [
+          ...new Set(
+            admitted
+              .map((s) => (s.project ? normalizeProjectKey(s.project) : null))
+              .filter((k): k is string => !!k),
+          ),
+        ];
+        if (arrivedKeys.length) {
+          this.domainEvents?.emit(ROPETEAM_EVENTS.WORK_ARRIVED, {
+            orgId,
+            memberId,
+            projectKeys: arrivedKeys,
+          } satisfies WorkArrivedEvent);
+        }
         // "Latest build" for real synced members — derived from the kept
         // sessions, so the floor, private exclusion and retraction all apply
         // to it for free.

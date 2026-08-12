@@ -215,6 +215,30 @@ export const reservedChannelOf = (
 };
 
 export const channelKeyForTeam = (teamId: string): string => `channel:${teamId}`;
+
+/**
+ * `channel:project:<orgId>:<projectKey>` — the org rides in the key like the
+ * reserved channels, and the project key names the canonical project entity.
+ */
+export const projectChannelKey = (orgId: string, projectKey: string): string =>
+  `channel:project:${orgId}:${projectKey}`;
+
+export const projectChannelOf = (
+  threadKey: string,
+): { orgId: string; projectKey: string } | null => {
+  if (!threadKey.startsWith('channel:project:')) return null;
+  const rest = threadKey.slice('channel:project:'.length);
+  const cut = rest.indexOf(':');
+  if (cut <= 0 || cut === rest.length - 1) return null;
+  return { orgId: rest.slice(0, cut), projectKey: rest.slice(cut + 1) };
+};
+
+/** The slice of the canonical project entity the chat layer reads. */
+export interface ChannelProject {
+  key: string;
+  name: string;
+  members: { memberId: string; lastActiveAt: string }[];
+}
 /**
  * `session:<ownerId>:<sessionId>` — the OWNER rides in the key, same as the
  * reserved channel keys carry their org. The door then needs no cross-module
@@ -244,6 +268,7 @@ export const threadKindOf = (threadKey: string): ThreadKind => {
 export const teamIdFromChannelKey = (threadKey: string): string | null => {
   if (!threadKey.startsWith('channel:')) return null;
   if (reservedChannelOf(threadKey)) return null;
+  if (projectChannelOf(threadKey)) return null;
   return threadKey.slice('channel:'.length);
 };
 

@@ -2,7 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { DOC_TYPE } from '../storage/doc-types.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { ChatRepository } from './chat.repository.js';
-import type { ChatMessage, ChatReaction, ChatThread, ChatThreadMember } from './chat.types.js';
+import type {
+  ChannelProject,
+  ChatMessage,
+  ChatReaction,
+  ChatThread,
+  ChatThreadMember,
+} from './chat.types.js';
 
 /**
  * Postgres-backed chat repository.
@@ -19,6 +25,21 @@ export class PostgresChatRepository extends ChatRepository {
 
   override async create(message: ChatMessage): Promise<ChatMessage> {
     return this.base.upsert(DOC_TYPE.CHAT_MESSAGE, message.threadKey, message);
+  }
+
+  override async listChannelProjects(): Promise<ChannelProject[]> {
+    const docs = await this.base.queryDocs<ChannelProject>(`type = $1`, [DOC_TYPE.ROPE_PROJECT]);
+    return docs.map((d) => ({ key: d.key, name: d.name, members: d.members ?? [] }));
+  }
+
+  override async findChannelProject(projectKey: string): Promise<ChannelProject | null> {
+    const docs = await this.base.queryDocs<ChannelProject>(
+      `type = $1 AND doc->>'key' = $2`,
+      [DOC_TYPE.ROPE_PROJECT, projectKey],
+      { limit: 1 },
+    );
+    const d = docs[0];
+    return d ? { key: d.key, name: d.name, members: d.members ?? [] } : null;
   }
 
   override async deleteThreadCascade(threadKey: string): Promise<void> {

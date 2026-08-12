@@ -1,4 +1,4 @@
-import type { DevSnapshot, TranscriptTurn } from '@ropeteam/contracts';
+import type { DevSnapshot, SessionSummary, TranscriptTurn } from '@ropeteam/contracts';
 /**
  * Chat wire types — shaped to the payloads both apps already receive (web
  * `chatApi`, desktop `window.tokenAPI.chat*`). Chat is not in
@@ -44,6 +44,8 @@ export interface ChatMessage {
 
 export interface ChatChannelRow {
   threadKey: string;
+  /** Hour-quantized newest work for a project room — the second sort tier. */
+  lastWorkAt?: string | null;
   name: string;
   unread: boolean;
   preview: string;
@@ -52,6 +54,8 @@ export interface ChatChannelRow {
 
 export interface ChatPersonRow {
   userId: string;
+  /** Hour-quantized newest work — the second sort tier. */
+  lastWorkAt?: string | null;
   name: string;
   threadKey: string;
   unread: boolean;
@@ -106,6 +110,8 @@ export interface ChatSubscribeHandlers {
   onReaction?: (threadKey: string, messageId: string, reactions: ChatReactionTally[]) => void;
   /** Another of MY clients read this thread — drop its unread dot here too. */
   onRead?: (threadKey: string) => void;
+  /** Card summaries changed for a project room — a pointer, never content. */
+  onWork?: (threadKey: string, projectKey: string, memberId: string) => void;
 }
 
 /**
@@ -143,6 +149,15 @@ export interface ChatDataSource {
     memberId: string,
     sessionId: string,
   ): Promise<{ turns: TranscriptTurn[]; omittedTurns: number } | null>;
+  /** A project room's Work tab: every visible member's cards for it. */
+  getProjectWork?(projectKey: string): Promise<ChatWorkItem[]>;
+}
+
+/** One card in a project room's work stream — Tier-1 fields, never money. */
+export interface ChatWorkItem {
+  ownerId: string;
+  ownerName: string;
+  session: SessionSummary;
 }
 
 /** Composite `<createdAt>|<id>` cursor — mirrors the server's `cursorOf`. */
@@ -153,6 +168,17 @@ export interface ChatDataSource {
  */
 export const sessionThreadKeyFor = (ownerId: string, sessionId: string): string =>
   `session:${ownerId}:${sessionId}`;
+
+/** `channel:project:<orgId>:<projectKey>` → parts (mirrors the server). */
+export const projectChannelOf = (
+  threadKey: string,
+): { orgId: string; projectKey: string } | null => {
+  if (!threadKey.startsWith('channel:project:')) return null;
+  const rest = threadKey.slice('channel:project:'.length);
+  const cut = rest.indexOf(':');
+  if (cut <= 0 || cut === rest.length - 1) return null;
+  return { orgId: rest.slice(0, cut), projectKey: rest.slice(cut + 1) };
+};
 
 export const sessionThreadOf = (
   threadKey: string,

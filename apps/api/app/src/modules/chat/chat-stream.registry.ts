@@ -166,6 +166,8 @@ export class ChatStreamRegistry implements OnModuleInit, OnModuleDestroy {
           this.write(sub, event, { threadKey, message: evt.message });
         } else if (evt.kind === 'reaction') {
           this.write(sub, 'reaction', { threadKey, ...evt.reaction });
+        } else if (evt.kind === 'work') {
+          this.write(sub, 'work', { threadKey, ...evt.work });
         } else {
           this.write(sub, 'typing', { threadKey, userId: evt.userId });
         }

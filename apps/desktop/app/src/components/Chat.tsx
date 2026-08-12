@@ -49,6 +49,11 @@ const dataSource: ChatDataSource = {
     const snap = await window.tokenAPI?.syncMemberSnapshot?.(memberId).catch(() => null);
     return snap && snap.id ? snap : null;
   },
+  getProjectWork: async (projectKey: string) => {
+    if (!window.tokenAPI?.chatProjectWork) return []; // older build — rooms stay chat-only
+    const res = await window.tokenAPI.chatProjectWork({ projectKey }).catch(() => null);
+    return res && Array.isArray(res.items) ? res.items : [];
+  },
   getTranscript: async (memberId: string, sessionId: string) => {
     if (!window.tokenAPI?.chatTranscript) return null; // older build — cards stay Tier-1
     const res = await window.tokenAPI.chatTranscript({ memberId, sessionId }).catch(() => null);

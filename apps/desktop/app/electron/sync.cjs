@@ -1596,6 +1596,18 @@ async function fetchWorkReport({ settings, memberId, from, window, date } = {}) 
 // The app holds no JWT, so it reaches chat through the same signed envelope as
 // every other read. The server resolves WHO from the signature, never the body.
 
+async function fetchProjectWork({ settings, projectKey } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const { envelope, header } = makeEnvelope('query', { projectKey });
+  try {
+    const res = await postSigned(cfg.endpoint, '/project-work-device', envelope, header);
+    return res && res.data !== undefined ? res.data : res;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchTranscript({ settings, memberId, sessionId } = {}) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
@@ -2072,7 +2084,7 @@ module.exports = {
   fetchMembersList, fetchMyOrgs, switchOrg,
   adminOpForDevice, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
-  fetchTeamDigest, fetchWorkReport, fetchTranscript, fetchTranscriptViews, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
+  fetchTeamDigest, fetchWorkReport, fetchTranscript, fetchTranscriptViews, fetchProjectWork, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
   chatInbox, chatDirectory, chatThread, chatPost, chatMarkRead, chatStreamTicket, chatAgentReply,
   chatReact, chatReplies, chatEdit, chatDelete,
   audit, readAudit, contentHash, canonical,

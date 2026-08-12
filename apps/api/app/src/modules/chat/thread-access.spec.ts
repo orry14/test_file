@@ -165,6 +165,50 @@ describe('ThreadAccess — the one door', () => {
       );
     });
 
+    it('project channels answer to the roster, teammates of it, and memberships', async () => {
+      const repo = {
+        findChannelProject: jest.fn(async () => ({
+          key: 'atlas-api',
+          name: 'atlas-api',
+          members: [{ memberId: 'owner-1', lastActiveAt: '2026-08-12T10:00:00.000Z' }],
+        })),
+        findMembership: jest.fn(async () => null),
+        listChannelProjects: jest.fn(async () => []),
+      };
+      const withRepo = new ThreadAccess(
+        users as never,
+        teams as never,
+        memberships as never,
+        repo as never,
+      );
+      const key = `channel:project:${ORG}:atlas-api`;
+      // A roster member walks in.
+      await expect(
+        asMember(() => withRepo.assertCanAccess('owner-1', key)),
+      ).resolves.toBeUndefined();
+      // A teammate of a roster member walks in — the manual-join door.
+      teams.listTeammateIds.mockResolvedValue(new Set(['owner-1']));
+      await expect(asMember(() => withRepo.assertCanAccess(ACTOR, key))).resolves.toBeUndefined();
+      // A stranger does not.
+      teams.listTeammateIds.mockResolvedValue(new Set<string>());
+      await expect(asMember(() => withRepo.assertCanAccess(ACTOR, key))).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      // ...unless they ever belonged: a membership row never evicts.
+      repo.findMembership.mockResolvedValue({ userId: ACTOR, threadKey: key } as never);
+      await expect(asMember(() => withRepo.assertCanAccess(ACTOR, key))).resolves.toBeUndefined();
+      // Another org's key refuses whatever the roster says.
+      await expect(
+        asMember(() => withRepo.assertCanAccess('owner-1', 'channel:project:other-org:atlas-api')),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('without a project directory every project channel refuses — the safe default', async () => {
+      await expect(
+        asMember(() => access.assertCanAccess(ACTOR, `channel:project:${ORG}:atlas-api`)),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
     it('opens a teammate-owned session thread — the work-visibility rule', async () => {
       teams.listTeammateIds.mockResolvedValue(new Set(['owner-1']));
       await expect(
