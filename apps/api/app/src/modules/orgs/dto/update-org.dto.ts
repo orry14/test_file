@@ -69,7 +69,7 @@ export class UpdateOrgDto {
   @ApiPropertyOptional({
     description:
       "Transcript sync (Tier 2): members' desktops may sync conversations, secrets " +
-      'redacted. Implies workDetail. Members still consent per device.',
+      'redacted. Implies workDetail. On by default per device — members keep an off switch.',
   })
   @IsOptional()
   @IsBoolean()

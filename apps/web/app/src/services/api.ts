@@ -227,6 +227,10 @@ export interface ApiOrg {
   seatLimit: number;
   createdBy: string;
   createdAt: string;
+  /** Tier 1½ — desktops may sync repo-relative file paths per session. */
+  workDetail?: boolean;
+  /** Tier 2 — desktops may sync conversations, secrets redacted. Implies workDetail. */
+  transcriptSync?: boolean;
 }
 
 /** One person's membership of one org (see orgs.types.ts on the backend). */
@@ -289,8 +293,13 @@ export const orgsApi = {
    * Admin/owner only. The timezone is what work-report days and digest weeks
    * key to — where this org's "today" begins.
    */
-  update: (body: { name?: string; timezone?: string; autoJoinDomains?: string[] }) =>
-    request<ApiOrg>('/api/orgs/current', { method: 'PATCH', body }),
+  update: (body: {
+    name?: string;
+    timezone?: string;
+    autoJoinDomains?: string[];
+    workDetail?: boolean;
+    transcriptSync?: boolean;
+  }) => request<ApiOrg>('/api/orgs/current', { method: 'PATCH', body }),
   /** The org's own logo. Separate from `current` so the hot org read stays small. */
   branding: () => request<ApiOrgBranding>('/api/orgs/current/branding'),
   /** Admin only. Pass null to clear. */
