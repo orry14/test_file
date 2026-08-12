@@ -4,6 +4,7 @@ import { TeamsService } from '../teams/teams.service.js';
 import { UsersService } from '../users/users.service.js';
 import { displayNameFrom } from '../ropeteam/display-name.js';
 import { TASK_EVENTS, type TaskEventPayload } from '../tasks/tasks.events.js';
+import { CHAT_EVENTS, type SessionReplyEvent } from '../chat/chat.events.js';
 import { NotificationsService } from './notifications.service.js';
 
 /**
@@ -43,6 +44,25 @@ export class NotificationsListener {
         `Notification for ${label} failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+
+  @OnEvent(CHAT_EVENTS.SESSION_REPLY)
+  async onSessionReply(evt: SessionReplyEvent): Promise<void> {
+    await this.guard('chat.session-reply', async () => {
+      const actor = await this.displayName(evt.fromId);
+      await this.notifications.create({
+        recipientId: evt.ownerId,
+        kind: 'session_reply',
+        tone: 'info',
+        title: 'Reply on your session',
+        body: `${actor}: ${evt.preview}`,
+        link: `/chat/${encodeURIComponent(evt.threadKey)}`,
+        actorId: evt.fromId,
+        entityType: 'chat',
+        // One row per thread that resurfaces on new replies, never a pile.
+        entityId: evt.threadKey,
+      });
+    });
   }
 
   @OnEvent(TASK_EVENTS.ASSIGNED)

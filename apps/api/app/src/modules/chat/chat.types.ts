@@ -215,7 +215,24 @@ export const reservedChannelOf = (
 };
 
 export const channelKeyForTeam = (teamId: string): string => `channel:${teamId}`;
-export const sessionThreadKey = (sessionId: string): string => `session:${sessionId}`;
+/**
+ * `session:<ownerId>:<sessionId>` — the OWNER rides in the key, same as the
+ * reserved channel keys carry their org. The door then needs no cross-module
+ * lookup, and denial never depends on whether the session exists.
+ */
+export const sessionThreadKey = (ownerId: string, sessionId: string): string =>
+  `session:${ownerId}:${sessionId}`;
+
+/** The key's parts, or null for a malformed key (which every door refuses). */
+export const sessionThreadOf = (
+  threadKey: string,
+): { ownerId: string; sessionId: string } | null => {
+  if (!threadKey.startsWith('session:')) return null;
+  const rest = threadKey.slice('session:'.length);
+  const cut = rest.indexOf(':');
+  if (cut <= 0 || cut === rest.length - 1) return null;
+  return { ownerId: rest.slice(0, cut), sessionId: rest.slice(cut + 1) };
+};
 
 export const threadKindOf = (threadKey: string): ThreadKind => {
   if (threadKey.startsWith('channel:')) return 'channel';
@@ -231,7 +248,7 @@ export const teamIdFromChannelKey = (threadKey: string): string | null => {
 };
 
 export const sessionIdFromThreadKey = (threadKey: string): string | null =>
-  threadKey.startsWith('session:') ? threadKey.slice('session:'.length) : null;
+  sessionThreadOf(threadKey)?.sessionId ?? null;
 
 /**
  * Canonical form of a thread key. A DM key must be the SORTED pair — an

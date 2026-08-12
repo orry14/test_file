@@ -19,6 +19,8 @@ export const NOTIFICATION_KINDS = [
   'task_blocked', // a task on a team you manage moved to `blocked`
   'task_submitted', // your assignee claimed delivery (awaiting your confirm)
   'task_done', // work you delivered was confirmed done
+  // ── chat-driven ────────────────────────────────────────────────────────
+  'session_reply', // someone replied in a thread about your session
   // ── future producers (declared, not yet emitted) ───────────────────────
   'task_deadline',
   'mention',

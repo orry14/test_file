@@ -233,6 +233,30 @@ export class RopeteamController {
     return this.ropeteam.getMemberSnapshot(ctx.device.memberId, memberId);
   }
 
+  @Post('transcript-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "One session's stored conversation for a device — same door, decryption and " +
+      'access logging as the JWT read. Target member and session ride in the signed body.',
+  })
+  transcriptForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const memberId =
+      typeof b.memberId === 'string' && b.memberId ? b.memberId : ctx.device.memberId;
+    const sessionId = typeof b.sessionId === 'string' ? b.sessionId : '';
+    return this.ropeteam.getSessionTranscript(ctx.device.memberId, memberId, sessionId);
+  }
+
+  @Post('transcript-views-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Who viewed MY conversations — device twin, self only.' })
+  transcriptViewsForDevice(@RopeSync() ctx: RopeSyncContext) {
+    return this.ropeteam.getTranscriptViews(ctx.device.memberId);
+  }
+
   @Post('members-list')
   @Public()
   @UseGuards(DeviceSignatureGuard)

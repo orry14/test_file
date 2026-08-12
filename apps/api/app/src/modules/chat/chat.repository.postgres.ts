@@ -21,6 +21,26 @@ export class PostgresChatRepository extends ChatRepository {
     return this.base.upsert(DOC_TYPE.CHAT_MESSAGE, message.threadKey, message);
   }
 
+  override async deleteThreadCascade(threadKey: string): Promise<void> {
+    // Messages, reactions and the header share pk = threadKey; memberships
+    // are user-partitioned, so those are found by field and deleted per user.
+    for (const type of [DOC_TYPE.CHAT_MESSAGE, DOC_TYPE.CHAT_REACTION]) {
+      const rows = await this.base.queryDocs<{ id: string }>(`type = $1 AND pk = $2`, [
+        type,
+        threadKey,
+      ]);
+      for (const row of rows) await this.base.pointDelete(type, row.id, threadKey);
+    }
+    await this.base.pointDelete(DOC_TYPE.CHAT_THREAD, threadKey, threadKey);
+    const members = await this.base.queryDocs<ChatThreadMember>(
+      `type = $1 AND doc->>'threadKey' = $2`,
+      [DOC_TYPE.CHAT_THREAD_MEMBER, threadKey],
+    );
+    for (const m of members) {
+      await this.base.pointDelete(DOC_TYPE.CHAT_THREAD_MEMBER, threadKey, m.userId);
+    }
+  }
+
   override async findById(id: string): Promise<ChatMessage | null> {
     const rows = await this.base.queryDocs<ChatMessage>(
       `type = $1 AND id = $2`,

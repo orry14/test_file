@@ -6,9 +6,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { CHAT_EVENTS, type SessionReplyEvent } from './chat.events.js';
 import { currentOrgId, runInOrg } from '../../common/context/org-context.js';
 import { callerIsOrgStaff } from '../teams/org-staff.js';
-import { reactionId, type ReactionSummary } from './chat.types.js';
+import { reactionId, sessionThreadOf, type ReactionSummary } from './chat.types.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { TeamsService } from '../teams/teams.service.js';
@@ -61,6 +63,7 @@ export class ChatService {
     private readonly teams: TeamsService,
     private readonly users: UsersService,
     private readonly bus: ChatStreamBus,
+    private readonly events: EventEmitter2,
   ) {}
 
   // ── permissions ─────────────────────────────────────────────────────────
@@ -378,13 +381,29 @@ export class ChatService {
       updatedAt: now,
     });
     // The author belongs to the thread; a DM's recipient does too, so it lands
-    // in their inbox without them having touched it.
+    // in their inbox without them having touched it. A session thread's OWNER
+    // is its recipient in the same sense — the conversation is about their
+    // work, so it must not be invisible to exactly them.
     await this.ensureMembership(actorId, threadKey, kind, now);
     if (toId) await this.ensureMembership(toId, threadKey, kind, now);
+    const session = kind === 'session' ? sessionThreadOf(threadKey) : null;
+    if (session && session.ownerId !== actorId) {
+      await this.ensureMembership(session.ownerId, threadKey, kind, now);
+    }
     // Published AFTER both writes: a subscriber that reacts by re-reading the
     // thread must find the message already there. The org is captured here,
     // inside the request's scope — fan-out runs outside it and cannot ask.
     this.bus.publish({ orgId: currentOrgId(), threadKey, kind: 'message', message });
+    if (session && session.ownerId !== actorId) {
+      this.events.emit(CHAT_EVENTS.SESSION_REPLY, {
+        orgId: currentOrgId(),
+        threadKey,
+        sessionId: session.sessionId,
+        ownerId: session.ownerId,
+        fromId: actorId,
+        preview: message.text.slice(0, PREVIEW_LENGTH),
+      } satisfies SessionReplyEvent);
+    }
     return message;
   }
   /**

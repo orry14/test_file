@@ -12,6 +12,7 @@ import { DigestAgentService } from './digest-agent.service.js';
 import { ChatStreamRegistry } from './chat-stream.registry.js';
 import { ChatRepository } from './chat.repository.js';
 import { PostgresChatRepository } from './chat.repository.postgres.js';
+import { ChatSessionRetirementListener } from './chat-session-retirement.listener.js';
 import { ChatService } from './chat.service.js';
 import { ThreadAccess } from './thread-access.js';
 
@@ -21,6 +22,7 @@ import { ThreadAccess } from './thread-access.js';
   providers: [
     ChatService,
     ThreadAccess,
+    ChatSessionRetirementListener,
     ChatStreamRegistry,
     ChatGateway,
     DigestAgentService,

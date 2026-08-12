@@ -17,6 +17,7 @@ import {
   managersChannelKey,
   orgChannelKey,
   reservedChannelOf,
+  sessionThreadOf,
   teamIdFromChannelKey,
   threadKindOf,
 } from './chat.types.js';
@@ -28,9 +29,10 @@ import {
  *
  * DMs keep the widget's original rule verbatim: share a team, or either party
  * is org staff. Channels resolve through team membership (`getTeam` already
- * throws for non-members). Session threads are refused outright — an unshared
- * session has no thread and its existence must not be probeable, so every
- * session key denies uniformly until sharing exists.
+ * throws for non-members). Session threads answer to the work-visibility
+ * rule: whoever may read the owner's sessions may read the thread about one.
+ * The owner rides in the key, and denial never depends on the session
+ * existing — a stranger's probe learns nothing.
  */
 @Injectable()
 export class ThreadAccess {
@@ -51,8 +53,15 @@ export class ThreadAccess {
       }
       case 'channel':
         return this.assertChannel(actorId, threadKey, actorRole);
-      case 'session':
+      case 'session': {
+        const session = sessionThreadOf(threadKey);
+        if (session) {
+          if (session.ownerId === actorId || callerIsOrgStaff(actorRole)) return;
+          const teammates = await this.teams.listTeammateIds(actorId);
+          if (teammates.has(session.ownerId)) return;
+        }
         throw new ForbiddenException('That session has no shared thread');
+      }
     }
   }
 

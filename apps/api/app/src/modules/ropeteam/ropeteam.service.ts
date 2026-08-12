@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  Optional,
   BadRequestException,
   ForbiddenException,
   Injectable,
@@ -9,6 +10,8 @@ import {
 import { currentOrgId, runInOrg } from '../../common/context/org-context.js';
 import { clipSnapshotToFloor } from './history-floor.js';
 import { ProjectRegistry, normalizeProjectKey } from './project-registry.js';
+import { ROPETEAM_EVENTS, type SessionsDroppedEvent } from './ropeteam.events.js';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   decryptJson,
   encryptJson,
@@ -632,6 +635,9 @@ export class RopeteamService {
     private readonly orgs: OrgsRepository,
     private readonly orgsService: OrgsService,
     private readonly memberships: MembershipsRepository,
+    // Optional so specs constructed before the event bus keep building; in
+    // the app it is always present (EventEmitterModule is global).
+    @Optional() private readonly domainEvents?: EventEmitter2,
   ) {}
 
   /**
@@ -1021,7 +1027,14 @@ export class RopeteamService {
     const purgedIds = snap.sessions
       .filter((s) => !keptAfterPurge.has(s.sessionId))
       .map((s) => s.sessionId);
-    if (purgedIds.length) await this.repo.deleteTranscripts(purgedIds);
+    if (purgedIds.length) {
+      await this.repo.deleteTranscripts(purgedIds);
+      this.domainEvents?.emit(ROPETEAM_EVENTS.SESSIONS_DROPPED, {
+        orgId: currentOrgId(),
+        memberId: input.memberId,
+        sessionIds: purgedIds,
+      } satisfies SessionsDroppedEvent);
+    }
     this.logger.log(
       `Purge by admin ${actorId} on ${input.memberId}: ` +
         `${removed.sessions} sessions, ${removed.checkins} check-ins` +
@@ -1466,10 +1479,18 @@ export class RopeteamService {
         if (orphaned.length) void this.shots.remove(orphaned);
         // A session leaving the snapshot takes its conversation with it —
         // retraction, the floor and the cap all pass through this one gate.
+        // The chat side listens and retires the session's thread too.
         const droppedIds = next.sessions
           .filter((s) => !keptIds.has(s.sessionId))
           .map((s) => s.sessionId);
-        if (droppedIds.length) await this.repo.deleteTranscripts(droppedIds);
+        if (droppedIds.length) {
+          await this.repo.deleteTranscripts(droppedIds);
+          this.domainEvents?.emit(ROPETEAM_EVENTS.SESSIONS_DROPPED, {
+            orgId,
+            memberId,
+            sessionIds: droppedIds,
+          } satisfies SessionsDroppedEvent);
+        }
         next.sessions = kept;
         // Stored rows self-heal — canonical names, and captions written by
         // older builds shed their raw prompt/command text — then this member's

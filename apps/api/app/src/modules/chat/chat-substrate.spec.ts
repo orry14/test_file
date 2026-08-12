@@ -5,6 +5,7 @@ import { runInOrg } from '../../common/context/org-context.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { InProcessChatStreamBus } from './chat-stream.bus.js';
 import { ChatRepository } from './chat.repository.js';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ChatService } from './chat.service.js';
 import { cursorOf, type ChatMessage } from './chat.types.js';
 import type { ThreadAccess } from './thread-access.js';
@@ -81,7 +82,15 @@ describe('chat substrate', () => {
     beforeEach(() => {
       repo = new ChatRepository();
       access = { assertCanAccess: jest.fn(async () => undefined) } as never;
-      svc = new ChatService(repo, {} as TasksService, access as never, stubTeams, stubUsers, bus);
+      svc = new ChatService(
+        repo,
+        {} as TasksService,
+        access as never,
+        stubTeams,
+        stubUsers,
+        bus,
+        new EventEmitter2(),
+      );
     });
 
     itInOrg('stores a channel post with no recipient and the channel kind', async () => {
@@ -131,7 +140,15 @@ describe('chat substrate', () => {
             ]),
           ),
       } as never;
-      svc = new ChatService(repo, {} as TasksService, access as never, teams, users, bus);
+      svc = new ChatService(
+        repo,
+        {} as TasksService,
+        access as never,
+        teams,
+        users,
+        bus,
+        new EventEmitter2(),
+      );
       await repo.create(
         msg({ id: 'm1', fromId: 'outsider', createdAt: '2026-08-05T04:00:00.000Z' }),
       );
@@ -176,7 +193,15 @@ describe('chat substrate', () => {
             ]),
           ),
       } as never;
-      const svc = new ChatService(repo, {} as TasksService, access as never, teams, users, bus);
+      const svc = new ChatService(
+        repo,
+        {} as TasksService,
+        access as never,
+        teams,
+        users,
+        bus,
+        new EventEmitter2(),
+      );
 
       const dir = await svc.directory('u-1');
 
@@ -191,7 +216,15 @@ describe('chat substrate', () => {
     beforeEach(() => {
       repo = new ChatRepository();
       const access = { assertCanAccess: jest.fn(async () => undefined) };
-      svc = new ChatService(repo, {} as TasksService, access as never, stubTeams, stubUsers, bus);
+      svc = new ChatService(
+        repo,
+        {} as TasksService,
+        access as never,
+        stubTeams,
+        stubUsers,
+        bus,
+        new EventEmitter2(),
+      );
     });
 
     itInOrg('a DM lands in BOTH participants inboxes from one send', async () => {
@@ -270,7 +303,15 @@ describe('chat substrate', () => {
     beforeEach(() => {
       repo = new ChatRepository();
       access = { assertCanAccess: jest.fn(async () => undefined) } as never;
-      svc = new ChatService(repo, {} as TasksService, access as never, stubTeams, stubUsers, bus);
+      svc = new ChatService(
+        repo,
+        {} as TasksService,
+        access as never,
+        stubTeams,
+        stubUsers,
+        bus,
+        new EventEmitter2(),
+      );
     });
 
     itInOrg(
@@ -320,10 +361,72 @@ describe('chat substrate', () => {
 
     itInOrg('a channel message can be promoted to a task by anyone in the thread', async () => {
       const tasks = { createTask: jest.fn(async () => ({ id: 't-1' })) };
-      const s = new ChatService(repo, tasks as never, access as never, stubTeams, stubUsers, bus);
+      const s = new ChatService(
+        repo,
+        tasks as never,
+        access as never,
+        stubTeams,
+        stubUsers,
+        bus,
+        new EventEmitter2(),
+      );
       const posted = await s.postToThread('author', KEY, 'I will fix the build');
       const res = await s.convertToTask('a-manager', posted.id);
       expect(res.taskId).toBe('t-1');
     });
+  });
+});
+
+describe('session threads — the conversation about a session', () => {
+  const OWNER = 'owner-1';
+  const SKEY = 'session:owner-1:sess-9';
+  let repo: ChatRepository;
+  let svc: ChatService;
+  let events: EventEmitter2;
+
+  beforeEach(() => {
+    repo = new ChatRepository();
+    events = new EventEmitter2();
+    const access = { assertCanAccess: jest.fn(async () => undefined) };
+    svc = new ChatService(
+      repo,
+      {} as TasksService,
+      access as never,
+      stubTeams,
+      stubUsers,
+      new InProcessChatStreamBus(),
+      events,
+    );
+  });
+
+  itInOrg("a reply lands the thread in the OWNER's inbox and emits session_reply", async () => {
+    const emitted: unknown[] = [];
+    events.on('chat.session-reply', (e) => emitted.push(e));
+    await svc.postToThread('peer-1', SKEY, 'nice fix');
+    const membership = await repo.findMembership(OWNER, SKEY);
+    expect(membership).not.toBeNull();
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toMatchObject({
+      threadKey: SKEY,
+      sessionId: 'sess-9',
+      ownerId: OWNER,
+      fromId: 'peer-1',
+    });
+  });
+
+  itInOrg('the owner talking in their own thread is not news', async () => {
+    const emitted: unknown[] = [];
+    events.on('chat.session-reply', (e) => emitted.push(e));
+    await svc.postToThread(OWNER, SKEY, 'context for whoever reads this');
+    expect(emitted).toHaveLength(0);
+  });
+
+  itInOrg('retiring a session thread removes every trace', async () => {
+    await svc.postToThread('peer-1', SKEY, 'first');
+    await svc.postToThread(OWNER, SKEY, 'second');
+    await repo.deleteThreadCascade(SKEY);
+    expect(await repo.listThread(SKEY)).toHaveLength(0);
+    expect(await repo.findMembership(OWNER, SKEY)).toBeNull();
+    expect(await repo.findMembership('peer-1', SKEY)).toBeNull();
   });
 });

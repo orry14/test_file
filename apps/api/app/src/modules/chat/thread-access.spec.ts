@@ -25,7 +25,9 @@ const asAdmin = <T>(fn: () => Promise<T>): Promise<T> =>
 
 describe('ThreadAccess — the one door', () => {
   let users: jest.Mocked<Pick<UsersService, 'findByIdOrNull'>>;
-  let teams: jest.Mocked<Pick<TeamsService, 'listForActor' | 'getTeam' | 'isManagerAnywhere'>>;
+  let teams: jest.Mocked<
+    Pick<TeamsService, 'listForActor' | 'getTeam' | 'isManagerAnywhere' | 'listTeammateIds'>
+  >;
   let memberships: jest.Mocked<Pick<MembershipsRepository, 'findByOrgAndUser'>>;
   let access: ThreadAccess;
 
@@ -37,6 +39,7 @@ describe('ThreadAccess — the one door', () => {
       listForActor: jest.fn(async () => []),
       getTeam: jest.fn(async () => ({ id: 't', members: [] })),
       isManagerAnywhere: jest.fn(async () => false),
+      listTeammateIds: jest.fn(async () => new Set<string>()),
     } as never;
     memberships = { findByOrgAndUser: jest.fn(async () => null) } as never;
     access = new ThreadAccess(users as never, teams as never, memberships as never);
@@ -162,8 +165,25 @@ describe('ThreadAccess — the one door', () => {
       );
     });
 
-    it('refuses every session thread until sharing exists', async () => {
-      await expect(access.assertCanAccess(ACTOR, sessionThreadKey('s-1'))).rejects.toBeInstanceOf(
+    it('opens a teammate-owned session thread — the work-visibility rule', async () => {
+      teams.listTeammateIds.mockResolvedValue(new Set(['owner-1']));
+      await expect(
+        access.assertCanAccess(ACTOR, sessionThreadKey('owner-1', 's-1')),
+      ).resolves.toBeUndefined();
+    });
+
+    it('the owner always reaches their own session thread', async () => {
+      await expect(
+        access.assertCanAccess(ACTOR, sessionThreadKey(ACTOR, 's-1')),
+      ).resolves.toBeUndefined();
+    });
+
+    it("refuses a stranger's session thread and a malformed key uniformly", async () => {
+      // Denial never depends on the session existing — a probe learns nothing.
+      await expect(
+        access.assertCanAccess(ACTOR, sessionThreadKey('stranger', 's-1')),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(access.assertCanAccess(ACTOR, 'session:s-1')).rejects.toBeInstanceOf(
         ForbiddenException,
       );
     });

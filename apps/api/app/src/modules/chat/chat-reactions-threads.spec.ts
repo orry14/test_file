@@ -6,6 +6,7 @@ import { runInOrg } from '../../common/context/org-context.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { InProcessChatStreamBus, type ChatStreamEvent } from './chat-stream.bus.js';
 import { ChatRepository } from './chat.repository.js';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ChatService } from './chat.service.js';
 import { reactionId } from './chat.types.js';
 import type { ThreadAccess } from './thread-access.js';
@@ -41,6 +42,7 @@ describe('reactions', () => {
       stubTeams,
       stubUsers,
       bus,
+      new EventEmitter2(),
     );
   });
 
@@ -147,6 +149,7 @@ describe('threads', () => {
       stubTeams,
       stubUsers,
       new InProcessChatStreamBus(),
+      new EventEmitter2(),
     );
   });
 
@@ -222,6 +225,7 @@ describe('a reply belongs to its thread, not to the conversation', () => {
       stubTeams,
       stubUsers,
       new InProcessChatStreamBus(),
+      new EventEmitter2(),
     );
   });
 
@@ -252,6 +256,7 @@ describe('editing and deleting your own messages', () => {
       stubTeams,
       stubUsers,
       new InProcessChatStreamBus(),
+      new EventEmitter2(),
     );
   });
 
