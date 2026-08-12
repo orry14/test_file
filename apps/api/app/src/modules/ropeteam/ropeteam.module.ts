@@ -63,6 +63,9 @@ import { ToolSessionStore } from './tool-session.store.js';
       inject: [AppConfigService, PostgresBaseRepository],
     },
   ],
-  exports: [RopeteamService, DeviceSignatureGuard],
+  // The repository rides along for DeviceSignatureGuard: a guard named in
+  // another module's @UseGuards is INSTANTIATED there, so its dependencies
+  // must be visible from that module's injector, not this one's.
+  exports: [RopeteamService, DeviceSignatureGuard, RopeteamRepository],
 })
 export class RopeteamModule {}

@@ -5,6 +5,7 @@ import { OrgsModule } from '../orgs/orgs.module.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { RopeteamModule } from '../ropeteam/ropeteam.module.js';
 import { TeamsModule } from '../teams/teams.module.js';
+import { UsersModule } from '../users/users.module.js';
 import { SearchController } from './search.controller.js';
 import { PostgresSearchRepository, SearchRepository } from './search.repository.js';
 import { SearchService } from './search.service.js';
@@ -16,7 +17,10 @@ import { SearchService } from './search.service.js';
  * results feeds no report and stores nothing, so it may see both.
  */
 @Module({
-  imports: [ChatModule, RopeteamModule, OrgsModule, TeamsModule],
+  // UsersModule and the repositories the device guard needs: the guard runs
+  // HERE (see ropeteam.module.ts on why), so its whole dependency set must
+  // resolve from this module's injector.
+  imports: [ChatModule, RopeteamModule, OrgsModule, TeamsModule, UsersModule],
   controllers: [SearchController],
   providers: [
     SearchService,
