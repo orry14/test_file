@@ -456,8 +456,16 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
     });
   }
 
-  override async saveTranscriptChunk(chunk: RopeTranscriptChunk): Promise<void> {
-    await this.base.upsert(DOC_TYPE.ROPE_TRANSCRIPT, chunk.memberId, chunk);
+  override async saveTranscriptChunk(
+    chunk: RopeTranscriptChunk,
+    searchText?: string,
+  ): Promise<void> {
+    // The plaintext rides only into the search sidecar; the upsert strips it
+    // before the doc — with its ciphertext — is stored.
+    await this.base.upsert(DOC_TYPE.ROPE_TRANSCRIPT, chunk.memberId, {
+      ...chunk,
+      ...(searchText ? { searchText } : {}),
+    });
   }
 
   override async listTranscriptChunks(sessionId: string): Promise<RopeTranscriptChunk[]> {

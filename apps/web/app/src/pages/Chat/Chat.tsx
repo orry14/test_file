@@ -41,6 +41,7 @@ const dataSource: ChatDataSource = {
     ropeteamApi.projectWork(projectKey).then((r) => (r?.items ?? []) as never),
   getTranscript: (memberId, sessionId) =>
     ropeteamApi.transcript(memberId, sessionId).then((r) => (r ? { turns: r.turns, omittedTurns: r.omittedTurns } : null)),
+  search: (q) => chatApi.search(q).then((r) => r?.results ?? []),
 };
 
 export function Chat(): React.ReactElement {

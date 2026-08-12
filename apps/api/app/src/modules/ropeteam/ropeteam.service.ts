@@ -1270,17 +1270,22 @@ export class RopeteamService {
     while (queue.length) {
       while (current.length < TURNS_PER_CHUNK && queue.length) current.push(queue.shift()!);
       const now = new Date().toISOString();
-      await this.repo.saveTranscriptChunk({
-        id: `transcript:${sessionId}:${chunkIndex}`,
-        sessionId,
-        memberId,
-        projectKey,
-        chunkIndex,
-        turnCount: current.length,
-        enc: encryptJson(orgId, current),
-        createdAt: now,
-        updatedAt: now,
-      });
+      await this.repo.saveTranscriptChunk(
+        {
+          id: `transcript:${sessionId}:${chunkIndex}`,
+          sessionId,
+          memberId,
+          projectKey,
+          chunkIndex,
+          turnCount: current.length,
+          enc: encryptJson(orgId, current),
+          createdAt: now,
+          updatedAt: now,
+        },
+        // The chunk's searchable text — already twice-redacted; it reaches
+        // the database only as the search sidecar's lexemes.
+        current.map((t) => t.text).join('\n'),
+      );
       if (queue.length) {
         chunkIndex += 1;
         current = [];

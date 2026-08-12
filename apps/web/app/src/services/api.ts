@@ -921,6 +921,25 @@ export const chatApi = {
   /** Every thread I belong to, newest first. */
   inbox: () => request<ApiThreadInboxRow[]>('/api/chat/inbox'),
 
+  /** Deep search over chat + stored conversations — door-checked per hit. */
+  search: (q: string) =>
+    request<{
+      results: {
+        kind: 'message' | 'session';
+        rank?: number;
+        threadKey?: string;
+        messageId?: string;
+        preview?: string;
+        fromId?: string;
+        createdAt?: string;
+        memberId?: string;
+        sessionId?: string;
+        title?: string;
+        project?: string;
+        endedAt?: string;
+      }[];
+    }>('/api/search', { method: 'POST', body: { q } }),
+
   /**
    * Everything I can OPEN — channels from my teams, people I may DM, shared
    * sessions. Distinct from the inbox, which only knows threads that already

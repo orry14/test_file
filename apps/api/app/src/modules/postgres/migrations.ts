@@ -82,6 +82,31 @@ export const MIGRATIONS: Migration[] = [
         ON ${table} (org_id, project_key) WHERE project_key IS NOT NULL;
     `,
   },
+  {
+    // Search over conversations. A sidecar tsvector, same pattern as 001/003:
+    // never an expression index over doc. Writers hand the text in as a
+    // transient `searchText` the upsert strips from the stored doc — for
+    // transcript chunks that is the ONLY place their plaintext touches the
+    // database, as stemmed lexemes, while the doc keeps the ciphertext. The
+    // GIN index is partial; on a big live table create it CONCURRENTLY by
+    // hand first and this IF NOT EXISTS becomes a no-op. Chat rows backfill
+    // from their stored text; transcript rows cannot (nothing may decrypt at
+    // boot) and index forward from ingest.
+    id: '004-search-tsv-column',
+    sql: (table) => `
+      ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS search_tsv tsvector;
+      CREATE INDEX IF NOT EXISTS ${table}_search_tsv_idx
+        ON ${table} USING gin (search_tsv) WHERE search_tsv IS NOT NULL;
+      UPDATE ${table}
+         SET search_tsv = to_tsvector('simple', left(doc->>'text', 100000))
+       WHERE type = 'chat_message'
+         AND doc->>'text' IS NOT NULL
+         AND doc->>'deletedAt' IS NULL
+         AND search_tsv IS NULL;
+      CREATE OR REPLACE VIEW ${table}_live WITH (security_invoker = true) AS
+        SELECT * FROM ${table} WHERE expires_at IS NULL OR expires_at > now();
+    `,
+  },
 ];
 
 /** DDL for the ledger itself — idempotent, and applied before any migration. */

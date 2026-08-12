@@ -115,6 +115,23 @@ export interface ChatSubscribeHandlers {
   onWork?: (threadKey: string, projectKey: string) => void;
 }
 
+/** One deep-search hit. Message hits open their thread; session hits are
+ *  POINTERS — opening one walks the transcript door, which decrypts and logs. */
+export interface SearchHit {
+  kind: 'message' | 'session';
+  rank?: number;
+  threadKey?: string;
+  messageId?: string;
+  preview?: string;
+  fromId?: string;
+  createdAt?: string;
+  memberId?: string;
+  sessionId?: string;
+  title?: string;
+  project?: string;
+  endedAt?: string;
+}
+
 /**
  * Everything ChatPage asks of the outside world. The page is presentational;
  * each app maps this onto its own transport (HTTP on web, IPC on desktop) and
@@ -152,6 +169,8 @@ export interface ChatDataSource {
   ): Promise<{ turns: TranscriptTurn[]; omittedTurns: number } | null>;
   /** A project room's Work tab: every visible member's cards for it. */
   getProjectWork?(projectKey: string): Promise<ChatWorkItem[]>;
+  /** Deep search over chat + stored conversations. Absent = no search door. */
+  search?(q: string): Promise<SearchHit[]>;
 }
 
 /** One card in a project room's work stream — Tier-1 fields, never money. */

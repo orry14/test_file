@@ -24,7 +24,12 @@ export class PostgresChatRepository extends ChatRepository {
   }
 
   override async create(message: ChatMessage): Promise<ChatMessage> {
-    return this.base.upsert(DOC_TYPE.CHAT_MESSAGE, message.threadKey, message);
+    // The text doubles as the search sidecar's input; the upsert strips the
+    // transient property before the row is stored.
+    return this.base.upsert(DOC_TYPE.CHAT_MESSAGE, message.threadKey, {
+      ...message,
+      searchText: message.text,
+    });
   }
 
   override async listChannelProjects(): Promise<ChannelProject[]> {
@@ -102,7 +107,12 @@ export class PostgresChatRepository extends ChatRepository {
     const existing = await this.findById(id);
     if (!existing) return null;
     const merged: ChatMessage = { ...existing, ...patch, id: existing.id };
-    return this.base.upsert(DOC_TYPE.CHAT_MESSAGE, merged.threadKey, merged);
+    // An edit re-indexes; a tombstone leaves the search index — a deleted
+    // message must not remain findable by the words it no longer shows.
+    return this.base.upsert(DOC_TYPE.CHAT_MESSAGE, merged.threadKey, {
+      ...merged,
+      ...(merged.deletedAt ? {} : { searchText: merged.text }),
+    });
   }
 
   // ── reactions ─────────────────────────────────────────────────────────────

@@ -31,6 +31,7 @@ import { TwinModule } from './modules/twin/twin.module.js';
 import { StorageModule } from './modules/storage/storage.module.js';
 import { BitbucketModule } from './modules/bitbucket/bitbucket.module.js';
 import { RopeteamModule } from './modules/ropeteam/ropeteam.module.js';
+import { SearchModule } from './modules/search/search.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { WebhooksModule } from './modules/webhooks/webhooks.module.js';
 import { AppController } from './app.controller.js';
@@ -74,6 +75,7 @@ import { MetaController } from './meta.controller.js';
     TwinModule,
     BitbucketModule,
     RopeteamModule,
+    SearchModule,
     NotificationsModule,
     WebhooksModule,
   ],

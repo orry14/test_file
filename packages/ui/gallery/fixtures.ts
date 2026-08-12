@@ -523,6 +523,21 @@ export const analyticsSource: AnalyticsDataSource = {
           })),
         ),
     ),
+  search: (q) =>
+    wait(
+      Object.values(devsById)
+        .slice(0, 2)
+        .flatMap((d: any) => (d.sessions ?? []).slice(0, 1))
+        .map((s: any, i: number) => ({
+          kind: 'session' as const,
+          rank: 1 - i * 0.1,
+          memberId: s.ownerId ?? 'dev-1',
+          sessionId: s.sessionId,
+          title: `${s.title ?? 'Session'} — matches "${q}"`,
+          project: s.project,
+          endedAt: s.endedAt,
+        })),
+    ),
   getTeam: () => wait(devs),
   getReport: ({ memberId, window }) => {
     const d = devsById[memberId];

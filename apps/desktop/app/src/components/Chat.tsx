@@ -54,6 +54,11 @@ const dataSource: ChatDataSource = {
     const res = await window.tokenAPI.chatProjectWork({ projectKey }).catch(() => null);
     return res && Array.isArray(res.items) ? res.items : [];
   },
+  search: async (q: string) => {
+    if (!window.tokenAPI?.chatSearch) return []; // older build — the box stays a list filter
+    const res = await window.tokenAPI.chatSearch({ q }).catch(() => null);
+    return res && Array.isArray(res.results) ? res.results : [];
+  },
   getTranscript: async (memberId: string, sessionId: string) => {
     if (!window.tokenAPI?.chatTranscript) return null; // older build — cards stay Tier-1
     const res = await window.tokenAPI.chatTranscript({ memberId, sessionId }).catch(() => null);

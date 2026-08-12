@@ -63,6 +63,6 @@ import { ToolSessionStore } from './tool-session.store.js';
       inject: [AppConfigService, PostgresBaseRepository],
     },
   ],
-  exports: [RopeteamService],
+  exports: [RopeteamService, DeviceSignatureGuard],
 })
 export class RopeteamModule {}

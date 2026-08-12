@@ -1608,6 +1608,20 @@ async function fetchProjectWork({ settings, projectKey } = {}) {
   }
 }
 
+// Deep search over chat + stored conversations — the /api/search door lives
+// beside /api/ropeteam, so the base swaps the same way the auth calls do.
+async function searchDevice({ settings, q } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const { envelope, header } = makeEnvelope('query', { q });
+  try {
+    const res = await postSigned(`${apiBase(cfg.endpoint)}/search`, '/device', envelope, header);
+    return res && res.data !== undefined ? res.data : res;
+  } catch {
+    return null;
+  }
+}
+
 // The @ropeteam fallback's context: pre-compressed card lines, door-checked
 // server-side as this member. Never a conversation turn.
 async function fetchMentionContext({ settings } = {}) {
@@ -2099,7 +2113,7 @@ module.exports = {
   adminOpForDevice, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
   fetchTeamDigest, fetchWorkReport, fetchTranscript, fetchTranscriptViews, fetchProjectWork, fetchMentionContext, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
-  chatInbox, chatDirectory, chatThread, chatPost, chatMarkRead, chatStreamTicket, chatAgentReply,
+  chatInbox, chatDirectory, chatThread, chatPost, chatMarkRead, chatStreamTicket, chatAgentReply, searchDevice,
   chatReact, chatReplies, chatEdit, chatDelete,
   audit, readAudit, contentHash, canonical,
   buildWindows, historyFromMs, privateIdsFrom, withoutPrivate,

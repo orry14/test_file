@@ -17,7 +17,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChatAvatar } from './avatar.js';
 import { COMPOSE_EMOJI, withEmoji } from './emoji.js';
-import { HashIcon, SearchIcon, SendIcon, SmilePlusIcon, TerminalIcon, XIcon } from './icons.js';
+import {
+  HashIcon,
+  MessageSquareIcon,
+  SearchIcon,
+  SendIcon,
+  SmilePlusIcon,
+  TerminalIcon,
+  XIcon,
+} from './icons.js';
 import { activeMentionQuery, applyMention } from './mentions.js';
 import { HoverActions, MessageMarks, MessageText } from './message.js';
 import {
@@ -27,6 +35,7 @@ import {
   type ChatMessage,
   type ChatReactionTally,
   type ChatUnavailableKind,
+  type SearchHit,
 } from './types.js';
 import { projectChannelOf, sessionThreadKeyFor, sessionThreadOf, type ChatWorkItem } from './types.js';
 import { twoTierSort } from './sort.js';
@@ -118,6 +127,8 @@ export function ChatPage({
   const [dir, setDir] = useState<ChatDirectory>(EMPTY_DIRECTORY);
   const [dirState, setDirState] = useState<DirState>('loading');
   const [filter, setFilter] = useState('');
+  // Deep hits for the same box that filters the lists — null while searching.
+  const [deepHits, setDeepHits] = useState<SearchHit[] | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -704,6 +715,32 @@ export function ChatPage({
     if (el && atBottomRef.current) el.scrollTop = el.scrollHeight;
   }, [timeline.length, messages.length]);
 
+  useEffect(() => {
+    // The sidebar box filters the lists instantly; past two characters it
+    // ALSO asks the server for deep hits, debounced so typing costs nothing.
+    const q = filter.trim();
+    if (!ds.search || q.length < 2) {
+      setDeepHits(null);
+      return;
+    }
+    let dead = false;
+    setDeepHits(null);
+    const t = setTimeout(() => {
+      ds
+        .search!(q)
+        .then((hits) => {
+          if (!dead) setDeepHits(hits);
+        })
+        .catch(() => {
+          if (!dead) setDeepHits([]);
+        });
+    }, 300);
+    return () => {
+      dead = true;
+      clearTimeout(t);
+    };
+  }, [filter, ds]);
+
 
   const activeLabel = useMemo(() => {
     const ch = dir.channels.find((c) => c.threadKey === active);
@@ -815,6 +852,53 @@ export function ChatPage({
                 </span>
               </button>
             ))}
+          </>
+        ) : null}
+
+        {ds.search && filter.trim().length >= 2 ? (
+          <>
+            <p className="px-2 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-wide text-text-muted">In conversations</p>
+            {deepHits === null ? (
+              <p className="px-2 text-xs text-text-muted">Searching…</p>
+            ) : deepHits.length === 0 ? (
+              <p className="px-2 text-xs text-text-muted">No matches</p>
+            ) : (
+              deepHits.map((h) =>
+                h.kind === 'message' && h.threadKey ? (
+                  <button
+                    key={`m:${h.messageId}`}
+                    type="button"
+                    onClick={() => select(h.threadKey!)}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/5"
+                  >
+                    <MessageSquareIcon size={13} className="shrink-0 opacity-60" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[12px] text-text-primary">{h.preview}</span>
+                      {h.createdAt ? (
+                        <span className="block truncate text-[10.5px] text-text-muted">{h.createdAt.slice(0, 10)}</span>
+                      ) : null}
+                    </span>
+                  </button>
+                ) : h.kind === 'session' && h.memberId && h.sessionId ? (
+                  // A pointer: opening it walks the transcript door on the
+                  // session's own thread, where the expand lives.
+                  <button
+                    key={`s:${h.sessionId}`}
+                    type="button"
+                    onClick={() => select(`session:${h.memberId}:${h.sessionId}`)}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/5"
+                  >
+                    <TerminalIcon size={13} className="shrink-0 opacity-60" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[12px] text-text-primary">{h.title || 'Session'}</span>
+                      <span className="block truncate text-[10.5px] text-text-muted">
+                        {[h.project, h.endedAt?.slice(0, 10)].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                  </button>
+                ) : null,
+              )
+            )}
           </>
         ) : null}
       </aside>

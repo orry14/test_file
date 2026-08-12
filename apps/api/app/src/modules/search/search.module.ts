@@ -1,0 +1,33 @@
+import { Module } from '@nestjs/common';
+import { AppConfigService } from '../config/config.service.js';
+import { ChatModule } from '../chat/chat.module.js';
+import { OrgsModule } from '../orgs/orgs.module.js';
+import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
+import { RopeteamModule } from '../ropeteam/ropeteam.module.js';
+import { SearchController } from './search.controller.js';
+import { PostgresSearchRepository, SearchRepository } from './search.repository.js';
+import { SearchService } from './search.service.js';
+
+/**
+ * Search sits OUTSIDE both the chat and ropeteam modules on purpose: it reads
+ * both stores, and the S13 firewall forbids either of those directories from
+ * naming the other's internals. A read surface that only serves door-checked
+ * results feeds no report and stores nothing, so it may see both.
+ */
+@Module({
+  imports: [ChatModule, RopeteamModule, OrgsModule],
+  controllers: [SearchController],
+  providers: [
+    SearchService,
+    {
+      provide: SearchRepository,
+      useFactory: (cfg: AppConfigService, pg: PostgresBaseRepository) => {
+        const driver = cfg.dbDriver();
+        if (driver === 'postgres') return new PostgresSearchRepository(pg);
+        return new SearchRepository();
+      },
+      inject: [AppConfigService, PostgresBaseRepository],
+    },
+  ],
+})
+export class SearchModule {}

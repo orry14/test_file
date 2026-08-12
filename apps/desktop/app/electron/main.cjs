@@ -538,6 +538,11 @@ ipcMain.handle('chat:projectWork', async (_e, args) => {
     return await syncClient.fetchProjectWork({ settings: store.getSettings(), ...(args || {}) });
   } catch (e) { return { error: String((e && e.message) || e) }; }
 });
+ipcMain.handle('chat:search', async (_e, args) => {
+  try {
+    return await syncClient.searchDevice({ settings: store.getSettings(), ...(args || {}) });
+  } catch (e) { return { error: String((e && e.message) || e) }; }
+});
 ipcMain.handle('chat:transcript', async (_e, args) => {
   try {
     return await syncClient.fetchTranscript({ settings: store.getSettings(), ...(args || {}) });

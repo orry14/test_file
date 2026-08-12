@@ -305,7 +305,8 @@ export class RopeteamRepository {
     this.transcriptIndexes.set(index.sessionId, index);
   }
 
-  async saveTranscriptChunk(chunk: RopeTranscriptChunk): Promise<void> {
+  /** `searchText` feeds the postgres search sidecar only — never stored. */
+  async saveTranscriptChunk(chunk: RopeTranscriptChunk, _searchText?: string): Promise<void> {
     this.transcriptChunks.set(chunk.id, chunk);
   }
 
