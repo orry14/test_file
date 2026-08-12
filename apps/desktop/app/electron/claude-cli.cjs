@@ -247,6 +247,30 @@ function signIn({ onUrl } = {}) {
 // Feed `prompt` on stdin, pin `model`, ask for JSON, return the assistant text.
 // Resolves { text } on success or { error } on any failure (missing binary,
 // non-zero exit, timeout, empty output) — never rejects, so callers can treat
+// Pull the first complete `{...}` out of stdout so a stray notice or update
+// banner sharing the pipe can't break the envelope parse.
+function firstJsonObject(s) {
+  const start = s.indexOf('{');
+  if (start < 0) return null;
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < s.length; i += 1) {
+    const c = s[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === '"') inStr = false;
+    } else if (c === '"') inStr = true;
+    else if (c === '{') depth += 1;
+    else if (c === '}') { depth -= 1; if (depth === 0) return s.slice(start, i + 1); }
+  }
+  return null;
+}
+
+// A result envelope is telemetry, not an answer — never let it become a summary.
+function looksLikeEnvelope(s) {
+  return /^\{/.test(s) && /"(is_error|session_id|num_turns|duration_api_ms)"\s*:/.test(s);
+}
+
 // every failure as a quiet skip. `extraArgs` lets a caller tighten the run,
 // e.g. --allowedTools Read for a call that must only look at files.
 function run(prompt, model, timeoutMs = DEFAULT_TIMEOUT_MS, extraArgs = []) {
@@ -286,18 +310,24 @@ function run(prompt, model, timeoutMs = DEFAULT_TIMEOUT_MS, extraArgs = []) {
         const detail = (err.trim() || out.trim() || 'no output').slice(0, 200);
         return finish({ error: `exit ${code}: ${detail}` });
       }
-      // Preferred: JSON envelope → `.result`. Fallback: treat stdout as text
-      // (covers a CLI that ignored/lacked --output-format json).
+      // Preferred: pull `.result` from the JSON envelope, even when a banner
+      // shares the pipe and breaks a whole-stdout parse. Fallback: plain stdout
+      // (a CLI that ignored/lacked --output-format json) — but never the
+      // envelope itself, which is how raw `{"is_error":…}` leaked into cards.
       let text = '';
-      try {
-        const j = JSON.parse(out);
-        // An auth or quota failure can arrive as a well-formed envelope with a
-        // ZERO exit code: `is_error` is the only thing that says so. Reading
-        // `.result` blindly stored "Failed to authenticate…" as the summary.
-        if (j && j.is_error) return finish({ error: String(j.result || 'cli-error').slice(0, 200) });
-        text = (j && (j.result || j.text) ? (j.result || j.text) : '').trim();
-      } catch {
-        text = out.trim();
+      const obj = firstJsonObject(out);
+      if (obj) {
+        try {
+          const j = JSON.parse(obj);
+          // An auth or quota failure can arrive as a well-formed envelope with a
+          // ZERO exit code: `is_error` is the only thing that says so.
+          if (j && j.is_error) return finish({ error: String(j.result || 'cli-error').slice(0, 200) });
+          text = (j && (j.result || j.text) ? (j.result || j.text) : '').trim();
+        } catch { /* fall through to plain-text */ }
+      }
+      if (!text) {
+        const raw = out.trim();
+        text = looksLikeEnvelope(raw) ? '' : raw;
       }
       finish(text ? { text } : { error: 'empty-output' });
     });
