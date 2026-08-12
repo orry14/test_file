@@ -503,8 +503,8 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
               included — syncs and is stored encrypted on your org's server, readable by your
               team and project co-members. Anything that looks like a password, key or token is
               stripped before it leaves. Sessions you mark private are shared only as a cost in
-              your totals — never their name, conversation or files — and sessions from before
-              you accepted sync on this device are never uploaded.
+              your totals — never their name, conversation or files — and nothing older than
+              your org's history start date ever uploads.
             </>
           ) : (
             <>
@@ -518,37 +518,52 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
         </p>
       </div>
 
-      {/* The consent gate: the org knob only ENABLES the capability. Nothing
-          uploads from this device until the member says yes here, and only
-          sessions started after that moment ever will. */}
+      {/* Consent is ON BY DEFAULT under the org knob — this card is the
+          per-device OFF switch, and what syncs still stops at the org's
+          history start date and skips private sessions. */}
       {full && full.sync && full.sync.transcriptSync && (
         <div className="card">
           <p className="panel-title">Conversation sync on this device</p>
-          {full.transcriptConsentAt ? (
-            <p className="panel-sub">
-              On since {new Date(full.transcriptConsentAt).toLocaleDateString()}. Conversations
-              from sessions started after that date sync to your org, encrypted, secrets stripped.
-              Earlier sessions never upload, and marking a session private keeps — or takes —
-              its conversation out.
-            </p>
-          ) : (
+          {full.transcriptOptOut ? (
             <>
               <p className="panel-sub">
-                Your organization turned on transcript sync, but nothing uploads from this device
-                until you accept. If you do, conversations — code included, secrets stripped —
-                from sessions started after this moment sync to your org's server, encrypted.
-                Sessions from before now are never uploaded.
+                Off. Your organization runs transcript sync, but this device uploads no
+                conversations while this stays off — cards, titles and totals still sync.
               </p>
               <button
                 className="btn"
                 onClick={() => {
-                  const transcriptConsentAt = new Date().toISOString();
-                  window.tokenAPI.setSettings({ transcriptConsentAt }).then(() => {
-                    setFull((f: any) => ({ ...f, transcriptConsentAt }));
+                  const patch = {
+                    transcriptOptOut: false,
+                    transcriptConsentAt: new Date().toISOString(),
+                  };
+                  window.tokenAPI.setSettings(patch).then(() => {
+                    setFull((f: any) => ({ ...f, ...patch }));
                   });
                 }}
               >
-                Start syncing my conversations
+                Turn conversation sync back on
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="panel-sub">
+                On — your organization runs transcript sync, and it is on by default.
+                Conversations — code included, secrets stripped — sync to your org's server,
+                encrypted, back to the org's history start date. Marking a session private
+                keeps — or takes — its conversation out, and turning this off stops uploads
+                from this device.
+              </p>
+              <button
+                className="btn"
+                onClick={() => {
+                  const patch = { transcriptOptOut: true };
+                  window.tokenAPI.setSettings(patch).then(() => {
+                    setFull((f: any) => ({ ...f, ...patch }));
+                  });
+                }}
+              >
+                Turn off on this device
               </button>
             </>
           )}

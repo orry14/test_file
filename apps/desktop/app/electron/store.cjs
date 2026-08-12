@@ -56,7 +56,8 @@ const DEFAULT_SETTINGS = {
   // let the member's own Claude look at up to 3 candidate thumbnails and pick.
   // Off unless the member switches it on — the thumbnails leave the machine.
   visionMatch: false,
-  transcriptConsentAt: '', // ISO — when THIS member accepted transcript sync on THIS device
+  transcriptConsentAt: '', // ISO — when THIS member explicitly accepted on THIS device ('' = default consent)
+  transcriptOptOut: false, // consent is ON by default under the org knob; this is the per-device off switch
   avatarDataUrl: '',       // the member's own profile photo, a 256px base64 data URL ('' = initials)
   // Sessions the member marked private. Excluded at source: sync.cjs never puts
   // them in a payload, and their ids ride along as a forget list so anything

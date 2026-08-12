@@ -1147,9 +1147,11 @@ export class RopeteamService {
   /**
    * Tier 2 ingest — every gate fails closed. The org knob is the per-org kill
    * switch; without the master key nothing stores rather than storing
-   * plaintext; a session the snapshot does not hold (private, excluded,
-   * forgotten, below the floor) has no door in; and the consent floor means
-   * sessions started before this device's member accepted never upload.
+   * plaintext; and a session the snapshot does not hold (private, excluded,
+   * forgotten, below the history floor) has no door in — which is also what
+   * bounds how far back conversations reach. Consent is on by default under
+   * the org knob (ruled by Edo): a member opts OUT per device, and history
+   * back to the floor ships — there is no per-member started-after date.
    */
   private async applyTranscripts(
     memberId: string,
@@ -1160,9 +1162,9 @@ export class RopeteamService {
     // The return value is the RECEIPT: the client advances a session's cursor
     // only when its id comes back, so a payload-wide drop (knob raced off,
     // key unset) never eats turns — they resend next tick. Per-session
-    // refusals (not in the snapshot, before the consent floor) DO count as
-    // stored: those turns must never resend, or a private session would wedge
-    // its cursor forever.
+    // refusals (not in the snapshot, flagged private) DO count as stored:
+    // those turns must never resend, or a private session would wedge its
+    // cursor forever.
     const stored: string[] = [];
     const org = await this.orgs.findById(orgId);
     if (org?.transcriptSync !== true) return stored;
@@ -1172,15 +1174,14 @@ export class RopeteamService {
     }
     const device = await this.repo.findDevice(memberId, deviceId);
     if (!device) return stored;
-    // The FIRST consent this device ever reported wins — a later backdate
-    // cannot widen what the original acceptance allowed.
+    // Recorded for the member-facing "on since" copy — it no longer floors
+    // anything. An opted-out device simply never sends this payload.
     if (!device.transcriptConsentAt) {
       const claimed = typeof body.consentAt === 'string' ? body.consentAt : '';
       if (!claimed || Number.isNaN(Date.parse(claimed))) return stored;
       device.transcriptConsentAt = claimed;
       await this.repo.saveDevice(device);
     }
-    const consentAt = device.transcriptConsentAt;
     const snapshot = await this.repo.getSnapshot(memberId);
     const known = new Map((snapshot?.sessions ?? []).map((s) => [s.sessionId, s]));
     const rawSessions = Array.isArray(body.sessions)
@@ -1190,10 +1191,6 @@ export class RopeteamService {
       if (!raw || typeof raw.sessionId !== 'string') continue;
       const session = known.get(raw.sessionId);
       if (!session) {
-        stored.push(raw.sessionId);
-        continue;
-      }
-      if (!session.startedAt || session.startedAt < consentAt) {
         stored.push(raw.sessionId);
         continue;
       }

@@ -892,7 +892,10 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       expect(await repo.listTranscriptChunks('never-synced')).toHaveLength(0);
     });
 
-    it('the consent floor holds server-side too', async () => {
+    it('history stores retroactively — a session started before consent still lands', async () => {
+      // Ruled by Edo: consent is on by default and conversations reach back
+      // to the org's history floor, which the snapshot gate already enforces
+      // — there is no per-member started-after date anymore.
       await summaries(1, [sess('old-sess', '2026-07-20T00:00:00.000Z')]);
       await service.acceptSync(ctxFor('abhi'), {
         memberId: 'abhi',
@@ -912,7 +915,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
         },
         contentHash: 'unused-in-these-tests',
       });
-      expect(await repo.listTranscriptChunks('old-sess')).toHaveLength(0);
+      expect(await repo.listTranscriptChunks('old-sess')).toHaveLength(1);
     });
 
     it('unconfigured encryption stores nothing rather than plaintext', async () => {

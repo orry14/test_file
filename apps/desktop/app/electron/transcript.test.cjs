@@ -4,8 +4,8 @@
 //
 // The Tier-2 pipeline's promises, pinned: code ships but secrets never;
 // thinking blocks, tool calls and tool results never serialize; nothing
-// uploads without org + member consent, never for sessions started before
-// the member accepted, never for private sessions, never mid-session.
+// uploads without the org knob, nothing from an opted-out device, nothing
+// below the org's history floor, never private sessions, never mid-session.
 const test = require('node:test');
 const assert = require('node:assert');
 const os = require('node:os');
@@ -165,12 +165,8 @@ const CONSENTED = {
   sync: { transcriptSync: true },
 };
 
-test('nothing uploads without the org knob AND the member consent', () => {
+test('nothing uploads without the org knob, and an opt-out stops everything', () => {
   assert.strictEqual(transcript.buildTranscriptBatch([session()], new Set(), null), null);
-  assert.strictEqual(
-    transcript.buildTranscriptBatch([session()], new Set(), { sync: { transcriptSync: true } }),
-    null,
-  );
   assert.strictEqual(
     transcript.buildTranscriptBatch([session()], new Set(), {
       transcriptConsentAt: '2026-08-01T00:00:00.000Z',
@@ -178,11 +174,39 @@ test('nothing uploads without the org knob AND the member consent', () => {
     }),
     null,
   );
+  assert.strictEqual(
+    transcript.buildTranscriptBatch([session()], new Set(), {
+      ...CONSENTED,
+      transcriptOptOut: true,
+    }),
+    null,
+  );
 });
 
-test('the consent floor holds — sessions started before acceptance never upload', () => {
-  const old = session({ firstTs: '2026-07-20T00:00:00.000Z' });
-  assert.strictEqual(transcript.buildTranscriptBatch([old], new Set(), CONSENTED), null);
+test('consent is the default — no explicit acceptance still uploads under the knob', () => {
+  const body = transcript.buildTranscriptBatch([session()], new Set(), {
+    sync: { transcriptSync: true },
+  });
+  assert.ok(body, 'the org knob alone is consent unless the member opted out');
+  assert.ok(body.consentAt, 'a consentAt still rides the wire for the device record');
+  transcript.commitTranscriptBatch(body, []); // nothing stored — leave cursors alone
+});
+
+test('history ships back to the org floor — and never past it', () => {
+  // Started long before any acceptance: uploads now (ruled: retroactive to
+  // the floor). The floor keys on LAST activity, so an old-but-alive session
+  // survives while a genuinely pre-floor one never leaves the machine.
+  const floored = {
+    ...CONSENTED,
+    sync: { ...CONSENTED.sync, historyFrom: '2026-07-23' },
+  };
+  const retro = session({ firstTs: '2026-06-01T00:00:00.000Z' });
+  assert.ok(transcript.buildTranscriptBatch([retro], new Set(), floored));
+  const dead = session({
+    firstTs: '2026-06-01T00:00:00.000Z',
+    lastTs: '2026-07-10T00:00:00.000Z',
+  });
+  assert.strictEqual(transcript.buildTranscriptBatch([dead], new Set(), floored), null);
 });
 
 test('a private session ships nothing, and a live one waits for the idle window', () => {

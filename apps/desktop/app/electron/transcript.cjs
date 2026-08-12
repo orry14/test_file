@@ -1,12 +1,14 @@
 'use strict';
 
 // Tier 2 — the conversation leaves the machine only when the org turned
-// transcript sync on AND this member accepted it on this device, and only for
-// sessions STARTED after that acceptance (the consent floor: nothing recorded
-// under the old promise ever uploads). Code SHIPS in turns (ruled 12 Aug),
-// secrets redacted at the source. What never serializes: thinking blocks,
-// tool inputs and outputs, images and every other non-text block. A turn the
-// redactor throws on ships as [redaction failed], never unredacted.
+// transcript sync on, and consent is ON BY DEFAULT under that knob (ruled by
+// Edo): a member turns it OFF per device in Settings, and nothing uploads
+// from an opted-out machine. History ships back to the org's historyFrom
+// floor — keyed on LAST activity, like every floor in the product — so the
+// chat Work timeline can show what My feed shows. Code SHIPS in turns (ruled
+// 12 Aug), secrets redacted at the source. What never serializes: thinking
+// blocks, tool inputs and outputs, images and every other non-text block. A
+// turn the redactor throws on ships as [redaction failed], never unredacted.
 
 const fs = require('fs');
 const path = require('path');
@@ -128,16 +130,26 @@ function readTurns(sessionId) {
   };
 }
 
+/** The wire consentAt when the member never clicked accept — consent under
+ *  the org knob is the default, and only an explicit opt-out stops it. */
+const DEFAULT_CONSENT = '1970-01-01T00:00:00.000Z';
+
 /**
  * The next transcript payload: newest sessions first, each resumed after the
  * last uuid the server already has, drained across ticks under a byte budget.
- * Only sessions the org and the member both said yes to, only after the idle
- * window, never private ones. Returns null when there is nothing to send.
+ * Only under the org knob, never from an opted-out device, never below the
+ * history floor, only after the idle window, never private ones. Returns
+ * null when there is nothing to send.
  */
 function buildTranscriptBatch(sessions, privateIds, settings, now = Date.now()) {
-  const consentAt = settings && settings.transcriptConsentAt;
-  if (!consentAt) return null;
-  if (!(settings.sync && settings.sync.transcriptSync)) return null;
+  if (!(settings && settings.sync && settings.sync.transcriptSync)) return null;
+  if (settings.transcriptOptOut === true) return null;
+  const consentAt = settings.transcriptConsentAt || DEFAULT_CONSENT;
+  // The org's history floor — same date the rest of sync clips at, keyed on
+  // LAST activity (sessions span weeks; a floor on first activity drops one
+  // still being worked today).
+  const floorRaw = settings.sync.historyFrom;
+  const floorMs = floorRaw ? Date.parse(floorRaw) : NaN;
   const cursors = readCursors();
   // A session marked private forgets its cursor too: if it is ever unmarked,
   // everything re-uploads from the start — the server holds nothing anymore.
@@ -154,7 +166,11 @@ function buildTranscriptBatch(sessions, privateIds, settings, now = Date.now()) 
   const eligible = (sessions || [])
     .filter((s) => (s.agentKind || 'main') === 'main')
     .filter((s) => !privateIds.has(s.id))
-    .filter((s) => s.firstTs && s.firstTs >= consentAt)
+    .filter((s) => {
+      if (!Number.isFinite(floorMs)) return true;
+      const t = Date.parse(s.lastTs || s.firstTs || '');
+      return Number.isNaN(t) || t >= floorMs;
+    })
     .filter((s) => s.lastTs && now - new Date(s.lastTs).getTime() >= IDLE_BEFORE_SYNC_MS)
     .sort((a, b) => (b.lastTs || '').localeCompare(a.lastTs || ''));
   for (const s of eligible) {

@@ -507,14 +507,14 @@ function FeedWindow({ payload, reload, initialSession, isManager, goto }) {
         )}
         {isManager && tab === 'team' && <TeamFeedTab goto={goto} />}
         {tab === 'team' ? null : (<>
-        {/* Full local history — what syncs follows the org transcript setting; pre-consent sessions never do. */}
+        {/* Full local history — what syncs follows the org transcript setting; the org's history floor bounds it. */}
         <p className="local-only-note">
           <Lock size={12} aria-hidden />
           <span>
             <strong>Your full history.</strong> Everything lives here. If your org has transcript
-            sync on, conversations sync encrypted with your secrets stripped — but sessions you
-            mark private never sync, and nothing from before you accepted sync on this device is
-            ever uploaded.
+            sync on, conversations sync encrypted with your secrets stripped — sessions you mark
+            private never sync, nothing older than your org's history start date uploads, and
+            Settings has the off switch for this device.
           </span>
         </p>
         <Feed
