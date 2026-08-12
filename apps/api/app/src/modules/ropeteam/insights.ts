@@ -8,6 +8,8 @@ import type {
   WorkReport,
 } from './ropeteam.types.js';
 import { displayNameFrom } from './display-name.js';
+import { areaFingerprints, collisionPairs, pairwiseOverlap } from './work-overlap.js';
+import type { AreaOverlap } from './work-overlap.js';
 
 /**
  * Deterministic pattern detection over stored reports — the half of the digest
@@ -138,6 +140,35 @@ export function detectSystemicChurn(items: TeamDigestItem[]): TeamInsight[] {
       memberIds: [...members],
     },
   ];
+}
+
+/**
+ * Two people demonstrably in the same code without apparent coordination.
+ * Deterministic — Jaccard-style intersection of EDITED file sets, computed
+ * from Tier-1½ evidence — so it can never be the model guessing "collision"
+ * from project co-membership, which is the exact bug that named a
+ * coordination problem three people building different parts of one API
+ * never had. Members without file data produce no pairs: absence of evidence
+ * is silence, not a finding.
+ */
+export function detectCollision(
+  overlaps: AreaOverlap[],
+  nameOf: Map<string, string>,
+): TeamInsight[] {
+  const name = (id: string) => nameOf.get(id) ?? id;
+  return collisionPairs(overlaps).map((o) => {
+    const shown = o.sharedFiles.slice(0, 3).join(', ');
+    const more = o.sharedFiles.length > 3 ? ` +${o.sharedFiles.length - 3}` : '';
+    return {
+      kind: 'collision' as const,
+      key: `collision:${o.project}:${o.a}:${o.b}`,
+      severity: 'medium' as const,
+      title: `${name(o.a)} and ${name(o.b)} are editing the same files in ${o.project}`,
+      detail: `Both touched ${shown}${more} this window. Worth a sync before it becomes a merge conflict.`,
+      action: 'Get the two of them talking for ten minutes',
+      memberIds: [o.a, o.b],
+    };
+  });
 }
 
 /**
@@ -591,12 +622,15 @@ export function buildInsights(input: {
   }
 
   const nameOf = new Map(snapshots.map((s) => [s.id, displayNameFrom(s.name, s.email) || s.id]));
+  // Tier-1½ area evidence for this window — edits only, stoplist applied.
+  const overlaps = pairwiseOverlap(areaFingerprints(snapshots, Date.parse(digest.windowFrom)));
   const insights = [
     ...detectAgingBlockers(digest.items, now),
     ...detectRepeatBlockers(digest.items, previous?.items ?? null),
     ...detectZombieItems(digest.items, lastSessionAt, now),
     ...detectSystemicChurn(digest.items),
     ...detectCoverageGap(digest, input.expectedMemberIds ?? [], nameOf),
+    ...detectCollision(overlaps, nameOf),
     ...detectFragmentation(digest.items),
     ...detectConcentrationRisk(digest, snapshots, input.projects ?? []),
     ...detectRamping(digest.items, snapshots, now),
@@ -615,12 +649,13 @@ export function buildInsights(input: {
     'quiet-risk': 2,
     'coverage-gap': 3,
     'systemic-churn': 4,
-    fragmentation: 5,
-    concentration: 6,
-    ramping: 7,
-    'model-fit': 8,
-    'knowledge-spread': 9,
-    'unacknowledged-win': 10,
+    collision: 5,
+    fragmentation: 6,
+    concentration: 7,
+    ramping: 8,
+    'model-fit': 9,
+    'knowledge-spread': 10,
+    'unacknowledged-win': 11,
   };
   insights.sort((a, b) => {
     if (a.severity !== b.severity) return a.severity === 'high' ? -1 : 1;

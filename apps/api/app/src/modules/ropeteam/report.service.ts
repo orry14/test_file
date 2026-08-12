@@ -26,6 +26,7 @@ import { buildDaySpine } from './day-spine.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { buildInsights, buildOnePager } from './insights.js';
 import { canonicalizerFrom } from './project-registry.js';
+import { areaFingerprints, pairwiseOverlap } from './work-overlap.js';
 import { displayNameFrom } from './display-name.js';
 import type {
   Checkin,
@@ -1377,6 +1378,85 @@ export class ReportService {
           .sort((a, b) => b[1].cost - a[1].cost)
           .map(([n, v]) => `- ${n} — ${[...v.members].join(', ')}`)
           .join('\n'),
+    );
+
+    // Tier-1½ area evidence: WHAT part of each project each member edited and
+    // the computed overlap between any two. Deterministic — the prompt tells
+    // the model to decide coordination from these lines and nothing else, so
+    // "same project" can never again read as "same work".
+    const fromMs = Date.parse(from);
+    const fps = areaFingerprints(snapshots, fromMs);
+    const overlaps = pairwiseOverlap(fps);
+    const areaCovered = new Set(fps.map((f) => f.memberId));
+    const reportMembers = reports.map((r) => r.memberId);
+    if (fps.length) {
+      const dirSummary = (files: string[]): string => {
+        const counts = new Map<string, number>();
+        for (const file of files) {
+          const d = file.includes('/') ? `${file.slice(0, file.lastIndexOf('/'))}/` : './';
+          counts.set(d, (counts.get(d) ?? 0) + 1);
+        }
+        return [...counts.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 4)
+          .map(([d, n]) => `${d} (${n})`)
+          .join(', ');
+      };
+      contextLines.push(
+        'AREAS — what part of each project each member EDITED this window (file evidence):\n' +
+          fps
+            .map(
+              (f) =>
+                `- ${nameOf.get(f.memberId) ?? f.memberId} on ${f.project}: ${dirSummary(f.files)}`,
+            )
+            .join('\n'),
+      );
+      const overlapLines = overlaps.map((o) => {
+        const pair = `${nameOf.get(o.a) ?? o.a} + ${nameOf.get(o.b) ?? o.b} on ${o.project}`;
+        if (!o.sharedFiles.length) return `- ${pair}: no shared edited files`;
+        const shown = o.sharedFiles.slice(0, 3).join(', ');
+        const more = o.sharedFiles.length > 3 ? ` +${o.sharedFiles.length - 3}` : '';
+        return `- ${pair}: ${shown}${more}`;
+      });
+      contextLines.push(
+        'OVERLAP — computed pairwise, edits on both sides only:\n' +
+          (overlapLines.length
+            ? overlapLines.join('\n')
+            : '- no two members edited the same project'),
+      );
+    }
+    const noAreaData = reportMembers
+      .filter((id) => !areaCovered.has(id))
+      .map((id) => nameOf.get(id) ?? id);
+    contextLines.push(
+      `AREAS coverage: file evidence from ${areaCovered.size} member(s)` +
+        (noAreaData.length
+          ? `; NONE from ${noAreaData.join(', ')} (older app or work detail off) — for them, say nothing about coordination either way.`
+          : reports.length
+            ? '; every member with a report is covered.'
+            : '.'),
+    );
+    // Commit evidence grounds "landed" — counted from synced sessions, never
+    // taken from anyone's claim.
+    const committedBy = new Map<string, number>();
+    for (const snap of snapshots) {
+      for (const s of snap.sessions ?? []) {
+        if (!s.committed) continue;
+        const at = Date.parse(s.endedAt ?? s.startedAt ?? '');
+        if (Number.isNaN(at) || at < fromMs) continue;
+        committedBy.set(snap.id, (committedBy.get(snap.id) ?? 0) + 1);
+      }
+    }
+    const committedNames = reportMembers
+      .filter((id) => committedBy.has(id))
+      .map((id) => `${nameOf.get(id) ?? id} (${committedBy.get(id)})`);
+    const noCommits = reportMembers
+      .filter((id) => !committedBy.has(id))
+      .map((id) => nameOf.get(id) ?? id);
+    contextLines.push(
+      'COMMITTED — git commits observed this window: ' +
+        (committedNames.length ? committedNames.join(', ') : 'none') +
+        (noCommits.length ? `; no commit evidence: ${noCommits.join(', ')}` : ''),
     );
     const openBlockers = reports.flatMap((r) =>
       r.items

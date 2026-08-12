@@ -421,7 +421,12 @@ function normalizeUsage(obj, projectLabel, sessionId) {
 // records but the per-subtask `actions` throws away: whether the final to-do
 // list came out fully checked, and whether a commit was made. signals.cjs turns
 // this observation into the `closureRate` verdict; here we only observe.
-function collectActions(actions, content, seenBlocks, closure) {
+//
+// `files` (optional, session-scoped) keeps the full ABSOLUTE paths, edits and
+// reads apart — the per-subtask actions.files reduces to basenames and caps at
+// 10, which cannot say what part of a repo the work touched. Local until sync,
+// which reduces to repo-relative and only ships them for an opted-in org.
+function collectActions(actions, content, seenBlocks, closure, files) {
   if (!Array.isArray(content)) return;
   for (const b of content) {
     if (!b || b.type !== 'tool_use') continue;
@@ -453,6 +458,17 @@ function collectActions(actions, content, seenBlocks, closure) {
     }
     if (inp.file_path && actions.files.size < 10) {
       actions.files.add(String(inp.file_path).split('/').pop());
+    }
+    if (files && (inp.file_path || inp.notebook_path)) {
+      const p = String(inp.file_path || inp.notebook_path);
+      if (
+        (name === 'Edit' || name === 'Write' || name === 'MultiEdit' || name === 'NotebookEdit') &&
+        files.edited.size < 200
+      ) {
+        files.edited.add(p);
+      } else if (name === 'Read' && files.read.size < 100) {
+        files.read.add(p);
+      }
     }
     const desc = inp.description || (inp.command ? String(inp.command).slice(0, 60) : null);
     if ((name === 'Bash' || name === 'BashOutput') && desc && actions.cmds.length < 8) {
@@ -782,6 +798,7 @@ function parseSessionFile(file, source, seen, seenBlocks) {
     // finalizeSubtasks keeps only the ~12 costliest subtasks, and the subtask
     // that actually closed the work is often a cheap one that would be dropped.
     const closure = { finalTodos: null, committed: false };
+    const sessionFiles = { edited: new Set(), read: new Set() };
     let current = null; // current subtask being accumulated
 
     const startSubtask = (label, ts) => {
@@ -845,7 +862,13 @@ function parseSessionFile(file, source, seen, seenBlocks) {
         if (rec.requestId) { seen.add(rec.requestId); requestIds.push(rec.requestId); }
 
         if (!current) startSubtask('(session start / tooling)', rec.timestamp);
-        collectActions(current._actions, obj.message && obj.message.content, blockSink, closure);
+        collectActions(
+          current._actions,
+          obj.message && obj.message.content,
+          blockSink,
+          closure,
+          sessionFiles,
+        );
 
         if (dupRequest) return; // usage already counted for this request
         fileRecords.push(rec);
@@ -929,6 +952,9 @@ function parseSessionFile(file, source, seen, seenBlocks) {
       models: Object.values(models).sort((a, b) => b.cost - a.cost),
       // Raw evidence that this session landed its work; signals.cjs judges it.
       closure,
+      // Session-wide file sets, absolute paths, edits and reads apart —
+      // reduced and gated at sync time, never shipped as-is.
+      files: { edited: [...sessionFiles.edited], read: [...sessionFiles.read] },
       sittings: computeSittings(subtasks), // computed before finalize (reads _actions)
       subtasks: finalizeSubtasks(subtasks, cost),
     };
@@ -1055,6 +1081,20 @@ function readAll() {
     parent.tokens += s2.tokens;
     parent.requests += s2.requests;
     if (s2.lastTs && (!parent.lastTs || s2.lastTs > parent.lastTs)) parent.lastTs = s2.lastTs;
+    // Agent runs edit files too. Replace, never push — the parent is a shallow
+    // clone, so mutating the nested arrays would compound in the cache.
+    if (s2.files && (s2.files.edited.length || s2.files.read.length)) {
+      const pf = parent.files || { edited: [], read: [] };
+      const merge = (a, b, cap) => {
+        const set = new Set(a);
+        for (const p of b) { if (set.size >= cap) break; set.add(p); }
+        return [...set];
+      };
+      parent.files = {
+        edited: merge(pf.edited, s2.files.edited, 200),
+        read: merge(pf.read, s2.files.read, 100),
+      };
+    }
   }
   for (const s2 of topLevel) {
     if (s2.agentRuns.length) s2.agentRuns.sort((a, b) => b.cost - a.cost);

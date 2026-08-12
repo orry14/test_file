@@ -68,6 +68,7 @@ import {
   type RopeEvent,
   type RopePayloadType,
   type Rollup,
+  type SessionFiles,
   type SessionShot,
   type SessionSummary,
   type TeamSnapshot,
@@ -385,6 +386,41 @@ function normalizeShot(raw: unknown): SessionShot | undefined {
   };
 }
 
+const FILES_EDITED_MAX = 200;
+const FILES_READ_MAX = 100;
+
+/**
+ * Tier 1½ file sets, treated as untrusted like the rest of the payload. The
+ * client already reduced to repo-relative — anything that still looks like an
+ * absolute path or walks upward is cut to its basename here, so a hostile or
+ * buggy client cannot ship directory layout the promise says stays home.
+ */
+function normalizeFileSet(raw: unknown): SessionFiles | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const f = raw as Record<string, unknown>;
+  const clean = (list: unknown, cap: number): string[] => {
+    if (!Array.isArray(list)) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const v of list) {
+      if (out.length >= cap) break;
+      if (typeof v !== 'string') continue;
+      let p = v.trim().slice(0, 240);
+      if (!p) continue;
+      if (p.startsWith('/') || p.startsWith('\\') || p.includes('..')) {
+        p = p.split(/[\\/]/).pop() ?? '';
+      }
+      if (!p || seen.has(p)) continue;
+      seen.add(p);
+      out.push(p);
+    }
+    return out;
+  };
+  const edited = clean(f.edited, FILES_EDITED_MAX);
+  const read = clean(f.read, FILES_READ_MAX);
+  return edited.length || read.length ? { edited, read } : undefined;
+}
+
 function normalizeSession(raw: Record<string, unknown>): SessionSummary | null {
   if (typeof raw.sessionId !== 'string' || typeof raw.costUsd !== 'number') return null;
   return {
@@ -407,6 +443,8 @@ function normalizeSession(raw: Record<string, unknown>): SessionSummary | null {
           }))
       : undefined,
     shot: normalizeShot(raw.shot),
+    files: normalizeFileSet(raw.files),
+    committed: raw.committed === true ? true : undefined,
   };
 }
 
@@ -1141,6 +1179,12 @@ export class RopeteamService {
         // join) see one string per project. Self-heals on each member's sync.
         for (const s of admitted) {
           if (s.project) s.project = registry.absorb(s.project, issuedAt).name;
+        }
+        // Tier 1½ never enters the store unless the org turned it on — the
+        // client gates too, but the server holds the line whatever arrives.
+        const org = await this.orgs.findById(orgId);
+        if (!(org?.workDetail === true || org?.transcriptSync === true)) {
+          for (const s of admitted) s.files = undefined;
         }
         // Offload new shots to object storage before they ever reach a row.
         // Unconfigured, this is a no-op and the base64 stays inline.

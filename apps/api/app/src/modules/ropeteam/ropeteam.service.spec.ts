@@ -35,9 +35,11 @@ const invitesStub = {
   createInvites: async () => ({ invited: [], skipped: [], failed: [] }),
 } as unknown as InvitesService;
 
-/** Org identity is decoration on these paths; branding is never under test. */
+/** Org identity is decoration on these paths; branding is never under test.
+ *  `orgKnobs` lets an ingest test flip the per-org sharing knobs. */
+let orgKnobs: { workDetail?: boolean; transcriptSync?: boolean } = {};
 const orgsStub = {
-  findById: async () => ({ name: 'Test Org' }),
+  findById: async () => ({ name: 'Test Org', ...orgKnobs }),
   findBranding: async () => null,
 } as unknown as OrgsRepository;
 
@@ -530,6 +532,67 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
         repo.listProjects(),
       );
       expect(projects[0].members).toEqual([]);
+    });
+  });
+
+  describe('tier 1½ file sets at ingest', () => {
+    afterEach(() => {
+      orgKnobs = {};
+    });
+
+    const sendFiles = (seq: number, files: unknown, committed?: unknown) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: {
+          sessions: [
+            {
+              sessionId: 'wd1',
+              title: 'x',
+              project: 'acme-checkout',
+              startedAt: new Date(Date.now() - 3600e3).toISOString(),
+              endedAt: new Date().toISOString(),
+              tokens: { total: 1 },
+              costUsd: 0.01,
+              files,
+              committed,
+            },
+          ],
+        },
+        contentHash: 'unused-in-these-tests',
+      });
+
+    it('drops file sets unless the org turned workDetail on', async () => {
+      await sendFiles(1, { edited: ['src/a.ts'], read: [] });
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions[0].files).toBeUndefined();
+    });
+
+    it('stores them when the org opted in — absolute paths cut to basenames', async () => {
+      // The client already reduced; a hostile or buggy one must still not
+      // ship directory layout.
+      orgKnobs = { workDetail: true };
+      await sendFiles(1, {
+        edited: ['src/a.ts', '/Users/x/secret/layout.ts', '../up.ts'],
+        read: ['src/b.ts'],
+      });
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions[0].files).toEqual({
+        edited: ['src/a.ts', 'layout.ts', 'up.ts'],
+        read: ['src/b.ts'],
+      });
+    });
+
+    it('committed is a bare boolean fact, never trusted as anything else', async () => {
+      await sendFiles(1, undefined, 'yes');
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions[0].committed).toBeUndefined();
+      await sendFiles(2, undefined, true);
+      const again = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(again.sessions[0].committed).toBe(true);
     });
   });
 

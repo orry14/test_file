@@ -205,3 +205,51 @@ test('prompt-derived text stays home whatever the settings claim', () => {
   assert.strictEqual(body.sessions[0].description, undefined);
   assert.strictEqual(body.sessions[0].subTasks[0].summary, undefined);
 });
+
+test('file sets ship only for an opted-in org, repo-relative, outside-repo reduced', () => {
+  const os = require('node:os');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-repo-'));
+  fs.mkdirSync(path.join(root, '.git'), { recursive: true });
+
+  const mk = (id) => {
+    const s = session(id, { project: 'acme-checkout' });
+    s.projectPath = root;
+    s.files = {
+      edited: [path.join(root, 'src/auth/jwt.guard.ts'), '/Users/someone/personal/taxes-2026.xlsx'],
+      read: [path.join(root, 'src/auth/otp.store.ts')],
+    };
+    return s;
+  };
+
+  const off = buildSessionSummaries([mk('wd-off')], new Set(), [], [], null);
+  assert.strictEqual(off.sessions[0].files, undefined, 'files shipped without the org knob');
+
+  const on = buildSessionSummaries([mk('wd-on')], new Set(), [], [], { sync: { workDetail: true } });
+  const f = on.sessions[0].files;
+  assert.deepStrictEqual(f.edited, ['src/auth/jwt.guard.ts', 'taxes-2026.xlsx']);
+  assert.deepStrictEqual(f.read, ['src/auth/otp.store.ts']);
+  const json = JSON.stringify(on);
+  assert.ok(!json.includes('/Users/someone'), 'an outside-repo path leaked layout');
+  assert.ok(!json.includes(root), 'the absolute repo root leaked');
+});
+
+test('a stale session ships no file set even when the org opted in', () => {
+  const s = session('wd-stale');
+  s.lastTs = iso(Date.now() - 40 * 86400e3);
+  s.firstTs = iso(Date.now() - 41 * 86400e3);
+  s.files = { edited: ['/tmp/x/a.ts'], read: [] };
+  const body = buildSessionSummaries([s], new Set(), [], [], { sync: { workDetail: true } });
+  assert.strictEqual(body.sessions[0].files, undefined);
+});
+
+test('committed ships as a bare fact, flag or nothing', () => {
+  const yes = session('committed-yes');
+  yes.closure = { finalTodos: null, committed: true };
+  const no = session('committed-no');
+  no.closure = { finalTodos: null, committed: false };
+  const body = buildSessionSummaries([yes, no], new Set(), [], [], null);
+  assert.strictEqual(body.sessions.find((s) => s.sessionId === 'committed-yes').committed, true);
+  assert.strictEqual(body.sessions.find((s) => s.sessionId === 'committed-no').committed, undefined);
+});

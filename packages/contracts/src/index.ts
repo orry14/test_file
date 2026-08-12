@@ -151,6 +151,18 @@ export interface SessionShot {
   url?: string;
 }
 
+/**
+ * Tier 1½ work detail — synced only when the org turns on `workDetail`.
+ * Paths are repo-relative for files under the session's own repo root;
+ * anything outside the repo is reduced to its basename before it leaves
+ * the machine. Edits and reads are kept apart because only edits count
+ * as working an area — reading isn't colliding.
+ */
+export interface SessionFiles {
+  edited: string[];
+  read: string[];
+}
+
 export interface SessionSummary {
   sessionId: string;
   title?: string;
@@ -164,6 +176,10 @@ export interface SessionSummary {
   subTasks?: SubTask[];
   /** Latest build screenshot for this session, if the desktop captured one. */
   shot?: SessionShot;
+  /** Tier 1½ file sets — absent unless the org opted in. */
+  files?: SessionFiles;
+  /** The session ran `git commit` — the evidence behind "landed". */
+  committed?: boolean;
 }
 
 export interface PromptMix {
@@ -604,6 +620,7 @@ export interface TeamInsight {
     | 'quiet-risk'
     | 'coverage-gap'
     | 'systemic-churn'
+    | 'collision'
     | 'fragmentation'
     | 'concentration'
     | 'ramping'

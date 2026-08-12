@@ -400,6 +400,103 @@ describe('ReportService — structured work reports and the team digest', () => 
     });
   });
 
+  describe('team digest — the NAPP week, grounded', () => {
+    // The digest once wrote "NAPP work spread across three people, no visible
+    // coordination" about three members building DIFFERENT parts of one API —
+    // the model doing what it was asked with only project names and titles to
+    // go on. The prompt now carries the edited AREAS, the computed OVERLAP and
+    // per-member coverage, and the collision instruction reads only from them.
+    const WINDOW = { from: '2026-07-27T00:00:00.000Z', label: 'This Week' };
+
+    const withWork = (id: string, name: string, edited: string[], committed: boolean) =>
+      snapshot(id, {
+        name,
+        sessions: [
+          {
+            sessionId: `${id}-s1`,
+            project: 'napp-api',
+            startedAt: '2026-07-28T08:00:00.000Z',
+            endedAt: '2026-07-28T10:00:00.000Z',
+            costUsd: 5,
+            private: false,
+            files: { edited, read: ['docs/readme.md'] },
+            ...(committed ? { committed: true } : {}),
+          },
+        ] as DevSnapshot['sessions'],
+      });
+
+    beforeEach(async () => {
+      await usersRepo.create(user('arun'));
+      await usersRepo.create(user('danie'));
+      await repo.saveSnapshot(
+        withWork(
+          'arun',
+          'Arun',
+          ['outputs/distribution/router.ts', 'outputs/distribution/feed.ts'],
+          true,
+        ),
+      );
+      await repo.saveSnapshot(withWork('danie', 'Danie', ['api/split/gateway.ts'], false));
+      await repo.saveSnapshot(snapshot('abhi', { name: 'Abhi' }));
+      await saveFor('arun');
+      await saveFor('danie');
+      await saveFor('abhi');
+    });
+
+    const digestPrompt = async () => {
+      const prep = await inOrg('edo', 'admin', () => service.prepareDigest('edo', WINDOW, 'admin'));
+      expect(prep.status).toBe('ok');
+      return prep.status === 'ok' ? prep.prompt : '';
+    };
+
+    it('carries AREAS per member and project, edits only', async () => {
+      const p = await digestPrompt();
+      expect(p).toContain('Arun on napp-api: outputs/distribution/ (2)');
+      expect(p).toContain('Danie on napp-api: api/split/ (1)');
+      expect(p).not.toContain('docs/readme.md');
+    });
+
+    it('computes the overlap — disjoint areas say so in the evidence', async () => {
+      const p = await digestPrompt();
+      expect(p).toContain('Arun + Danie on napp-api: no shared edited files');
+    });
+
+    it('names who has no file data instead of leaving absence silent', async () => {
+      const p = await digestPrompt();
+      expect(p).toMatch(/AREAS coverage: file evidence from 2 member\(s\); NONE from Abhi/);
+      expect(p).toContain('say nothing about coordination');
+    });
+
+    it('grounds "landed" in commit evidence, per member', async () => {
+      const p = await digestPrompt();
+      expect(p).toContain('COMMITTED — git commits observed this window: Arun (1)');
+      expect(p).toMatch(/no commit evidence: (Danie, Abhi|Abhi, Danie)/);
+    });
+
+    it('the collision instruction decides from evidence, in three branches', async () => {
+      const p = await digestPrompt();
+      expect(p).toContain('ONLY from the AREAS');
+      expect(p).toContain('complementary workstreams');
+      expect(p).toContain('write NOTHING about their coordination');
+      expect(p).not.toContain('near-identical item titles');
+    });
+
+    it('shared edited files surface in the OVERLAP evidence', async () => {
+      await repo.saveSnapshot(
+        withWork(
+          'danie',
+          'Danie',
+          ['outputs/distribution/router.ts', 'outputs/distribution/feed.ts'],
+          false,
+        ),
+      );
+      const p = await digestPrompt();
+      expect(p).toContain(
+        'Arun + Danie on napp-api: outputs/distribution/feed.ts, outputs/distribution/router.ts',
+      );
+    });
+  });
+
   describe('team digest — assembly', () => {
     const WINDOW = { from: '2026-07-27T00:00:00.000Z', label: 'This Week' };
 

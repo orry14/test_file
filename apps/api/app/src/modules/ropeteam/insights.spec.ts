@@ -4,6 +4,7 @@ import {
   buildInsights,
   computeClearTime,
   computeScopingReference,
+  detectCollision,
   detectCoverageGap,
   detectFragmentation,
   detectKnowledgeSpread,
@@ -209,6 +210,48 @@ describe('insights — systemic churn', () => {
         rubric: { ...item().rubric, complexity: 5 as RubricScore, execution: 2 as RubricScore },
       });
     expect(detectSystemicChurn([hard('a'), hard('b'), hard('c')])).toHaveLength(0);
+  });
+});
+
+describe('insights — collision (deterministic, from Tier-1½ overlap)', () => {
+  const names = new Map([
+    ['arun', 'Arun'],
+    ['danie', 'Danie'],
+  ]);
+  const overlap = (sharedFiles: string[], sharedDirs: string[] = []) => ({
+    project: 'napp-api',
+    a: 'arun',
+    b: 'danie',
+    sharedFiles,
+    sharedDirs,
+  });
+
+  it('fires on two shared edited files, naming both people and the files', () => {
+    const found = detectCollision([overlap(['src/a.ts', 'src/b.ts'])], names);
+    expect(found).toHaveLength(1);
+    expect(found[0].kind).toBe('collision');
+    expect(found[0].key).toBe('collision:napp-api:arun:danie');
+    expect(found[0].title).toContain('Arun');
+    expect(found[0].title).toContain('Danie');
+    expect(found[0].detail).toContain('src/a.ts');
+    expect(found[0].memberIds).toEqual(['arun', 'danie']);
+  });
+
+  it('stays silent on disjoint areas — complementary work is not a finding', () => {
+    expect(detectCollision([overlap([])], names)).toHaveLength(0);
+  });
+
+  it('one shared file needs directory corroboration', () => {
+    expect(detectCollision([overlap(['src/index.ts'], [])], names)).toHaveLength(0);
+    expect(
+      detectCollision([overlap(['src/auth/jwt.ts'], ['src/auth', 'src/session'])], names),
+    ).toHaveLength(1);
+  });
+
+  it('the key is stable per pair and project, so handled sticks', () => {
+    const a = detectCollision([overlap(['x.ts', 'y.ts'])], names)[0];
+    const b = detectCollision([overlap(['x.ts', 'z.ts'])], names)[0];
+    expect(a.key).toBe(b.key);
   });
 });
 

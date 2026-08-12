@@ -18,6 +18,7 @@ const crypto = require('crypto');
 const { net } = require('electron');
 const { buildSignals } = require('./signals.cjs');
 const { safeShotCaption } = require('./shot-caption.cjs');
+const { repoRootOf } = require('./dataReader.cjs');
 
 // v2 folds the org into the signed bytes (server: SYNC_PROTOCOL_VERSION).
 const SYNC_PROTOCOL_VERSION = 2;
@@ -244,6 +245,49 @@ function safeTitle(s) {
  */
 function safeDescription(s) {
   return s.aiSummary ? s.aiSummary : undefined;
+}
+
+/** Whether this org has turned on Tier 1½ work detail. Server-served, default off. */
+function workDetail(settings) {
+  return !!(settings && settings.sync && settings.sync.workDetail);
+}
+
+const FILES_EDITED_SENT = 150;
+const FILES_READ_SENT = 75;
+const FILE_SET_RECENCY_MS = 35 * 86400e3;
+
+/**
+ * The session's file sets, reduced before anything leaves: repo-relative for
+ * files under the session's own repo root (a worktree counts as its repo),
+ * BASENAME for anything outside it — a path in a personal directory or another
+ * client's repo must not leak layout. Ships only when the org turned on
+ * workDetail, and only for recent sessions, so the batch stays light.
+ */
+function safeFileSet(s, settings) {
+  if (!workDetail(settings)) return undefined;
+  const f = s.files;
+  if (!f || (!f.edited?.length && !f.read?.length)) return undefined;
+  if (!s.lastTs || Date.now() - new Date(s.lastTs).getTime() > FILE_SET_RECENCY_MS) {
+    return undefined;
+  }
+  const root = s.projectPath ? repoRootOf(String(s.projectPath)) : null;
+  const prefix = root ? `${root.replace(/\/+$/, '')}/` : null;
+  const reduce = (list, cap) => {
+    const out = [];
+    const seenPaths = new Set();
+    for (const p of list || []) {
+      const abs = String(p);
+      const rel = prefix && abs.startsWith(prefix) ? abs.slice(prefix.length) : abs.split('/').pop();
+      if (!rel || seenPaths.has(rel)) continue;
+      seenPaths.add(rel);
+      out.push(rel.slice(0, 200));
+      if (out.length >= cap) break;
+    }
+    return out;
+  };
+  const edited = reduce(f.edited, FILES_EDITED_SENT);
+  const read = reduce(f.read, FILES_READ_SENT);
+  return edited.length || read.length ? { edited, read } : undefined;
 }
 
 /**
@@ -550,6 +594,11 @@ function buildSessionSummaries(sessions, privateIds = new Set(), records = [], i
         summary: safeSubtaskSummary(st),
         costUsd: Number(st.cost.toFixed(4)),
       })),
+      // Tier 1½ work detail — repo-relative, org-gated (see safeFileSet).
+      files: safeFileSet(s, settings),
+      // Landed evidence: the session ran `git commit`. A boolean fact about
+      // the work, same tier as tool counts.
+      committed: s.closure && s.closure.committed ? true : undefined,
       // Build screenshot — a downscaled picture of the app that was BUILT
       // (capture.cjs only ever grabs a window matching the project), riding
       // the session so private exclusion and retraction cover it too.
