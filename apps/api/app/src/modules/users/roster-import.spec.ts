@@ -272,7 +272,7 @@ describe('UsersService.importRoster', () => {
   let service: UsersService;
 
   const cfg = {
-    isEmailDomainAllowed: (email: string | undefined | null) => /@napster\.com$/i.test(email ?? ''),
+    isEmailDomainAllowed: (email: string | undefined | null) => /@example\.com$/i.test(email ?? ''),
     isAdminEmail: () => false,
   } as unknown as AppConfigService;
 
@@ -294,38 +294,38 @@ describe('UsersService.importRoster', () => {
   it('creates users, memberships in the current org, and per-org admin roles from the role column', async () => {
     const res = await inOrg(() =>
       service.importRoster('actor', [
-        { email: 'lead@napster.com', name: 'Lead', role: 'admin' },
-        { email: 'member@napster.com', name: 'Member', role: 'member' },
+        { email: 'lead@example.com', name: 'Lead', role: 'admin' },
+        { email: 'member@example.com', name: 'Member', role: 'member' },
       ]),
     );
-    expect(res.created).toEqual(['lead@napster.com', 'member@napster.com']);
+    expect(res.created).toEqual(['lead@example.com', 'member@example.com']);
     expect(res.errors).toEqual([]);
 
-    const lead = await repo.findByEmail('lead@napster.com');
+    const lead = await repo.findByEmail('lead@example.com');
     expect(lead).not.toBeNull();
     // The row's role lands on the MEMBERSHIP — the per-org role is what
     // authorization reads now, not the legacy global field.
     const rows = await inOrg(() => memberships.listForOrg(ORG));
     const byEmail = new Map(rows.map((m) => [m.email, m]));
-    expect(byEmail.get('lead@napster.com')?.role).toBe('admin');
-    expect(byEmail.get('member@napster.com')?.role).toBe('member');
-    expect(byEmail.get('lead@napster.com')?.status).toBe('invited');
+    expect(byEmail.get('lead@example.com')?.role).toBe('admin');
+    expect(byEmail.get('member@example.com')?.role).toBe('member');
+    expect(byEmail.get('lead@example.com')?.status).toBe('invited');
   });
 
   it('skips someone already on THIS org roster, but enrolls an existing global user as a new member', async () => {
     // dup exists globally AND in this org — a true duplicate.
-    await service.inviteUser('dup@napster.com');
-    await inOrg(() => service.importRoster('actor', [{ email: 'dup@napster.com' }]));
-    const res = await inOrg(() => service.importRoster('actor', [{ email: 'dup@napster.com' }]));
+    await service.inviteUser('dup@example.com');
+    await inOrg(() => service.importRoster('actor', [{ email: 'dup@example.com' }]));
+    const res = await inOrg(() => service.importRoster('actor', [{ email: 'dup@example.com' }]));
     expect(res.created).toEqual([]);
-    expect(res.skipped[0].email).toBe('dup@napster.com');
+    expect(res.skipped[0].email).toBe('dup@example.com');
     expect(res.skipped[0].reason).toMatch(/member of this organization/i);
 
     // other exists globally (another org's person) but NOT here — importing
     // them must succeed: under multi-tenancy that is enrollment, not a dupe.
-    await service.inviteUser('other@napster.com');
-    const res2 = await inOrg(() => service.importRoster('actor', [{ email: 'other@napster.com' }]));
-    expect(res2.created).toEqual(['other@napster.com']);
+    await service.inviteUser('other@example.com');
+    const res2 = await inOrg(() => service.importRoster('actor', [{ email: 'other@example.com' }]));
+    expect(res2.created).toEqual(['other@example.com']);
   });
 
   it('reports invalid emails and disallowed domains as errors', async () => {
@@ -341,36 +341,36 @@ describe('UsersService.importRoster', () => {
   it('reports errors against the file line the row carries', async () => {
     const res = await inOrg(() =>
       service.importRoster('actor', [
-        { email: 'good@napster.com', line: 4 },
+        { email: 'good@example.com', line: 4 },
         { email: 'bad-email', line: 5 },
       ]),
     );
-    expect(res.created).toEqual(['good@napster.com']);
+    expect(res.created).toEqual(['good@example.com']);
     expect(res.errors).toEqual([{ row: 5, email: 'bad-email', reason: 'Invalid email address' }]);
   });
 
   it('wires the manager column into reporting lines, and reports a missing manager per-row', async () => {
     const res = await inOrg(() =>
       service.importRoster('actor', [
-        { email: 'boss@napster.com', name: 'Boss', line: 2 },
-        { email: 'dev@napster.com', name: 'Dev', manager: 'boss@napster.com', line: 3 },
-        { email: 'lost@napster.com', name: 'Lost', manager: 'ghost@napster.com', line: 4 },
+        { email: 'boss@example.com', name: 'Boss', line: 2 },
+        { email: 'dev@example.com', name: 'Dev', manager: 'boss@example.com', line: 3 },
+        { email: 'lost@example.com', name: 'Lost', manager: 'ghost@example.com', line: 4 },
       ]),
     );
-    expect(res.created).toEqual(['boss@napster.com', 'dev@napster.com', 'lost@napster.com']);
+    expect(res.created).toEqual(['boss@example.com', 'dev@example.com', 'lost@example.com']);
 
-    const boss = await repo.findByEmail('boss@napster.com');
-    const dev = await repo.findByEmail('dev@napster.com');
+    const boss = await repo.findByEmail('boss@example.com');
+    const dev = await repo.findByEmail('dev@example.com');
     expect(dev?.managerId).toBe(boss?.id);
 
     // The unknown manager is a per-row error, not an abort — lost still landed.
     expect(res.errors).toHaveLength(1);
-    expect(res.errors[0]).toMatchObject({ row: 4, email: 'lost@napster.com' });
-    expect(res.errors[0].reason).toMatch(/ghost@napster\.com/);
+    expect(res.errors[0]).toMatchObject({ row: 4, email: 'lost@example.com' });
+    expect(res.errors[0].reason).toMatch(/ghost@example\.com/);
   });
 
   it('refuses to run without an org scope — the fail-closed guarantee', async () => {
-    await expect(service.importRoster('actor', [{ email: 'a@napster.com' }])).rejects.toThrow(
+    await expect(service.importRoster('actor', [{ email: 'a@example.com' }])).rejects.toThrow(
       /org-scoped/,
     );
   });
@@ -380,13 +380,13 @@ describe('UsersService.importRoster', () => {
     // account for all 4 people, and 3 of them must actually land.
     const csv =
       'email,name\n' +
-      'a@napster.com,Alice\n' +
-      'b@napster.com,Bo"b\n' +
-      'c@napster.com,Carol\n' +
-      'd@napster.com,Dave\n';
+      'a@example.com,Alice\n' +
+      'b@example.com,Bo"b\n' +
+      'c@example.com,Carol\n' +
+      'd@example.com,Dave\n';
     const parsed = parseRosterCsv(csv);
     const res = await inOrg(() => service.importRoster('actor', parsed.rows));
-    expect(res.created).toEqual(['a@napster.com', 'c@napster.com', 'd@napster.com']);
+    expect(res.created).toEqual(['a@example.com', 'c@example.com', 'd@example.com']);
     expect(parsed.errors).toHaveLength(1);
     expect(res.created.length + res.skipped.length + res.errors.length + parsed.errors.length).toBe(
       4,
@@ -402,7 +402,7 @@ describe('UsersService — seat limits on the roster doors', () => {
   let service: UsersService;
 
   const cfg = {
-    isEmailDomainAllowed: (email: string | undefined | null) => /@napster\.com$/i.test(email ?? ''),
+    isEmailDomainAllowed: (email: string | undefined | null) => /@example\.com$/i.test(email ?? ''),
     isAdminEmail: () => false,
   } as unknown as AppConfigService;
 
@@ -436,16 +436,16 @@ describe('UsersService — seat limits on the roster doors', () => {
     // The bug this pins: POST /users/invite used to create only the global USER
     // row, so the person never appeared on any org's roster.
     await seed(10);
-    await inOrg(() => service.addToRoster('one@napster.com'));
+    await inOrg(() => service.addToRoster('one@example.com'));
     const roster = await inOrg(() => memberships.listForOrg(ORG));
-    expect(roster.map((m) => m.email)).toEqual(['one@napster.com']);
+    expect(roster.map((m) => m.email)).toEqual(['one@example.com']);
     expect(roster[0].status).toBe('invited');
   });
 
   it('refuses a single add when the org is full', async () => {
     await seed(1);
-    await inOrg(() => service.addToRoster('one@napster.com'));
-    await expect(inOrg(() => service.addToRoster('two@napster.com'))).rejects.toThrow(
+    await inOrg(() => service.addToRoster('one@example.com'));
+    await expect(inOrg(() => service.addToRoster('two@example.com'))).rejects.toThrow(
       /1 seat\(s\)/,
     );
   });
@@ -456,25 +456,25 @@ describe('UsersService — seat limits on the roster doors', () => {
     await seed(2);
     const res = await inOrg(() =>
       service.importRoster('actor', [
-        { email: 'a@napster.com' },
-        { email: 'b@napster.com' },
-        { email: 'c@napster.com' },
+        { email: 'a@example.com' },
+        { email: 'b@example.com' },
+        { email: 'c@example.com' },
       ]),
     );
-    expect(res.created).toEqual(['a@napster.com', 'b@napster.com']);
+    expect(res.created).toEqual(['a@example.com', 'b@example.com']);
     expect(res.errors).toHaveLength(1);
-    expect(res.errors[0]).toMatchObject({ email: 'c@napster.com' });
+    expect(res.errors[0]).toMatchObject({ email: 'c@example.com' });
     expect(res.errors[0].reason).toMatch(/No seats left/);
   });
 
   it('does not charge a seat for someone already on the roster', async () => {
     await seed(2);
-    await inOrg(() => service.addToRoster('a@napster.com'));
+    await inOrg(() => service.addToRoster('a@example.com'));
     const res = await inOrg(() =>
-      service.importRoster('actor', [{ email: 'a@napster.com' }, { email: 'b@napster.com' }]),
+      service.importRoster('actor', [{ email: 'a@example.com' }, { email: 'b@example.com' }]),
     );
     expect(res.skipped).toHaveLength(1);
-    expect(res.created).toEqual(['b@napster.com']);
+    expect(res.created).toEqual(['b@example.com']);
     expect(res.errors).toEqual([]);
   });
 
@@ -484,7 +484,7 @@ describe('UsersService — seat limits on the roster doors', () => {
       invites.create({
         id: 'inv-1',
         orgId: ORG,
-        email: 'pending@napster.com',
+        email: 'pending@example.com',
         role: 'member',
         tokenHash: 'x',
         invitedBy: 'actor',
@@ -492,7 +492,7 @@ describe('UsersService — seat limits on the roster doors', () => {
         expiresAt: '2099-01-01T00:00:00.000Z',
       }),
     );
-    await expect(inOrg(() => service.addToRoster('one@napster.com'))).rejects.toThrow(
+    await expect(inOrg(() => service.addToRoster('one@example.com'))).rejects.toThrow(
       /1 invitation\(s\) outstanding/,
     );
   });

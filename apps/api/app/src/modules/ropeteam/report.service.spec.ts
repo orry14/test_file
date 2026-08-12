@@ -68,7 +68,7 @@ const activeMembershipsStub = {
 function user(id: string, over: Partial<User> = {}): User {
   return {
     id,
-    email: `${id}@napster.com`,
+    email: `${id}@example.com`,
     role: 'member',
     status: 'active',
     createdAt: '2026-01-01T00:00:00.000Z',

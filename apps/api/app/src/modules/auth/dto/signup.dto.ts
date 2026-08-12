@@ -3,7 +3,7 @@ import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class SignupDto {
-  @ApiProperty({ example: 'jane@napster.com', description: 'Email — domain must be whitelisted' })
+  @ApiProperty({ example: 'jane@example.com', description: 'Email — domain must be whitelisted' })
   @IsEmail()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
   email!: string;

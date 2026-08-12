@@ -66,7 +66,7 @@ import {
 function user(id: string, over: Partial<User> = {}): User {
   return {
     id,
-    email: `${id}@napster.com`,
+    email: `${id}@example.com`,
     role: 'member',
     status: 'active',
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -205,7 +205,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       // and nothing could ever correct it.
       const result = await service.getMyRole(ctxFor('edo', 'admin'));
       expect(result.memberId).toBe('edo');
-      expect(result.email).toBe('edo@napster.com');
+      expect(result.email).toBe('edo@example.com');
     });
 
     it('still answers the role when the member record has gone', async () => {
@@ -1966,7 +1966,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       toolSessions.create({
         memberId: 'abhi',
         orgId: TEST_ORG,
-        email: 'abhi@napster.com',
+        email: 'abhi@example.com',
         agentId: 'agent-abhi',
       });
       await service.toolSaveCheckin({ memberId: 'abhi', today: 'fixing the login bug' });
