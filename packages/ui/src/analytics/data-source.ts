@@ -71,4 +71,9 @@ export interface AnalyticsDataSource {
   getPrep(req: AnalyticsPrepRequest): Promise<OneOnOnePrep | null>;
   /** Persist an impact correction. Reject to revert the dots and say "not saved". */
   adjustItem(req: AnalyticsAdjustRequest): Promise<void>;
+  /** Who opened MY stored conversations — the member-visible half of the
+   *  transcript access log. Self only; the server enforces it. */
+  getTranscriptViews?(): Promise<{
+    views: { viewerId: string; viewerName: string; sessionId: string; at: string }[];
+  } | null>;
 }

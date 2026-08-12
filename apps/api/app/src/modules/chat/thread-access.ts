@@ -10,6 +10,15 @@ import { MembershipsRepository } from '../orgs/memberships.repository.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { callerIsOrgStaff, isOrgStaff } from '../teams/org-staff.js';
 import { TeamsService } from '../teams/teams.service.js';
+import { ChatRepository } from './chat.repository.js';
+
+/** "Active in the window" for a project room — the digest's week, roughly. */
+export const PROJECT_ACTIVE_WINDOW_MS = 7 * 24 * 3600e3;
+
+export const hourQuantized = (iso: string): string => {
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? iso : new Date(Math.floor(t / 3600e3) * 3600e3).toISOString();
+};
 import { UsersService } from '../users/users.service.js';
 import {
   channelKeyForTeam,
@@ -17,6 +26,9 @@ import {
   managersChannelKey,
   orgChannelKey,
   reservedChannelOf,
+  projectChannelKey,
+  projectChannelOf,
+  sessionThreadOf,
   teamIdFromChannelKey,
   threadKindOf,
 } from './chat.types.js';
@@ -28,9 +40,10 @@ import {
  *
  * DMs keep the widget's original rule verbatim: share a team, or either party
  * is org staff. Channels resolve through team membership (`getTeam` already
- * throws for non-members). Session threads are refused outright — an unshared
- * session has no thread and its existence must not be probeable, so every
- * session key denies uniformly until sharing exists.
+ * throws for non-members). Session threads answer to the work-visibility
+ * rule: whoever may read the owner's sessions may read the thread about one.
+ * The owner rides in the key, and denial never depends on the session
+ * existing — a stranger's probe learns nothing.
  */
 @Injectable()
 export class ThreadAccess {
@@ -40,6 +53,8 @@ export class ThreadAccess {
     // Optional so unit tests can construct without the orgs domain; without it
     // the peer-staff exemption simply never applies, which is the safe default.
     @Optional() private readonly memberships?: MembershipsRepository,
+    // Optional the same way: without it every project channel refuses.
+    @Optional() private readonly chatRepo?: ChatRepository,
   ) {}
 
   async assertCanAccess(actorId: string, threadKey: string, actorRole?: OrgRole): Promise<void> {
@@ -51,8 +66,15 @@ export class ThreadAccess {
       }
       case 'channel':
         return this.assertChannel(actorId, threadKey, actorRole);
-      case 'session':
+      case 'session': {
+        const session = sessionThreadOf(threadKey);
+        if (session) {
+          if (session.ownerId === actorId || callerIsOrgStaff(actorRole)) return;
+          const teammates = await this.teams.listTeammateIds(actorId);
+          if (teammates.has(session.ownerId)) return;
+        }
         throw new ForbiddenException('That session has no shared thread');
+      }
     }
   }
 
@@ -64,9 +86,11 @@ export class ThreadAccess {
   async listChannelsFor(
     actorId: string,
     actorRole?: OrgRole,
-  ): Promise<Array<{ threadKey: string; name: string }>> {
+  ): Promise<Array<{ threadKey: string; name: string; lastWorkAt?: string }>> {
     const orgId = currentOrgId();
-    const channels = [{ threadKey: orgChannelKey(orgId), name: 'General' }];
+    const channels: Array<{ threadKey: string; name: string; lastWorkAt?: string }> = [
+      { threadKey: orgChannelKey(orgId), name: 'General' },
+    ];
     if (callerIsOrgStaff(actorRole) || (await this.teams.isManagerAnywhere(actorId))) {
       channels.push({ threadKey: managersChannelKey(orgId), name: 'Managers' });
     }
@@ -74,7 +98,59 @@ export class ThreadAccess {
     for (const t of teams) {
       channels.push({ threadKey: channelKeyForTeam(t.id), name: t.name });
     }
+    // Project rooms: derived like team channels, never provisioned. One
+    // appears once REAL collaboration exists — two roster members active in
+    // the window — so a solo scratch repo never spawns a room. lastWorkAt is
+    // hour-quantized so the sidebar cannot reshuffle within the hour.
+    const projects = (await this.chatRepo?.listChannelProjects()) ?? [];
+    if (projects.length) {
+      const staff = callerIsOrgStaff(actorRole);
+      const teammates = staff ? null : await this.teams.listTeammateIds(actorId);
+      const now = Date.now();
+      for (const p of projects) {
+        // The roster stays complete on the write side, but a room's existence
+        // and recency are computed from the members THIS actor may see —
+        // otherwise a hidden person's activity spawns rooms and moves
+        // lastWorkAt for the very peers they are hidden from. listTeammateIds
+        // already keeps hidden people for their manager and drops them for
+        // everyone else, so the visibility rule cannot drift from the rest of
+        // the product.
+        const mine = staff
+          ? p.members
+          : p.members.filter((m) => m.memberId === actorId || teammates!.has(m.memberId));
+        const active = mine.filter(
+          (m) => now - Date.parse(m.lastActiveAt) <= PROJECT_ACTIVE_WINDOW_MS,
+        );
+        if (active.length < 2) continue;
+        const newest = mine.reduce((top, m) => (m.lastActiveAt > top ? m.lastActiveAt : top), '');
+        channels.push({
+          threadKey: projectChannelKey(orgId, p.key),
+          name: p.name,
+          lastWorkAt: hourQuantized(newest),
+        });
+      }
+    }
     return channels;
+  }
+
+  /** Every VISIBLE member's newest work instant, hour-quantized — the
+   *  sidebar's second sort tier. Scoped to the actor like every other read,
+   *  so a hidden member's recency never rides out through this map. */
+  async lastWorkByMember(actorId: string, actorRole?: OrgRole): Promise<Map<string, string>> {
+    const projects = (await this.chatRepo?.listChannelProjects()) ?? [];
+    if (!projects.length) return new Map();
+    const staff = callerIsOrgStaff(actorRole);
+    const teammates = staff ? null : await this.teams.listTeammateIds(actorId);
+    const byMember = new Map<string, string>();
+    for (const p of projects) {
+      for (const m of p.members) {
+        if (!staff && m.memberId !== actorId && !teammates!.has(m.memberId)) continue;
+        const cur = byMember.get(m.memberId);
+        if (!cur || m.lastActiveAt > cur) byMember.set(m.memberId, m.lastActiveAt);
+      }
+    }
+    for (const [id, at] of byMember) byMember.set(id, hourQuantized(at));
+    return byMember;
   }
 
   /** DM pair rule — the single implementation the widget also runs through. */
@@ -102,6 +178,24 @@ export class ThreadAccess {
     threadKey: string,
     actorRole?: OrgRole,
   ): Promise<void> {
+    const project = projectChannelOf(threadKey);
+    if (project) {
+      // The work-visibility rule, roster edition: the project's own people,
+      // anyone who can see one of them, staff — and anyone with a membership
+      // row, because going quiet mutes a room but never evicts you from it.
+      // Refusals stay uniform: a probe learns nothing about what exists.
+      if (project.orgId !== currentOrgId()) throw new ForbiddenException('Unknown channel');
+      if (callerIsOrgStaff(actorRole)) return;
+      const doc = await this.chatRepo?.findChannelProject(project.projectKey);
+      const roster = new Set((doc?.members ?? []).map((m) => m.memberId));
+      if (roster.has(actorId)) return;
+      if (roster.size) {
+        const teammates = await this.teams.listTeammateIds(actorId);
+        for (const id of roster) if (teammates.has(id)) return;
+      }
+      if (await this.chatRepo?.findMembership(actorId, threadKey)) return;
+      throw new ForbiddenException('Unknown channel');
+    }
     const reserved = reservedChannelOf(threadKey);
     if (reserved) {
       // The key names its tenant, and the door compares it. Without this the

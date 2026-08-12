@@ -533,6 +533,26 @@ ipcMain.handle('checkin:finalizeCall', async (_e, data) => {
 // ── Chat ─────────────────────────────────────────────────────────────────────
 // Same read/write contract as every other device call: signed envelope in, data
 // out, and a failure returns null rather than throwing into the renderer.
+ipcMain.handle('chat:projectWork', async (_e, args) => {
+  try {
+    return await syncClient.fetchProjectWork({ settings: store.getSettings(), ...(args || {}) });
+  } catch (e) { return { error: String((e && e.message) || e) }; }
+});
+ipcMain.handle('chat:search', async (_e, args) => {
+  try {
+    return await syncClient.searchDevice({ settings: store.getSettings(), ...(args || {}) });
+  } catch (e) { return { error: String((e && e.message) || e) }; }
+});
+ipcMain.handle('chat:transcript', async (_e, args) => {
+  try {
+    return await syncClient.fetchTranscript({ settings: store.getSettings(), ...(args || {}) });
+  } catch (e) { return { error: String((e && e.message) || e) }; }
+});
+ipcMain.handle('chat:transcriptViews', async () => {
+  try {
+    return await syncClient.fetchTranscriptViews({ settings: store.getSettings() });
+  } catch (e) { return { error: String((e && e.message) || e) }; }
+});
 ipcMain.handle('chat:inbox', async () => {
   try {
     return await syncClient.chatInbox({ settings: store.getSettings() });
@@ -546,11 +566,18 @@ ipcMain.handle('chat:inbox', async () => {
 // their question. main runs it so the renderer never holds a model call.
 ipcMain.handle('chat:agentAnswer', async (_e, { message } = {}) => {
   try {
+    const settings = store.getSettings();
+    // The server answers mentions itself when it holds a key — standing down
+    // here is what keeps one question from getting two answers.
+    if (settings?.sync?.serverAnswersMentions) return null;
     const memberId = syncClient.getStatus()?.memberId;
-    const reply = await chatAgent.answer(message, { memberId });
+    const reply = await chatAgent.answer(message, {
+      memberId,
+      fetchContext: () => syncClient.fetchMentionContext({ settings }),
+    });
     if (!reply) return null;
     return await syncClient.chatAgentReply({
-      settings: store.getSettings(),
+      settings,
       threadKey: message.threadKey,
       text: reply,
     });

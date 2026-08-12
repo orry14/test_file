@@ -2,7 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { DOC_TYPE } from '../storage/doc-types.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { ChatRepository } from './chat.repository.js';
-import type { ChatMessage, ChatReaction, ChatThread, ChatThreadMember } from './chat.types.js';
+import type {
+  ChannelProject,
+  ChatMessage,
+  ChatReaction,
+  ChatThread,
+  ChatThreadMember,
+} from './chat.types.js';
 
 /**
  * Postgres-backed chat repository.
@@ -18,7 +24,74 @@ export class PostgresChatRepository extends ChatRepository {
   }
 
   override async create(message: ChatMessage): Promise<ChatMessage> {
-    return this.base.upsert(DOC_TYPE.CHAT_MESSAGE, message.threadKey, message);
+    // The text doubles as the search sidecar's input; the upsert strips the
+    // transient property before the row is stored.
+    return this.base.upsert(DOC_TYPE.CHAT_MESSAGE, message.threadKey, {
+      ...message,
+      searchText: message.text,
+    });
+  }
+
+  override async listChannelProjects(): Promise<ChannelProject[]> {
+    // Paged to completion like the ropeteam twin: queryDocs caps at 1000
+    // unordered rows, and a truncated list makes rooms flap between polls.
+    const out: ChannelProject[] = [];
+    for (let offset = 0; ; offset += 1000) {
+      const page = await this.base.queryDocs<ChannelProject>(`type = $1`, [DOC_TYPE.ROPE_PROJECT], {
+        orderBy: 'id',
+        offset,
+        limit: 1000,
+      });
+      out.push(
+        ...page.map((d) => ({
+          key: d.key,
+          name: d.name,
+          members: d.members ?? [],
+          aliases: d.aliases ?? [],
+        })),
+      );
+      if (page.length < 1000) break;
+    }
+    return out;
+  }
+
+  override async findChannelProject(projectKey: string): Promise<ChannelProject | null> {
+    // A manifest rename upgrades the canonical key in place; rooms minted
+    // under the old key keep resolving through the aliases it leaves behind.
+    const docs = await this.base.queryDocs<ChannelProject>(
+      `type = $1 AND (doc->>'key' = $2 OR doc->'aliases' @> to_jsonb($2::text))`,
+      [DOC_TYPE.ROPE_PROJECT, projectKey],
+      { limit: 1 },
+    );
+    const d = docs[0];
+    return d
+      ? { key: d.key, name: d.name, members: d.members ?? [], aliases: d.aliases ?? [] }
+      : null;
+  }
+
+  override async deleteThreadCascade(threadKey: string): Promise<void> {
+    // Messages, reactions and the header share pk = threadKey; memberships
+    // are user-partitioned, so those are found by field and deleted per user.
+    for (const type of [DOC_TYPE.CHAT_MESSAGE, DOC_TYPE.CHAT_REACTION]) {
+      // Drain past the query page cap — one page per pass until empty, since
+      // each pass deletes what it fetched.
+      for (;;) {
+        const rows = await this.base.queryDocs<{ id: string }>(`type = $1 AND pk = $2`, [
+          type,
+          threadKey,
+        ]);
+        for (const row of rows) await this.base.pointDelete(type, row.id, threadKey);
+        if (rows.length < 1000) break;
+      }
+    }
+    await this.base.pointDelete(DOC_TYPE.CHAT_THREAD, threadKey, threadKey);
+    const members = await this.base.queryDocs<ChatThreadMember>(
+      `type = $1 AND doc->>'threadKey' = $2`,
+      [DOC_TYPE.CHAT_THREAD_MEMBER, threadKey],
+    );
+    for (const m of members) {
+      await this.base.pointDelete(DOC_TYPE.CHAT_THREAD_MEMBER, threadKey, m.userId);
+    }
   }
 
   override async findById(id: string): Promise<ChatMessage | null> {
@@ -34,7 +107,12 @@ export class PostgresChatRepository extends ChatRepository {
     const existing = await this.findById(id);
     if (!existing) return null;
     const merged: ChatMessage = { ...existing, ...patch, id: existing.id };
-    return this.base.upsert(DOC_TYPE.CHAT_MESSAGE, merged.threadKey, merged);
+    // An edit re-indexes; a tombstone leaves the search index — a deleted
+    // message must not remain findable by the words it no longer shows.
+    return this.base.upsert(DOC_TYPE.CHAT_MESSAGE, merged.threadKey, {
+      ...merged,
+      ...(merged.deletedAt ? {} : { searchText: merged.text }),
+    });
   }
 
   // ── reactions ─────────────────────────────────────────────────────────────

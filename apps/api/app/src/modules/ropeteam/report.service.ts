@@ -24,7 +24,9 @@ import {
 } from './report-window.js';
 import { buildDaySpine } from './day-spine.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
-import { buildInsights, buildOnePager } from './insights.js';
+import { buildInsights, buildOnePager, insightNeedsNobody } from './insights.js';
+import { canonicalizerFrom } from './project-registry.js';
+import { areaFingerprints, pairwiseOverlap } from './work-overlap.js';
 import { displayNameFrom } from './display-name.js';
 import type {
   Checkin,
@@ -575,9 +577,21 @@ export class ReportService {
     const floor = historyFloorMsFrom(
       (process.env.ROPETEAM_HISTORY_FROM ?? '').trim() || this.cfg.ropeteam.historyFrom,
     );
+    // Tier-1½ honors the CURRENT knob at read time: an org that turns work
+    // detail off stops feeding stored file sets into digests and insights
+    // immediately — including for members who never sync again.
+    const org = await this.orgs.findById(currentOrgId());
+    const workDetailOn = org?.workDetail === true || org?.transcriptSync === true;
     return Promise.all(
       snapshots.map(async (snap) => {
-        const clipped = clipSnapshotToFloor(snap, floor);
+        // Never mutate: with no floor the clip returns the STORED object.
+        const floored = clipSnapshotToFloor(snap, floor);
+        const clipped = workDetailOn
+          ? floored
+          : {
+              ...floored,
+              sessions: floored.sessions.map((s) => (s.files ? { ...s, files: undefined } : s)),
+            };
         const user = await this.users.findByIdOrNull(snap.id);
         return user ? { ...clipped, name: user.name ?? user.email, email: user.email } : clipped;
       }),
@@ -683,11 +697,14 @@ export class ReportService {
     const to = windowEnd(win, window.to);
     const body = (payload ?? {}) as Record<string, unknown>;
     const headline = str(body.headline, 2000);
+    // Canonical names on the way in: an item citing sessions stored under an
+    // old clone name lands under the project entity's current name.
+    const canon = canonicalizerFrom(await this.repo.listProjects());
     const items = normalizeItems(
       body.items,
       projectBySession(snap.sessions),
       metricsBySession(snap.sessions),
-    );
+    ).map((i) => ({ ...i, project: canon(i.project) }));
     // The spine is rebuilt here rather than taken from the reply: days, bands,
     // projects and ids are facts, and the model is only allowed to describe
     // them. A block id it invented matches nothing and is dropped.
@@ -831,15 +848,59 @@ export class ReportService {
     // after the model last ran. Recomputing costs nothing and is always current.
     const adjustments = await this.repo.listAdjustments();
     const adjusted = this.applyAdjustments(cached, adjustments);
-    const previous = await this.repo.getDigest(previousWindowFrom(from, cached.windowTo));
+    const rawPrevious = await this.repo.getDigest(previousWindowFrom(from, cached.windowTo));
     const snapshots = await this.withCurrentNames(await this.repo.listAllSnapshots());
     // Item names were baked in at generation time, so a member renamed since
     // then would still read under the old one. Re-resolve from the healed
     // snapshots; the baked string survives only when the member no longer does.
+    // Project names heal the same way, through the project entity — otherwise
+    // fragmentation and knowledge-spread keep counting one repo as two.
+    // Roster entries clip to the history floor like every other read: a
+    // member who stopped syncing must not suppress findings forever.
+    const rosterFloor = historyFloorMsFrom(
+      (process.env.ROPETEAM_HISTORY_FROM ?? '').trim() || this.cfg.ropeteam.historyFrom,
+    );
+    const projects = (await this.repo.listProjects()).map((p) => ({
+      ...p,
+      members: p.members.filter(
+        (m) => rosterFloor === null || Date.parse(m.lastActiveAt) >= rosterFloor,
+      ),
+    }));
+    const canon = canonicalizerFrom(projects);
+    const canonDigest = <T extends TeamDigest>(d: T): T => {
+      // Rollup rows written before a fold can collapse to one name — merge
+      // them, or one repo renders as two rows and pairs.ts joins on neither.
+      const rollup = new Map<string, TeamDigest['projects'][number]>();
+      for (const p of d.projects) {
+        const name = canon(p.name);
+        const cur = rollup.get(name);
+        if (!cur) {
+          rollup.set(name, { ...p, name });
+          continue;
+        }
+        rollup.set(name, {
+          name,
+          costUsd: Number((cur.costUsd + p.costUsd).toFixed(2)),
+          memberIds: [...new Set([...cur.memberIds, ...p.memberIds])],
+          shipped: cur.shipped + p.shipped,
+          trend:
+            cur.trend === 'churning' || p.trend === 'churning'
+              ? 'churning'
+              : (cur.costUsd >= p.costUsd ? cur : p).trend,
+        });
+      }
+      return {
+        ...d,
+        items: d.items.map((i) => ({ ...i, project: canon(i.project) })),
+        projects: [...rollup.values()].sort((a, b) => b.costUsd - a.costUsd),
+      };
+    };
+    const previous = rawPrevious ? canonDigest(rawPrevious) : null;
+    const healed = canonDigest(adjusted);
     const nameOf = new Map(snapshots.map((s) => [s.id, displayNameFrom(s.name, s.email)]));
     const withOverrides = {
-      ...adjusted,
-      items: adjusted.items.map((i) => {
+      ...healed,
+      items: healed.items.map((i) => {
         const current = nameOf.get(i.memberId);
         return current ? { ...i, memberName: current } : i;
       }),
@@ -853,6 +914,7 @@ export class ReportService {
       previous,
       reports: allReports,
       snapshots,
+      projects,
       adjustments,
       acknowledged: new Set(adjustments.filter((a) => a.acknowledgedAt).map((a) => a.itemKey)),
       handled: new Set(adjustments.filter((a) => a.handledAt).map((a) => a.itemKey)),
@@ -861,8 +923,20 @@ export class ReportService {
       expectedMemberIds: snapshots
         .map((s) => s.id)
         .filter((id) => !visible || visible.includes(id)),
+      // A closed week is read as it stands: without the ceiling, Monday's
+      // edits would count as last week's collisions.
+      windowToMs: week === 'previous' && cached.windowTo ? Date.parse(cached.windowTo) : undefined,
       now: Date.now(),
     });
+    // Insights carry names — and now Tier-1½ file paths — so they scope to
+    // the reader like the items below do: a manager who may not see someone
+    // must not read a collision about their work either.
+    if (visible) {
+      insights.insights = insights.insights.filter(
+        (i) => !i.memberIds?.length || i.memberIds.every((id) => visible.includes(id)),
+      );
+      insights.allClear = insights.insights.every(insightNeedsNobody);
+    }
     // The stored digest is an ORG artifact — one cache for the whole org — so
     // it carries every member's items. Scope it to THIS reader on the way out:
     // insights were already filtered above, and a manager who may not see
@@ -1306,13 +1380,17 @@ export class ReportService {
     }));
 
     const contextLines: string[] = [];
+    // Keyed through the project entity: reports written before a rename keep
+    // their old strings, and without the fold one repo reads as two efforts.
+    const canon = canonicalizerFrom(await this.repo.listProjects());
     const byProject = new Map<string, { cost: number; members: Set<string> }>();
     for (const r of reports) {
       for (const i of r.items) {
-        const cur = byProject.get(i.project) ?? { cost: 0, members: new Set<string>() };
+        const name = canon(i.project);
+        const cur = byProject.get(name) ?? { cost: 0, members: new Set<string>() };
         cur.cost += i.evidence.costUsd;
         cur.members.add(nameOf.get(r.memberId) ?? r.memberId);
-        byProject.set(i.project, cur);
+        byProject.set(name, cur);
       }
     }
     contextLines.push(`Members with reports this window: ${reports.length}`);
@@ -1324,6 +1402,83 @@ export class ReportService {
           .sort((a, b) => b[1].cost - a[1].cost)
           .map(([n, v]) => `- ${n} — ${[...v.members].join(', ')}`)
           .join('\n'),
+    );
+
+    // Tier-1½ area evidence: WHAT part of each project each member edited and
+    // the computed overlap between any two. Deterministic — the prompt tells
+    // the model to decide coordination from these lines and nothing else, so
+    // "same project" can never again read as "same work".
+    const fromMs = Date.parse(from);
+    const fps = areaFingerprints(snapshots, fromMs);
+    const overlaps = pairwiseOverlap(fps);
+    const areaCovered = new Set(fps.map((f) => f.memberId));
+    const reportMembers = reports.map((r) => r.memberId);
+    if (fps.length) {
+      const dirSummary = (files: string[]): string => {
+        const counts = new Map<string, number>();
+        for (const file of files) {
+          const d = file.includes('/') ? `${file.slice(0, file.lastIndexOf('/'))}/` : './';
+          counts.set(d, (counts.get(d) ?? 0) + 1);
+        }
+        return [...counts.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 4)
+          .map(([d, n]) => `${d} (${n})`)
+          .join(', ');
+      };
+      contextLines.push(
+        'AREAS — what part of each project each member EDITED this window (file evidence):\n' +
+          fps
+            .map(
+              (f) =>
+                `- ${nameOf.get(f.memberId) ?? f.memberId} on ${f.project}: ${dirSummary(f.files)}`,
+            )
+            .join('\n'),
+      );
+      const overlapLines = overlaps.map((o) => {
+        const pair = `${nameOf.get(o.a) ?? o.a} + ${nameOf.get(o.b) ?? o.b} on ${o.project}`;
+        if (!o.sharedFiles.length) return `- ${pair}: no shared edited files`;
+        const shown = o.sharedFiles.slice(0, 3).join(', ');
+        const more = o.sharedFiles.length > 3 ? ` +${o.sharedFiles.length - 3}` : '';
+        return `- ${pair}: ${shown}${more}`;
+      });
+      contextLines.push(
+        'OVERLAP — computed pairwise, edits on both sides only:\n' +
+          (overlapLines.length
+            ? overlapLines.join('\n')
+            : '- no two members edited the same project'),
+      );
+    }
+    const noAreaData = reportMembers
+      .filter((id) => !areaCovered.has(id))
+      .map((id) => nameOf.get(id) ?? id);
+    contextLines.push(
+      `AREAS coverage: file evidence from ${areaCovered.size} member(s)` +
+        (noAreaData.length
+          ? `; NONE from ${noAreaData.join(', ')} (older app or work detail off) — for them, say nothing about coordination either way.`
+          : reports.length
+            ? '; every member with a report is covered.'
+            : '.'),
+    );
+    // Commit evidence grounds "landed" — counted from synced sessions, never
+    // taken from anyone's claim.
+    const committedBy = new Map<string, number>();
+    for (const snap of snapshots) {
+      for (const s of snap.sessions ?? []) {
+        if (!s.committed) continue;
+        const at = Date.parse(s.endedAt ?? s.startedAt ?? '');
+        if (Number.isNaN(at) || at < fromMs) continue;
+        committedBy.set(snap.id, (committedBy.get(snap.id) ?? 0) + 1);
+      }
+    }
+    const committedNames = reportMembers
+      .filter((id) => committedBy.has(id))
+      .map((id) => `${nameOf.get(id) ?? id} (${committedBy.get(id)})`);
+    contextLines.push(
+      'COMMITTED — git commits observed inside synced sessions this window: ' +
+        (committedNames.length ? committedNames.join(', ') : 'none') +
+        '. Absence here is NOT evidence: commits made outside recorded sessions, or from an' +
+        ' older app, are invisible.',
     );
     const openBlockers = reports.flatMap((r) =>
       r.items
@@ -1392,6 +1547,7 @@ export class ReportService {
 
     const metricsOfSession = metricsBySession(snapshots.flatMap((s) => s.sessions ?? []));
 
+    const canonProject = canonicalizerFrom(await this.repo.listProjects());
     const items: TeamDigestItem[] = normalizeItems(
       rawItems,
       projectOfSession,
@@ -1408,6 +1564,7 @@ export class ReportService {
       }
       return {
         ...item,
+        project: canonProject(item.project),
         memberId,
         memberName: nameOf.get(memberId) ?? memberId,
       };

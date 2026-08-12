@@ -5,6 +5,7 @@ import type { INestApplication } from '@nestjs/common';
 import { TeamsService } from '../teams/teams.service.js';
 import { UsersService } from '../users/users.service.js';
 import { TASK_EVENTS, type TaskEventPayload } from '../tasks/tasks.events.js';
+import { CHAT_EVENTS, type SessionReplyEvent } from '../chat/chat.events.js';
 import type { Task } from '../tasks/tasks.types.js';
 import { NotificationsListener } from './notifications.listener.js';
 import { NotificationsRepository } from './notifications.repository.js';
@@ -72,6 +73,28 @@ describe('Notifications event pipeline', () => {
 
   /** emit() is fire-and-forget; give async listeners a tick to settle. */
   const flush = () => new Promise((r) => setTimeout(r, 20));
+
+  it('a session-thread reply reaches the session owner, once per thread', async () => {
+    const reply = (fromId: string, preview: string): SessionReplyEvent => ({
+      orgId: 'org-1',
+      threadKey: 'session:owner-1:sess-9',
+      sessionId: 'sess-9',
+      ownerId: 'owner-1',
+      fromId,
+      preview,
+    });
+    events.emit(CHAT_EVENTS.SESSION_REPLY, reply('peer-1', 'looks great'));
+    await flush();
+    const inbox = await notifications.list('owner-1');
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0]).toMatchObject({ kind: 'session_reply', read: false });
+    expect(inbox[0].body).toContain('Name(peer-1)');
+    expect(inbox[0].link).toBe('/chat/session%3Aowner-1%3Asess-9');
+    // A second reply on the SAME thread resurfaces the row, never piles up.
+    events.emit(CHAT_EVENTS.SESSION_REPLY, reply('peer-2', 'one nit'));
+    await flush();
+    expect(await notifications.list('owner-1')).toHaveLength(1);
+  });
 
   it('task.assigned notifies the assignee', async () => {
     events.emit(TASK_EVENTS.ASSIGNED, {

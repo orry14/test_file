@@ -33,7 +33,12 @@ export const CLIMB_EDGE_STYLE: Record<ClimbEdgeKind, { color: string; label: str
 export const climbInsightTone = (kind: TeamInsight['kind']): ClimbInsightTone => {
   if (kind === 'repeat-blocker' || kind === 'aging-blocker' || kind === 'quiet-risk')
     return 'danger';
-  if (kind === 'coverage-gap' || kind === 'systemic-churn' || kind === 'fragmentation')
+  if (
+    kind === 'coverage-gap' ||
+    kind === 'systemic-churn' ||
+    kind === 'collision' ||
+    kind === 'fragmentation'
+  )
     return 'warn';
   if (kind === 'knowledge-spread' || kind === 'unacknowledged-win') return 'good';
   return 'calm';

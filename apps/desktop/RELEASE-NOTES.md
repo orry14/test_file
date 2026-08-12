@@ -3,8 +3,8 @@
 ## 1.8.0
 
 The two big additions are **Workbench** and **Chat**. Everything below runs on
-your own machine and your own Claude subscription; nothing here sends a prompt
-or a transcript anywhere.
+your own machine and your own Claude subscription; what syncs follows your
+org's transcript settings — secrets stripped first, private sessions never.
 
 ### Workbench — Claude Code, inside Ropeteam
 

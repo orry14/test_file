@@ -8,6 +8,10 @@ export interface ChatHandlers {
   onPresence?: (ids: string[]) => void;
   onReaction?: (threadKey: string, messageId: string, reactions: any[]) => void;
   onRead?: (threadKey: string) => void;
+  /** Bell-style events addressed to THIS user (e.g. session_reply). */
+  onNotification?: (n: any) => void;
+  /** Card summaries changed for a project room — a pointer, never content. */
+  onWork?: (threadKey: string, projectKey: string) => void;
 }
 
 /**
@@ -86,6 +90,8 @@ const fanOutHandlers: ChatHandlers = {
   onReaction: (threadKey, messageId, reactions) =>
     fanOut('onReaction', threadKey, messageId, reactions),
   onRead: (threadKey) => fanOut('onRead', threadKey),
+  onNotification: (n) => fanOut('onNotification', n),
+  onWork: (threadKey, projectKey) => fanOut('onWork', threadKey, projectKey),
 };
 
 export function openChatSocket(handlers: ChatHandlers = {}) {
@@ -107,6 +113,12 @@ export function openChatSocket(handlers: ChatHandlers = {}) {
       // The agent is summoned by a message, so the socket is where it starts.
       if (d.message) handlers.onAgentAsked?.(d.message);
     });
+    socket.on('session-message', (d) => {
+      if (d?.threadKey) handlers.onMessage?.(d.threadKey, d.message);
+    });
+    socket.on('work', (d) => {
+      if (d?.threadKey) handlers.onWork?.(d.threadKey, d.projectKey ?? '');
+    });
     socket.on('typing', (d) => d?.threadKey && d?.userId && handlers.onTyping?.(d.threadKey, d.userId));
     socket.on('presence', (d) => handlers.onPresence?.(d?.online ?? []));
     // Counts only — `mine` is per reader and the server cannot broadcast it,
@@ -116,6 +128,8 @@ export function openChatSocket(handlers: ChatHandlers = {}) {
     );
     // My own read, from another client — the unread dot drops everywhere.
     socket.on('read', (d) => d?.threadKey && handlers.onRead?.(d.threadKey));
+    // Addressed to this user only — the registry gates on user + org.
+    socket.on('notification', (d) => d?.notification && handlers.onNotification?.(d.notification));
     // A ticket outlives the handshake but not the session, so a reconnect needs
     // a fresh one — tear down and start over rather than retry a dead ticket.
     socket.on('disconnect', (reason) => {

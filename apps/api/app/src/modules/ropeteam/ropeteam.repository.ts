@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { matchWeekReports } from './report-week-match.js';
 import type {
   DevSnapshot,
   ProgressStory,
@@ -9,6 +10,10 @@ import type {
   RopeSeqCounter,
   ManagerAdjustment,
   OneOnOnePrep,
+  RopeProject,
+  RopeTranscriptAccess,
+  RopeTranscriptChunk,
+  RopeTranscriptIndex,
   TeamDigest,
   WorkReport,
 } from './ropeteam.types.js';
@@ -31,6 +36,10 @@ export class RopeteamRepository {
   private readonly digests = new Map<string, TeamDigest>(); // by windowFrom (one org per scope)
   private readonly adjustments = new Map<string, ManagerAdjustment>(); // by itemKey
   private readonly preps = new Map<string, OneOnOnePrep>(); // `${memberId}:${windowFrom}`
+  private readonly projects = new Map<string, RopeProject>(); // by stable id
+  private readonly transcriptChunks = new Map<string, RopeTranscriptChunk>(); // by id
+  private readonly transcriptIndexes = new Map<string, RopeTranscriptIndex>(); // by sessionId
+  private readonly transcriptAccess: RopeTranscriptAccess[] = [];
 
   // ── devices ───────────────────────────────────────────────────────────
   async findDevice(memberId: string, deviceId: string): Promise<RopeDevice | null> {
@@ -189,16 +198,28 @@ export class RopeteamRepository {
     windowFrom: string,
     windowLabel?: string,
   ): Promise<WorkReport | null> {
-    return (
+    const exact =
       this.reports.get(this.reportKey(memberId, windowFrom, windowLabel)) ??
       // Rows from before the label joined the read key live unsuffixed.
       this.reports.get(this.reportKey(memberId, windowFrom)) ??
-      null
+      null;
+    if (exact || windowLabel !== 'This Week') return exact;
+    // A week ask misses when the report was keyed to another machine's Monday
+    // — same range rule as listReportsForWindow, scoped to one member, so an
+    // IST member's report answers a US manager instead of "no report yet".
+    // Week-or-null labels only, mirroring the postgres twin's SQL: on a Monday
+    // a 'Today' row shares the week's windowFrom and must never answer.
+    const mine = [...this.reports.values()].filter(
+      (r) => r.memberId === memberId && (!r.windowLabel || r.windowLabel === 'This Week'),
     );
+    return matchWeekReports(mine, windowFrom)[0] ?? null;
   }
 
   async saveReport(report: WorkReport): Promise<WorkReport> {
-    this.reports.set(this.reportKey(report.memberId, report.windowFrom, report.windowLabel), report);
+    this.reports.set(
+      this.reportKey(report.memberId, report.windowFrom, report.windowLabel),
+      report,
+    );
     return report;
   }
 
@@ -208,31 +229,7 @@ export class RopeteamRepository {
    * other query because the org predicate is applied inside the base repository.
    */
   async listReportsForWindow(windowFrom: string): Promise<WorkReport[]> {
-    // Mirrors the postgres twin: range match, null labels count as week when
-    // the window spans one, exact bucket preferred, one row per member.
-    const from = new Date(windowFrom).getTime();
-    const weekish = (r: WorkReport) => {
-      if (r.windowLabel === 'This Week') return true;
-      if (r.windowLabel) return false;
-      const off = new Date(r.windowFrom).getTime() - from;
-      return off >= -26 * 3600e3 && off <= 14 * 3600e3;
-    };
-    const inRange = (r: WorkReport) =>
-      r.windowFrom === windowFrom ||
-      (weekish(r) && Math.abs(new Date(r.windowFrom).getTime() - from) <= 26 * 3600e3);
-    const rank = (r: WorkReport) => (r.windowFrom === windowFrom ? 2 : 0) + (weekish(r) ? 1 : 0);
-    const byMember = new Map<string, WorkReport>();
-    for (const r of [...this.reports.values()].filter(inRange)) {
-      const cur = byMember.get(r.memberId);
-      if (
-        !cur ||
-        rank(r) > rank(cur) ||
-        (rank(r) === rank(cur) && (r.createdAt ?? '') > (cur.createdAt ?? ''))
-      ) {
-        byMember.set(r.memberId, r);
-      }
-    }
-    return [...byMember.values()];
+    return matchWeekReports([...this.reports.values()], windowFrom);
   }
 
   /** One member's reports across every window — how retroactive privacy finds
@@ -287,6 +284,60 @@ export class RopeteamRepository {
 
   async deleteAdjustment(itemKey: string): Promise<void> {
     this.adjustments.delete(itemKey);
+  }
+
+  // ── canonical projects (one doc per real project, per org) ────────────────
+  async listProjects(): Promise<RopeProject[]> {
+    return [...this.projects.values()];
+  }
+
+  async saveProject(project: RopeProject): Promise<RopeProject> {
+    this.projects.set(project.id, project);
+    return project;
+  }
+
+  // ── transcripts (Tier 2 — encrypted chunks + per-session index) ───────────
+  async getTranscriptIndex(sessionId: string): Promise<RopeTranscriptIndex | null> {
+    return this.transcriptIndexes.get(sessionId) ?? null;
+  }
+
+  async saveTranscriptIndex(index: RopeTranscriptIndex): Promise<void> {
+    this.transcriptIndexes.set(index.sessionId, index);
+  }
+
+  /** `searchText` feeds the postgres search sidecar only — never stored. */
+  async saveTranscriptChunk(chunk: RopeTranscriptChunk, _searchText?: string): Promise<void> {
+    this.transcriptChunks.set(chunk.id, chunk);
+  }
+
+  async listTranscriptChunks(sessionId: string): Promise<RopeTranscriptChunk[]> {
+    return [...this.transcriptChunks.values()]
+      .filter((c) => c.sessionId === sessionId)
+      .sort((a, b) => a.chunkIndex - b.chunkIndex);
+  }
+
+  /** Retraction, purge, the floor and the session cap all end up here. */
+  async deleteTranscripts(sessionIds: string[]): Promise<void> {
+    const gone = new Set(sessionIds);
+    for (const [id, c] of [...this.transcriptChunks]) {
+      if (gone.has(c.sessionId)) this.transcriptChunks.delete(id);
+    }
+    for (const id of sessionIds) this.transcriptIndexes.delete(id);
+  }
+
+  async appendTranscriptAccess(entry: RopeTranscriptAccess): Promise<void> {
+    this.transcriptAccess.push(entry);
+  }
+
+  /** Reads of THIS member's conversations, newest first — the who-viewed list. */
+  async listTranscriptAccessForMember(
+    memberId: string,
+    limit = 200,
+  ): Promise<RopeTranscriptAccess[]> {
+    return this.transcriptAccess
+      .filter((a) => a.memberId === memberId)
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .slice(0, limit);
   }
 
   // ── 1:1 prep cards ────────────────────────────────────────────────────────

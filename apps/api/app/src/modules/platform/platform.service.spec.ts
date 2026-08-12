@@ -45,8 +45,8 @@ describe('PlatformService', () => {
 
     await orgs.create(org(ORG_A, 'Napster', 'napster', 25));
     await orgs.create(org(ORG_B, 'Acme', 'acme', 5));
-    await memberships.create(member(ORG_A, 'a@napster.com', 'active'));
-    await memberships.create(member(ORG_A, 'b@napster.com', 'invited'));
+    await memberships.create(member(ORG_A, 'a@example.com', 'active'));
+    await memberships.create(member(ORG_A, 'b@example.com', 'invited'));
   });
 
   it('reports every org with its seat usage', async () => {

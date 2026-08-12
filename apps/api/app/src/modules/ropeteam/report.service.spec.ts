@@ -33,7 +33,8 @@ import { InvitesService } from '../invites/invites.service.js';
 import type { MembershipsRepository } from '../orgs/memberships.repository.js';
 import type { OrgsService } from '../orgs/orgs.service.js';
 import { ToolSessionStore } from './tool-session.store.js';
-import type { DevSnapshot } from './ropeteam.types.js';
+import type { DevSnapshot, TeamDigest, WorkReport } from './ropeteam.types.js';
+import type { Org } from '../orgs/orgs.types.js';
 
 /** R2 unconfigured in tests — shots stay inline, exactly like local dev. */
 const shotStorageStub = {
@@ -67,7 +68,7 @@ const activeMembershipsStub = {
 function user(id: string, over: Partial<User> = {}): User {
   return {
     id,
-    email: `${id}@napster.com`,
+    email: `${id}@example.com`,
     role: 'member',
     status: 'active',
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -397,6 +398,179 @@ describe('ReportService — structured work reports and the team digest', () => 
       await expect(
         inOrg('abhi', 'member', () => service.getDigest('abhi', {}, 'member')),
       ).resolves.toBeNull();
+    });
+  });
+
+  describe('team digest — the incident week, grounded', () => {
+    // The digest once wrote that one project's work was "spread across three
+    // people, no visible coordination" — three members building DIFFERENT
+    // parts of one API —
+    // the model doing what it was asked with only project names and titles to
+    // go on. The prompt now carries the edited AREAS, the computed OVERLAP and
+    // per-member coverage, and the collision instruction reads only from them.
+    const WINDOW = { from: '2026-07-27T00:00:00.000Z', label: 'This Week' };
+
+    const withWork = (id: string, name: string, edited: string[], committed: boolean) =>
+      snapshot(id, {
+        name,
+        sessions: [
+          {
+            sessionId: `${id}-s1`,
+            project: 'atlas-api',
+            startedAt: '2026-07-28T08:00:00.000Z',
+            endedAt: '2026-07-28T10:00:00.000Z',
+            costUsd: 5,
+            private: false,
+            files: { edited, read: ['docs/readme.md'] },
+            ...(committed ? { committed: true } : {}),
+          },
+        ] as DevSnapshot['sessions'],
+      });
+
+    beforeEach(async () => {
+      // Tier-1½ evidence reads honor the org knob, so the test org opts in.
+      // Timezone UTC keeps the digest bucket identical to the unknown-org
+      // fallback every other test in this file assumes.
+      await orgsRepo.create({
+        id: TEST_ORG,
+        slug: 'test-org',
+        name: 'Test Org',
+        autoJoinDomains: [],
+        timezone: 'UTC',
+        plan: 'free',
+        seatLimit: 25,
+        createdBy: 'edo',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        workDetail: true,
+      } as Org);
+      await usersRepo.create(user('jonas'));
+      await usersRepo.create(user('mara'));
+      await repo.saveSnapshot(
+        withWork(
+          'jonas',
+          'Jonas',
+          ['outputs/distribution/router.ts', 'outputs/distribution/feed.ts'],
+          true,
+        ),
+      );
+      await repo.saveSnapshot(withWork('mara', 'Mara', ['api/split/gateway.ts'], false));
+      await repo.saveSnapshot(snapshot('abhi', { name: 'Abhi' }));
+      await saveFor('jonas');
+      await saveFor('mara');
+      await saveFor('abhi');
+    });
+
+    afterEach(async () => {
+      await orgsRepo.update(TEST_ORG, { workDetail: false, transcriptSync: false });
+    });
+
+    const digestPrompt = async () => {
+      const prep = await inOrg('edo', 'admin', () => service.prepareDigest('edo', WINDOW, 'admin'));
+      expect(prep.status).toBe('ok');
+      return prep.status === 'ok' ? prep.prompt : '';
+    };
+
+    it('carries AREAS per member and project, edits only', async () => {
+      const p = await digestPrompt();
+      expect(p).toContain('Jonas on atlas-api: outputs/distribution/ (2)');
+      expect(p).toContain('Mara on atlas-api: api/split/ (1)');
+      expect(p).not.toContain('docs/readme.md');
+    });
+
+    it('computes the overlap — disjoint areas say so in the evidence', async () => {
+      const p = await digestPrompt();
+      expect(p).toContain('Jonas + Mara on atlas-api: no shared edited files');
+    });
+
+    it('names who has no file data instead of leaving absence silent', async () => {
+      const p = await digestPrompt();
+      expect(p).toMatch(/AREAS coverage: file evidence from 2 member\(s\); NONE from Abhi/);
+      expect(p).toContain('say nothing about coordination');
+    });
+
+    it('grounds "landed" in commit evidence — and absence proves nothing', async () => {
+      // Old clients never send `committed`, and commits from a terminal are
+      // invisible — so the evidence names only positives and says so.
+      const p = await digestPrompt();
+      expect(p).toContain(
+        'COMMITTED — git commits observed inside synced sessions this window: Jonas (1)',
+      );
+      expect(p).toContain('Absence here is NOT evidence');
+      expect(p).not.toContain('no commit evidence:');
+      expect(p).toContain('without inventing doubt');
+    });
+
+    it('the collision instruction decides from evidence, in three branches', async () => {
+      const p = await digestPrompt();
+      expect(p).toContain('ONLY from the AREAS');
+      expect(p).toContain('complementary workstreams');
+      expect(p).toContain('write NOTHING about their coordination');
+      expect(p).not.toContain('near-identical item titles');
+    });
+
+    it('shared edited files surface in the OVERLAP evidence', async () => {
+      await repo.saveSnapshot(
+        withWork(
+          'mara',
+          'Mara',
+          ['outputs/distribution/router.ts', 'outputs/distribution/feed.ts'],
+          false,
+        ),
+      );
+      const p = await digestPrompt();
+      expect(p).toContain(
+        'Jonas + Mara on atlas-api: outputs/distribution/feed.ts, outputs/distribution/router.ts',
+      );
+    });
+
+    it('an org that turned the knob off feeds no stored file sets into evidence', async () => {
+      await orgsRepo.update(TEST_ORG, { workDetail: false });
+      const p = await digestPrompt();
+      expect(p).not.toContain('outputs/distribution/');
+      expect(p).toMatch(/AREAS coverage: file evidence from 0 member\(s\)/);
+    });
+
+    it("a collision about members outside the reader's scope never reaches them", async () => {
+      // Same files for both → a collision pair (arun, danie). An org admin
+      // sees it; a manager whose team contains neither must not — the insight
+      // names both people and their shared file paths.
+      await repo.saveSnapshot(
+        withWork(
+          'mara',
+          'Mara',
+          ['outputs/distribution/router.ts', 'outputs/distribution/feed.ts'],
+          false,
+        ),
+      );
+      await inOrg('edo', 'admin', () =>
+        repo.saveDigest({
+          id: '2026-07-27T00:00:00.000Z',
+          orgId: TEST_ORG,
+          windowFrom: '2026-07-27T00:00:00.000Z',
+          windowTo: '2026-08-02T00:00:00.000Z',
+          windowLabel: 'This Week',
+          headline: 'x',
+          needs: [],
+          items: [],
+          spendByImpact: { high: 0, medium: 0, low: 0, churn: 0 },
+          projects: [],
+          coveredMemberIds: [],
+          model: 'm',
+          source: 'server',
+          createdAt: new Date().toISOString(),
+        } as unknown as TeamDigest),
+      );
+      const adminView = await inOrg('edo', 'admin', () => service.getDigest('edo', {}, 'admin'));
+      expect(adminView?.insights.some((i) => i.kind === 'collision')).toBe(true);
+
+      await usersRepo.create(user('mia'));
+      const t = await inOrg('edo', 'admin', () =>
+        teams.createTeam('edo', { name: 'Solo', memberIds: ['mia'] }),
+      );
+      await teams.setMemberRole('edo', t.id, 'mia', 'manager');
+      const scoped = await inOrg('mia', 'member', () => service.getDigest('mia', {}, 'member'));
+      expect(scoped?.insights.some((i) => i.kind === 'collision')).toBe(false);
+      expect(JSON.stringify(scoped?.insights ?? [])).not.toContain('outputs/distribution');
     });
   });
 
@@ -743,7 +917,16 @@ describe('ReportService — the server-side digest fallback actually lands', () 
       generated++;
       return { headline: 'server built this', items: [] };
     };
-    service = new ReportService(ropeteam, repo, llm, teams, orgsRepo, new EventEmitter2(), users, cfg);
+    service = new ReportService(
+      ropeteam,
+      repo,
+      llm,
+      teams,
+      orgsRepo,
+      new EventEmitter2(),
+      users,
+      cfg,
+    );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi'));
@@ -899,7 +1082,16 @@ describe('ReportService — a fresh digest is not rebuilt just because people ke
       generated++;
       return { headline: 'rebuilt', items: [] };
     };
-    service = new ReportService(ropeteam, repo, llm, teams, orgsRepo, new EventEmitter2(), users, cfg);
+    service = new ReportService(
+      ropeteam,
+      repo,
+      llm,
+      teams,
+      orgsRepo,
+      new EventEmitter2(),
+      users,
+      cfg,
+    );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
     await usersRepo.create(user('abhi'));
@@ -1143,6 +1335,26 @@ describe('ReportService — one report bucket per org window, whoever asks', () 
     // The fixture's lastActivity predates the pushed report, so the report the
     // IST laptop wrote is exactly what a differently-zoned caller is handed.
     expect(again.status).toBe('up_to_date');
+  });
+
+  it("a week report keyed to another machine's Monday is still found", async () => {
+    // Stored rows predate the zone fixes: they sit under whatever Monday the
+    // writing machine computed. An exact read told a differently-zoned manager
+    // "no report yet" while the report existed — and paid to regenerate it.
+    await repo.saveReport({
+      id: 'abhi:2026-07-26T18:30:00.000Z',
+      memberId: 'abhi',
+      windowFrom: '2026-07-26T18:30:00.000Z',
+      windowTo: '2026-08-02T18:30:00.000Z',
+      windowLabel: 'This Week',
+      headline: REPORT_PAYLOAD.headline,
+      items: [],
+      createdAt: '2026-07-29T09:00:00.000Z',
+    } as unknown as WorkReport);
+    const read = await inOrg('edo', 'admin', () =>
+      service.getReport('edo', 'abhi', undefined, { label: 'This Week' }),
+    );
+    expect(read?.headline).toBe(REPORT_PAYLOAD.headline);
   });
 
   it("serves the freshest finished day while today's is still unwritten", async () => {

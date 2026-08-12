@@ -26,6 +26,8 @@ import { RevokeDeviceDto } from './dto/revoke-device.dto.js';
 import { RotateKeyDto } from './dto/rotate-key.dto.js';
 import { StoryRequestDto } from './dto/story-request.dto.js';
 import { AdjustItemDto, ReportRequestDto, TeamDigestRequestDto } from './dto/report-request.dto.js';
+import { TranscriptRequestDto } from './dto/transcript-request.dto.js';
+import { ProjectWorkRequestDto } from './dto/project-work.dto.js';
 import { SyncEnvelopeDto } from './dto/sync-envelope.dto.js';
 import { JwtService } from '@nestjs/jwt';
 import { STREAM_TICKET_TTL_SECONDS, STREAM_TOKEN_TYPE } from '../chat/chat-stream.tokens.js';
@@ -136,8 +138,9 @@ export class RopeteamController {
   @UseGuards(DeviceSignatureGuard)
   @ApiOperation({
     summary:
-      'Accept a signed Tier-1 sync envelope: session_summaries | checkins | signals | ' +
-      'heartbeat | profile (avatar). Never raw transcripts or prompt text.',
+      'Accept a signed sync envelope: session_summaries | checkins | signals | ' +
+      'heartbeat | profile (avatar) | session_transcripts (org-enabled, secrets ' +
+      'redacted at source, stored encrypted).',
   })
   sync(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
     return this.ropeteam.acceptSync(ctx, dto);
@@ -229,6 +232,65 @@ export class RopeteamController {
     const memberId =
       typeof b.memberId === 'string' && b.memberId ? b.memberId : ctx.device.memberId;
     return this.ropeteam.getMemberSnapshot(ctx.device.memberId, memberId);
+  }
+
+  @Post('project-work')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: "Every visible member's sessions for one project — a project room's Work tab.",
+    description:
+      'Tier-1 card fields only: titles, summaries, times, committed. No cost or token ' +
+      'figures (cards carry names), no shots, no file sets. Teammate-scoped like every ' +
+      'other member read; org staff see the whole roster.',
+  })
+  projectWork(@CurrentUser() user: AuthenticatedUser, @Body() dto: ProjectWorkRequestDto) {
+    return this.ropeteam.getProjectWork(user.id, dto.projectKey);
+  }
+
+  @Post('project-work-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of project-work — same door, same fields.' })
+  projectWorkForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const projectKey = typeof b.projectKey === 'string' ? b.projectKey : '';
+    return this.ropeteam.getProjectWork(ctx.device.memberId, projectKey, ctx.role);
+  }
+
+  @Post('mention-context-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Pre-compressed card lines for the local @ropeteam fallback — door-checked as ' +
+      'the device member, Tier-1 fields only, never a conversation turn.',
+  })
+  mentionContextForDevice(@RopeSync() ctx: RopeSyncContext) {
+    return this.ropeteam.buildMentionContext(ctx.device.memberId, ctx.role);
+  }
+
+  @Post('transcript-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "One session's stored conversation for a device — same door, decryption and " +
+      'access logging as the JWT read. Target member and session ride in the signed body.',
+  })
+  transcriptForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const memberId =
+      typeof b.memberId === 'string' && b.memberId ? b.memberId : ctx.device.memberId;
+    const sessionId = typeof b.sessionId === 'string' ? b.sessionId : '';
+    return this.ropeteam.getSessionTranscript(ctx.device.memberId, memberId, sessionId);
+  }
+
+  @Post('transcript-views-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Who viewed MY conversations — device twin, self only.' })
+  transcriptViewsForDevice(@RopeSync() ctx: RopeSyncContext) {
+    return this.ropeteam.getTranscriptViews(ctx.device.memberId);
   }
 
   @Post('members-list')
@@ -392,6 +454,30 @@ export class RopeteamController {
       label: dto.window,
       date: dto.date,
     });
+  }
+
+  @Post('transcript')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: "Read one session's conversation (Tier 2)",
+    description:
+      'Decrypts and returns the stored turns for a session the caller may already see. ' +
+      'Org transcript sync must be on; private, forgotten and below-floor sessions have no ' +
+      "conversation to read. Every read of someone else's conversation is logged and " +
+      'visible to that member.',
+  })
+  transcript(@CurrentUser() user: AuthenticatedUser, @Body() dto: TranscriptRequestDto) {
+    return this.ropeteam.getSessionTranscript(user.id, dto.memberId, dto.sessionId);
+  }
+
+  @Post('transcript-views')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Who viewed MY conversations',
+    description: 'The member-visible half of transcript access logging. Self only.',
+  })
+  transcriptViews(@CurrentUser() user: AuthenticatedUser) {
+    return this.ropeteam.getTranscriptViews(user.id);
   }
 
   @Post('team-digest')

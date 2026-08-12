@@ -3,6 +3,7 @@ import { DOC_TYPE } from '../storage/doc-types.js';
 import { currentOrgId } from '../../common/context/org-context.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
+import { matchWeekReports, weekMatchBounds } from './report-week-match.js';
 import type {
   DevSnapshot,
   ProgressStory,
@@ -13,6 +14,10 @@ import type {
   RopeSeqCounter,
   ManagerAdjustment,
   OneOnOnePrep,
+  RopeProject,
+  RopeTranscriptAccess,
+  RopeTranscriptChunk,
+  RopeTranscriptIndex,
   TeamDigest,
   WorkReport,
 } from './ropeteam.types.js';
@@ -285,7 +290,7 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
     // Today/Month/Quarter push write-only: saved suffixed, read unsuffixed,
     // found by nobody. The unsuffixed retry keeps rows from before the label
     // joined the read key (server fallbacks, old builds) reachable.
-    const doc =
+    let doc =
       (await this.base.pointRead<WorkReport>(
         DOC_TYPE.ROPE_REPORT,
         this.reportDocId(memberId, windowFrom, windowLabel),
@@ -298,6 +303,20 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
             memberId,
           )
         : null);
+    if (!doc && windowLabel === 'This Week') {
+      // A week ask misses when the report was keyed to another machine's
+      // Monday — same range rule as listReportsForWindow, scoped to one
+      // member, so an IST member's report answers a US manager instead of
+      // "no report yet" (and the server stops paying to regenerate it).
+      const { lo, hi } = weekMatchBounds(windowFrom);
+      const docs = await this.base.queryDocs<WorkReport>(
+        `type = $1 AND doc->>'memberId' = $2 AND
+          doc->>'windowFrom' >= $3 AND doc->>'windowFrom' <= $4 AND
+          (doc->>'windowLabel' = 'This Week' OR doc->>'windowLabel' IS NULL)`,
+        [DOC_TYPE.ROPE_REPORT, memberId, lo, hi],
+      );
+      doc = matchWeekReports(docs, windowFrom)[0] ?? null;
+    }
     return doc ? { ...doc, id: `${memberId}:${windowFrom}` } : null;
   }
 
@@ -310,46 +329,17 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
   }
 
   override async listReportsForWindow(windowFrom: string): Promise<WorkReport[]> {
-    // Range-matched: each desktop keys its week to that laptop's Monday, up to
-    // a day either side of the org bucket. Old builds send no windowLabel, so
-    // a null-label row counts as week when it SPANS one — a Today report
-    // spans under a day, so duration separates them.
-    const from = new Date(windowFrom).getTime();
-    const lo = new Date(from - 26 * 3600e3).toISOString();
-    const hi = new Date(from + 26 * 3600e3).toISOString();
+    const { lo, hi } = weekMatchBounds(windowFrom);
     const docs = await this.base.queryDocs<WorkReport>(
       `type = $1 AND ((doc->>'windowFrom' = $2) OR
         (doc->>'windowFrom' >= $3 AND doc->>'windowFrom' <= $4 AND
          (doc->>'windowLabel' = 'This Week' OR doc->>'windowLabel' IS NULL)))`,
       [DOC_TYPE.ROPE_REPORT, windowFrom, lo, hi],
     );
-    // A null-label row (old build) is a WEEK report when its key sits where a
-    // real timezone's Monday can sit: -26h (west of the org tz's date line
-    // edge) to +14h. A Today report from the org tz lands at +24h the next
-    // day, safely outside. Span is useless here — windowTo is the generation
-    // time, so a week report generated on Monday spans under a day.
-    const weekish = (d: WorkReport) => {
-      if (d.windowLabel === 'This Week') return true;
-      if (d.windowLabel) return false;
-      const off = Date.parse(d.windowFrom) - from;
-      return off >= -26 * 3600e3 && off <= 14 * 3600e3;
-    };
-    const candidates = docs.filter((d) => d.windowFrom === windowFrom || weekish(d));
-    // One row per member: exact bucket beats range, week-shaped beats not,
-    // then freshest.
-    const rank = (d: WorkReport) => (d.windowFrom === windowFrom ? 2 : 0) + (weekish(d) ? 1 : 0);
-    const byMember = new Map<string, WorkReport>();
-    for (const d of candidates) {
-      const cur = byMember.get(d.memberId);
-      if (
-        !cur ||
-        rank(d) > rank(cur) ||
-        (rank(d) === rank(cur) && (d.createdAt ?? '') > (cur.createdAt ?? ''))
-      ) {
-        byMember.set(d.memberId, d);
-      }
-    }
-    return [...byMember.values()].map((d) => ({ ...d, id: `${d.memberId}:${d.windowFrom}` }));
+    return matchWeekReports(docs, windowFrom).map((d) => ({
+      ...d,
+      id: `${d.memberId}:${d.windowFrom}`,
+    }));
   }
 
   override async listReportsForMember(memberId: string): Promise<WorkReport[]> {
@@ -417,6 +407,108 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
 
   override async deleteDigest(windowFrom: string): Promise<void> {
     await this.base.pointDelete(DOC_TYPE.ROPE_DIGEST, this.digestDocId(windowFrom), currentOrgId());
+  }
+
+  // ── canonical projects ────────────────────────────────────────────────────
+  // pk = org, like the digest: a project is an org-level fact. The `project:`
+  // prefix keeps (pk, id) unique against digest:/adj: rows sharing pk=orgId.
+  override async listProjects(): Promise<RopeProject[]> {
+    // Paged to completion: queryDocs caps at 1000 rows, and a silently
+    // truncated registry would recreate a missing doc and upsert over the
+    // stored one, wiping its aliases and roster.
+    const docs: RopeProject[] = [];
+    for (let offset = 0; ; offset += 1000) {
+      const page = await this.base.queryDocs<RopeProject>(`type = $1`, [DOC_TYPE.ROPE_PROJECT], {
+        orderBy: 'id',
+        offset,
+        limit: 1000,
+      });
+      docs.push(...page);
+      if (page.length < 1000) break;
+    }
+    return docs.map((d) => ({ ...d, id: d.id.replace(/^project:/, '') }));
+  }
+
+  override async saveProject(project: RopeProject): Promise<RopeProject> {
+    const stored = await this.base.upsert(DOC_TYPE.ROPE_PROJECT, currentOrgId(), {
+      ...project,
+      id: `project:${project.id}`,
+    });
+    return { ...stored, id: project.id };
+  }
+
+  // ── transcripts ───────────────────────────────────────────────────────────
+  // pk = memberId, like the snapshot: a conversation is the member's data, and
+  // every id is prefixed so it cannot collide with report:/story: rows.
+  override async getTranscriptIndex(sessionId: string): Promise<RopeTranscriptIndex | null> {
+    const docs = await this.base.queryDocs<RopeTranscriptIndex>(
+      `type = $1 AND doc->>'sessionId' = $2`,
+      [DOC_TYPE.ROPE_TRANSCRIPT_INDEX, sessionId],
+      { limit: 1 },
+    );
+    return docs[0] ?? null;
+  }
+
+  override async saveTranscriptIndex(index: RopeTranscriptIndex): Promise<void> {
+    await this.base.upsert(DOC_TYPE.ROPE_TRANSCRIPT_INDEX, index.memberId, {
+      ...index,
+      id: `transcript-index:${index.sessionId}`,
+    });
+  }
+
+  override async saveTranscriptChunk(
+    chunk: RopeTranscriptChunk,
+    searchText?: string,
+  ): Promise<void> {
+    // The plaintext rides only into the search sidecar; the upsert strips it
+    // before the doc — with its ciphertext — is stored.
+    await this.base.upsert(DOC_TYPE.ROPE_TRANSCRIPT, chunk.memberId, {
+      ...chunk,
+      ...(searchText ? { searchText } : {}),
+    });
+  }
+
+  override async listTranscriptChunks(sessionId: string): Promise<RopeTranscriptChunk[]> {
+    const docs = await this.base.queryDocs<RopeTranscriptChunk>(
+      `type = $1 AND doc->>'sessionId' = $2`,
+      [DOC_TYPE.ROPE_TRANSCRIPT, sessionId],
+    );
+    return docs.sort((a, b) => a.chunkIndex - b.chunkIndex);
+  }
+
+  override async deleteTranscripts(sessionIds: string[]): Promise<void> {
+    for (const sessionId of sessionIds) {
+      const chunks = await this.base.queryDocs<RopeTranscriptChunk>(
+        `type = $1 AND doc->>'sessionId' = $2`,
+        [DOC_TYPE.ROPE_TRANSCRIPT, sessionId],
+      );
+      for (const c of chunks) {
+        await this.base.pointDelete(DOC_TYPE.ROPE_TRANSCRIPT, c.id, c.memberId);
+      }
+      const index = await this.getTranscriptIndex(sessionId);
+      if (index) {
+        await this.base.pointDelete(
+          DOC_TYPE.ROPE_TRANSCRIPT_INDEX,
+          `transcript-index:${sessionId}`,
+          index.memberId,
+        );
+      }
+    }
+  }
+
+  override async appendTranscriptAccess(entry: RopeTranscriptAccess): Promise<void> {
+    await this.base.upsert(DOC_TYPE.ROPE_TRANSCRIPT_ACCESS, entry.memberId, entry);
+  }
+
+  override async listTranscriptAccessForMember(
+    memberId: string,
+    limit = 200,
+  ): Promise<RopeTranscriptAccess[]> {
+    return this.base.queryDocs<RopeTranscriptAccess>(
+      `type = $1 AND pk = $2`,
+      [DOC_TYPE.ROPE_TRANSCRIPT_ACCESS, memberId],
+      { orderBy: `doc->>'at' DESC`, limit },
+    );
   }
 
   // ── manager adjustments ───────────────────────────────────────────────────

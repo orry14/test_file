@@ -49,7 +49,7 @@ function lastRequest(mock: ReturnType<typeof stubFetch>) {
   };
 }
 
-const OTP_MAIL = { to: 'dev@napster.com', otp: '123456', expiresInSeconds: 600 };
+const OTP_MAIL = { to: 'dev@example.com', otp: '123456', expiresInSeconds: 600 };
 
 describe('MailService', () => {
   const realFetch = global.fetch;
@@ -98,7 +98,7 @@ describe('MailService', () => {
       expect(req.headers.Authorization).toBe('Bearer test-key');
       expect(req.headers['Content-Type']).toBe('application/json');
       expect(req.body.from).toBe('Ropeteam <no-reply@ropeteam.ai>');
-      expect(req.body.to).toEqual(['dev@napster.com']);
+      expect(req.body.to).toEqual(['dev@example.com']);
       expect(req.body.subject).toBe('Your Ropeteam sign-in code');
       expect(String(req.body.text)).toContain('123456');
       expect(String(req.body.html)).toContain('123456');
@@ -161,7 +161,7 @@ describe('MailService', () => {
       jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
 
       await resendService().sendEmail({
-        to: 'lead@napster.com',
+        to: 'lead@example.com',
         subject: 'Weekly digest',
         textBody: 'plain',
         htmlBody: '<p>rich</p>',

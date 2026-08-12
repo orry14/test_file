@@ -6,21 +6,34 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { CHAT_EVENTS, type SessionReplyEvent } from './chat.events.js';
+import { ROPETEAM_EVENTS, type AgentAskedEvent } from '../ropeteam/ropeteam.events.js';
 import { currentOrgId, runInOrg } from '../../common/context/org-context.js';
 import { callerIsOrgStaff } from '../teams/org-staff.js';
-import { reactionId, type ReactionSummary } from './chat.types.js';
+import {
+  projectChannelOf,
+  reactionId,
+  sessionThreadOf,
+  type ReactionSummary,
+} from './chat.types.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { UsersService } from '../users/users.service.js';
 import { ChatRepository } from './chat.repository.js';
+
+/** A project room with no chat AND no work this long leaves the sidebar. */
+const ARCHIVE_AFTER_MS = 30 * 24 * 3600e3;
 import {
   canonicalThreadKey,
   cursorOf,
   dmPeerOf,
+  isAgentSender,
   PREVIEW_LENGTH,
   reservedChannelOf,
   ROPETEAM_AGENT,
+  ROPETEAM_MENTION_RE,
   teamIdFromChannelKey,
   threadKeyFor,
   threadKindOf,
@@ -29,7 +42,7 @@ import {
   type ThreadInboxRow,
 } from './chat.types.js';
 import { ChatStreamBus } from './chat-stream.bus.js';
-import { ThreadAccess } from './thread-access.js';
+import { hourQuantized, ThreadAccess } from './thread-access.js';
 
 const MAX_TEXT = 4000;
 /** An emoji is a handful of code points; anything longer is not one. Capping
@@ -61,6 +74,7 @@ export class ChatService {
     private readonly teams: TeamsService,
     private readonly users: UsersService,
     private readonly bus: ChatStreamBus,
+    private readonly events: EventEmitter2,
   ) {}
 
   // ── permissions ─────────────────────────────────────────────────────────
@@ -378,13 +392,42 @@ export class ChatService {
       updatedAt: now,
     });
     // The author belongs to the thread; a DM's recipient does too, so it lands
-    // in their inbox without them having touched it.
+    // in their inbox without them having touched it. A session thread's OWNER
+    // is its recipient in the same sense — the conversation is about their
+    // work, so it must not be invisible to exactly them.
     await this.ensureMembership(actorId, threadKey, kind, now);
     if (toId) await this.ensureMembership(toId, threadKey, kind, now);
+    const session = kind === 'session' ? sessionThreadOf(threadKey) : null;
+    if (session && session.ownerId !== actorId) {
+      await this.ensureMembership(session.ownerId, threadKey, kind, now);
+    }
     // Published AFTER both writes: a subscriber that reacts by re-reading the
     // thread must find the message already there. The org is captured here,
     // inside the request's scope — fan-out runs outside it and cannot ask.
     this.bus.publish({ orgId: currentOrgId(), threadKey, kind: 'message', message });
+    if (session && session.ownerId !== actorId) {
+      this.events.emit(CHAT_EVENTS.SESSION_REPLY, {
+        orgId: currentOrgId(),
+        threadKey,
+        sessionId: session.sessionId,
+        ownerId: session.ownerId,
+        fromId: actorId,
+        preview: message.text.slice(0, PREVIEW_LENGTH),
+      } satisfies SessionReplyEvent);
+    }
+    // @ropeteam in a channel wakes the server-side agent. The event lives in
+    // ropeteam.events so the listener never has to import chat (S13); keyless
+    // deployments simply have no listener answer, and the asker's own device
+    // fallback covers it.
+    if (kind === 'channel' && ROPETEAM_MENTION_RE.test(message.text)) {
+      this.events.emit(ROPETEAM_EVENTS.AGENT_ASKED, {
+        orgId: currentOrgId(),
+        threadKey,
+        actorId,
+        actorRole: opts.actorRole,
+        question: message.text,
+      } satisfies AgentAskedEvent);
+    }
     return message;
   }
   /**
@@ -441,8 +484,14 @@ export class ChatService {
       throw new ConflictException('An agent may only post in a channel');
     }
     const reserved = reservedChannelOf(threadKey);
+    const project = projectChannelOf(threadKey);
     const teamId = teamIdFromChannelKey(threadKey);
-    if (reserved ? reserved.orgId !== orgId : !teamId) {
+    const orgOk = reserved
+      ? reserved.orgId === orgId
+      : project
+        ? project.orgId === orgId
+        : Boolean(teamId);
+    if (!orgOk) {
       throw new ConflictException('That channel does not belong to this org');
     }
     const trimmed = text.trim();
@@ -558,7 +607,14 @@ export class ChatService {
             // to the newest post, so "my cursor is not the newest" is exact —
             // whereas a `>` compare would tie-break on a random uuid and miss a
             // message that landed in the same millisecond as the one I read.
-            unread: t.lastMessageFrom !== actorId && cursor !== lastCursor,
+            // An agent tail never lights the dot — agent posts are quiet by
+            // design (they also never chime), at the accepted cost that an
+            // agent posting right after an unread human message mutes that
+            // thread until the next human post.
+            unread:
+              t.lastMessageFrom !== actorId &&
+              !isAgentSender(t.lastMessageFrom) &&
+              cursor !== lastCursor,
             ...(threadKindOf(t.threadKey) === 'dm'
               ? { peerId: dmPeerOf(t.threadKey, actorId) ?? undefined }
               : {}),
@@ -582,9 +638,11 @@ export class ChatService {
    * has no way to start anything.
    */
   async directory(actorId: string, actorRole?: OrgRole): Promise<ChatDirectory> {
-    const [channelDefs, rows] = await Promise.all([
+    const [channelDefs, rows, lastWork, teammateIds] = await Promise.all([
       this.access.listChannelsFor(actorId, actorRole),
       this.inbox(actorId, actorRole),
+      this.access.lastWorkByMember(actorId, actorRole),
+      this.teams.listTeammateIds(actorId),
     ]);
     const byKey = new Map(rows.map((r) => [r.threadKey, r]));
 
@@ -596,11 +654,40 @@ export class ChatService {
         unread: row?.unread ?? false,
         preview: row?.preview ?? '',
         lastMessageAt: row?.lastMessageAt ?? null,
+        ...(c.lastWorkAt ? { lastWorkAt: c.lastWorkAt } : {}),
       };
     });
+    // A project room you ever touched stays yours after the roster forgets
+    // you — membership mutes on decay, never evicts. It only leaves the list
+    // when BOTH its chat and its work have been quiet past the archive line.
+    const listed = new Set(channels.map((c) => c.threadKey));
+    const staff = callerIsOrgStaff(actorRole);
+    for (const row of rows) {
+      const project = projectChannelOf(row.threadKey);
+      if (!project || listed.has(row.threadKey)) continue;
+      const doc = await this.repo.findChannelProject(project.projectKey);
+      // Work recency answers to the members THIS actor may see — same rule
+      // as the derived rooms — and ships hour-quantized like every lastWorkAt.
+      const newestWork = (doc?.members ?? [])
+        .filter((m) => staff || m.memberId === actorId || teammateIds.has(m.memberId))
+        .reduce((top, m) => (m.lastActiveAt > top ? m.lastActiveAt : top), '');
+      const cutoff = Date.now() - ARCHIVE_AFTER_MS;
+      const chatQuiet = !row.lastMessageAt || Date.parse(row.lastMessageAt) < cutoff;
+      const workQuiet = !newestWork || Date.parse(newestWork) < cutoff;
+      if (chatQuiet && workQuiet) continue;
+      channels.push({
+        threadKey: row.threadKey,
+        name: doc?.name ?? project.projectKey,
+        unread: row.unread ?? false,
+        preview: row.preview ?? '',
+        lastMessageAt: row.lastMessageAt ?? null,
+        ...(newestWork ? { lastWorkAt: hourQuantized(newestWork) } : {}),
+      });
+      listed.add(row.threadKey);
+    }
 
     // People I may message: my teammates, minus anyone hidden, minus me.
-    const peerIds = [...(await this.teams.listTeammateIds(actorId))].filter((id) => id !== actorId);
+    const peerIds = [...teammateIds].filter((id) => id !== actorId);
     // ONE read for the whole roster. A point read per teammate made this the
     // single most expensive endpoint in the product — the directory poll ran
     // O(teammates) round trips every 30s, per member.
@@ -621,6 +708,7 @@ export class ChatService {
           unread: row?.unread ?? false,
           preview: row?.preview ?? '',
           lastMessageAt: row?.lastMessageAt ?? null,
+          ...(lastWork.get(id) ? { lastWorkAt: lastWork.get(id) } : {}),
           ...(user.avatarDataUrl ? { avatarUrl: user.avatarDataUrl } : {}),
         };
       }),

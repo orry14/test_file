@@ -26,7 +26,13 @@ Verify commands: API `pnpm check:all && pnpm test` (432 tests). Web `pnpm build`
 
 ## How this product works
 
-Spun out of Napster/Touchcast into a standalone product. A desktop app follows
+An independent product and company. Napster's relationship to it is exactly
+two things: their team is a CLIENT running the product in production, and we
+consume their avatar API as a VENDOR for the check-in call. Nothing else —
+not a parent, not an owner, and no relation to Napster's separate "napps"
+product. Keep client names and client project codenames out of code,
+comments, fixtures and shared docs; the ops notes below reference the live
+client deployment only where a runbook needs it. A desktop app follows
 each member's Claude Code work, a voice check-in replaces the standup, and
 managers get one live picture.
 
@@ -87,7 +93,9 @@ A plain member used to see exactly one card: their own. Everything else was
 manager-only, which made the product feel like reporting — the accusation the
 Trust page exists to answer. Read scope is now **everyone you share a team
 with**, and the payload is the same summarised one a manager gets: titles, AI
-summaries, projects, totals. Never a prompt, never a transcript.
+summaries, projects, totals. Expanded conversations are a separate, tighter
+door — org transcript sync on, team + project co-members only, secrets redacted
+at source, encrypted at rest.
 
 `TeamsService.listTeammateIds(userId)` is the single function; all three read
 doors go through it (`getTeamSnapshot`, `getMemberSnapshot` — which also gates
@@ -175,25 +183,35 @@ ageing past `MAX_SESSIONS_KEPT`), which is the one place an orphan could be
 created. The team-wide read strips session shots entirely and signs only
 `lastShot` — that payload loads every member, and it renders no strip.
 
-**Full-detail sharing** (`ROPETEAM_SHARE_FULL_DETAIL=true`, off by default, served
-centrally per org) additionally shares opening prompts and sub-task labels, run
-through `electron/redact.cjs` first — 19 tests, strips vendor keys, JWTs, bearer
-headers, key=value secrets, URL userinfo, PEM blocks and high-entropy tokens. A
-safety net, not a guarantee, which is why the default is off and why the desktop
-Settings screen states the active mode in plain language. Do not enable it without
-telling the team.
+**Full-detail sharing is retired.** `ROPETEAM_SHARE_FULL_DETAIL` and the
+raw-label branches it unlocked in `safeDescription`/`safeSubtaskSummary` are
+gone — stripped-then-redacted first prompts were strictly superseded by the
+transcript plan (docs/transcripts-kickoff.md). Its successors are two org knobs
+ON THE ORG RECORD, not env: `workDetail` (Tier 1½ — repo-relative paths and
+per-session file sets) and `transcriptSync` (Tier 2 — conversations, secrets
+redacted, implies workDetail), both written via PATCH /api/orgs/current and
+served to devices through /companion-config. transcriptSync only enables the
+capability: the per-device consent gate ships with transcript sync itself.
+`electron/redact.cjs` (19 tests — vendor keys, JWTs, bearer headers, key=value
+secrets, URL userinfo, PEM blocks, high-entropy tokens) stays: it is the secret
+pass the transcript pipeline extends. If the Railway env still carries
+`ROPETEAM_SHARE_FULL_DETAIL`, it is dead — delete it on the next deploy pass.
 
-Enabling it contradicts copy that already exists in three places, and they must be
-updated first: the desktop About page (`ropeteam-app/app/src/components/Home.jsx:379`
-— "Local-first. Raw transcripts and prompts physically never leave this machine",
-which is ORIGINAL project copy, present in the initial commit, not written by us),
-the web homepage trust section, and the homepage FAQ answer to "Is this
-surveillance?". A stale promise left in place is worse than never having made it.
+The promise copy was rewritten for the transcript pivot in all three places that
+used to contradict it: the desktop About page
+(`apps/desktop/app/src/components/Home.tsx:379` — now "Your secrets never leave",
+formerly "Raw transcripts and prompts physically never leave this machine",
+ORIGINAL project copy present in the initial commit), the web homepage trust
+section, and the homepage FAQ answer to "Is this surveillance?". The promise now
+reads: secrets never leave the machine, conversations sync encrypted into the org
+where transcript sync is on, private sessions don't sync at all. A stale promise
+left in place is worse than never having made it.
 
-The desktop's own Feed shows the member their full local history including raw
-prompts — that is their own machine and never syncs. **Nothing on screen says so,
-which is the single most important open item.** A member who cannot tell what is
-shared will not trust the product however correct the code is.
+The desktop's own Feed shows the member their full local history, and the "My
+feed" tab now says on screen exactly what syncs and what never does (the note in
+`apps/desktop/app/src/App.tsx`): conversations follow the org transcript setting,
+private sessions never sync, pre-consent history is never uploaded. A member who
+cannot tell what is shared will not trust the product however correct the code is.
 
 ## The report layer
 
@@ -578,10 +596,11 @@ existing, never on whether a story was on screen. That note is gone.
    non-manager sent there (the tray still lists it in `VALID_MODES`) is
    redirected to `mywork` rather than shown a blank page.
 
-   **"My feed" cannot exist on the web, and that is structural, not missing
-   work.** It is built from local transcripts and shows raw prompts; that data
-   never syncs, because the About page promises it never leaves the machine.
-   Anyone proposing to add it is proposing to break that promise.
+   **"My feed" on the web stops being structurally impossible once org
+   transcript sync is on** — conversations reach the org server encrypted, so
+   a web version becomes a read-door question rather than a data question.
+   Private sessions and pre-consent history still exist only on the member's
+   machine, so the web copy can never claim completeness.
 2. ~~**Brain is decorative**~~ Done — and renamed **The Climb** (2026-08-05):
    the org drawn on the mountain, one rope per team hanging from the summit
    ridge, one climber per member (`pages/Climb` + `components/Climb/ClimbField`

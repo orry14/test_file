@@ -12,6 +12,7 @@ import type { RopePayloadType } from '../ropeteam.types.js';
 
 const PAYLOAD_TYPES: RopePayloadType[] = [
   'session_summaries',
+  'session_transcripts',
   'checkins',
   'signals',
   'heartbeat',

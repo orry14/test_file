@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from '@jest/globals';
 import { BadRequestException } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { runInOrg } from '../../common/context/org-context.js';
 import type { AppConfigService } from '../config/config.service.js';
 import { MailService } from '../mail/mail.service.js';
@@ -35,9 +36,11 @@ const invitesStub = {
   createInvites: async () => ({ invited: [], skipped: [], failed: [] }),
 } as unknown as InvitesService;
 
-/** Org identity is decoration on these paths; branding is never under test. */
+/** Org identity is decoration on these paths; branding is never under test.
+ *  `orgKnobs` lets an ingest test flip the per-org sharing knobs. */
+let orgKnobs: { workDetail?: boolean; transcriptSync?: boolean } = {};
 const orgsStub = {
-  findById: async () => ({ name: 'Test Org' }),
+  findById: async () => ({ name: 'Test Org', ...orgKnobs }),
   findBranding: async () => null,
 } as unknown as OrgsRepository;
 
@@ -63,7 +66,7 @@ import {
 function user(id: string, over: Partial<User> = {}): User {
   return {
     id,
-    email: `${id}@napster.com`,
+    email: `${id}@example.com`,
     role: 'member',
     status: 'active',
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -102,6 +105,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
   let users: UsersService;
   let teamsService: TeamsService;
   let service: RopeteamService;
+  let domainEvents: EventEmitter2;
   let toolSessions: ToolSessionStore;
   let repo: RopeteamRepository;
   /** Members whose knowledge base ingestion asked to be resynced. */
@@ -128,6 +132,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
     const cfg = { ropeteam: { titlingApiKey: '', historyFrom: '' } } as unknown as AppConfigService;
     toolSessions = new ToolSessionStore();
     repo = new RopeteamRepository();
+    domainEvents = new EventEmitter2();
     service = new RopeteamService(
       repo,
       users,
@@ -142,6 +147,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       orgsStub,
       orgsServiceStub,
       membershipsStub,
+      domainEvents,
     );
 
     await usersRepo.create(user('edo', { role: 'admin' }));
@@ -199,7 +205,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       // and nothing could ever correct it.
       const result = await service.getMyRole(ctxFor('edo', 'admin'));
       expect(result.memberId).toBe('edo');
-      expect(result.email).toBe('edo@napster.com');
+      expect(result.email).toBe('edo@example.com');
     });
 
     it('still answers the role when the member record has gone', async () => {
@@ -459,6 +465,516 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
     });
   });
 
+  describe('the project entity at ingest', () => {
+    const send = (seq: number, sessions: Record<string, unknown>[], extra = {}) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions, ...extra },
+        contentHash: 'unused-in-these-tests',
+      });
+
+    const sess = (sessionId: string, project: string) => ({
+      sessionId,
+      title: 'x',
+      project,
+      startedAt: new Date(Date.now() - 3600e3).toISOString(),
+      endedAt: new Date().toISOString(),
+      tokens: { total: 1 },
+      costUsd: 0.01,
+    });
+
+    it('sessions rewrite to the canonical name and one doc folds the drift', async () => {
+      // The drift shape: an old clone name, then the manifest name. Every
+      // read surface must see ONE string, or the Climb's exact-string join
+      // and the digest's project rollup split the repo in two.
+      await send(1, [sess('s1', 'checkout')]);
+      await send(2, [sess('s2', 'acme-checkout')]);
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(new Set(snap.sessions.map((s) => s.project))).toEqual(new Set(['acme-checkout']));
+      const projects = await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'member' }, () =>
+        repo.listProjects(),
+      );
+      expect(projects).toHaveLength(1);
+      expect(projects[0].name).toBe('acme-checkout');
+      expect(projects[0].aliases).toContain('checkout');
+      expect(projects[0].members.map((m) => m.memberId)).toEqual(['abhi']);
+    });
+
+    it('an excluded project never reaches the registry', async () => {
+      // A purged name mutating the org-wide registry could rename a shared
+      // project to the purged name — exclusion filters before absorption.
+      await service.getMemberSnapshot('abhi', 'abhi');
+      await runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+        service.purgeMemberData('edo', { memberId: 'abhi', project: 'client-secret-work' }),
+      );
+      await send(1, [sess('s1', 'client-secret-work')]);
+      const projects = await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'member' }, () =>
+        repo.listProjects(),
+      );
+      expect(projects).toEqual([]);
+    });
+
+    it('a project purge prunes the roster immediately', async () => {
+      await send(1, [sess('s1', 'acme-checkout')]);
+      await runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+        service.purgeMemberData('edo', { memberId: 'abhi', project: 'acme-checkout' }),
+      );
+      const projects = await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'member' }, () =>
+        repo.listProjects(),
+      );
+      expect(projects[0].members).toEqual([]);
+    });
+
+    it('a retracted session leaves the roster too', async () => {
+      await send(1, [sess('s1', 'ropeteam-api')]);
+      await send(2, [], { forgetSessionIds: ['s1'] });
+      const projects = await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'member' }, () =>
+        repo.listProjects(),
+      );
+      expect(projects[0].members).toEqual([]);
+    });
+  });
+
+  describe('project rooms — the Work tab data and the work ping', () => {
+    const send = (seq: number, sessions: Record<string, unknown>[]) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions },
+        contentHash: 'unused-in-these-tests',
+      });
+
+    const sess = (sessionId: string, project: string) => ({
+      sessionId,
+      title: `work in ${project}`,
+      project,
+      startedAt: new Date(Date.now() - 3600e3).toISOString(),
+      endedAt: new Date().toISOString(),
+      tokens: { total: 5 },
+      costUsd: 1.25,
+      committed: true,
+    });
+
+    it('serves visible members only, with no money anywhere on a card', async () => {
+      await send(1, [sess('s1', 'acme-checkout')]);
+      const mine = await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'member' }, () =>
+        service.getProjectWork('abhi', 'acme-checkout'),
+      );
+      expect(mine.items).toHaveLength(1);
+      expect(mine.items[0].ownerId).toBe('abhi');
+      expect(mine.items[0].session.title).toBe('work in acme-checkout');
+      const json = JSON.stringify(mine);
+      expect(json).not.toContain('costUsd');
+      expect(json).not.toContain('tokens');
+      // A stranger sharing no team sees an empty room, not someone's work.
+      await usersRepo.create(user('zed'));
+      const theirs = await runInOrg({ orgId: TEST_ORG, userId: 'zed', role: 'member' }, () =>
+        service.getProjectWork('zed', 'acme-checkout'),
+      );
+      expect(theirs.items).toHaveLength(0);
+    });
+
+    it('ingest pings the project room — keys only, never turns', async () => {
+      const pings: unknown[] = [];
+      domainEvents.on('ropeteam.work-arrived', (e) => pings.push(e));
+      await send(1, [sess('s1', 'acme-checkout')]);
+      expect(pings).toHaveLength(1);
+      expect(pings[0]).toMatchObject({ projectKeys: ['acme-checkout'] });
+      // No member id, no card text: the room door is not the visibility
+      // door, so the frame may carry nothing a hidden person is named by.
+      expect(JSON.stringify(pings[0])).not.toContain('abhi');
+      expect(JSON.stringify(pings[0])).not.toContain('work in');
+    });
+
+    it('a session that never survives the merge pings nothing', async () => {
+      const pings: unknown[] = [];
+      domainEvents.on('ropeteam.work-arrived', (e) => pings.push(e));
+      await service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 1,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions: [sess('gone', 'acme-checkout')], forgetSessionIds: ['gone'] },
+        contentHash: 'unused-in-these-tests',
+      });
+      expect(pings).toHaveLength(0);
+    });
+
+    it('two people in the same files raise a collision — ids only, no titles', async () => {
+      orgKnobs = { workDetail: true };
+      try {
+        await usersRepo.create(user('bea'));
+        const found: unknown[] = [];
+        domainEvents.on('ropeteam.collision-detected', (e) => found.push(e));
+        const withFiles = (sessionId: string) => ({
+          ...sess(sessionId, 'acme-checkout'),
+          files: { edited: ['src/auth/login.ts', 'src/auth/guard.ts'], read: [] },
+        });
+        await service.acceptSync(ctxFor('bea'), {
+          memberId: 'bea',
+          deviceId: 'bea-device',
+          seq: 1,
+          issuedAt: new Date().toISOString(),
+          payloadType: 'session_summaries',
+          body: { sessions: [withFiles('b1')] },
+          contentHash: 'unused-in-these-tests',
+        });
+        // One person editing alone is the normal shape of work.
+        expect(found).toHaveLength(0);
+        await send(1, [withFiles('s1')]);
+        expect(found).toHaveLength(1);
+        expect(found[0]).toMatchObject({
+          projectKey: 'acme-checkout',
+          pairs: [{ a: 'abhi', b: 'bea' }],
+        });
+        expect(JSON.stringify(found[0])).not.toContain('work in');
+      } finally {
+        orgKnobs = {};
+      }
+    });
+
+    it('a recent blocker is re-offered with one stable identity every sync', async () => {
+      // Emitted once would need a freshness key, and any key disagrees with
+      // the check-in merge in some ordering — so the ingest re-offers and the
+      // chat side's persisted day+text claim is the single dedupe. What must
+      // hold HERE: the resent event is byte-identical, so that claim matches.
+      const raised: Record<string, unknown>[] = [];
+      domainEvents.on('ropeteam.blocker-raised', (e) => raised.push(e));
+      await send(1, [sess('s1', 'acme-checkout')]);
+      const checkin = {
+        ts: new Date().toISOString(),
+        type: 'blocker',
+        text: 'stuck on the proxy config',
+      };
+      const sendCheckins = (seq: number) =>
+        service.acceptSync(ctxFor('abhi'), {
+          memberId: 'abhi',
+          deviceId: 'abhi-device',
+          seq,
+          issuedAt: new Date().toISOString(),
+          payloadType: 'checkins',
+          body: { checkins: [checkin] },
+          contentHash: 'unused-in-these-tests',
+        });
+      await sendCheckins(2);
+      expect(raised).toHaveLength(1);
+      expect(raised[0]).toMatchObject({
+        memberId: 'abhi',
+        projectKey: 'acme-checkout',
+        text: 'stuck on the proxy config',
+      });
+      // The desktop resends its whole check-in history every tick.
+      await sendCheckins(3);
+      expect(raised).toHaveLength(2);
+      expect(raised[1]).toEqual(raised[0]);
+    });
+
+    it('the mention context never carries a hidden member, even for staff', async () => {
+      // The answer lands in a shared channel — hideFromPeers must hold there
+      // whatever the asker's own read scope says.
+      await usersRepo.create(user('hid', { hideFromPeers: true }));
+      await service.acceptSync(ctxFor('hid'), {
+        memberId: 'hid',
+        deviceId: 'hid-device',
+        seq: 1,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions: [sess('h1', 'secret-ops')] },
+        contentHash: 'unused-in-these-tests',
+      });
+      await send(1, [sess('s1', 'acme-checkout')]);
+      const ctx = await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'admin' }, () =>
+        service.buildMentionContext('abhi', 'admin'),
+      );
+      const joined = ctx.lines.join('\n');
+      expect(joined).toContain('work in acme-checkout');
+      expect(joined).not.toContain('hid');
+      expect(joined).not.toContain('secret-ops');
+    });
+  });
+
+  describe('tier 1½ file sets at ingest', () => {
+    afterEach(() => {
+      orgKnobs = {};
+    });
+
+    const sendFiles = (seq: number, files: unknown, committed?: unknown) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: {
+          sessions: [
+            {
+              sessionId: 'wd1',
+              title: 'x',
+              project: 'acme-checkout',
+              startedAt: new Date(Date.now() - 3600e3).toISOString(),
+              endedAt: new Date().toISOString(),
+              tokens: { total: 1 },
+              costUsd: 0.01,
+              files,
+              committed,
+            },
+          ],
+        },
+        contentHash: 'unused-in-these-tests',
+      });
+
+    const stored = () => repo.getSnapshot('abhi');
+
+    it('drops file sets unless the org turned workDetail on', async () => {
+      await sendFiles(1, { edited: ['src/a.ts'], read: [] });
+      expect((await stored())?.sessions[0].files).toBeUndefined();
+    });
+
+    it('stores them when the org opted in — absolute paths cut to basenames', async () => {
+      // The client already reduced; a hostile or buggy one must still not
+      // ship directory layout — POSIX or Windows.
+      orgKnobs = { workDetail: true };
+      await sendFiles(1, {
+        edited: ['src/a.ts', '/Users/x/secret/layout.ts', '../up.ts', 'C:\\Users\\x\\win.ts'],
+        read: ['src/b.ts', 'C:/Users/x/drive.ts'],
+      });
+      expect((await stored())?.sessions[0].files).toEqual({
+        edited: ['src/a.ts', 'layout.ts', 'up.ts', 'win.ts'],
+        read: ['src/b.ts', 'drive.ts'],
+      });
+    });
+
+    it('turning the knob off strips what earlier batches stored', async () => {
+      orgKnobs = { workDetail: true };
+      await sendFiles(1, { edited: ['src/a.ts'], read: [] });
+      orgKnobs = {};
+      await sendFiles(2, undefined);
+      expect((await stored())?.sessions[0].files).toBeUndefined();
+    });
+
+    it('file sets never leave through the snapshot read doors', async () => {
+      // They are digest evidence; no client surface renders them, so the
+      // member and team reads strip them whatever is stored.
+      orgKnobs = { workDetail: true };
+      await sendFiles(1, { edited: ['src/a.ts'], read: [] });
+      expect((await stored())?.sessions[0].files).toBeDefined();
+      const member = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(member.sessions[0].files).toBeUndefined();
+      const team = await service.getTeamSnapshotForDevice(ctxFor('edo', 'admin'));
+      expect(team.team['abhi'].sessions[0].files).toBeUndefined();
+    });
+
+    it('committed is a bare boolean fact, never trusted as anything else', async () => {
+      await sendFiles(1, undefined, 'yes');
+      expect((await stored())?.sessions[0].committed).toBeUndefined();
+      await sendFiles(2, undefined, true);
+      expect((await stored())?.sessions[0].committed).toBe(true);
+    });
+  });
+
+  describe('tier 2 — transcripts, end to end', () => {
+    const KEY = Buffer.alloc(32, 9).toString('base64');
+    const CONSENT = '2026-08-01T00:00:00.000Z';
+    const SID = 'tsess-1';
+
+    beforeEach(async () => {
+      process.env.ROPETEAM_TRANSCRIPT_MASTER_KEY = KEY;
+      orgKnobs = { transcriptSync: true };
+      await repo.saveDevice(device('abhi'));
+    });
+    afterEach(() => {
+      delete process.env.ROPETEAM_TRANSCRIPT_MASTER_KEY;
+      orgKnobs = {};
+    });
+
+    const summaries = (seq: number, sessions: Record<string, unknown>[]) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions },
+        contentHash: 'unused-in-these-tests',
+      });
+
+    const sess = (sessionId: string, startedAt: string) => ({
+      sessionId,
+      title: 'x',
+      project: 'acme-checkout',
+      startedAt,
+      endedAt: new Date().toISOString(),
+      tokens: { total: 1 },
+      costUsd: 0.01,
+    });
+
+    const turn = (uuid: string, text: string, role = 'user') => ({
+      uuid,
+      ts: '2026-08-12T09:00:00.000Z',
+      role,
+      text,
+    });
+
+    const pushTurns = (seq: number, turns: unknown[], over: Record<string, unknown> = {}) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_transcripts',
+        body: {
+          consentAt: CONSENT,
+          sessions: [{ sessionId: SID, startedAt: '2026-08-10T00:00:00.000Z', turns, ...over }],
+        },
+        contentHash: 'unused-in-these-tests',
+      });
+
+    const started = '2026-08-10T00:00:00.000Z';
+
+    it('stores turns encrypted, dedupes replays, and the read door decrypts', async () => {
+      await summaries(1, [sess(SID, started)]);
+      await pushTurns(2, [
+        turn('u1', 'fix the login flow'),
+        turn('a1', 'done, see the diff', 'assistant'),
+      ]);
+      const chunks = await repo.listTranscriptChunks(SID);
+      expect(chunks).toHaveLength(1);
+      expect(JSON.stringify(chunks)).not.toContain('login flow');
+      await pushTurns(3, [turn('u1', 'fix the login flow'), turn('u2', 'now the logout side')]);
+      const read = await runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+        service.getSessionTranscript('edo', 'abhi', SID),
+      );
+      expect(read.turns.map((t) => t.uuid)).toEqual(['u1', 'a1', 'u2']);
+      expect(read.turns[0].text).toBe('fix the login flow');
+    });
+
+    it('the second pass strips what a client missed', async () => {
+      await summaries(1, [sess(SID, started)]);
+      await pushTurns(2, [turn('u1', 'the key is sk-ant-api03-abcdefghij123456 for now')]);
+      const read = await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'member' }, () =>
+        service.getSessionTranscript('abhi', 'abhi', SID),
+      );
+      expect(read.turns[0].text).toContain('[redacted]');
+      expect(read.turns[0].text).not.toContain('sk-ant-api03');
+    });
+
+    it('nothing stores without the org knob, consent, or a snapshot session', async () => {
+      await summaries(1, [sess(SID, started)]);
+      orgKnobs = {};
+      const dropped = await pushTurns(2, [turn('u1', 'x')]);
+      // The receipt names nothing, so the client keeps its cursor and the
+      // turns resend once the org turns the knob on.
+      expect(dropped.transcriptSessions).toEqual([]);
+      expect(await repo.listTranscriptChunks(SID)).toHaveLength(0);
+      orgKnobs = { transcriptSync: true };
+      await service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 3,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_transcripts',
+        body: { sessions: [{ sessionId: SID, turns: [turn('u1', 'x')] }] },
+        contentHash: 'unused-in-these-tests',
+      });
+      expect(await repo.listTranscriptChunks(SID)).toHaveLength(0);
+      const refused = await pushTurns(4, [turn('u1', 'x')], { sessionId: 'never-synced' });
+      // Per-session refusals COUNT as stored — a private or excluded session
+      // must never wedge the client's cursor into resending forever.
+      expect(refused.transcriptSessions).toContain('never-synced');
+      expect(await repo.listTranscriptChunks('never-synced')).toHaveLength(0);
+    });
+
+    it('history stores retroactively — a session started before consent still lands', async () => {
+      // Ruled by Edo: consent is on by default and conversations reach back
+      // to the org's history floor, which the snapshot gate already enforces
+      // — there is no per-member started-after date anymore.
+      await summaries(1, [sess('old-sess', '2026-07-20T00:00:00.000Z')]);
+      await service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 2,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_transcripts',
+        body: {
+          consentAt: CONSENT,
+          sessions: [
+            {
+              sessionId: 'old-sess',
+              startedAt: '2026-07-20T00:00:00.000Z',
+              turns: [turn('u1', 'x')],
+            },
+          ],
+        },
+        contentHash: 'unused-in-these-tests',
+      });
+      expect(await repo.listTranscriptChunks('old-sess')).toHaveLength(1);
+    });
+
+    it('unconfigured encryption stores nothing rather than plaintext', async () => {
+      delete process.env.ROPETEAM_TRANSCRIPT_MASTER_KEY;
+      await summaries(1, [sess(SID, started)]);
+      await pushTurns(2, [turn('u1', 'x')]);
+      expect(await repo.listTranscriptChunks(SID)).toHaveLength(0);
+    });
+
+    it('reads of someone else are logged and member-visible; self-reads are not', async () => {
+      await summaries(1, [sess(SID, started)]);
+      await pushTurns(2, [turn('u1', 'x')]);
+      await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'member' }, () =>
+        service.getSessionTranscript('abhi', 'abhi', SID),
+      );
+      await runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+        service.getSessionTranscript('edo', 'abhi', SID),
+      );
+      const who = await service.getTranscriptViews('abhi');
+      expect(who.views).toHaveLength(1);
+      expect(who.views[0].viewerId).toBe('edo');
+      expect(who.views[0].sessionId).toBe(SID);
+    });
+
+    it('retraction deletes the conversation with the session', async () => {
+      await summaries(1, [sess(SID, started)]);
+      await pushTurns(2, [turn('u1', 'x')]);
+      expect(await repo.listTranscriptChunks(SID)).toHaveLength(1);
+      await summaries(3, []);
+      expect(await repo.listTranscriptChunks(SID)).toHaveLength(1);
+      await service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 4,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions: [], forgetSessionIds: [SID] },
+        contentHash: 'unused-in-these-tests',
+      });
+      expect(await repo.listTranscriptChunks(SID)).toHaveLength(0);
+      await expect(
+        runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+          service.getSessionTranscript('edo', 'abhi', SID),
+        ),
+      ).rejects.toThrow(/No conversation/);
+    });
+
+    it('the org turning the knob off closes the read door', async () => {
+      await summaries(1, [sess(SID, started)]);
+      await pushTurns(2, [turn('u1', 'x')]);
+      orgKnobs = {};
+      await expect(
+        runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+          service.getSessionTranscript('edo', 'abhi', SID),
+        ),
+      ).rejects.toThrow(/off for this organization/);
+    });
+  });
+
   describe('getTeamsForDevice — the Team tab switcher, per role', () => {
     it('admin on NO team still gets every team (they administer all of them)', async () => {
       await makeAbhiATeamManager(); // creates team "Platform"; edo is not a member
@@ -656,12 +1172,33 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
 
     it('keeps a valid shot and derives lastShot from the newest one', async () => {
       await sync(1, [
-        shotSession('a', { ts: '2026-07-24T11:00:00.000Z', caption: 'after build', dataUrl: PNG }),
+        shotSession('a', {
+          ts: '2026-07-24T11:00:00.000Z',
+          caption: 'Built via `npm run build`',
+          dataUrl: PNG,
+        }),
         shotSession('b', { ts: '2026-07-24T11:30:00.000Z', dataUrl: PNG }),
       ]);
       const snap = await service.getMemberSnapshot('abhi', 'abhi');
-      expect(snap.sessions.find((s) => s.sessionId === 'a')?.shot?.caption).toBe('after build');
+      expect(snap.sessions.find((s) => s.sessionId === 'a')?.shot?.caption).toBe(
+        'Built via `npm run build`',
+      );
       expect(snap.lastShot?.sessionId).toBe('b');
+    });
+
+    it('a raw caption from an old build keeps only the whitelisted phrase', async () => {
+      // Old desktops embed the sub-task prompt and the raw command line in the
+      // caption — ingest holds the line whatever the client sends.
+      await sync(1, [
+        shotSession('raw', {
+          ts: '2026-07-24T11:00:00.000Z',
+          caption: 'After: "rotate the AWS_SECRET=abc key" — built via `TOKEN=x npm run dev`',
+          dataUrl: PNG,
+        }),
+      ]);
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions[0]?.shot?.caption).toBe('Built via `npm run dev`');
+      expect(JSON.stringify(snap)).not.toContain('AWS_SECRET');
     });
 
     it('drops a malformed or oversize shot but keeps the session', async () => {
@@ -1432,7 +1969,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       toolSessions.create({
         memberId: 'abhi',
         orgId: TEST_ORG,
-        email: 'abhi@napster.com',
+        email: 'abhi@example.com',
         agentId: 'agent-abhi',
       });
       await service.toolSaveCheckin({ memberId: 'abhi', today: 'fixing the login bug' });

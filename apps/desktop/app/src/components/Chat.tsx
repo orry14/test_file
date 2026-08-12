@@ -45,6 +45,33 @@ const dataSource: ChatDataSource = {
     const rows = await window.tokenAPI?.chatInbox?.();
     return Array.isArray(rows) ? rows : [];
   },
+  getMember: async (memberId: string) => {
+    const snap = await window.tokenAPI?.syncMemberSnapshot?.(memberId).catch(() => null);
+    return snap && snap.id ? snap : null;
+  },
+  getProjectWork: async (projectKey: string) => {
+    if (!window.tokenAPI?.chatProjectWork) return []; // older build — rooms stay chat-only
+    const res = await window.tokenAPI.chatProjectWork({ projectKey }).catch(() => null);
+    return res && Array.isArray(res.items) ? res.items : [];
+  },
+  // An older bridge has no search door — the member absent entirely is what
+  // keeps ChatPage from rendering an "In conversations" section that can
+  // only ever say "No matches". Preload runs before any renderer script.
+  ...(window.tokenAPI?.chatSearch
+    ? {
+        search: async (q: string) => {
+          const res = await window.tokenAPI.chatSearch({ q }).catch(() => null);
+          return res && Array.isArray(res.results) ? res.results : [];
+        },
+      }
+    : {}),
+  getTranscript: async (memberId: string, sessionId: string) => {
+    if (!window.tokenAPI?.chatTranscript) return null; // older build — cards stay Tier-1
+    const res = await window.tokenAPI.chatTranscript({ memberId, sessionId }).catch(() => null);
+    return res && Array.isArray(res.turns)
+      ? { turns: res.turns, omittedTurns: Number(res.omittedTurns) || 0 }
+      : null;
+  },
   thread: async (threadKey: string, after?: string) => {
     if (!window.tokenAPI?.chatThread) throw new Error('Update the app to use chat.');
     const rows = await window.tokenAPI.chatThread({ threadKey, after });

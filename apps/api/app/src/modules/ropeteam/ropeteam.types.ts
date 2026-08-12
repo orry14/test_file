@@ -59,6 +59,9 @@ export interface RopeDevice {
   revokedAt?: string;
   displayName?: string;
   deviceInfo?: { hostname?: string; os?: string; appVersion?: string };
+  /** When this device's member accepted transcript sync — the consent floor.
+   *  First value wins; sessions started before it never store turns. */
+  transcriptConsentAt?: string;
 }
 
 /**
@@ -154,6 +157,7 @@ export interface RopeSeqCounter {
  */
 export type RopePayloadType =
   | 'session_summaries'
+  | 'session_transcripts'
   | 'checkins'
   | 'signals'
   | 'heartbeat'
@@ -220,6 +224,68 @@ export interface RopeEvent {
 // ── client-facing wire contract — shared with the web via @ropeteam/contracts ──
 
 export * from '@ropeteam/contracts';
+
+/**
+ * The canonical project entity — one document per real project, per org.
+ * Replaces five ad-hoc "who works on X" computations keyed on raw strings.
+ * `key` is the normalized canonical name; `aliases` absorb the drift the
+ * fleet actually produces (pre-manifest clone folders, subdirectory names,
+ * old-client suffixes). The roster is rolling: entries mirror the sessions a
+ * member's snapshot currently holds, so privacy, retraction and the history
+ * floor prune it for free. Maintained by ProjectRegistry — the one deriver.
+ */
+export interface RopeProject {
+  /** Stable storage identity — the key at creation; canonical upgrades keep it. */
+  id: string;
+  /** Normalized canonical name (trim + lowercase). */
+  key: string;
+  /** Canonical display name — desktop-minted, never a model guess. */
+  name: string;
+  /** Normalized names observed folding into this project. */
+  aliases: string[];
+  /** Rolling roster — lastActiveAt keys on LAST activity, never first. */
+  members: { memberId: string; lastActiveAt: string }[];
+  /** Umbrella products this repo belongs to (admin-grouped). */
+  products?: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One encrypted chunk of a session's conversation (Tier 2). pk = memberId. */
+export interface RopeTranscriptChunk {
+  id: string; // transcript:${sessionId}:${n}
+  sessionId: string;
+  memberId: string;
+  /** Canonical project key — mirrored into a real column for channel reads. */
+  projectKey?: string;
+  chunkIndex: number;
+  turnCount: number;
+  enc: { v: 1; iv: string; tag: string; data: string };
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Per-session transcript bookkeeping — what makes chunk appends idempotent. */
+export interface RopeTranscriptIndex {
+  id: string; // transcript-index:${sessionId}
+  sessionId: string;
+  memberId: string;
+  projectKey?: string;
+  /** Every turn uuid stored, in order — the dedupe set. Bounded by MAX turns. */
+  uuids: string[];
+  chunks: number;
+  omittedTurns: number;
+  updatedAt: string;
+}
+
+/** One transcript read. pk = the VIEWED member, so "who viewed" is one query. */
+export interface RopeTranscriptAccess {
+  id: string;
+  memberId: string;
+  viewerId: string;
+  sessionId: string;
+  at: string;
+}
 
 /**
  * A manager's correction to a model-assigned score, and the acknowledgement of

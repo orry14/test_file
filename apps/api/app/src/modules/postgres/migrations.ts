@@ -70,6 +70,46 @@ export const MIGRATIONS: Migration[] = [
           AND (doc->>'threadKey' = 'channel:org' OR doc->>'threadKey' = 'channel:managers');
     `,
   },
+  {
+    // Transcript chunks are read by project for channels and sidebar sorting.
+    // Same reasoning as 001: a doc-expression index would kill HOT updates
+    // store-wide, so the key is mirrored into a real column (see the upsert).
+    // Metadata-only ADD COLUMN; the partial index covers only transcript rows.
+    id: '003-project-key-column',
+    sql: (table) => `
+      ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS project_key text;
+      CREATE INDEX IF NOT EXISTS ${table}_project_key_idx
+        ON ${table} (org_id, project_key) WHERE project_key IS NOT NULL;
+    `,
+  },
+  {
+    // Search over conversations. A sidecar tsvector, same pattern as 001/003:
+    // never an expression index over doc. Writers hand text in as a transient
+    // `searchText` the upsert strips from the stored doc. Chat rows index
+    // their plaintext (the doc already holds it); transcript chunks index
+    // per-org KEYED tokens only — a raw tsvector keeps word positions and
+    // reads back as the conversation, voiding the ciphertext one column over.
+    // The GIN index is partial; on a big live table create it CONCURRENTLY by
+    // hand first and this IF NOT EXISTS becomes a no-op. Chat rows backfill
+    // from their stored text; transcript rows index forward from ingest. The
+    // view re-create is because boot runs the baseline DDL (which replaces
+    // the view) BEFORE migrations — without it the new column reaches the
+    // view only on the boot after this one.
+    id: '004-search-tsv-column',
+    sql: (table) => `
+      ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS search_tsv tsvector;
+      CREATE INDEX IF NOT EXISTS ${table}_search_tsv_idx
+        ON ${table} USING gin (search_tsv) WHERE search_tsv IS NOT NULL;
+      UPDATE ${table}
+         SET search_tsv = to_tsvector('simple', left(doc->>'text', 100000))
+       WHERE type = 'chat_message'
+         AND doc->>'text' IS NOT NULL
+         AND doc->>'deletedAt' IS NULL
+         AND search_tsv IS NULL;
+      CREATE OR REPLACE VIEW ${table}_live WITH (security_invoker = true) AS
+        SELECT * FROM ${table} WHERE expires_at IS NULL OR expires_at > now();
+    `,
+  },
 ];
 
 /** DDL for the ledger itself — idempotent, and applied before any migration. */

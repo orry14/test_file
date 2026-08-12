@@ -35,6 +35,7 @@ async function fileToAvatarDataUrl(file: File) {
 // "Saved ✓" right after a successful save.
 export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: () => void; aiAvailable?: boolean }) {
   const [saved, setSaved] = useState<any>(null);   // last persisted state (flat)
+  const [full, setFull] = useState<any>(null);     // unflattened settings — org knobs, consent
   const [draft, setDraft] = useState<any>(null);   // what the form shows
   const [phase, setPhase] = useState('idle'); // idle | saving | saved
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -135,6 +136,7 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
       const flat = flatten(s);
       setSaved(flat);
       setDraft(flat);
+      setFull(s);
       setSyncEnvs(s.syncEnvironments || {});
       setConfigEndpoint(s.sync?.endpoint || '');
       setVersion(s.appVersion || '');
@@ -388,9 +390,11 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
       <div className="card">
         <p className="panel-title">Team sync — Rope Team Protocol v1</p>
         <p className="panel-sub">
-          Off by default. When enabled, only Tier-1 summaries leave this machine — session titles,
-          descriptions, sub-task summaries, spend, and your check-ins. Raw transcripts and prompts
-          physically cannot be uploaded. Every payload is Ed25519-signed and logged locally.
+          Off by default. When enabled, session titles, descriptions, sub-task summaries, spend
+          and your check-ins leave this machine — and if your org turns on transcript sync, the
+          conversation itself, code included, with anything that looks like a secret stripped
+          first. Conversations are stored encrypted on your org's server. Every payload is
+          Ed25519-signed and logged locally.
         </p>
         <label className="set-row">
           <input
@@ -488,28 +492,83 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
       </div>
 
       {/* A member must be able to see what leaves this machine without reading
-          the source. The default is the reassuring case; the opt-in case has to be
-          stated just as plainly, because a surprise is what destroys trust. */}
+          the source. */}
       <div className="card">
         <p className="panel-title">What leaves this machine</p>
         <p className="panel-sub">
-          {saved && saved.sync && saved.sync.shareFullDetail ? (
+          {full && full.sync && full.sync.transcriptSync ? (
             <>
-              Your organization has turned on <b>full detail sharing</b>. Alongside session
-              titles, spend and the files and commands you touched, your opening prompts are
-              shared with your managers — with anything that looks like a password, key or token
-              removed automatically. Sessions you mark private are shared only as a cost in your totals — never their name, prompts or files.
+              Your organization has turned on <b>transcript sync</b>. Alongside session titles,
+              spend and the files and commands you touched, the conversation itself — code
+              included — syncs and is stored encrypted on your org's server, readable by your
+              team and project co-members. Anything that looks like a password, key or token is
+              stripped before it leaves. Sessions you mark private are shared only as a cost in
+              your totals — never their name, conversation or files — and nothing older than
+              your org's history start date ever uploads.
             </>
           ) : (
             <>
-              Session titles, spend, and the names of files and commands you touched. Your
-              prompts and the conversation itself stay here and are never uploaded. Sessions you
-              mark private are shared only as a cost in your totals — never their name,
-              prompts or files.
+              Session titles, spend, and the names of files and commands you touched. The
+              conversation itself stays here — it only syncs if your organization turns on
+              transcript sync, encrypted and with secrets stripped first, and this panel will
+              say so. Sessions you mark private are shared only as a cost in your totals —
+              never their name, conversation or files.
             </>
           )}
         </p>
       </div>
+
+      {/* Consent is ON BY DEFAULT under the org knob — this card is the
+          per-device OFF switch, and what syncs still stops at the org's
+          history start date and skips private sessions. */}
+      {full && full.sync && full.sync.transcriptSync && (
+        <div className="card">
+          <p className="panel-title">Conversation sync on this device</p>
+          {full.transcriptOptOut ? (
+            <>
+              <p className="panel-sub">
+                Off. Your organization runs transcript sync, but this device uploads no
+                conversations while this stays off — cards, titles and totals still sync.
+              </p>
+              <button
+                className="btn"
+                onClick={() => {
+                  const patch = {
+                    transcriptOptOut: false,
+                    transcriptConsentAt: new Date().toISOString(),
+                  };
+                  window.tokenAPI.setSettings(patch).then(() => {
+                    setFull((f: any) => ({ ...f, ...patch }));
+                  });
+                }}
+              >
+                Turn conversation sync back on
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="panel-sub">
+                On — your organization runs transcript sync, and it is on by default.
+                Conversations — code included, secrets stripped — sync to your org's server,
+                encrypted, back to the org's history start date. Marking a session private
+                keeps — or takes — its conversation out, and turning this off stops uploads
+                from this device.
+              </p>
+              <button
+                className="btn"
+                onClick={() => {
+                  const patch = { transcriptOptOut: true };
+                  window.tokenAPI.setSettings(patch).then(() => {
+                    setFull((f: any) => ({ ...f, ...patch }));
+                  });
+                }}
+              >
+                Turn off on this device
+              </button>
+            </>
+          )}
+        </div>
+      )}
 
       <div className="card">
         <p className="panel-title">AI session titling</p>

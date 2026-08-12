@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  Optional,
   BadRequestException,
   ForbiddenException,
   Injectable,
@@ -8,6 +9,25 @@ import {
 } from '@nestjs/common';
 import { currentOrgId, runInOrg } from '../../common/context/org-context.js';
 import { clipSnapshotToFloor } from './history-floor.js';
+import { displayNameFrom } from './display-name.js';
+import { ProjectRegistry, normalizeProjectKey } from './project-registry.js';
+import {
+  ROPETEAM_EVENTS,
+  type BlockerRaisedEvent,
+  type CollisionDetectedEvent,
+  type SessionsDroppedEvent,
+  type WorkArrivedEvent,
+} from './ropeteam.events.js';
+import { areaFingerprints, collisionPairs, overlapOf } from './work-overlap.js';
+import { digestWindowFrom } from './digest-window.js';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import {
+  decryptJson,
+  encryptJson,
+  searchTokens,
+  secondPassRedact,
+  transcriptCryptoConfigured,
+} from './transcript-crypto.js';
 import { AppConfigService } from '../config/config.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { TeamsService } from '../teams/teams.service.js';
@@ -67,7 +87,9 @@ import {
   type RopeEvent,
   type RopePayloadType,
   type Rollup,
+  type SessionFiles,
   type SessionShot,
+  type TranscriptTurn,
   type SessionSummary,
   type TeamSnapshot,
   type TrailPoint,
@@ -354,6 +376,19 @@ const MAX_SHOT_DATAURL_CHARS = 220_000;
 const MAX_IMPORT_CHARS = 1024 * 1024;
 const SHOT_DATAURL_RE = /^data:image\/(?:png|jpe?g);base64,[A-Za-z0-9+/]+=*$/;
 
+// Mirrors the desktop's shot-caption.cjs (duplicated until a shared package
+// carries it): a caption keeps only the whitelisted build phrase. Old desktop
+// builds still upload captions holding raw prompt and command text, so the
+// server holds the line at ingest too, and the self-heal at merge time cleans
+// what earlier builds already stored.
+const BUILD_PHRASE_RE =
+  /\b(vite build|npm run build|npm run dev|yarn (?:build|dev)|pnpm (?:build|dev)|electron-builder|next (?:build|dev)|webpack|tsc -b|cargo build|xcodebuild)\b/i;
+
+export function safeShotCaption(caption: unknown): string | undefined {
+  const m = BUILD_PHRASE_RE.exec(typeof caption === 'string' ? caption : '');
+  return m ? `Built via \`${m[1]}\`` : undefined;
+}
+
 function normalizeShot(raw: unknown): SessionShot | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const shot = raw as Record<string, unknown>;
@@ -366,9 +401,82 @@ function normalizeShot(raw: unknown): SessionShot | undefined {
     return undefined;
   return {
     ts: shot.ts,
-    caption: typeof shot.caption === 'string' ? shot.caption.slice(0, 200) : undefined,
+    caption: safeShotCaption(shot.caption),
     dataUrl: shot.dataUrl,
   };
+}
+
+const TURNS_PER_CHUNK = 40;
+const MAX_STORED_TURNS = 2000;
+/** A blocker older than this stops being offered to the room relay. */
+const BLOCKER_RELAY_WINDOW_MS = 48 * 3600e3;
+const MAX_TURNS_PER_POST = 600;
+const MAX_TURN_TEXT = 16000;
+
+/**
+ * Tier-2 turns, untrusted like everything a device sends. The second-pass
+ * redaction runs here because an old or hostile client may not have run the
+ * desktop's — more, never less.
+ */
+function normalizeTurns(raw: unknown): TranscriptTurn[] {
+  if (!Array.isArray(raw)) return [];
+  const out: TranscriptTurn[] = [];
+  const seen = new Set<string>();
+  for (const v of raw) {
+    if (out.length >= MAX_TURNS_PER_POST) break;
+    if (!v || typeof v !== 'object') continue;
+    const t = v as Record<string, unknown>;
+    if (typeof t.uuid !== 'string' || !t.uuid || t.uuid.length > 80) continue;
+    if (t.role !== 'user' && t.role !== 'assistant') continue;
+    if (typeof t.text !== 'string' || !t.text) continue;
+    if (seen.has(t.uuid)) continue;
+    seen.add(t.uuid);
+    out.push({
+      uuid: t.uuid,
+      ts: typeof t.ts === 'string' ? t.ts.slice(0, 40) : '',
+      role: t.role,
+      text: secondPassRedact(t.text.slice(0, MAX_TURN_TEXT)),
+    });
+  }
+  return out;
+}
+
+const FILES_EDITED_MAX = 200;
+const FILES_READ_MAX = 100;
+
+/**
+ * Tier 1½ file sets, treated as untrusted like the rest of the payload. The
+ * client already reduced to repo-relative — anything that still looks like an
+ * absolute path or walks upward is cut to its basename here, so a hostile or
+ * buggy client cannot ship directory layout the promise says stays home.
+ */
+function normalizeFileSet(raw: unknown): SessionFiles | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const f = raw as Record<string, unknown>;
+  const clean = (list: unknown, cap: number): string[] => {
+    if (!Array.isArray(list)) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const v of list) {
+      if (out.length >= cap) break;
+      if (typeof v !== 'string') continue;
+      let p = v.trim().slice(0, 240);
+      if (!p) continue;
+      // Repo-relative paths contain forward slashes and nothing else — a
+      // leading slash, a drive letter, any backslash, or an upward walk is
+      // layout the promise says stays home, so it reduces to the basename.
+      if (p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p) || p.includes('\\') || p.includes('..')) {
+        p = p.split(/[\\/]/).pop() ?? '';
+      }
+      if (!p || seen.has(p)) continue;
+      seen.add(p);
+      out.push(p);
+    }
+    return out;
+  };
+  const edited = clean(f.edited, FILES_EDITED_MAX);
+  const read = clean(f.read, FILES_READ_MAX);
+  return edited.length || read.length ? { edited, read } : undefined;
 }
 
 function normalizeSession(raw: Record<string, unknown>): SessionSummary | null {
@@ -393,6 +501,8 @@ function normalizeSession(raw: Record<string, unknown>): SessionSummary | null {
           }))
       : undefined,
     shot: normalizeShot(raw.shot),
+    files: normalizeFileSet(raw.files),
+    committed: raw.committed === true ? true : undefined,
   };
 }
 
@@ -537,6 +647,9 @@ export class RopeteamService {
     private readonly orgs: OrgsRepository,
     private readonly orgsService: OrgsService,
     private readonly memberships: MembershipsRepository,
+    // Optional so specs constructed before the event bus keep building; in
+    // the app it is always present (EventEmitterModule is global).
+    @Optional() private readonly domainEvents?: EventEmitter2,
   ) {}
 
   /**
@@ -868,8 +981,11 @@ export class RopeteamService {
     }
     const projectKey = input.project?.trim().toLowerCase();
     // Same suffix tolerance as ingest, so purging "ropeteam-api" also removes
-    // the rows an older desktop stored as "api".
-    const isProject = (p?: string) => !!projectKey && isExcludedProject(p, new Set([projectKey]));
+    // the rows an older desktop stored as "api" — and the project entity's
+    // aliases catch renames the suffix rule cannot (date-stamped clones).
+    const registry = new ProjectRegistry(await this.repo.listProjects());
+    const purgeNames = projectKey ? new Set(registry.namesOf(projectKey)) : new Set<string>();
+    const isProject = (p?: string) => !!projectKey && isExcludedProject(p, purgeNames);
     const isOlder = (iso?: string | null) =>
       beforeMs !== null && !!iso && new Date(iso).getTime() < beforeMs;
 
@@ -915,6 +1031,22 @@ export class RopeteamService {
       windows: anythingRemoved ? emptyWindows() : snap.windows,
       excludedProjects: excluded.size ? [...excluded] : undefined,
     });
+    // The roster mirrors the snapshot, so a purge prunes it NOW — not on the
+    // member's next sync, which may never come for a departed member.
+    registry.setMemberActivity(input.memberId, sessions);
+    for (const p of registry.changed()) await this.repo.saveProject(p);
+    const keptAfterPurge = new Set(sessions.map((s) => s.sessionId));
+    const purgedIds = snap.sessions
+      .filter((s) => !keptAfterPurge.has(s.sessionId))
+      .map((s) => s.sessionId);
+    if (purgedIds.length) {
+      await this.repo.deleteTranscripts(purgedIds);
+      this.domainEvents?.emit(ROPETEAM_EVENTS.SESSIONS_DROPPED, {
+        orgId: currentOrgId(),
+        memberId: input.memberId,
+        sessionIds: purgedIds,
+      } satisfies SessionsDroppedEvent);
+    }
     this.logger.log(
       `Purge by admin ${actorId} on ${input.memberId}: ` +
         `${removed.sessions} sessions, ${removed.checkins} check-ins` +
@@ -954,7 +1086,7 @@ export class RopeteamService {
       body: Record<string, unknown>;
       contentHash: string;
     },
-  ): Promise<{ accepted: boolean; seq: number }> {
+  ): Promise<{ accepted: boolean; seq: number; transcriptSessions?: string[] }> {
     if (ctx.duplicateOf) return { accepted: true, seq: ctx.duplicateOf.seq };
 
     // The payload is applied below and then dropped. Keeping it verbatim for 90
@@ -983,6 +1115,14 @@ export class RopeteamService {
     // applyProfile, because reports and stories read that.
     if (envelope.payloadType === 'profile') {
       await this.applyProfile(envelope.memberId, envelope.body);
+    } else if (envelope.payloadType === 'session_transcripts') {
+      const transcriptSessions = await this.applyTranscripts(
+        envelope.memberId,
+        envelope.deviceId,
+        envelope.body,
+        ctx.orgId,
+      );
+      return { accepted: true, seq: envelope.seq, transcriptSessions };
     } else {
       await this.applyToSnapshot(
         envelope.memberId,
@@ -1004,6 +1144,389 @@ export class RopeteamService {
    * same length cap PATCH /me accepts (a rename never clears — the desktop
    * falls back locally instead of sending an empty name).
    */
+  /**
+   * Tier 2 ingest — every gate fails closed. The org knob is the per-org kill
+   * switch; without the master key nothing stores rather than storing
+   * plaintext; and a session the snapshot does not hold (private, excluded,
+   * forgotten, below the history floor) has no door in — which is also what
+   * bounds how far back conversations reach. Consent is on by default under
+   * the org knob (ruled by Edo): a member opts OUT per device, and history
+   * back to the floor ships — there is no per-member started-after date.
+   */
+  private async applyTranscripts(
+    memberId: string,
+    deviceId: string,
+    body: Record<string, unknown>,
+    orgId: string,
+  ): Promise<string[]> {
+    // The return value is the RECEIPT: the client advances a session's cursor
+    // only when its id comes back, so a payload-wide drop (knob raced off,
+    // key unset) never eats turns — they resend next tick. Per-session
+    // refusals (not in the snapshot, flagged private) DO count as stored:
+    // those turns must never resend, or a private session would wedge its
+    // cursor forever.
+    const stored: string[] = [];
+    const org = await this.orgs.findById(orgId);
+    if (org?.transcriptSync !== true) return stored;
+    if (!transcriptCryptoConfigured()) {
+      this.logger.warn('Transcript payload dropped — encryption is not configured');
+      return stored;
+    }
+    const device = await this.repo.findDevice(memberId, deviceId);
+    if (!device) return stored;
+    // Recorded for the member-facing "on since" copy — it no longer floors
+    // anything. An opted-out device simply never sends this payload.
+    if (!device.transcriptConsentAt) {
+      const claimed = typeof body.consentAt === 'string' ? body.consentAt : '';
+      if (!claimed || Number.isNaN(Date.parse(claimed))) return stored;
+      device.transcriptConsentAt = claimed;
+      await this.repo.saveDevice(device);
+    }
+    const snapshot = await this.repo.getSnapshot(memberId);
+    const known = new Map((snapshot?.sessions ?? []).map((s) => [s.sessionId, s]));
+    const rawSessions = Array.isArray(body.sessions)
+      ? (body.sessions as Record<string, unknown>[]).slice(0, 40)
+      : [];
+    for (const raw of rawSessions) {
+      if (!raw || typeof raw.sessionId !== 'string') continue;
+      const session = known.get(raw.sessionId);
+      if (!session) {
+        stored.push(raw.sessionId);
+        continue;
+      }
+      // A private flag that somehow reached the snapshot still refuses turns
+      // — counted as stored, like every per-session refusal, so the client's
+      // cursor advances instead of resending a conversation nobody will keep.
+      if (session.private) {
+        stored.push(raw.sessionId);
+        continue;
+      }
+      const turns = normalizeTurns(raw.turns);
+      if (turns.length) {
+        await this.appendTranscriptTurns(orgId, memberId, session, turns, raw);
+      }
+      stored.push(raw.sessionId);
+    }
+    return stored;
+  }
+
+  private async appendTranscriptTurns(
+    orgId: string,
+    memberId: string,
+    session: SessionSummary,
+    turns: TranscriptTurn[],
+    raw: Record<string, unknown>,
+  ): Promise<void> {
+    const sessionId = session.sessionId;
+    const projectKey = session.project ? normalizeProjectKey(session.project) : undefined;
+    const index = (await this.repo.getTranscriptIndex(sessionId)) ?? {
+      id: `transcript-index:${sessionId}`,
+      sessionId,
+      memberId,
+      projectKey,
+      uuids: [],
+      chunks: 0,
+      omittedTurns: 0,
+      updatedAt: new Date().toISOString(),
+    };
+    const seen = new Set(index.uuids);
+    // The index saves AFTER the chunk writes, so a crash between the two
+    // leaves stored turns the index does not know — re-read the tail so a
+    // retry cannot double-append them.
+    if (index.chunks > 0) {
+      const tailChunk = (await this.repo.listTranscriptChunks(sessionId)).find(
+        (c) => c.chunkIndex === index.chunks - 1,
+      );
+      if (tailChunk) {
+        for (const t of decryptJson<TranscriptTurn[]>(orgId, tailChunk.enc)) seen.add(t.uuid);
+      }
+    }
+    let fresh = turns.filter((t) => !seen.has(t.uuid));
+    // Bounded per session: past the cap, new turns count as omitted rather
+    // than growing the row set without limit.
+    const room = MAX_STORED_TURNS - index.uuids.length;
+    if (fresh.length > room) {
+      index.omittedTurns += fresh.length - Math.max(0, room);
+      fresh = room > 0 ? fresh.slice(0, room) : [];
+    }
+    const claimedOmitted = Number(raw.omittedTurns);
+    if (Number.isFinite(claimedOmitted) && claimedOmitted > 0) {
+      index.omittedTurns = Math.max(index.omittedTurns, Math.min(claimedOmitted, 100000));
+    }
+    if (!fresh.length) {
+      await this.repo.saveTranscriptIndex({ ...index, updatedAt: new Date().toISOString() });
+      return;
+    }
+    // Fill the tail chunk, then start new ones. The tail is decrypted to
+    // append — the only write path that ever reads a chunk back.
+    let chunkIndex = Math.max(0, index.chunks - 1);
+    let current: TranscriptTurn[] = [];
+    if (index.chunks > 0) {
+      const tail = (await this.repo.listTranscriptChunks(sessionId)).find(
+        (c) => c.chunkIndex === chunkIndex,
+      );
+      if (tail) current = decryptJson<TranscriptTurn[]>(orgId, tail.enc);
+      if (current.length >= TURNS_PER_CHUNK) {
+        chunkIndex += 1;
+        current = [];
+      }
+    }
+    const queue = [...fresh];
+    while (queue.length) {
+      while (current.length < TURNS_PER_CHUNK && queue.length) current.push(queue.shift()!);
+      const now = new Date().toISOString();
+      await this.repo.saveTranscriptChunk(
+        {
+          id: `transcript:${sessionId}:${chunkIndex}`,
+          sessionId,
+          memberId,
+          projectKey,
+          chunkIndex,
+          turnCount: current.length,
+          enc: encryptJson(orgId, current),
+          createdAt: now,
+          updatedAt: now,
+        },
+        // The chunk's searchable form — per-org keyed tokens, never raw
+        // lexemes: a raw tsvector keeps word positions and reads back as the
+        // conversation, which would void the encryption one column over.
+        searchTokens(orgId, current.map((t) => t.text).join('\n')),
+      );
+      if (queue.length) {
+        chunkIndex += 1;
+        current = [];
+      }
+    }
+    index.uuids = [...index.uuids, ...fresh.map((t) => t.uuid)];
+    index.chunks = chunkIndex + 1;
+    index.projectKey = projectKey ?? index.projectKey;
+    await this.repo.saveTranscriptIndex({ ...index, updatedAt: new Date().toISOString() });
+  }
+
+  /**
+   * The read door — the ONLY place a stored conversation decrypts. Visibility
+   * is the same door as the session itself (getMemberSnapshot throws for a
+   * stranger; private, forgotten and below-floor sessions are not in the
+   * snapshot). Every read of someone else\'s conversation is logged, and the
+   * member can see who looked.
+   */
+  async getSessionTranscript(
+    actorId: string,
+    memberId: string,
+    sessionId: string,
+  ): Promise<{ sessionId: string; turns: TranscriptTurn[]; omittedTurns: number }> {
+    const snap = await this.getMemberSnapshot(actorId, memberId);
+    const session = snap.sessions.find((x) => x.sessionId === sessionId);
+    if (!session) throw new NotFoundException('No conversation is stored for that session');
+    const orgId = currentOrgId();
+    const org = await this.orgs.findById(orgId);
+    if (org?.transcriptSync !== true) {
+      throw new NotFoundException('Transcript sync is off for this organization');
+    }
+    const chunks = await this.repo.listTranscriptChunks(sessionId);
+    if (!chunks.length) throw new NotFoundException('No conversation is stored for that session');
+    const seenUuids = new Set<string>();
+    const turns = chunks
+      .flatMap((c) => decryptJson<TranscriptTurn[]>(orgId, c.enc))
+      .filter((t) => (seenUuids.has(t.uuid) ? false : (seenUuids.add(t.uuid), true)));
+    const index = await this.repo.getTranscriptIndex(sessionId);
+    if (actorId !== memberId) {
+      await this.repo.appendTranscriptAccess({
+        id: `taccess:${sessionId}:${actorId}:${new Date().toISOString()}`,
+        memberId,
+        viewerId: actorId,
+        sessionId,
+        at: new Date().toISOString(),
+      });
+    }
+    return { sessionId, turns, omittedTurns: index?.omittedTurns ?? 0 };
+  }
+
+  /**
+   * Every visible member's sessions for one project — the Work tab of a
+   * project room. Tier-1 card fields only: no cost or token figures (a card
+   * carries its owner's name, and money never sits beside a name), no shots,
+   * no file sets. Floored like every read.
+   */
+  async getProjectWork(
+    actorId: string,
+    projectKey: string,
+    actorRole?: OrgRole,
+  ): Promise<{
+    items: {
+      ownerId: string;
+      ownerName: string;
+      session: Pick<
+        SessionSummary,
+        'sessionId' | 'title' | 'description' | 'project' | 'startedAt' | 'endedAt' | 'committed'
+      >;
+    }[];
+  }> {
+    // Every name the project has been seen under counts — a room minted
+    // before a manifest rename keeps serving cards stored under either key.
+    const registry = new ProjectRegistry(await this.repo.listProjects());
+    const accepted = new Set(registry.namesOf(projectKey));
+    const staff = callerIsOrgStaff(actorRole);
+    const visible = staff ? null : await this.teams.listTeammateIds(actorId);
+    const floor = this.historyFloorMs();
+    const snapshots = await this.repo.listAllSnapshots();
+    const items: {
+      ownerId: string;
+      ownerName: string;
+      session: Pick<
+        SessionSummary,
+        'sessionId' | 'title' | 'description' | 'project' | 'startedAt' | 'endedAt' | 'committed'
+      >;
+    }[] = [];
+    const ownerIds = snapshots
+      .map((s) => s.id)
+      .filter((id) => id === actorId || staff || visible!.has(id));
+    const users = await this.users.findManyByIds(ownerIds);
+    for (const snap of snapshots) {
+      if (!(snap.id === actorId || staff || visible!.has(snap.id))) continue;
+      const clipped = clipSnapshotToFloor(snap, floor);
+      const user = users.get(snap.id);
+      const ownerName =
+        displayNameFrom(user?.name ?? snap.name, user?.email ?? snap.email) || snap.id;
+      for (const s of clipped.sessions ?? []) {
+        // Private sessions should never reach a snapshot; a hostile payload
+        // that smuggles the flag in still never reaches a card.
+        if (s.private) continue;
+        if (!s.project || !accepted.has(normalizeProjectKey(s.project))) continue;
+        items.push({
+          ownerId: snap.id,
+          ownerName,
+          session: {
+            sessionId: s.sessionId,
+            title: s.title,
+            description: s.description,
+            project: s.project,
+            startedAt: s.startedAt,
+            endedAt: s.endedAt,
+            committed: s.committed,
+          },
+        });
+      }
+    }
+    items.sort((a, b) =>
+      (b.session.endedAt ?? b.session.startedAt ?? '').localeCompare(
+        a.session.endedAt ?? a.session.startedAt ?? '',
+      ),
+    );
+    return { items: items.slice(0, 60) };
+  }
+
+  /**
+   * The card-data context an agent answer may see — door-checked as the asker
+   * (the same teammate rule as every snapshot read), floored, Tier-1 fields
+   * only. One compact line per session or blocker: this is the pre-compressed
+   * form BOTH agent paths get, the server prompt and the device fallback —
+   * verbatim conversation turns never ride in agent context.
+   */
+  async buildMentionContext(actorId: string, actorRole?: OrgRole): Promise<{ lines: string[] }> {
+    const staff = callerIsOrgStaff(actorRole);
+    const visible = staff ? null : await this.teams.listTeammateIds(actorId);
+    // The answer lands in a shared channel and cannot be scoped per reader —
+    // so a hidden member's lines never enter it, even for their own manager
+    // or an admin, whose PRIVATE reads rightly still include them.
+    const hidden = await this.users.listHiddenFromPeers();
+    const floor = this.historyFloorMs();
+    const snapshots = (await this.repo.listAllSnapshots()).filter(
+      (s) =>
+        (s.id === actorId || staff || visible!.has(s.id)) &&
+        (s.id === actorId || !hidden.has(s.id)),
+    );
+    const users = await this.users.findManyByIds(snapshots.map((s) => s.id));
+    // Teammate-typed text goes in as ONE line per record — a newline inside a
+    // title must not mint extra "records" for the model.
+    const flat = (v: string | undefined, max: number) =>
+      (v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+    const rows: { at: string; line: string }[] = [];
+    for (const snap of snapshots) {
+      const clipped = clipSnapshotToFloor(snap, floor);
+      const user = users.get(snap.id);
+      const name = displayNameFrom(user?.name ?? snap.name, user?.email ?? snap.email) || snap.id;
+      for (const s of clipped.sessions ?? []) {
+        if (s.private) continue;
+        const at = s.endedAt ?? s.startedAt ?? '';
+        const title = flat(s.title, 120);
+        if (!title) continue;
+        const detail = flat(s.description, 140);
+        rows.push({
+          at,
+          line:
+            `${name} — ${title}` +
+            (s.project ? ` [${flat(s.project, 60)}${s.committed ? ', committed' : ''}]` : '') +
+            (at ? ` · ${at.slice(0, 10)}` : '') +
+            (detail ? ` — ${detail}` : ''),
+        });
+      }
+      for (const c of (clipped.checkins ?? []).filter((c) => c.type === 'blocker').slice(0, 3)) {
+        rows.push({ at: c.ts, line: `${name} — blocker: ${flat(c.text, 200)}` });
+      }
+    }
+    rows.sort((a, b) => b.at.localeCompare(a.at));
+    return { lines: rows.slice(0, 60).map((r) => r.line) };
+  }
+
+  /** The project a member is on right now — their newest session that names one. */
+  private newestProjectKeyOf(snap: DevSnapshot): string | null {
+    let best: SessionSummary | null = null;
+    for (const s of snap.sessions ?? []) {
+      if (!s.project) continue;
+      const at = s.endedAt ?? s.startedAt ?? '';
+      if (!best || at > (best.endedAt ?? best.startedAt ?? '')) best = s;
+    }
+    return best?.project ? normalizeProjectKey(best.project) : null;
+  }
+
+  /**
+   * Offer every recent stored blocker to the relay. Deliberately re-offered
+   * on each sync rather than emitted once: "once" here would need a freshness
+   * key, and any key disagrees with mergeCheckins' day-content dedupe in some
+   * ordering (the save_checkin-tool vs recap-fallback race double-posted; a
+   * blocker arriving before the member's first session was swallowed for
+   * good). The chat side's persisted claim — day plus text — is the single
+   * dedupe, so a re-offer is one point read and a blocker relays as soon as a
+   * project exists to relay it into.
+   */
+  private emitRecentBlockers(orgId: string, memberId: string, snap: DevSnapshot): void {
+    const projectKey = this.newestProjectKeyOf(snap);
+    if (!projectKey) return;
+    const cutoff = Date.now() - BLOCKER_RELAY_WINDOW_MS;
+    for (const c of snap.checkins ?? []) {
+      if (c.type !== 'blocker') continue;
+      const at = Date.parse(c.ts);
+      if (Number.isNaN(at) || at < cutoff) continue;
+      this.domainEvents?.emit(ROPETEAM_EVENTS.BLOCKER_RAISED, {
+        orgId,
+        memberId,
+        projectKey,
+        ts: c.ts,
+        text: c.text,
+      } satisfies BlockerRaisedEvent);
+    }
+  }
+
+  /** Who opened MY conversations — the member-visible half of access logging. */
+  async getTranscriptViews(
+    actorId: string,
+  ): Promise<{ views: { viewerId: string; viewerName: string; sessionId: string; at: string }[] }> {
+    const rows = await this.repo.listTranscriptAccessForMember(actorId);
+    const views = [];
+    for (const r of rows) {
+      let viewerName = r.viewerId;
+      try {
+        const user = await this.users.findById(r.viewerId);
+        viewerName = user.name ?? user.email;
+      } catch {
+        /* viewer since removed — the id is still an honest answer */
+      }
+      views.push({ viewerId: r.viewerId, viewerName, sessionId: r.sessionId, at: r.at });
+    }
+    return { views };
+  }
+
   private async applyProfile(memberId: string, body: Record<string, unknown>): Promise<void> {
     const patch: { name?: string; avatarDataUrl?: string } = {};
     const avatarDataUrl = body.avatarDataUrl;
@@ -1101,11 +1624,33 @@ export class RopeteamService {
         const normalized = rawSessions
           .map(normalizeSession)
           .filter((s): s is SessionSummary => s !== null);
-        // Excluded projects never enter the snapshot — see DevSnapshot.excludedProjects.
+        // Excluded projects never enter the snapshot — matched against every
+        // name the project has been seen under (namesOf is read-only), so an
+        // exclusion recorded under an old clone name keeps sticking after a
+        // manifest rename. The filter runs BEFORE any name is absorbed: a
+        // purged project must never mutate the org-wide registry, or its name
+        // could rename a shared project and land on every manager's screen.
+        const registry = new ProjectRegistry(await this.repo.listProjects());
         const excluded = new Set(next.excludedProjects ?? []);
         const admitted = excluded.size
-          ? normalized.filter((s) => !isExcludedProject(s.project, excluded))
+          ? normalized.filter(
+              (s) => !registry.namesOf(s.project).some((n) => isExcludedProject(n, excluded)),
+            )
           : normalized;
+        // Canonical project identity at the door: observed names fold into
+        // the project entity and every admitted session is rewritten to the
+        // canonical name, so all read surfaces (and the Climb's exact-string
+        // join) see one string per project. Self-heals on each member's sync.
+        for (const s of admitted) {
+          if (s.project) s.project = registry.absorb(s.project, issuedAt).name;
+        }
+        // Tier 1½ never enters the store unless the org turned it on — the
+        // client gates too, but the server holds the line whatever arrives.
+        const org = await this.orgs.findById(orgId);
+        const workDetailOn = org?.workDetail === true || org?.transcriptSync === true;
+        if (!workDetailOn) {
+          for (const s of admitted) s.files = undefined;
+        }
         // Offload new shots to object storage before they ever reach a row.
         // Unconfigured, this is a no-op and the base64 stays inline.
         if (this.shots.configured) {
@@ -1156,7 +1701,102 @@ export class RopeteamService {
           .filter((s) => s.shot?.key && !keptIds.has(s.sessionId))
           .map((s) => s.shot!.key!);
         if (orphaned.length) void this.shots.remove(orphaned);
+        // A session leaving the snapshot takes its conversation with it —
+        // retraction, the floor and the cap all pass through this one gate.
+        // The chat side listens and retires the session's thread too.
+        const droppedIds = next.sessions
+          .filter((s) => !keptIds.has(s.sessionId))
+          .map((s) => s.sessionId);
+        if (droppedIds.length) {
+          await this.repo.deleteTranscripts(droppedIds);
+          this.domainEvents?.emit(ROPETEAM_EVENTS.SESSIONS_DROPPED, {
+            orgId,
+            memberId,
+            sessionIds: droppedIds,
+          } satisfies SessionsDroppedEvent);
+        }
         next.sessions = kept;
+        // Stored rows self-heal — canonical names, and captions written by
+        // older builds shed their raw prompt/command text — then this member's
+        // roster entries mirror what the snapshot actually holds, so privacy,
+        // retraction, the floor and the session cap prune the roster for free.
+        for (const s of next.sessions) {
+          const canonName = registry.canonicalName(s.project);
+          if (canonName && canonName !== s.project) s.project = canonName;
+          if (s.shot && s.shot.caption !== safeShotCaption(s.shot.caption)) {
+            s.shot = { ...s.shot, caption: safeShotCaption(s.shot.caption) };
+          }
+          // An org that turns work detail OFF takes stored rows with it —
+          // revocation must not wait for each session to be resent.
+          if (!workDetailOn && s.files) s.files = undefined;
+        }
+        registry.setMemberActivity(memberId, next.sessions);
+        for (const p of registry.changed()) await this.repo.saveProject(p);
+        // The chat side turns this into a quiet 'work' stream ping — card
+        // summaries only, never turns — so an open project room refreshes.
+        // Only sessions that SURVIVED into the snapshot announce: a session
+        // forgotten in this same batch, below the floor or aged past the cap
+        // holds no card, so its room has nothing new to show.
+        const arrivedKeys = [
+          ...new Set(
+            admitted
+              .filter((s) => keptIds.has(s.sessionId))
+              .map((s) => (s.project ? normalizeProjectKey(s.project) : null))
+              .filter((k): k is string => !!k),
+          ),
+        ];
+        if (arrivedKeys.length) {
+          this.domainEvents?.emit(ROPETEAM_EVENTS.WORK_ARRIVED, {
+            orgId,
+            projectKeys: arrivedKeys,
+          } satisfies WorkArrivedEvent);
+        }
+        // Deterministic collision check, no model: this member's fresh areas
+        // against everyone else's, only for projects this batch touched. Files
+        // exist only when the org runs workDetail, so the whole check is off
+        // with the knob. One-vs-others, never all-pairs — this runs inside a
+        // sync request every three minutes, and O(members²) here would pay
+        // quadratically for O(members) results. The chat side dedupes per
+        // pair per week and posts.
+        if (workDetailOn && arrivedKeys.length && admitted.some((s) => s.files?.edited?.length)) {
+          try {
+            const weekFrom = digestWindowFrom(org?.timezone);
+            const arrived = new Set(arrivedKeys);
+            const inArrived = (s: SessionSummary) =>
+              !!s.project && arrived.has(normalizeProjectKey(s.project));
+            const snaps = (await this.repo.listAllSnapshots()).map((s) => ({
+              id: s.id,
+              sessions: (s.id === memberId ? next.sessions : (s.sessions ?? [])).filter(inArrived),
+            }));
+            const fps = areaFingerprints(snaps, Date.parse(weekFrom));
+            const mine = fps.filter((f) => f.memberId === memberId);
+            const overlaps = mine.flatMap((m) =>
+              fps
+                .filter((f) => f.memberId !== memberId && f.project === m.project)
+                .map((f) => overlapOf(m, f)),
+            );
+            const byProject = new Map<string, CollisionDetectedEvent['pairs']>();
+            for (const o of collisionPairs(overlaps)) {
+              const key = normalizeProjectKey(o.project);
+              const list = byProject.get(key) ?? [];
+              list.push({ a: o.a, b: o.b, sharedDirs: o.sharedDirs.slice(0, 4) });
+              byProject.set(key, list);
+            }
+            for (const [projectKey, pairs] of byProject) {
+              this.domainEvents?.emit(ROPETEAM_EVENTS.COLLISION_DETECTED, {
+                orgId,
+                projectKey,
+                windowFrom: weekFrom,
+                pairs,
+              } satisfies CollisionDetectedEvent);
+            }
+          } catch (err) {
+            // A heads-up that cannot be computed must never fail the sync.
+            this.logger.warn(
+              `Collision check failed: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        }
         // "Latest build" for real synced members — derived from the kept
         // sessions, so the floor, private exclusion and retraction all apply
         // to it for free.
@@ -1172,6 +1812,13 @@ export class RopeteamService {
             };
         }
         if (newest) next.lastShot = newest;
+        else if (
+          next.lastShot &&
+          next.lastShot.caption !== safeShotCaption(next.lastShot.caption)
+        ) {
+          // No shot in the kept rows to rebuild from — heal the stale one.
+          next.lastShot = { ...next.lastShot, caption: safeShotCaption(next.lastShot.caption) };
+        }
         // Prefer the windows the app sends: it buckets by *record* timestamp over its
         // full local history, so a long-running session still counts toward today, and
         // `prompts`/`words` are real counts from the input log. `recomputeWindows` is
@@ -1261,6 +1908,10 @@ export class RopeteamService {
           mergeCheckins(next.checkins, normalized),
           (c) => c.ts,
         );
+        // Recent blockers surface in the member's project room. The chat
+        // side holds the persisted dedupe, so the whole-history resend is
+        // exactly what makes the relay reliable, not a hazard.
+        this.emitRecentBlockers(orgId, memberId, next);
         break;
       }
       case 'checkin_calls': {
@@ -1611,8 +2262,11 @@ export class RopeteamService {
       // The team read loads EVERY member — carrying each session's shot here
       // would multiply the payload for a view that never renders one. Strip
       // them and sign only `lastShot`, which the Overview member card shows.
+      // File sets stay server-side too: they are digest evidence, and no
+      // client surface renders them yet — a door opens deliberately or not
+      // at all.
       snap.sessions = snap.sessions.map((sess) =>
-        sess.shot ? { ...sess, shot: undefined } : sess,
+        sess.shot || sess.files ? { ...sess, shot: undefined, files: undefined } : sess,
       );
       if (snap.lastShot?.key) {
         const url = await this.shots.presign(snap.lastShot.key);
@@ -1671,6 +2325,11 @@ export class RopeteamService {
     } catch {
       /* user deleted — keep whatever the snapshot had */
     }
+    // File sets are digest evidence, never a client payload — see the team
+    // read above for the reasoning.
+    refreshed.sessions = refreshed.sessions.map((sess) =>
+      sess.files ? { ...sess, files: undefined } : sess,
+    );
     // The caller is past the visibility check above, so signing here is what
     // makes the report and story able to render their screenshots.
     await this.signShots(refreshed.sessions);
@@ -2315,6 +2974,9 @@ export class RopeteamService {
     const merged = mergeCheckins(snap.checkins, entries);
     await this.repo.saveSnapshot({ ...snap, checkins: merged, lastActivity: ts });
     this.logger.log(`Tool save_checkin wrote ${entries.length} entries for ${memberId}`);
+    // A spoken blocker relays to the member's project room, same as a synced
+    // one — the check-in call is where blockers actually get said out loud.
+    this.emitRecentBlockers(currentOrgId(), memberId, { ...snap, checkins: merged });
     return { saved: entries.length, entries };
   }
 
@@ -2335,16 +2997,26 @@ export class RopeteamService {
    * device may read it (the signature already proves it's a bound device). The
    * values come from backend env, so an admin rotates the key in one place.
    */
-  async getCompanionConfig(_ctx: RopeSyncContext): Promise<{
+  async getCompanionConfig(ctx: RopeSyncContext): Promise<{
     napster: { apiKey: string; companionId: string; voiceId: string };
     titling: { apiKey: string };
-    sync: { historyFrom: string; shareFullDetail: boolean };
+    sync: {
+      historyFrom: string;
+      workDetail: boolean;
+      transcriptSync: boolean;
+      serverAnswersMentions: boolean;
+    };
   }> {
     // Same resolution the rest of the omniagent flow uses: config.ropeteam
     // (coder.json / Azure App Configuration) with ROPETEAM_* env overrides.
     const n = this.napster.env();
     const c = this.cfg.ropeteam;
     const e = process.env;
+    // The sharing knobs live on the org record, not env — an org decision,
+    // flipped by its own admin, landing on every machine at the next config
+    // fetch. ctx.orgId comes from the server-side device record, never the
+    // payload. (This retired ROPETEAM_SHARE_FULL_DETAIL.)
+    const org = await this.orgs.findById(ctx.orgId);
     return {
       napster: { apiKey: n.apiKey, companionId: n.companionId, voiceId: n.voiceId },
       titling: { apiKey: (e.ROPETEAM_TITLING_API_KEY ?? '').trim() || c.titlingApiKey },
@@ -2353,11 +3025,12 @@ export class RopeteamService {
       // prefers the API-fetched value over the bundled config).
       sync: {
         historyFrom: (e.ROPETEAM_HISTORY_FROM ?? '').trim() || c.historyFrom,
-        // Off unless the org deliberately turns it on. Served centrally so the
-        // decision is an org's, not a build's — and so revoking it takes effect
-        // on every machine at the next config fetch rather than needing a
-        // rebuild. See buildSessionSummaries on the desktop for what it unlocks.
-        shareFullDetail: (e.ROPETEAM_SHARE_FULL_DETAIL ?? '').trim() === 'true',
+        // Tier 2 implies Tier 1½ on the way out too, whatever is stored.
+        workDetail: org?.workDetail === true || org?.transcriptSync === true,
+        transcriptSync: org?.transcriptSync === true,
+        // With a server key the mention agent answers centrally — devices
+        // stand down so one question never gets two answers.
+        serverAnswersMentions: this.cfg.isStoryConfigured(),
       },
     };
   }

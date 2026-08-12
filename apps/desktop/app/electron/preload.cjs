@@ -68,6 +68,10 @@ contextBridge.exposeInMainWorld('tokenAPI', {
   },
 
   // Chat — channels, DMs and shared session threads, over the device door.
+  chatProjectWork: (args) => ipcRenderer.invoke('chat:projectWork', args),
+  chatSearch: (args) => ipcRenderer.invoke('chat:search', args),
+  chatTranscript: (args) => ipcRenderer.invoke('chat:transcript', args),
+  chatTranscriptViews: () => ipcRenderer.invoke('chat:transcriptViews'),
   chatInbox: () => ipcRenderer.invoke('chat:inbox'),
   chatDirectory: () => ipcRenderer.invoke('chat:directory'),
   chatThread: (args) => ipcRenderer.invoke('chat:thread', args),
@@ -116,7 +120,7 @@ contextBridge.exposeInMainWorld('tokenAPI', {
   },
 });
 
-// Practice call bridge. The companion-napp's Sami embed calls
+// Practice call bridge. The vendor's Sami embed calls
 // `window.app.napsterCreateConnection(...)`, so we expose the same shape here
 // and route it to the main process (which holds the Napster API key).
 contextBridge.exposeInMainWorld('app', {

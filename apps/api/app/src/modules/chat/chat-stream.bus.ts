@@ -13,7 +13,7 @@ export interface ChatStreamEvent {
   orgId: string;
   /** Absent on `notification`. */
   threadKey?: string;
-  kind: 'message' | 'typing' | 'reaction' | 'read' | 'notification';
+  kind: 'message' | 'typing' | 'reaction' | 'read' | 'notification' | 'work';
   /** Present for `message`. The stream is an accelerator; REST stays canonical. */
   message?: ChatMessage;
   /**
@@ -30,6 +30,11 @@ export interface ChatStreamEvent {
   reaction?: { messageId: string; reactions: { emoji: string; count: number }[] };
   /** Present for `notification` — the stored record, as the list endpoint returns it. */
   notification?: unknown;
+  /** Present for `work` — card summaries changed for a project room. Only
+   *  the pointer travels: WHICH project changed, never who or a turn of it.
+   *  Naming the member here would broadcast hideFromPeers people to every
+   *  room subscriber; the Work tab re-fetches through the visibility door. */
+  work?: { projectKey: string };
 }
 
 /**

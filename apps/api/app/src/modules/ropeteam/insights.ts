@@ -1,5 +1,6 @@
 import type {
   DevSnapshot,
+  RopeProject,
   TeamDigest,
   TeamDigestItem,
   TeamInsight,
@@ -7,6 +8,8 @@ import type {
   WorkReport,
 } from './ropeteam.types.js';
 import { displayNameFrom } from './display-name.js';
+import { areaFingerprints, collisionPairs, pairwiseOverlap } from './work-overlap.js';
+import type { AreaOverlap } from './work-overlap.js';
 
 /**
  * Deterministic pattern detection over stored reports — the half of the digest
@@ -140,12 +143,42 @@ export function detectSystemicChurn(items: TeamDigestItem[]): TeamInsight[] {
 }
 
 /**
+ * Two people demonstrably in the same code without apparent coordination.
+ * Deterministic — Jaccard-style intersection of EDITED file sets, computed
+ * from Tier-1½ evidence — so it can never be the model guessing "collision"
+ * from project co-membership, which is the exact bug that named a
+ * coordination problem three people building different parts of one API
+ * never had. Members without file data produce no pairs: absence of evidence
+ * is silence, not a finding.
+ */
+export function detectCollision(
+  overlaps: AreaOverlap[],
+  nameOf: Map<string, string>,
+): TeamInsight[] {
+  const name = (id: string) => nameOf.get(id) ?? id;
+  return collisionPairs(overlaps).map((o) => {
+    const shown = o.sharedFiles.slice(0, 3).join(', ');
+    const more = o.sharedFiles.length > 3 ? ` +${o.sharedFiles.length - 3}` : '';
+    return {
+      kind: 'collision' as const,
+      key: `collision:${o.project}:${o.a}:${o.b}`,
+      severity: 'medium' as const,
+      title: `${name(o.a)} and ${name(o.b)} are editing the same files in ${o.project}`,
+      detail: `Both touched ${shown}${more} this window. Worth a sync before it becomes a merge conflict.`,
+      action: 'Get the two of them talking for ten minutes',
+      memberIds: [o.a, o.b],
+    };
+  });
+}
+
+/**
  * Expensive work only one person has touched. Not a productivity signal — a
  * staffing one: if they take leave, that project stops.
  */
 export function detectConcentrationRisk(
   digest: TeamDigest,
   snapshots: DevSnapshot[] = [],
+  projects: RopeProject[] = [],
 ): TeamInsight[] {
   // Who has actually TOUCHED each project, across the whole roster — not just
   // the people the digest happened to cover.
@@ -157,6 +190,10 @@ export function detectConcentrationRisk(
   // stops" while a colleague had sessions on learn-api the whole time and
   // simply had no report yet. A staffing claim drawn from a third of the team
   // is worse than no claim, because it reads as fact and invites a decision.
+  //
+  // The project entity's roster is the primary source — alias-aware, so an
+  // old client's "api" sessions still suppress a "ropeteam-api" finding. The
+  // snapshot scan stays unioned in while stored rows heal to canonical names.
   const touchedBy = new Map<string, Set<string>>();
   for (const s of snapshots) {
     for (const sess of s.sessions ?? []) {
@@ -166,10 +203,22 @@ export function detectConcentrationRisk(
       touchedBy.get(key)!.add(s.id);
     }
   }
+  const rosterFor = (name: string): Set<string> => {
+    const key = name.trim().toLowerCase();
+    const doc = projects.find((p) => p.key === key || p.aliases.includes(key));
+    const ids = new Set<string>();
+    // Every name the project is known under: an unsynced member's sessions
+    // still sit beneath an alias, and they suppress the finding all the same.
+    for (const k of doc ? [doc.key, ...doc.aliases] : [key]) {
+      for (const id of touchedBy.get(k) ?? []) ids.add(id);
+    }
+    for (const m of doc?.members ?? []) ids.add(m.memberId);
+    return ids;
+  };
 
   return digest.projects
     .filter((p) => p.memberIds.length === 1 && p.costUsd >= CONCENTRATION_MIN_COST)
-    .filter((p) => (touchedBy.get(p.name.trim().toLowerCase())?.size ?? 1) <= 1)
+    .filter((p) => rosterFor(p.name).size <= 1)
     .sort((a, b) => b.costUsd - a.costUsd)
     .map((p) => {
       const only = digest.items.find((i) => i.memberId === p.memberIds[0]);
@@ -549,6 +598,10 @@ export function buildInsights(input: {
   previous: TeamDigest | null;
   reports: WorkReport[];
   snapshots: DevSnapshot[];
+  /** Canonical project docs — the alias-aware roster concentration reads. */
+  projects?: RopeProject[];
+  /** Upper bound for window-scoped evidence — set when reading a CLOSED week. */
+  windowToMs?: number;
   /** Every adjustment, so clear-time can be measured from handled timestamps. */
   adjustments?: { blockerSince?: string; handledAt?: string }[];
   acknowledged: Set<string>;
@@ -571,14 +624,19 @@ export function buildInsights(input: {
   }
 
   const nameOf = new Map(snapshots.map((s) => [s.id, displayNameFrom(s.name, s.email) || s.id]));
+  // Tier-1½ area evidence for this window — edits only, stoplist applied.
+  const overlaps = pairwiseOverlap(
+    areaFingerprints(snapshots, Date.parse(digest.windowFrom), input.windowToMs),
+  );
   const insights = [
     ...detectAgingBlockers(digest.items, now),
     ...detectRepeatBlockers(digest.items, previous?.items ?? null),
     ...detectZombieItems(digest.items, lastSessionAt, now),
     ...detectSystemicChurn(digest.items),
     ...detectCoverageGap(digest, input.expectedMemberIds ?? [], nameOf),
+    ...detectCollision(overlaps, nameOf),
     ...detectFragmentation(digest.items),
-    ...detectConcentrationRisk(digest, snapshots),
+    ...detectConcentrationRisk(digest, snapshots, input.projects ?? []),
     ...detectRamping(digest.items, snapshots, now),
     ...detectModelFit(digest.items),
     ...detectKnowledgeSpread(digest.items, previous?.items ?? null),
@@ -595,12 +653,13 @@ export function buildInsights(input: {
     'quiet-risk': 2,
     'coverage-gap': 3,
     'systemic-churn': 4,
-    fragmentation: 5,
-    concentration: 6,
-    ramping: 7,
-    'model-fit': 8,
-    'knowledge-spread': 9,
-    'unacknowledged-win': 10,
+    collision: 5,
+    fragmentation: 6,
+    concentration: 7,
+    ramping: 8,
+    'model-fit': 9,
+    'knowledge-spread': 10,
+    'unacknowledged-win': 11,
   };
   insights.sort((a, b) => {
     if (a.severity !== b.severity) return a.severity === 'high' ? -1 : 1;
@@ -618,12 +677,13 @@ export function buildInsights(input: {
     // unacknowledged win is not a reason to keep someone on the page.
     // Positive and contextual findings do not stop the day being clear — only
     // things that actually want the manager's hands do.
-    allClear: insights.every(
-      (i) =>
-        i.kind === 'unacknowledged-win' || i.kind === 'knowledge-spread' || i.kind === 'ramping',
-    ),
+    allClear: insights.every(insightNeedsNobody),
   };
 }
+
+/** True when a finding is positive or contextual — it never wants the manager's hands. */
+export const insightNeedsNobody = (i: TeamInsight): boolean =>
+  i.kind === 'unacknowledged-win' || i.kind === 'knowledge-spread' || i.kind === 'ramping';
 
 /**
  * The digest as a forwardable one-pager. Deterministic markdown — a manager

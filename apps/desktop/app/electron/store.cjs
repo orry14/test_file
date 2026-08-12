@@ -56,6 +56,8 @@ const DEFAULT_SETTINGS = {
   // let the member's own Claude look at up to 3 candidate thumbnails and pick.
   // Off unless the member switches it on — the thumbnails leave the machine.
   visionMatch: false,
+  transcriptConsentAt: '', // ISO — when THIS member explicitly accepted on THIS device ('' = default consent)
+  transcriptOptOut: false, // consent is ON by default under the org knob; this is the per-device off switch
   avatarDataUrl: '',       // the member's own profile photo, a 256px base64 data URL ('' = initials)
   // Sessions the member marked private. Excluded at source: sync.cjs never puts
   // them in a payload, and their ids ride along as a forget list so anything
@@ -67,7 +69,8 @@ const DEFAULT_SETTINGS = {
     endpoint: '',
     displayName: '',
     historyFrom: '',         // ISO date — activity before this never leaves the machine
-    shareFullDetail: false,  // org opt-in: share redacted prompt text as well as summaries
+    workDetail: false,       // org knob (Tier 1½): repo-relative paths and file sets may sync
+    transcriptSync: false,   // org knob (Tier 2): capability only — per-device consent still gates
   },
   titling: {
     apiKey: '',              // Anthropic key for Haiku session titling (local only)
@@ -215,9 +218,16 @@ function getSettings() {
         typedName: firstFilled(s.sync.displayName, s.developerName),
         // Team-wide history floor for the activity backfill (config-managed).
         historyFrom: firstFilled(rs.historyFrom, cs.historyFrom, s.sync.historyFrom),
-        // Org-level and server-served: a member cannot switch this on for
-        // themselves, and revoking it lands on every machine at the next fetch.
-        shareFullDetail: rs.shareFullDetail === true || cs.shareFullDetail === true,
+        // Org-level and server-served ONLY — a member cannot switch these on
+        // for themselves and no bundled config can either; revoking lands on
+        // every machine at the next fetch. transcriptSync merely enables the
+        // capability: the per-device consent gate ships with transcript sync
+        // itself, never a server-forced `||` like `enabled` above.
+        workDetail: rs.workDetail === true || rs.transcriptSync === true,
+        transcriptSync: rs.transcriptSync === true,
+        // The server holds a key and answers @ropeteam itself — this device
+        // stands down so one question never gets two answers.
+        serverAnswersMentions: rs.serverAnswersMentions === true,
       };
     })(),
   };

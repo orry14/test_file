@@ -1,7 +1,7 @@
 'use strict';
 
 // Minimal Napster Companion API client — just enough to open a live
-// connection for a practice call with Sami. Ported from the companion-napp's
+// connection for a practice call with Sami. Ported from the avatar vendor's
 // sales-coach worker (createConnection). The renderer never sees the API key;
 // it stays in the main process and is read from local settings.
 
@@ -47,7 +47,7 @@ async function jsonOrThrow(r, label) {
 }
 
 // Open a realtime connection to a companion and return the short-lived token
-// the renderer SDK uses to join the call. `input` mirrors the napp's shape:
+// the renderer SDK uses to join the call. `input` mirrors the vendor reference shape:
 //   { companionId, voiceId?, instructions?, temperature?, externalClientId,
 //     language?, knowledgeBaseId? }
 async function createConnection(apiKey, input) {

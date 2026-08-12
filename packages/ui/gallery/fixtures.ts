@@ -511,6 +511,18 @@ const wait = <T,>(v: T): Promise<T> => new Promise((r) => setTimeout(() => r(v),
 
 export const analyticsSource: AnalyticsDataSource = {
   getMember: (memberId) => wait(devsById[memberId] ?? null),
+  getProjectWork: (projectKey) =>
+    wait(
+      Object.values(devsById)
+        .slice(0, 3)
+        .flatMap((d: any) =>
+          (d.sessions ?? []).slice(0, 2).map((s: any) => ({
+            ownerId: d.id,
+            ownerName: d.name,
+            session: { ...s, project: projectKey },
+          })),
+        ),
+    ),
   getTeam: () => wait(devs),
   getReport: ({ memberId, window }) => {
     const d = devsById[memberId];
@@ -656,6 +668,29 @@ export const chatSource: ChatDataSource = {
   },
   markRead: () => undefined,
   typing: () => undefined,
+  getMember: (memberId) => wait(devsById[memberId] ?? null),
+  getTranscript: (_memberId, sessionId) =>
+    wait(
+      sessionId.endsWith('0')
+        ? null
+        : {
+            omittedTurns: sessionId.endsWith('1') ? 12 : 0,
+            turns: [
+              {
+                uuid: 't1',
+                ts: iso(-90),
+                role: 'user' as const,
+                text: 'fix the login flow — the guard 403s on refresh',
+              },
+              {
+                uuid: 't2',
+                ts: iso(-88),
+                role: 'assistant' as const,
+                text: 'Found it. The refresh path skipped the org token swap:\n```ts\nif (!token) return refresh(identity);\n```\nTests green.',
+              },
+            ],
+          },
+    ),
   subscribe: (handlers) => {
     const t = setTimeout(() => {
       handlers.onReady?.();
@@ -663,6 +698,20 @@ export const chatSource: ChatDataSource = {
     }, 50);
     return () => clearTimeout(t);
   },
+  search: (q) =>
+    wait(
+      devs.slice(0, 2).flatMap((d: any, i: number) =>
+        (d.sessions ?? []).slice(0, 1).map((s: any) => ({
+          kind: 'session' as const,
+          rank: 1 - i * 0.1,
+          memberId: d.id,
+          sessionId: s.sessionId,
+          title: `${s.title ?? 'Session'} — matches "${q}"`,
+          project: s.project,
+          endedAt: s.endedAt,
+        })),
+      ),
+    ),
 };
 
 // ── climb ───────────────────────────────────────────────────────────────────

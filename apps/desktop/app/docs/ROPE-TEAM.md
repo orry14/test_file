@@ -68,7 +68,7 @@ And the meta-rule, because Janaki also named the failure mode: telemetry must ne
 
 From the adversarial review, ranked by what would kill adoption:
 
-1. **Local-first, opt-in, per-session.** Raw transcripts physically never leave the machine — the sync layer has no code path for prompt bodies. Sharing is off by default; every session card gets a "private" toggle and an editable summary before anything ships. A visible "what left my machine" log.
+1. **Secrets local, opt-in, per-session.** Keys, tokens and passwords are stripped on the machine before a turn syncs; conversations that do sync are stored encrypted in the org and nowhere else. Sharing is off by default; every session card gets a "private" toggle — a private session doesn't sync at all — and an editable summary before anything ships. A visible "what left my machine" log.
 2. **Edo shares first.** His full feed goes to the team before anyone else is asked to share anything. Asymmetry in his direction, publicly.
 3. **No leaderboard, ever.** Each person sees themselves against their own trailing baseline plus an anonymized team distribution. "I'm stuck, pair with me" is a flag you raise — the rope is something you grab, not something that drags you.
 4. **Per-viewer twin scoping.** The twin loads only what the person asking is entitled to see: their own data plus team-shared summaries. No cross-employee disclosure laundered through an agent.
@@ -79,7 +79,7 @@ From the adversarial review, ranked by what would kill adoption:
 
 Everything hard is already built — the app parses, dedupes, prices, and clusters locally. The team system is a thin layer on top:
 
-**Local app → shared summaries (Tier 1: titles, descriptions, sub-task summaries, spend — a few hundred bytes/session) → team aggregation (one small service) → twin digest (Tier 2: ~500 tokens per person per day; all 34 people ≈ 17K tokens — the whole team fits in one context window with room to talk).**
+**Local app → shared summaries (Tier 1: titles, descriptions, sub-task summaries, spend — a few hundred bytes/session) + work detail (Tier 1½: repo-relative file paths, org-enabled) + conversations (Tier 2: code included, secrets redacted, encrypted at rest, org-enabled) → team aggregation (one small service) → twin digest (~500 tokens per person per day; all 34 people ≈ 17K tokens — the whole team fits in one context window with room to talk).**
 
 **Roadmap:**
 

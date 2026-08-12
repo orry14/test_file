@@ -32,6 +32,33 @@ export interface QueryOptions {
 export const DEFAULT_PAGE_SIZE = 1000;
 
 /**
+ * Split a writer's transient `searchText` off the object that gets stored.
+ *
+ * The property is a wire between a save site and the `search_tsv` sidecar,
+ * never data: a transcript chunk hands its decrypted turns here while `doc`
+ * keeps only the ciphertext, so persisting the property would put the
+ * plaintext back beside the encryption it just paid for.
+ */
+export function splitSearchText<T extends { id: string }>(
+  domain: T,
+): { doc: T; searchText: string | null } {
+  const { searchText, ...rest } = domain as T & { searchText?: unknown };
+  return {
+    doc: rest as unknown as T,
+    searchText: typeof searchText === 'string' && searchText ? searchText : null,
+  };
+}
+
+/** One search hit as the table returns it — the caller runs the doors. */
+export interface SearchDocHit<T> {
+  type: string;
+  pk: string;
+  id: string;
+  doc: T;
+  rank: number;
+}
+
+/**
  * Postgres counterpart to CosmosBaseRepository — point reads, upserts, deletes,
  * and JSONB queries against the single `documents` table, mirrored method-for-
  * method so the `*.repository.postgres.ts` files read like their Cosmos twins.
@@ -172,19 +199,43 @@ export class PostgresBaseRepository {
       docType === DOC_TYPE.USER
         ? ((domain as { managerId?: string | null }).managerId ?? null)
         : null;
-    const params: unknown[] = [orgId, docType, pk, domain.id, JSON.stringify(domain), managerId];
+    // project_key follows the same pattern for transcript rows — channel and
+    // sidebar reads ask "recent transcripts for project X" across members.
+    const projectKey =
+      typeof (domain as { projectKey?: unknown }).projectKey === 'string'
+        ? ((domain as { projectKey?: string }).projectKey ?? null)
+        : null;
+    // search_tsv is the third sidecar: a writer hands searchable text in
+    // transiently and it is STRIPPED from the stored doc. What the writer
+    // hands over is its own promise to keep — transcript chunks pass per-org
+    // KEYED tokens, never raw words, because a tsvector keeps positions and
+    // raw lexemes would read back as the conversation beside its ciphertext.
+    const { doc, searchText } = splitSearchText(domain);
+    const params: unknown[] = [
+      orgId,
+      docType,
+      pk,
+      domain.id,
+      JSON.stringify(doc),
+      managerId,
+      projectKey,
+      searchText,
+    ];
     if (ttl != null) params.push(ttl);
-    const ttlParam = ttl != null ? '$7' : null;
+    const ttlParam = ttl != null ? '$9' : null;
     const insertExpiresSql = ttlParam ? `now() + make_interval(secs => ${ttlParam})` : 'NULL';
     const updateExpiresSql = ttlParam ? 'EXCLUDED.expires_at' : `${table}.expires_at`;
+    const tsvSql = `CASE WHEN $8::text IS NULL THEN NULL ELSE to_tsvector('simple', left($8::text, 100000)) END`;
 
     const res = await this.pg.query<{ doc: T }>(
-      `INSERT INTO ${table} (org_id, type, pk, id, doc, manager_id, expires_at, version, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6, ${insertExpiresSql}, 1, now(), now())
+      `INSERT INTO ${table} (org_id, type, pk, id, doc, manager_id, project_key, search_tsv, expires_at, version, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, ${tsvSql}, ${insertExpiresSql}, 1, now(), now())
        ON CONFLICT (org_id, pk, id) DO UPDATE SET
-         doc        = EXCLUDED.doc,
-         type       = EXCLUDED.type,
-         manager_id = EXCLUDED.manager_id,
+         doc         = EXCLUDED.doc,
+         type        = EXCLUDED.type,
+         manager_id  = EXCLUDED.manager_id,
+         project_key = EXCLUDED.project_key,
+         search_tsv  = EXCLUDED.search_tsv,
          expires_at = ${updateExpiresSql},
          version    = ${table}.version + 1,
          updated_at = now()
@@ -281,6 +332,40 @@ export class PostgresBaseRepository {
    * (`fromId = $2 OR toId = $2`), and `org_id = $n AND a OR b` would bind as
    * `(org_id AND a) OR b` — an `OR` that escapes the tenant filter entirely.
    */
+  /**
+   * Full-text hits over the `search_tsv` sidecar, best first. Org-scoped like
+   * every read; rows come back as pointers-plus-doc and EVERY hit must still
+   * pass its own door at the caller — a match is not a grant.
+   */
+  async searchDocs<T>(
+    types: string[],
+    query: string,
+    opts: { limit?: number; offset?: number; pkIn?: string[] } = {},
+  ): Promise<SearchDocHit<T>[]> {
+    const q = query.trim();
+    if (!q) return [];
+    const capped = Math.min(Math.max(1, Number(opts.limit ?? 100) || 1), DEFAULT_PAGE_SIZE);
+    const offset = Math.max(0, Number(opts.offset ?? 0) || 0);
+    // pkIn narrows the CANDIDATE set to partitions the caller may open —
+    // without it, a ranked LIMIT fills with rows the caller's doors then
+    // discard, starving accessible hits behind inaccessible ones.
+    const params: unknown[] = [currentOrgId(), q, types];
+    let pkSql = '';
+    if (opts.pkIn) {
+      params.push(opts.pkIn);
+      pkSql = ` AND pk = ANY($${params.length}::text[])`;
+    }
+    const res = await this.pg.query<SearchDocHit<T>>(
+      `SELECT type, pk, id, doc, ts_rank(search_tsv, q)::float8 AS rank
+         FROM ${this.pg.liveView()}, plainto_tsquery('simple', $2) q
+        WHERE org_id = $1 AND type = ANY($3::text[]) AND search_tsv @@ q${pkSql}
+        ORDER BY rank DESC, updated_at DESC
+        OFFSET ${offset} LIMIT ${capped}`,
+      params,
+    );
+    return res.rows;
+  }
+
   async queryDocs<T>(whereSql: string, params: unknown[], opts: QueryOptions = {}): Promise<T[]> {
     const p = [...params, this.orgIdForParams(params)];
     let sql = `SELECT doc FROM ${this.pg.liveView()} WHERE org_id = $${p.length} AND (${whereSql})`;

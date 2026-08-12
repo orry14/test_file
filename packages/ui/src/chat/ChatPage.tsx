@@ -17,7 +17,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChatAvatar } from './avatar.js';
 import { COMPOSE_EMOJI, withEmoji } from './emoji.js';
-import { HashIcon, SearchIcon, SendIcon, SmilePlusIcon, TerminalIcon, XIcon } from './icons.js';
+import {
+  HashIcon,
+  MessageSquareIcon,
+  SearchIcon,
+  SendIcon,
+  SmilePlusIcon,
+  TerminalIcon,
+  XIcon,
+} from './icons.js';
 import { activeMentionQuery, applyMention } from './mentions.js';
 import { HoverActions, MessageMarks, MessageText } from './message.js';
 import {
@@ -27,7 +35,19 @@ import {
   type ChatMessage,
   type ChatReactionTally,
   type ChatUnavailableKind,
+  type SearchHit,
 } from './types.js';
+import { projectChannelOf, sessionThreadKeyFor, sessionThreadOf, type ChatWorkItem } from './types.js';
+import { twoTierSort } from './sort.js';
+import {
+  groupSessionsByDay,
+  PeerStrip,
+  SessionCard,
+  SessionDayRow,
+  type ChatTranscript,
+  type TimelineFilter,
+} from './timeline.js';
+import type { DevSnapshot, SessionSummary } from '@ropeteam/contracts';
 
 /** Safety net only — the stream is the delivery path. */
 const STREAM_FALLBACK_MS = 60_000;
@@ -107,6 +127,8 @@ export function ChatPage({
   const [dir, setDir] = useState<ChatDirectory>(EMPTY_DIRECTORY);
   const [dirState, setDirState] = useState<DirState>('loading');
   const [filter, setFilter] = useState('');
+  // Deep hits for the same box that filters the lists — null while searching.
+  const [deepHits, setDeepHits] = useState<SearchHit[] | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -127,6 +149,14 @@ export function ChatPage({
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  // The work half of a DM: the peer's snapshot (cards + top strip), the
+  // All·Chat·Work filter, which day groups are open, and fetched transcripts.
+  const [peer, setPeer] = useState<DevSnapshot | null>(null);
+  const [timelineFilter, setTimelineFilter] = useState<TimelineFilter>('all');
+  const [openDays, setOpenDays] = useState<Set<string>>(new Set());
+  const [transcripts, setTranscripts] = useState<Record<string, ChatTranscript | 'loading' | 'missing'>>({});
+  const [projectWork, setProjectWork] = useState<ChatWorkItem[] | null>(null);
+  const workPingRef = useRef<(() => void) | null>(null);
 
   // The default comes from the DIRECTORY, never a hardcoded key. Reserved
   // channels are namespaced per org (`channel:<orgId>:org`), so a constant here
@@ -187,7 +217,9 @@ export function ChatPage({
       return;
     }
     const mine = !!meIdRef.current && message.fromId === meIdRef.current;
-    const unread = !mine && key !== activeRef.current;
+    // Agent posts never light the dot — quiet by design, matching the
+    // server's own unread rule.
+    const unread = !mine && !message.fromId.startsWith(AGENT_PREFIX) && key !== activeRef.current;
     const preview = (message.text || '').slice(0, 140);
     const at = message.createdAt;
     setDir((prev) => ({
@@ -438,6 +470,9 @@ export function ChatPage({
     // event or reconnect picks it up. The slow interval underneath is a safety
     // net for a stream that dies without telling us, not the delivery path.
     const unsubscribe = ds.subscribe({
+      onWork: (threadKey) => {
+        if (threadKey === activeRef.current) workPingRef.current?.();
+      },
       // Reconnect means missed events — re-read the thread AND the sidebar.
       onReady: () => {
         tail(false);
@@ -501,12 +536,6 @@ export function ChatPage({
     return () => clearInterval(id);
   }, []);
 
-  useEffect(() => {
-    // scrollTop on the list itself — scrollIntoView also scrolls every
-    // scrollable ancestor, which yanks the page under the reader.
-    const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length]);
 
   const send = useCallback(async () => {
     const text = draft.trim();
@@ -530,11 +559,11 @@ export function ChatPage({
 
   const q = filter.trim().toLowerCase();
   const channels = useMemo(
-    () => dir.channels.filter((c) => !q || c.name.toLowerCase().includes(q)),
+    () => twoTierSort(dir.channels.filter((c) => !q || c.name.toLowerCase().includes(q))),
     [dir.channels, q],
   );
   const people = useMemo(
-    () => dir.people.filter((p) => !q || p.name.toLowerCase().includes(q)),
+    () => twoTierSort(dir.people.filter((p) => !q || p.name.toLowerCase().includes(q))),
     [dir.people, q],
   );
 
@@ -563,6 +592,155 @@ export function ChatPage({
     () => dir.people.find((p) => p.threadKey === active) ?? null,
     [dir, active],
   );
+
+  // The peer's snapshot behind a DM — cards and the strip. 60s poll while
+  // visible (the heartbeat cadence ceiling), silent null when the snapshot
+  // door refuses someone the DM door allowed (staff DMs) — chat still works.
+  useEffect(() => {
+    setPeer(null);
+    setTimelineFilter('all');
+    setOpenDays(new Set());
+    setTranscripts({});
+    const peerId = activePerson?.userId;
+    if (!peerId || !ds.getMember) return;
+    let dead = false;
+    const load = () => {
+      if (document.visibilityState !== 'visible') return;
+      ds.getMember!(peerId)
+        .then((m) => {
+          if (!dead) setPeer(m);
+        })
+        .catch(() => {
+          if (!dead) setPeer(null);
+        });
+    };
+    load();
+    const t = setInterval(load, 60_000);
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      dead = true;
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', load);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePerson?.userId]);
+
+  // Cards and messages, one stream: day groups sort among the messages by
+  // their newest activity. Cards are rendered data — they never unread a
+  // thread and never chime, whatever the server's row flags say.
+  const activeProject = useMemo(() => projectChannelOf(active), [active]);
+
+  const workOwner = useMemo(() => {
+    const m = new Map<string, ChatWorkItem>();
+    for (const w of projectWork ?? []) m.set(w.session.sessionId, w);
+    return m;
+  }, [projectWork]);
+
+  const dayGroups = useMemo(() => {
+    if (timelineFilter === 'chat') return [];
+    if (activePerson && peer) return groupSessionsByDay(peer.sessions ?? []);
+    if (activeProject && projectWork) return groupSessionsByDay(projectWork.map((w) => w.session));
+    return [];
+  }, [activePerson, peer, activeProject, projectWork, timelineFilter]);
+  const timeline = useMemo(() => {
+    const hideMsgs = timelineFilter === 'work' && (activePerson || activeProject);
+    const msgs = hideMsgs
+      ? []
+      : messages.filter((m) => !m.replyTo).map((m) => ({ kind: 'msg' as const, ts: m.createdAt, m }));
+    const groups = dayGroups.map((g) => ({ kind: 'day' as const, ts: g.ts, g }));
+    return [...msgs, ...groups].sort((a, b) => a.ts.localeCompare(b.ts));
+  }, [messages, dayGroups, timelineFilter, activePerson, activeProject]);
+
+  const ownerOf = (session: SessionSummary): string | undefined =>
+    activePerson?.userId ?? workOwner.get(session.sessionId)?.ownerId;
+
+  const expandTranscript = (session: SessionSummary) => {
+    const peerId = ownerOf(session);
+    if (!peerId || !ds.getTranscript) return;
+    setTranscripts((t) => ({ ...t, [session.sessionId]: 'loading' }));
+    ds.getTranscript(peerId, session.sessionId)
+      .then((res) =>
+        setTranscripts((t) => ({ ...t, [session.sessionId]: res ?? 'missing' })),
+      )
+      .catch(() => setTranscripts((t) => ({ ...t, [session.sessionId]: 'missing' })));
+  };
+
+  const replyToSession = (session: SessionSummary) => {
+    const peerId = ownerOf(session);
+    if (peerId) select(sessionThreadKeyFor(peerId, session.sessionId));
+  };
+
+  const activeSession = useMemo(() => sessionThreadOf(active), [active]);
+
+  // A project room's Work tab: every visible member's cards for the project,
+  // on the same visible-gated 60s cadence as the DM strip, refreshed early
+  // when a 'work' ping names this room.
+  useEffect(() => {
+    setProjectWork(null);
+    const key = activeProject?.projectKey;
+    if (!key || !ds.getProjectWork) return;
+    let dead = false;
+    const load = () => {
+      if (document.visibilityState !== 'visible') return;
+      ds.getProjectWork!(key)
+        .then((items) => {
+          if (!dead) setProjectWork(items);
+        })
+        .catch(() => {
+          if (!dead) setProjectWork(null);
+        });
+    };
+    load();
+    const t = setInterval(load, 60_000);
+    const onPing = () => load();
+    workPingRef.current = onPing;
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      dead = true;
+      clearInterval(t);
+      workPingRef.current = null;
+      document.removeEventListener('visibilitychange', load);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProject?.projectKey]);
+
+  // Pinned-to-bottom follows the reader, not the data: a card group resolving
+  // mid-scroll must not yank the view, but a reader at the bottom stays there
+  // whatever kind of row arrives.
+  const atBottomRef = useRef(true);
+  useEffect(() => {
+    // scrollTop on the list itself — scrollIntoView also scrolls every
+    // scrollable ancestor, which yanks the page under the reader.
+    const el = listRef.current;
+    if (el && atBottomRef.current) el.scrollTop = el.scrollHeight;
+  }, [timeline.length, messages.length]);
+
+  useEffect(() => {
+    // The sidebar box filters the lists instantly; past two characters it
+    // ALSO asks the server for deep hits, debounced so typing costs nothing.
+    const q = filter.trim();
+    if (!ds.search || q.length < 2) {
+      setDeepHits(null);
+      return;
+    }
+    let dead = false;
+    setDeepHits(null);
+    const t = setTimeout(() => {
+      ds
+        .search!(q)
+        .then((hits) => {
+          if (!dead) setDeepHits(hits);
+        })
+        .catch(() => {
+          if (!dead) setDeepHits([]);
+        });
+    }, 300);
+    return () => {
+      dead = true;
+      clearTimeout(t);
+    };
+  }, [filter, ds]);
+
 
   const activeLabel = useMemo(() => {
     const ch = dir.channels.find((c) => c.threadKey === active);
@@ -676,6 +854,53 @@ export function ChatPage({
             ))}
           </>
         ) : null}
+
+        {ds.search && filter.trim().length >= 2 ? (
+          <>
+            <p className="px-2 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-wide text-text-muted">In conversations</p>
+            {deepHits === null ? (
+              <p className="px-2 text-xs text-text-muted">Searching…</p>
+            ) : deepHits.length === 0 ? (
+              <p className="px-2 text-xs text-text-muted">No matches</p>
+            ) : (
+              deepHits.map((h) =>
+                h.kind === 'message' && h.threadKey ? (
+                  <button
+                    key={`m:${h.messageId}`}
+                    type="button"
+                    onClick={() => select(h.threadKey!)}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/5"
+                  >
+                    <MessageSquareIcon size={13} className="shrink-0 opacity-60" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[12px] text-text-primary">{h.preview}</span>
+                      {h.createdAt ? (
+                        <span className="block truncate text-[10.5px] text-text-muted">{h.createdAt.slice(0, 10)}</span>
+                      ) : null}
+                    </span>
+                  </button>
+                ) : h.kind === 'session' && h.memberId && h.sessionId ? (
+                  // A pointer: opening it walks the transcript door on the
+                  // session's own thread, where the expand lives.
+                  <button
+                    key={`s:${h.sessionId}`}
+                    type="button"
+                    onClick={() => select(`session:${h.memberId}:${h.sessionId}`)}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/5"
+                  >
+                    <TerminalIcon size={13} className="shrink-0 opacity-60" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[12px] text-text-primary">{h.title || 'Session'}</span>
+                      <span className="block truncate text-[10.5px] text-text-muted">
+                        {[h.project, h.endedAt?.slice(0, 10)].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                  </button>
+                ) : null,
+              )
+            )}
+          </>
+        ) : null}
       </aside>
 
       <section className="relative flex min-h-0 min-w-0 flex-col">
@@ -684,11 +909,13 @@ export function ChatPage({
             <span className="flex min-w-0 items-center gap-2">
               <span className="relative inline-flex shrink-0">
                 <ChatAvatar name={activePerson.name} avatarUrl={activePerson.avatarUrl} size={22} />
-                {online.has(activePerson.userId) ? <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-background bg-emerald-500" /> : null}
+                {!peer && online.has(activePerson.userId) ? <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-background bg-emerald-500" /> : null}
               </span>
               <p className="truncate text-sm text-text-primary">{activeLabel}</p>
-              {/* The dot alone is an 8px cue nobody finds. Say the word too. */}
-              {online.has(activePerson.userId) ? (
+              {/* One presence vocabulary per surface: when the strip renders,
+                  ITS DevStatus dot speaks and the socket dot stays silent —
+                  two greens with two meanings an inch apart read as a bug. */}
+              {!peer && online.has(activePerson.userId) ? (
                 <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-500">
                   Online
                 </span>
@@ -698,8 +925,50 @@ export function ChatPage({
             <p className="text-sm text-text-primary">{activeLabel}</p>
           )}
         </header>
+        {(activePerson && ds.getMember) || (activeProject && ds.getProjectWork) ? (
+          <div className="flex items-center gap-1 border-b border-white/10 px-5 py-1.5">
+            {(['all', 'chat', 'work'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setTimelineFilter(f)}
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
+                  timelineFilter === f
+                    ? 'bg-white/10 text-text-primary'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {activePerson && peer ? <PeerStrip peer={peer} /> : null}
+        {activeSession ? (
+          <div className="flex items-center gap-2 border-b border-white/10 bg-white/[0.02] px-5 py-1.5">
+            <span className="text-[12px] text-text-secondary">
+              A thread about one session — replies reach its owner, quietly.
+            </span>
+            {myId && activeSession.ownerId !== myId ? (
+              <button
+                type="button"
+                className="ml-auto text-[11px] font-semibold text-primary hover:opacity-80"
+                onClick={() => select([myId, activeSession.ownerId].sort().join('|'))}
+              >
+                Back to the conversation
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
-        <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div
+          ref={listRef}
+          className="min-h-0 flex-1 overflow-y-auto px-5 py-4"
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+          }}
+        >
           {off ? (
             <div className="py-7">
               <p className="mb-1 text-[17px] font-[650] text-text-primary">{off.title}</p>
@@ -712,9 +981,36 @@ export function ChatPage({
           {!threadLoading && dirState === 'ready' && messages.length === 0 && !error ? (
             <p className="n-p2 text-text-secondary">Nothing here yet — say the first thing.</p>
           ) : null}
-          {messages
-            .filter((m) => !m.replyTo)
-            .map((m) => (
+          {timeline.map((item) => {
+            if (item.kind === 'day') {
+              return (
+                <SessionDayRow
+                  key={`day:${item.g.day}`}
+                  group={item.g}
+                  expanded={openDays.has(item.g.day)}
+                  onToggle={() =>
+                    setOpenDays((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(item.g.day)) next.delete(item.g.day);
+                      else next.add(item.g.day);
+                      return next;
+                    })
+                  }
+                  renderCard={(sess) => (
+                    <SessionCard
+                      key={sess.sessionId}
+                      session={sess}
+                      ownerName={activeProject ? workOwner.get(sess.sessionId)?.ownerName : undefined}
+                      transcript={transcripts[sess.sessionId]}
+                      onExpand={ds.getTranscript ? expandTranscript : undefined}
+                      onReply={replyToSession}
+                    />
+                  )}
+                />
+              );
+            }
+            const m = item.m;
+            return (
               <div
                 key={m.id}
                 className="group relative mb-3 flex gap-2.5 rounded-lg px-1 py-0.5 hover:bg-white/[0.03]"
@@ -785,7 +1081,8 @@ export function ChatPage({
                   />
                 )}
               </div>
-            ))}
+            );
+          })}
         </div>
 
         {threadParent ? (

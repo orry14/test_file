@@ -25,7 +25,9 @@ const asAdmin = <T>(fn: () => Promise<T>): Promise<T> =>
 
 describe('ThreadAccess — the one door', () => {
   let users: jest.Mocked<Pick<UsersService, 'findByIdOrNull'>>;
-  let teams: jest.Mocked<Pick<TeamsService, 'listForActor' | 'getTeam' | 'isManagerAnywhere'>>;
+  let teams: jest.Mocked<
+    Pick<TeamsService, 'listForActor' | 'getTeam' | 'isManagerAnywhere' | 'listTeammateIds'>
+  >;
   let memberships: jest.Mocked<Pick<MembershipsRepository, 'findByOrgAndUser'>>;
   let access: ThreadAccess;
 
@@ -37,6 +39,7 @@ describe('ThreadAccess — the one door', () => {
       listForActor: jest.fn(async () => []),
       getTeam: jest.fn(async () => ({ id: 't', members: [] })),
       isManagerAnywhere: jest.fn(async () => false),
+      listTeammateIds: jest.fn(async () => new Set<string>()),
     } as never;
     memberships = { findByOrgAndUser: jest.fn(async () => null) } as never;
     access = new ThreadAccess(users as never, teams as never, memberships as never);
@@ -162,8 +165,144 @@ describe('ThreadAccess — the one door', () => {
       );
     });
 
-    it('refuses every session thread until sharing exists', async () => {
-      await expect(access.assertCanAccess(ACTOR, sessionThreadKey('s-1'))).rejects.toBeInstanceOf(
+    it('project channels answer to the roster, teammates of it, and memberships', async () => {
+      const repo = {
+        findChannelProject: jest.fn(async () => ({
+          key: 'atlas-api',
+          name: 'atlas-api',
+          members: [{ memberId: 'owner-1', lastActiveAt: '2026-08-12T10:00:00.000Z' }],
+        })),
+        findMembership: jest.fn(async () => null),
+        listChannelProjects: jest.fn(async () => []),
+      };
+      const withRepo = new ThreadAccess(
+        users as never,
+        teams as never,
+        memberships as never,
+        repo as never,
+      );
+      const key = `channel:project:${ORG}:atlas-api`;
+      // A roster member walks in.
+      await expect(
+        asMember(() => withRepo.assertCanAccess('owner-1', key)),
+      ).resolves.toBeUndefined();
+      // A teammate of a roster member walks in — the manual-join door.
+      teams.listTeammateIds.mockResolvedValue(new Set(['owner-1']));
+      await expect(asMember(() => withRepo.assertCanAccess(ACTOR, key))).resolves.toBeUndefined();
+      // A stranger does not.
+      teams.listTeammateIds.mockResolvedValue(new Set<string>());
+      await expect(asMember(() => withRepo.assertCanAccess(ACTOR, key))).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      // ...unless they ever belonged: a membership row never evicts.
+      repo.findMembership.mockResolvedValue({ userId: ACTOR, threadKey: key } as never);
+      await expect(asMember(() => withRepo.assertCanAccess(ACTOR, key))).resolves.toBeUndefined();
+      // Another org's key refuses whatever the roster says.
+      await expect(
+        asMember(() => withRepo.assertCanAccess('owner-1', 'channel:project:other-org:atlas-api')),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('without a project directory every project channel refuses — the safe default', async () => {
+      await expect(
+        asMember(() => access.assertCanAccess(ACTOR, `channel:project:${ORG}:atlas-api`)),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('a member the actor cannot see neither spawns a room nor moves its clock', async () => {
+      // hideFromPeers lands here as absence from listTeammateIds. The roster
+      // itself stays complete — managers and staff still see the true picture
+      // — but for THIS actor the room must behave as if the hidden person
+      // were not on it: no room from their activity, no recency from it.
+      const hourAgo = new Date(Date.now() - 3600e3).toISOString();
+      const justNow = new Date(Date.now() - 60e3).toISOString();
+      const repo = {
+        findChannelProject: jest.fn(async () => null),
+        findMembership: jest.fn(async () => null),
+        listChannelProjects: jest.fn(async () => [
+          {
+            key: 'atlas-api',
+            name: 'atlas-api',
+            members: [
+              { memberId: ACTOR, lastActiveAt: hourAgo },
+              { memberId: 'hidden-1', lastActiveAt: justNow },
+            ],
+          },
+        ]),
+      };
+      const withRepo = new ThreadAccess(
+        users as never,
+        teams as never,
+        memberships as never,
+        repo as never,
+      );
+      // Invisible colleague: only the actor is visible-active, so no room.
+      teams.listTeammateIds.mockResolvedValue(new Set<string>());
+      const closed = await asMember(() => withRepo.listChannelsFor(ACTOR));
+      expect(closed.some((c) => c.threadKey.startsWith('channel:project:'))).toBe(false);
+      // The same colleague visible: the room appears, and its lastWorkAt is
+      // their newest instant, hour-quantized.
+      teams.listTeammateIds.mockResolvedValue(new Set(['hidden-1']));
+      const open = await asMember(() => withRepo.listChannelsFor(ACTOR));
+      const room = open.find((c) => c.threadKey === `channel:project:${ORG}:atlas-api`);
+      expect(room).toBeDefined();
+      expect(Date.parse(room!.lastWorkAt!) % 3600e3).toBe(0);
+      // Staff sees every roster whatever the teammate graph says.
+      const admin = await runInOrg({ orgId: ORG, userId: ACTOR, role: 'admin' }, () =>
+        withRepo.listChannelsFor(ACTOR, 'admin' as OrgRole),
+      );
+      expect(admin.some((c) => c.threadKey === `channel:project:${ORG}:atlas-api`)).toBe(true);
+    });
+
+    it('lastWorkByMember carries only people the actor may see', async () => {
+      const at = new Date(Date.now() - 3600e3).toISOString();
+      const repo = {
+        findChannelProject: jest.fn(async () => null),
+        findMembership: jest.fn(async () => null),
+        listChannelProjects: jest.fn(async () => [
+          {
+            key: 'atlas-api',
+            name: 'atlas-api',
+            members: [
+              { memberId: ACTOR, lastActiveAt: at },
+              { memberId: 'vis-1', lastActiveAt: at },
+              { memberId: 'hidden-1', lastActiveAt: at },
+            ],
+          },
+        ]),
+      };
+      const withRepo = new ThreadAccess(
+        users as never,
+        teams as never,
+        memberships as never,
+        repo as never,
+      );
+      teams.listTeammateIds.mockResolvedValue(new Set(['vis-1']));
+      const map = await asMember(() => withRepo.lastWorkByMember(ACTOR));
+      expect(map.has(ACTOR)).toBe(true);
+      expect(map.has('vis-1')).toBe(true);
+      expect(map.has('hidden-1')).toBe(false);
+    });
+
+    it('opens a teammate-owned session thread — the work-visibility rule', async () => {
+      teams.listTeammateIds.mockResolvedValue(new Set(['owner-1']));
+      await expect(
+        access.assertCanAccess(ACTOR, sessionThreadKey('owner-1', 's-1')),
+      ).resolves.toBeUndefined();
+    });
+
+    it('the owner always reaches their own session thread', async () => {
+      await expect(
+        access.assertCanAccess(ACTOR, sessionThreadKey(ACTOR, 's-1')),
+      ).resolves.toBeUndefined();
+    });
+
+    it("refuses a stranger's session thread and a malformed key uniformly", async () => {
+      // Denial never depends on the session existing — a probe learns nothing.
+      await expect(
+        access.assertCanAccess(ACTOR, sessionThreadKey('stranger', 's-1')),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(access.assertCanAccess(ACTOR, 'session:s-1')).rejects.toBeInstanceOf(
         ForbiddenException,
       );
     });

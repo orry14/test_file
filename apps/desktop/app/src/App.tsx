@@ -507,12 +507,14 @@ function FeedWindow({ payload, reload, initialSession, isManager, goto }) {
         )}
         {isManager && tab === 'team' && <TeamFeedTab goto={goto} />}
         {tab === 'team' ? null : (<>
-        {/* Local-only: raw prompts, never synced. */}
+        {/* Full local history — what syncs follows the org transcript setting; the org's history floor bounds it. */}
         <p className="local-only-note">
           <Lock size={12} aria-hidden />
           <span>
-            <strong>On this machine only.</strong> Your prompts and full history live here and
-            are never shared — your team sees titles, AI summaries and totals, never this.
+            <strong>Your full history.</strong> Everything lives here. If your org has transcript
+            sync on, conversations sync encrypted with your secrets stripped — sessions you mark
+            private never sync, nothing older than your org's history start date uploads, and
+            Settings has the off switch for this device.
           </span>
         </p>
         <Feed
@@ -1677,7 +1679,26 @@ export default function App() {
 
     const unsubscribe = subscribeChat({
       onReady: refreshUnread,
+      // A reply on MY session — the one chat event that arrives as a bell
+      // item rather than an unread thread. Quiet banner, no chime, no badge.
+      onNotification: (n) => {
+        if (!n || n.kind !== 'session_reply') return;
+        try {
+          if (typeof Notification === 'undefined' || Notification.permission === 'denied') return;
+          const banner = new Notification(String(n.title || 'Ropeteam'), {
+            body: String(n.body || '').slice(0, 140),
+            silent: true,
+          });
+          banner.onclick = () => window.focus();
+        } catch {
+          /* notification centre unavailable */
+        }
+      },
       onMessage: (threadKey, message) => {
+        // Session threads never badge, chime or notify — the reply reaches
+        // the owner through the session_reply notification instead, and a
+        // card must never behave like a message.
+        if (typeof threadKey === 'string' && threadKey.startsWith('session:')) return;
         // `fromId` is absent on older servers — fall back to the full count
         // and stay quiet, announcing my own message is worse than no chime.
         if (!message || !message.fromId) {
@@ -1687,6 +1708,9 @@ export default function App() {
         // Edits and delete-tombstones are not new activity — the server never
         // moves the thread header for them, so neither badge nor chime should.
         if (message.editedAt || message.deletedAt) return;
+        // Agent posts are quiet by design: never badge, never chime, never a
+        // native notification. The recap and heads-up wait to be read.
+        if (String(message.fromId).startsWith('agent:')) return;
         if (message.fromId === meIdRef.current) {
           // My message from another client marks the thread read server-side.
           gen += 1;

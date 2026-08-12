@@ -25,9 +25,8 @@ const http = require('http');
 const { execFile } = require('child_process');
 const { repoRootOf } = require('./dataReader.cjs');
 const visionMatch = require('./vision-match.cjs');
+const { BUILD_RE, safeShotCaption } = require('./shot-caption.cjs');
 const { desktopCapturer, systemPreferences, dialog, shell } = require('electron');
-
-const BUILD_RE = /\b(vite build|npm run build|npm run dev|yarn (?:build|dev)|pnpm (?:build|dev)|electron-builder|next (?:build|dev)|webpack|tsc -b|cargo build|xcodebuild)\b/i;
 const LIVE_WINDOW_MS = 10 * 60 * 1000;
 const COOLDOWN_MS = 5 * 60 * 1000;     // max one shot per session per 5 min
 const RECENT_CMD_MS = 6 * 60 * 1000;   // build must be recent to matter
@@ -356,7 +355,10 @@ function saveShot(best, target, ledger, now, via) {
     path: path.join(dataDir, fname),
     windowTitle: best.src.name,
     via,
-    caption: `After: “${target.st.label.slice(0, 120)}” — built via \`${target.cmd.slice(0, 60)}\``,
+    // Never the sub-task label or the raw command — the caption syncs, and a
+    // prompt or a `FOO_TOKEN=… npm run dev` line in it is code leaving the
+    // machine. The whitelisted build phrase is the only detail that travels.
+    caption: safeShotCaption(target.cmd),
   });
   // keep the newest 200 shots; remove files that fell off
   while (ledger.shots.length > 200) {

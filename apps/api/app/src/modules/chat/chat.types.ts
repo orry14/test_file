@@ -197,6 +197,8 @@ export type ThreadKind = 'dm' | 'channel' | 'session';
 export const AGENT_PREFIX = 'agent:';
 export const ROPETEAM_AGENT = 'agent:ropeteam';
 export const isAgentSender = (id: string): boolean => id.startsWith(AGENT_PREFIX);
+/** What summons the agent — the same test the desktop fallback runs. */
+export const ROPETEAM_MENTION_RE = /(^|\s)@ropeteam\b/i;
 
 export const orgChannelKey = (orgId: string): string => `channel:${orgId}:org`;
 export const managersChannelKey = (orgId: string): string => `channel:${orgId}:managers`;
@@ -215,7 +217,51 @@ export const reservedChannelOf = (
 };
 
 export const channelKeyForTeam = (teamId: string): string => `channel:${teamId}`;
-export const sessionThreadKey = (sessionId: string): string => `session:${sessionId}`;
+
+/**
+ * `channel:project:<orgId>:<projectKey>` — the org rides in the key like the
+ * reserved channels, and the project key names the canonical project entity.
+ */
+export const projectChannelKey = (orgId: string, projectKey: string): string =>
+  `channel:project:${orgId}:${projectKey}`;
+
+export const projectChannelOf = (
+  threadKey: string,
+): { orgId: string; projectKey: string } | null => {
+  if (!threadKey.startsWith('channel:project:')) return null;
+  const rest = threadKey.slice('channel:project:'.length);
+  const cut = rest.indexOf(':');
+  if (cut <= 0 || cut === rest.length - 1) return null;
+  return { orgId: rest.slice(0, cut), projectKey: rest.slice(cut + 1) };
+};
+
+/** The slice of the canonical project entity the chat layer reads. */
+export interface ChannelProject {
+  key: string;
+  name: string;
+  members: { memberId: string; lastActiveAt: string }[];
+  /** Old canonical keys a manifest rename left behind — rooms minted under
+   *  one keep resolving. */
+  aliases?: string[];
+}
+/**
+ * `session:<ownerId>:<sessionId>` — the OWNER rides in the key, same as the
+ * reserved channel keys carry their org. The door then needs no cross-module
+ * lookup, and denial never depends on whether the session exists.
+ */
+export const sessionThreadKey = (ownerId: string, sessionId: string): string =>
+  `session:${ownerId}:${sessionId}`;
+
+/** The key's parts, or null for a malformed key (which every door refuses). */
+export const sessionThreadOf = (
+  threadKey: string,
+): { ownerId: string; sessionId: string } | null => {
+  if (!threadKey.startsWith('session:')) return null;
+  const rest = threadKey.slice('session:'.length);
+  const cut = rest.indexOf(':');
+  if (cut <= 0 || cut === rest.length - 1) return null;
+  return { ownerId: rest.slice(0, cut), sessionId: rest.slice(cut + 1) };
+};
 
 export const threadKindOf = (threadKey: string): ThreadKind => {
   if (threadKey.startsWith('channel:')) return 'channel';
@@ -227,11 +273,12 @@ export const threadKindOf = (threadKey: string): ThreadKind => {
 export const teamIdFromChannelKey = (threadKey: string): string | null => {
   if (!threadKey.startsWith('channel:')) return null;
   if (reservedChannelOf(threadKey)) return null;
+  if (projectChannelOf(threadKey)) return null;
   return threadKey.slice('channel:'.length);
 };
 
 export const sessionIdFromThreadKey = (threadKey: string): string | null =>
-  threadKey.startsWith('session:') ? threadKey.slice('session:'.length) : null;
+  sessionThreadOf(threadKey)?.sessionId ?? null;
 
 /**
  * Canonical form of a thread key. A DM key must be the SORTED pair — an

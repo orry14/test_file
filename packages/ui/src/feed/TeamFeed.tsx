@@ -7,9 +7,9 @@ import { displayIdentity, fmtTokens } from '@ropeteam/core';
  * the web dashboard and the desktop app. Purely presentational: it derives
  * every entry from the synced snapshot the caller already holds, so it needs
  * no data source of its own. Collapsed, every entry is one line; a session
- * line opens in place into the summary/chips/curve/sub-task card, because
- * that is as deep as this data goes — prompts, replies, diffs and screenshots
- * never leave the member's machine.
+ * line opens in place into the summary/chips/curve/sub-task card — that is as
+ * deep as this stream goes. Conversations live behind the org transcript door,
+ * not here.
  */
 
 type EntryKind = 'session' | 'blocker' | 'win' | 'checkin';

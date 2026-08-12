@@ -1,3 +1,4 @@
+import type { DevSnapshot, SessionSummary, TranscriptTurn } from '@ropeteam/contracts';
 /**
  * Chat wire types — shaped to the payloads both apps already receive (web
  * `chatApi`, desktop `window.tokenAPI.chat*`). Chat is not in
@@ -43,6 +44,8 @@ export interface ChatMessage {
 
 export interface ChatChannelRow {
   threadKey: string;
+  /** Hour-quantized newest work for a project room — the second sort tier. */
+  lastWorkAt?: string | null;
   name: string;
   unread: boolean;
   preview: string;
@@ -51,6 +54,8 @@ export interface ChatChannelRow {
 
 export interface ChatPersonRow {
   userId: string;
+  /** Hour-quantized newest work — the second sort tier. */
+  lastWorkAt?: string | null;
   name: string;
   threadKey: string;
   unread: boolean;
@@ -105,6 +110,26 @@ export interface ChatSubscribeHandlers {
   onReaction?: (threadKey: string, messageId: string, reactions: ChatReactionTally[]) => void;
   /** Another of MY clients read this thread — drop its unread dot here too. */
   onRead?: (threadKey: string) => void;
+  /** Card summaries changed for a project room — a pointer, never content
+   *  and never a name: who worked is the visibility door's answer, on fetch. */
+  onWork?: (threadKey: string, projectKey: string) => void;
+}
+
+/** One deep-search hit. Message hits open their thread; session hits are
+ *  POINTERS — opening one walks the transcript door, which decrypts and logs. */
+export interface SearchHit {
+  kind: 'message' | 'session';
+  rank?: number;
+  threadKey?: string;
+  messageId?: string;
+  preview?: string;
+  fromId?: string;
+  createdAt?: string;
+  memberId?: string;
+  sessionId?: string;
+  title?: string;
+  project?: string;
+  endedAt?: string;
 }
 
 /**
@@ -134,8 +159,56 @@ export interface ChatDataSource {
     body?: { ownerId?: string; title?: string; teamId?: string },
   ): Promise<{ message: ChatMessage; taskId: string }>;
   subscribe(handlers: ChatSubscribeHandlers): () => void;
+  /** The DM peer's snapshot — powers the timeline cards and the top strip.
+   *  Null when the viewer may not see them; the timeline degrades to chat. */
+  getMember?(memberId: string): Promise<DevSnapshot | null>;
+  /** A session's stored conversation (Tier 2) — null when none is stored. */
+  getTranscript?(
+    memberId: string,
+    sessionId: string,
+  ): Promise<{ turns: TranscriptTurn[]; omittedTurns: number } | null>;
+  /** A project room's Work tab: every visible member's cards for it. */
+  getProjectWork?(projectKey: string): Promise<ChatWorkItem[]>;
+  /** Deep search over chat + stored conversations. Absent = no search door. */
+  search?(q: string): Promise<SearchHit[]>;
+}
+
+/** One card in a project room's work stream — Tier-1 fields, never money. */
+export interface ChatWorkItem {
+  ownerId: string;
+  ownerName: string;
+  session: SessionSummary;
 }
 
 /** Composite `<createdAt>|<id>` cursor — mirrors the server's `cursorOf`. */
+/**
+ * `session:<ownerId>:<sessionId>` — the owner rides in the key (mirrors the
+ * server's builder) so the door needs no lookup and clients can build keys
+ * from the cards they already hold.
+ */
+export const sessionThreadKeyFor = (ownerId: string, sessionId: string): string =>
+  `session:${ownerId}:${sessionId}`;
+
+/** `channel:project:<orgId>:<projectKey>` → parts (mirrors the server). */
+export const projectChannelOf = (
+  threadKey: string,
+): { orgId: string; projectKey: string } | null => {
+  if (!threadKey.startsWith('channel:project:')) return null;
+  const rest = threadKey.slice('channel:project:'.length);
+  const cut = rest.indexOf(':');
+  if (cut <= 0 || cut === rest.length - 1) return null;
+  return { orgId: rest.slice(0, cut), projectKey: rest.slice(cut + 1) };
+};
+
+export const sessionThreadOf = (
+  threadKey: string,
+): { ownerId: string; sessionId: string } | null => {
+  if (!threadKey.startsWith('session:')) return null;
+  const rest = threadKey.slice('session:'.length);
+  const cut = rest.indexOf(':');
+  if (cut <= 0 || cut === rest.length - 1) return null;
+  return { ownerId: rest.slice(0, cut), sessionId: rest.slice(cut + 1) };
+};
+
 export const chatCursorOf = (m: Pick<ChatMessage, 'createdAt' | 'id'>): string =>
   `${m.createdAt}|${m.id}`;

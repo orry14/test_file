@@ -1,12 +1,11 @@
 'use strict';
 
-// Strips credentials out of text before it can leave this machine.
-//
-// Only reachable when an org has switched on full-detail sharing
-// (sync.shareFullDetail). Prompt text is where secrets actually live — people
-// paste API keys into Claude, quote connection strings, and hand over tokens to
-// debug an auth problem — so shipping that text without a filter would put those
-// values in Postgres, in every backup and in logs.
+// Strips credentials out of text before it can leave this machine — the
+// secret pass for anything conversation-derived that syncs. Prompt text is
+// where secrets actually live — people paste API keys into Claude, quote
+// connection strings, and hand over tokens to debug an auth problem — so
+// shipping that text without a filter would put those values in Postgres, in
+// every backup and in logs.
 //
 // This is a safety net, not a guarantee. It catches the shapes credentials
 // actually take (recognisable prefixes, key=value pairs, bearer headers, URL

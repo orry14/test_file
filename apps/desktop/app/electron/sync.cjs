@@ -17,7 +17,9 @@ const crypto = require('crypto');
 // proxy (including PAC) and the keychain's root certificates.
 const { net } = require('electron');
 const { buildSignals } = require('./signals.cjs');
-const { redact } = require('./redact.cjs');
+const { safeShotCaption } = require('./shot-caption.cjs');
+const { repoRootOf } = require('./dataReader.cjs');
+const transcript = require('./transcript.cjs');
 
 // v2 folds the org into the signed bytes (server: SYNC_PROTOCOL_VERSION).
 const SYNC_PROTOCOL_VERSION = 2;
@@ -28,6 +30,7 @@ function init(userDataPath) {
   dataDir = userDataPath;
   fs.mkdirSync(dataDir, { recursive: true });
   orgPeriodsCache = null; // journal belongs to the data dir just selected
+  transcript.init(userDataPath);
 }
 
 const keyPath = () => path.join(dataDir, 'device-key.pem');       // file-backed, 0600 — not Keychain
@@ -214,19 +217,22 @@ function nextSeq() {
   return seq;
 }
 
-// ---- payload building (Tier-1 ONLY — titles/summaries/spend, never prompts) ----
+// ---- payload building (summary tier — titles/summaries/spend; conversation
+// turns travel only through the transcript pipeline, secrets redacted) ----
 //
 // `s.title`/`s.description` from dataReader.cjs are frequently raw-prompt-
 // derived (dataReader falls back to a truncated excerpt of what the person
 // actually typed when there's no native Claude Code title, and `description`
 // is ALWAYS the first human prompt's text, full stop — there is no "native,
 // non-raw" description). Same for `st.label` on sub-tasks: it's the sub-
-// task's own prompt text, truncated. None of that may leave the machine.
-// The only things allowed off this machine are: the session's native
+// task's own prompt text, truncated. None of that may leave through THESE
+// builders. The only things allowed here are: the session's native
 // Claude-Code-assigned title (a label the person or Claude Code itself gave
 // it, not conversation content), a Haiku-generated summary once cached
 // (titler.cjs's `s.aiSummary`), or safe "what was done" metadata (files
-// touched, commands run) — never prompt/response text itself.
+// touched, commands run). Raw prompt/response text belongs to the transcript
+// pipeline, which redacts secrets first and runs only where the org enables
+// it — never to a summary field.
 
 /** Native title (custom/Claude-Code AI title) or a Haiku one — never the raw-prompt fallback. */
 function safeTitle(s) {
@@ -237,27 +243,59 @@ function safeTitle(s) {
 }
 
 /**
- * The session's description.
- *
- * By default this is ONLY the locally-generated summary — dataReader's own
- * `description` is raw prompt text, always, and that stays on this machine.
- *
- * An org can opt in to sharing the fuller detail (`sync.shareFullDetail`, served
- * centrally so revoking it takes effect everywhere at the next config fetch). When
- * they have, the opening prompt is sent too — but only after `redact()`, because
- * prompt text is where credentials actually live. The summary is still preferred
- * when one exists: it is better material for a report than a raw first message.
+ * The session's description: the locally-generated summary or nothing.
+ * dataReader's own `description` is raw prompt text, always, and that stays
+ * on this machine — the old `shareFullDetail` path that shipped it redacted
+ * is retired; transcripts (org-gated, member-consented) are its successor.
  */
-function safeDescription(s, settings) {
-  if (s.aiSummary) return s.aiSummary;
-  if (!shareFullDetail(settings)) return undefined;
-  const raw = redact(s.description || s.seedText || '');
-  return raw ? raw.slice(0, 600) : undefined;
+function safeDescription(s) {
+  return s.aiSummary ? s.aiSummary : undefined;
 }
 
-/** Whether this org has opted in to sharing full prompt detail. Default: no. */
-function shareFullDetail(settings) {
-  return !!(settings && settings.sync && settings.sync.shareFullDetail);
+/** Whether this org has turned on Tier 1½ work detail. Server-served, default off. */
+function workDetail(settings) {
+  return !!(settings && settings.sync && settings.sync.workDetail);
+}
+
+const FILES_EDITED_SENT = 150;
+const FILES_READ_SENT = 75;
+const FILE_SET_RECENCY_MS = 35 * 86400e3;
+
+/**
+ * The session's file sets, reduced before anything leaves: repo-relative for
+ * files under the session's own repo root (a worktree counts as its repo),
+ * BASENAME for anything outside it — a path in a personal directory or another
+ * client's repo must not leak layout. Ships only when the org turned on
+ * workDetail, and only for recent sessions, so the batch stays light.
+ */
+function safeFileSet(s, settings) {
+  if (!workDetail(settings)) return undefined;
+  const f = s.files;
+  if (!f || (!f.edited?.length && !f.read?.length)) return undefined;
+  if (!s.lastTs || Date.now() - new Date(s.lastTs).getTime() > FILE_SET_RECENCY_MS) {
+    return undefined;
+  }
+  // Separators normalize first so a Windows host reduces the same way —
+  // otherwise a backslash path never matches the prefix and ships whole.
+  const norm = (p) => String(p).replace(/\\+/g, '/');
+  const root = s.projectPath ? repoRootOf(String(s.projectPath)) : null;
+  const prefix = root ? `${norm(root).replace(/\/+$/, '')}/` : null;
+  const reduce = (list, cap) => {
+    const out = [];
+    const seenPaths = new Set();
+    for (const p of list || []) {
+      const abs = norm(p);
+      const rel = prefix && abs.startsWith(prefix) ? abs.slice(prefix.length) : abs.split('/').pop();
+      if (!rel || seenPaths.has(rel)) continue;
+      seenPaths.add(rel);
+      out.push(rel.slice(0, 200));
+      if (out.length >= cap) break;
+    }
+    return out;
+  };
+  const edited = reduce(f.edited, FILES_EDITED_SENT);
+  const read = reduce(f.read, FILES_READ_SENT);
+  return edited.length || read.length ? { edited, read } : undefined;
 }
 
 /**
@@ -276,15 +314,11 @@ function shareFullDetail(settings) {
 const FILES_SENT = 8;
 const CMDS_SENT = 6;
 
-function safeSubtaskSummary(st, settings) {
+function safeSubtaskSummary(st) {
   const a = st.actions;
   const parts = [];
-  // The label IS the sub-task's prompt, so it only travels for an opted-in org.
-  if (shareFullDetail(settings) && st.label) {
-    const label = redact(String(st.label)).slice(0, 200);
-    if (label) parts.push(label);
-  }
-  if (!a) return parts.length ? parts.join(' · ') : undefined;
+  // st.label IS the sub-task's prompt — it never travels.
+  if (!a) return undefined;
 
   const files = (a.files || [])
     .map((f) => String(f).split('/').pop())
@@ -510,7 +544,10 @@ function shotToSend(s) {
   sentShots.set(s.id, shot.ts);
   return {
     ts: shot.ts,
-    caption: typeof shot.caption === 'string' ? shot.caption.slice(0, 200) : undefined,
+    // Ledgers written before the caption went safe hold raw prompt text and
+    // command lines for up to 200 shots — rebuild at the boundary, whatever
+    // capture stored.
+    caption: safeShotCaption(shot.caption),
     dataUrl: shot.dataUrl,
   };
 }
@@ -554,7 +591,7 @@ function buildSessionSummaries(sessions, privateIds = new Set(), records = [], i
     shared.push({
       sessionId: s.id,
       title: safeTitle(s),
-      description: safeDescription(s, settings),
+      description: safeDescription(s),
       project: s.projectName || s.project,
       source: s.source, // 'code' | 'cowork' — drives the Cowork tag in the UI
       startedAt: s.firstTs,
@@ -562,9 +599,14 @@ function buildSessionSummaries(sessions, privateIds = new Set(), records = [], i
       tokens: { total: s.tokens },
       costUsd: Number(s.cost.toFixed(4)),
       subTasks: s.subtasks.map((st) => ({
-        summary: safeSubtaskSummary(st, settings),
+        summary: safeSubtaskSummary(st),
         costUsd: Number(st.cost.toFixed(4)),
       })),
+      // Tier 1½ work detail — repo-relative, org-gated (see safeFileSet).
+      files: safeFileSet(s, settings),
+      // Landed evidence: the session ran `git commit`. A boolean fact about
+      // the work, same tier as tool counts.
+      committed: s.closure && s.closure.committed ? true : undefined,
       // Build screenshot — a downscaled picture of the app that was BUILT
       // (capture.cjs only ever grabs a window matching the project), riding
       // the session so private exclusion and retraction cover it too.
@@ -624,11 +666,12 @@ function buildCheckins(checkins, settings = null) {
 }
 
 // ---- check-in calls (FULL transcript — the deliberate exception to Tier-1) ----
-// Everything else in this file is titles/summaries/spend only, never raw
-// conversation. A recorded check-in call is the documented exception: it's the
-// member's OWN daily standup, captured on purpose, so the manager dashboard can
-// replay it. We ship the verbatim transcript plus Edo's spoken recap as the
-// summary — this is not Claude Code prompt content.
+// The summary builders in this file are titles/summaries/spend only, never raw
+// conversation — session transcripts go through their own redacted, org-gated
+// pipeline. A recorded check-in call is different: it's the member's OWN daily
+// standup, captured on purpose, so the manager dashboard can replay it. We ship
+// the verbatim transcript plus Edo's spoken recap as the summary — this is not
+// Claude Code prompt content.
 function buildCheckinCalls(calls, settings = null) {
   // Same floor as check-ins: a pre-floor call transcript must not leave the
   // machine even though the server would drop it at ingest.
@@ -1227,11 +1270,36 @@ function buildHeartbeat(sessions, privateIds = new Set()) {
 
 // ---- one-shot sends (used by the throttled loop below, and directly for tests) ----
 
+
+// Tier 2, ordered after session_summaries so the server can refuse turns for
+// any session its snapshot does not hold (private, excluded, forgotten,
+// below the floor). A successful POST is what advances the cursor.
+async function sendTranscripts(cfg, sessions, privateIds, settings, results) {
+  let body;
+  try {
+    body = transcript.buildTranscriptBatch(sessions, privateIds, settings);
+  } catch (e) {
+    audit({ payloadType: 'session_transcripts', error: String((e && e.message) || e) });
+    return;
+  }
+  if (!body) return;
+  const wire = {
+    consentAt: body.consentAt,
+    sessions: body.sessions.map(({ _stat, ...s }) => s),
+  };
+  const res = await sendPayload(cfg.endpoint, 'session_transcripts', wire);
+  results.push(res);
+  const stored = res && res.receipt && Array.isArray(res.receipt.transcriptSessions)
+    ? res.receipt.transcriptSessions
+    : [];
+  transcript.commitTranscriptBatch(body, stored);
+}
+
 async function sendPayload(endpoint, payloadType, body) {
   const { envelope, header } = makeEnvelope(payloadType, body);
   const receipt = await postSigned(endpoint, '/sync', envelope, header);
   audit({ seq: envelope.seq, payloadType, contentHash: envelope.contentHash, receipt: receipt && receipt.signature });
-  return { type: payloadType, seq: envelope.seq };
+  return { type: payloadType, seq: envelope.seq, receipt };
 }
 
 // ---- signed reads (Team tab) ----
@@ -1527,6 +1595,70 @@ async function fetchWorkReport({ settings, memberId, from, window, date } = {}) 
 // ── chat over the device door ────────────────────────────────────────────────
 // The app holds no JWT, so it reaches chat through the same signed envelope as
 // every other read. The server resolves WHO from the signature, never the body.
+
+async function fetchProjectWork({ settings, projectKey } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const { envelope, header } = makeEnvelope('query', { projectKey });
+  try {
+    const res = await postSigned(cfg.endpoint, '/project-work-device', envelope, header);
+    return res && res.data !== undefined ? res.data : res;
+  } catch {
+    return null;
+  }
+}
+
+// Deep search over chat + stored conversations — the /api/search door lives
+// beside /api/ropeteam, so the base swaps the same way the auth calls do.
+async function searchDevice({ settings, q } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const { envelope, header } = makeEnvelope('query', { q });
+  try {
+    const res = await postSigned(`${apiBase(cfg.endpoint)}/search`, '/device', envelope, header);
+    return res && res.data !== undefined ? res.data : res;
+  } catch {
+    return null;
+  }
+}
+
+// The @ropeteam fallback's context: pre-compressed card lines, door-checked
+// server-side as this member. Never a conversation turn.
+async function fetchMentionContext({ settings } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const { envelope, header } = makeEnvelope('query', {});
+  try {
+    const res = await postSigned(cfg.endpoint, '/mention-context-device', envelope, header);
+    return res && res.data !== undefined ? res.data : res;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchTranscript({ settings, memberId, sessionId } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const { envelope, header } = makeEnvelope('query', { memberId, sessionId });
+  try {
+    const res = await postSigned(cfg.endpoint, '/transcript-device', envelope, header);
+    return res && res.data !== undefined ? res.data : res;
+  } catch {
+    return null; // nothing stored, sync off, or no door — the card says so quietly
+  }
+}
+
+async function fetchTranscriptViews({ settings } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return null;
+  const { envelope, header } = makeEnvelope('query', {});
+  try {
+    const res = await postSigned(cfg.endpoint, '/transcript-views-device', envelope, header);
+    return res && res.data !== undefined ? res.data : res;
+  } catch {
+    return null;
+  }
+}
 
 async function chatInbox({ settings } = {}) {
   const cfg = settings && settings.sync;
@@ -1877,6 +2009,8 @@ async function syncOnce({ settings, sessions, checkins, checkinCalls, records, i
     // counts and the forget list, and does its own exclusion.
     results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(scoped.sessions, privateIds, open.records, open.inputs, settings)));
     if (switching) return aborted();
+    await sendTranscripts(cfg, scoped.sessions, privateIds, settings, results);
+    if (switching) return aborted();
     results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(scoped.checkins, settings)));
     if (switching) return aborted();
     if (scoped.checkinCalls.length) {
@@ -1946,6 +2080,8 @@ async function trySync({ settings, sessions, checkins, checkinCalls, records, in
       lastBatchAt = now;
       results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(scoped.sessions, privateIds, open.records, open.inputs, settings)));
       if (switching) return aborted();
+      await sendTranscripts(cfg, scoped.sessions, privateIds, settings, results);
+      if (switching) return aborted();
       results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(scoped.checkins, settings)));
       if (switching) return aborted();
       if (scoped.checkinCalls.length) {
@@ -1976,8 +2112,8 @@ module.exports = {
   fetchMembersList, fetchMyOrgs, switchOrg,
   adminOpForDevice, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
-  fetchTeamDigest, fetchWorkReport, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
-  chatInbox, chatDirectory, chatThread, chatPost, chatMarkRead, chatStreamTicket, chatAgentReply,
+  fetchTeamDigest, fetchWorkReport, fetchTranscript, fetchTranscriptViews, fetchProjectWork, fetchMentionContext, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
+  chatInbox, chatDirectory, chatThread, chatPost, chatMarkRead, chatStreamTicket, chatAgentReply, searchDevice,
   chatReact, chatReplies, chatEdit, chatDelete,
   audit, readAudit, contentHash, canonical,
   buildWindows, historyFromMs, privateIdsFrom, withoutPrivate,

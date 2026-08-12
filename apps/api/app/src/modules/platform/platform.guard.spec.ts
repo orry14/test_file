@@ -26,7 +26,7 @@ describe('PlatformOperatorGuard', () => {
   it('hides the route from a customer admin', () => {
     // 404 rather than 403 on purpose: 403 confirms the surface exists and names
     // the class of address worth attacking.
-    expect(() => withOperators('abhi@bmuse.com').canActivate(ctxFor('owner@napster.com'))).toThrow(
+    expect(() => withOperators('abhi@bmuse.com').canActivate(ctxFor('owner@example.com'))).toThrow(
       NotFoundException,
     );
   });

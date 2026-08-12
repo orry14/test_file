@@ -12,8 +12,10 @@ import { DigestAgentService } from './digest-agent.service.js';
 import { ChatStreamRegistry } from './chat-stream.registry.js';
 import { ChatRepository } from './chat.repository.js';
 import { PostgresChatRepository } from './chat.repository.postgres.js';
+import { ChatSessionRetirementListener } from './chat-session-retirement.listener.js';
 import { ChatService } from './chat.service.js';
 import { ThreadAccess } from './thread-access.js';
+import { WorkAgentListener } from './work-agent.listener.js';
 
 @Module({
   imports: [UsersModule, TeamsModule, TasksModule, OrgsModule],
@@ -21,9 +23,11 @@ import { ThreadAccess } from './thread-access.js';
   providers: [
     ChatService,
     ThreadAccess,
+    ChatSessionRetirementListener,
     ChatStreamRegistry,
     ChatGateway,
     DigestAgentService,
+    WorkAgentListener,
     // One instance today, so delivery is in-process. Swapping this provider for
     // a Redis-backed bus is the ONLY change a second instance needs.
     { provide: ChatStreamBus, useClass: InProcessChatStreamBus },

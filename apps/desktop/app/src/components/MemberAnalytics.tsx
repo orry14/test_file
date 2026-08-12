@@ -130,6 +130,13 @@ export default function MemberAnalytics({ memberId, goto, backTo, isAdmin, myId,
         if (!res || res.error) throw new Error('not saved');
       });
     },
+    getTranscriptViews: () => {
+      if (!window.tokenAPI?.chatTranscriptViews) return Promise.resolve(null);
+      return window.tokenAPI
+        .chatTranscriptViews()
+        .then((r: any) => (r && Array.isArray(r.views) ? r : null))
+        .catch(() => null);
+    },
   }), []);
 
   const dev = meta?.member || null;
@@ -181,6 +188,7 @@ export default function MemberAnalytics({ memberId, goto, backTo, isAdmin, myId,
           canAdjust={!!isAdmin}
           // Only for someone else's page — you don't prep a 1:1 with yourself.
           showPrep={!!isAdmin && !isSelf}
+          showWhoViewed={!!isSelf}
           refreshKey={refreshedAt || 0}
           pending={loading}
           activitiesOpen={activitiesOpen}

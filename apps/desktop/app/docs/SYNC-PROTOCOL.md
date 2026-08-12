@@ -2,7 +2,7 @@
 
 **Status:** Draft for review · **Applies to:** Ropeteam (Electron client, ~36 macOS devices) and the Manager Agent sync service · **Owner:** Platform team
 
-This document specifies how Tier-1 data (session summaries and check-ins — never raw transcripts or prompt bodies) leaves a team member's machine, how it is authenticated, stored, digested, and audited. Anything not explicitly permitted here does not ship.
+This document specifies how synced data — session summaries, check-ins, and, where an org enables transcript sync, session conversations with secrets redacted — leaves a team member's machine, how it is authenticated, stored, digested, and audited. Anything not explicitly permitted here does not ship.
 
 ---
 
@@ -14,7 +14,7 @@ This document specifies how Tier-1 data (session summaries and check-ins — nev
 - **Impersonation of a team member.** A payload is only accepted if signed by a key enrolled to that member's identity.
 - **Replay attacks.** An attacker re-submitting a captured payload (e.g. to inflate activity or resurrect deleted data) is blocked by monotonic sequence numbers and timestamp windows.
 - **Snooping in transit.** TLS 1.3 everywhere; no plaintext fallback.
-- **A compromised aggregation server leaking prompts.** Mitigated structurally: raw transcripts and prompt bodies never leave the client. The worst-case server breach exposes summaries, costs, and check-in text — bad, but bounded and known in advance.
+- **A compromised aggregation server leaking conversations.** Secrets — keys, tokens, passwords, PEM blocks, high-entropy strings — are redacted on the client before any turn ships, and transcript chunks are stored encrypted at rest; the read door decrypts, nothing else does. The worst-case server breach exposes summaries, costs, check-in text and encrypted transcript chunks — bad, but bounded and known in advance.
 - **Over-collection drift.** The payload schema is a closed allowlist. Adding a field requires a protocol version bump and this document's review process; the client refuses to serialize unknown fields.
 - **Insider curiosity.** No human dashboard exposes raw check-in text except to the member themself and the manager role; access is logged.
 
@@ -145,7 +145,7 @@ Rejections return `401` (bad signature), `409` (seq conflict), or `422` (schema 
 - **Storage:** per-member append-only event store keyed by `(memberId, deviceId, seq)`. No in-place mutation except consent tombstones (§5), which delete rows and log the deletion.
 - **Digest generation (Tier-2):** a nightly job compresses each member's day into a ~500-token digest (themes, blockers, wins, cost totals — no verbatim check-in text unless the member's own words are needed for a blocker). 36 members × 500 tokens ≈ 18K tokens/day fits comfortably in the Manager Agent's 1M context with weeks of history.
 - **Digest auditability:** `GET /digest/me` (signed like any request) returns exactly the digest text the Manager Agent sees about you, plus the source `seq` ranges it was built from. No hidden derived data.
-- **Retention:** raw Tier-1 rows TTL 90 days (hard delete). Digests retained 1 year. Deletion jobs are logged and the log is itself auditable.
+- **Retention:** rows are kept as long as the org keeps them — hot ~90 days in Postgres, cold archive after that; retraction, purge and the history floor delete from both stores. Digests retained 1 year. Deletion jobs are logged and the log is itself auditable.
 - **Access control:** the Manager Agent runs as a read-only service account scoped to digests and Tier-1 summaries. No human dashboard renders raw check-in text except to (a) the authoring member and (b) the manager role, and every such read is access-logged.
 
 ---
@@ -201,7 +201,7 @@ Rejections return `401` (bad signature), `409` (seq conflict), or `422` (schema 
 - [ ] Signature, skew, seq, and schema validation with strict allowlist
 - [ ] Append-only event store; idempotency on `(memberId, deviceId, seq)`
 - [ ] Signed receipts on every accepted payload
-- [ ] Nightly digest job; 90-day Tier-1 TTL; 1-year digest retention; deletion logging
+- [ ] Nightly digest job; hot/cold retention with deletion reaching both stores; 1-year digest retention; deletion logging
 - [ ] Read-only Manager Agent service account; access logging on human reads
 - [ ] Data-block wrapping for all member text entering the agent context
 - [ ] Red-team exercise completed and signed off before enabling sync for the team

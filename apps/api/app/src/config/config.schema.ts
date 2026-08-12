@@ -42,7 +42,7 @@ const AuthConfigSchema = z.object({
   otpTtlSeconds: z.number().int().min(60).default(600),
   /**
    * Domains permitted to sign up, install-wide. Case-insensitive.
-   * e.g. ["napster.com"].
+   * e.g. ["example.com"].
    *
    * Being install-wide is a hangover from the single-tenant era. The per-ORG
    * allowlist that actually matters now is `Org.autoJoinDomains`, which decides
@@ -461,7 +461,7 @@ export const AppConfigSchema = AppConfigObjectSchema.superRefine((cfg, ctx) => {
       ['auth', 'allowedEmailDomains'],
       'auth.allowedEmailDomains is empty in production — signup is closed to everyone, so ' +
         'nobody (not even an admin) can get in. Set AUTH_ALLOWED_EMAIL_DOMAINS to the ' +
-        'comma-separated domains permitted to sign up (e.g. napster.com), or set ' +
+        'comma-separated domains permitted to sign up (e.g. example.com), or set ' +
         'AUTH_OPEN_SIGNUP=true if this install is meant to accept public self-serve signups.',
     );
   }

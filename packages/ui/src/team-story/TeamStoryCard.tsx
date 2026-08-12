@@ -69,6 +69,7 @@ export const INSIGHT_TONE: Record<TeamInsight['kind'], string> = {
   'quiet-risk': 'border-error/25 bg-error/[0.05]',
   'coverage-gap': 'border-accent-amber/30 bg-accent-amber/[0.07]',
   'systemic-churn': 'border-accent-amber/30 bg-accent-amber/[0.07]',
+  collision: 'border-accent-amber/30 bg-accent-amber/[0.07]',
   fragmentation: 'border-accent-amber/25 bg-accent-amber/[0.05]',
   concentration: 'border-white/10 bg-white/[0.03]',
   ramping: 'border-white/10 bg-white/[0.03]',

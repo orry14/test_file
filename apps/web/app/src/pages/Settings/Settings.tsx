@@ -125,13 +125,50 @@ export const Settings: React.FC = () => {
   // Org timezone — the boundary every work-report day and digest week keys to.
   const [timezone, setTimezone] = useState('');
   const [tzBusy, setTzBusy] = useState(false);
+  // The two org-wide sharing knobs. Null until the org loads, so the toggles
+  // cannot flash a wrong state.
+  const [sharing, setSharing] = useState<{ workDetail: boolean; transcriptSync: boolean } | null>(
+    null,
+  );
+  const [sharingBusy, setSharingBusy] = useState(false);
   useEffect(() => {
     if (!isAdmin) return;
     void orgsApi
       .current()
-      .then(({ org }) => setTimezone(org.timezone))
+      .then(({ org }) => {
+        setTimezone(org.timezone);
+        setSharing({
+          workDetail: org.workDetail === true || org.transcriptSync === true,
+          transcriptSync: org.transcriptSync === true,
+        });
+      })
       .catch(() => setTimezone(''));
   }, [isAdmin]);
+
+  const patchSharing = (patch: { workDetail?: boolean; transcriptSync?: boolean }): void => {
+    if (!sharing) return;
+    const previous = sharing;
+    // Mirror the server's pairing rule optimistically: transcripts imply work
+    // detail, and dropping work detail drops transcripts with it.
+    const next = { ...sharing, ...patch };
+    if (patch.transcriptSync) next.workDetail = true;
+    if (patch.workDetail === false) next.transcriptSync = false;
+    setSharing(next);
+    setSharingBusy(true);
+    void orgsApi
+      .update(patch)
+      .then((org) =>
+        setSharing({
+          workDetail: org.workDetail === true || org.transcriptSync === true,
+          transcriptSync: org.transcriptSync === true,
+        }),
+      )
+      .catch(() => {
+        setSharing(previous);
+        toast.error('Could not save that');
+      })
+      .finally(() => setSharingBusy(false));
+  };
   // Every zone this browser can spell; the server re-validates against IANA.
   const zones: string[] =
     (Intl as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf?.('timeZone') ??
@@ -352,6 +389,64 @@ export const Settings: React.FC = () => {
               />
             )}
             {tzBusy && <Loader2 size={15} className="animate-spin text-text-muted" />}
+          </div>
+        </section>
+      )}
+
+      {isAdmin && sharing && (
+        <section className="glass flex flex-col gap-4 rounded-2xl p-5">
+          <div className="flex flex-col gap-1">
+            <p className="n-p2 text-text-secondary">Work sharing</p>
+            <p className="n-p3 text-text-muted">
+              What members' desktops may sync beyond titles, summaries and totals. Both apply
+              org-wide, reach back only to your history start date, and every member keeps a
+              per-device off switch and the per-session private toggle.
+            </p>
+          </div>
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex flex-col gap-0.5">
+              <p className="text-sm text-text-primary">Work detail</p>
+              <p className="n-p3 max-w-lg text-text-muted">
+                Repo-relative file paths per session — what powers "you two are in the same
+                files" and the digest's collision evidence.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={sharingBusy}
+              onClick={() => patchSharing({ workDetail: !sharing.workDetail })}
+              className={
+                'shrink-0 rounded-xl border px-3.5 py-2 text-sm transition ' +
+                (sharing.workDetail
+                  ? 'border-white/20 bg-white/15 text-text-primary'
+                  : 'border-white/10 bg-white/5 text-text-muted hover:bg-white/10')
+              }
+            >
+              {sharing.workDetail ? 'On' : 'Off'}
+            </button>
+          </div>
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex flex-col gap-0.5">
+              <p className="text-sm text-text-primary">Transcript sync</p>
+              <p className="n-p3 max-w-lg text-text-muted">
+                Conversations — code included, secrets stripped — stored encrypted in your org
+                and readable by teammates and project co-members. Turning this on turns work
+                detail on with it.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={sharingBusy}
+              onClick={() => patchSharing({ transcriptSync: !sharing.transcriptSync })}
+              className={
+                'shrink-0 rounded-xl border px-3.5 py-2 text-sm transition ' +
+                (sharing.transcriptSync
+                  ? 'border-white/20 bg-white/15 text-text-primary'
+                  : 'border-white/10 bg-white/5 text-text-muted hover:bg-white/10')
+              }
+            >
+              {sharing.transcriptSync ? 'On' : 'Off'}
+            </button>
           </div>
         </section>
       )}

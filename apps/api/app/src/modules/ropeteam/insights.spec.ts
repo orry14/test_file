@@ -4,6 +4,7 @@ import {
   buildInsights,
   computeClearTime,
   computeScopingReference,
+  detectCollision,
   detectCoverageGap,
   detectFragmentation,
   detectKnowledgeSpread,
@@ -212,6 +213,48 @@ describe('insights — systemic churn', () => {
   });
 });
 
+describe('insights — collision (deterministic, from Tier-1½ overlap)', () => {
+  const names = new Map([
+    ['jonas', 'Jonas'],
+    ['mara', 'Mara'],
+  ]);
+  const overlap = (sharedFiles: string[], sharedDirs: string[] = []) => ({
+    project: 'atlas-api',
+    a: 'jonas',
+    b: 'mara',
+    sharedFiles,
+    sharedDirs,
+  });
+
+  it('fires on two shared edited files, naming both people and the files', () => {
+    const found = detectCollision([overlap(['src/a.ts', 'src/b.ts'])], names);
+    expect(found).toHaveLength(1);
+    expect(found[0].kind).toBe('collision');
+    expect(found[0].key).toBe('collision:atlas-api:jonas:mara');
+    expect(found[0].title).toContain('Jonas');
+    expect(found[0].title).toContain('Mara');
+    expect(found[0].detail).toContain('src/a.ts');
+    expect(found[0].memberIds).toEqual(['jonas', 'mara']);
+  });
+
+  it('stays silent on disjoint areas — complementary work is not a finding', () => {
+    expect(detectCollision([overlap([])], names)).toHaveLength(0);
+  });
+
+  it('one shared file needs directory corroboration', () => {
+    expect(detectCollision([overlap(['src/index.ts'], [])], names)).toHaveLength(0);
+    expect(
+      detectCollision([overlap(['src/auth/jwt.ts'], ['src/auth', 'src/session'])], names),
+    ).toHaveLength(1);
+  });
+
+  it('the key is stable per pair and project, so handled sticks', () => {
+    const a = detectCollision([overlap(['x.ts', 'y.ts'])], names)[0];
+    const b = detectCollision([overlap(['x.ts', 'z.ts'])], names)[0];
+    expect(a.key).toBe(b.key);
+  });
+});
+
 describe('insights — concentration risk', () => {
   it('flags an expensive project with a single contributor', () => {
     const found = detectConcentrationRisk(
@@ -270,6 +313,43 @@ describe('insights — concentration risk', () => {
         ],
       }),
       snaps,
+    );
+    expect(found).toHaveLength(0);
+  });
+
+  it("stays quiet when the project entity's roster knows a second member", () => {
+    // The roster is alias-aware where the snapshot scan is not: an old
+    // client's "api" sessions land on the ropeteam-api roster through the
+    // alias, so the finding is suppressed even before stored rows heal.
+    const projects = [
+      {
+        id: 'api',
+        key: 'ropeteam-api',
+        name: 'ropeteam-api',
+        aliases: ['api'],
+        members: [
+          { memberId: 'abhi', lastActiveAt: '2026-08-10T10:00:00.000Z' },
+          { memberId: 'danie', lastActiveAt: '2026-08-11T10:00:00.000Z' },
+        ],
+        createdAt: '2026-08-01T00:00:00.000Z',
+        updatedAt: '2026-08-11T10:00:00.000Z',
+      },
+    ];
+    const found = detectConcentrationRisk(
+      digest({
+        items: [item({ memberId: 'abhi', memberName: 'Abhi' })],
+        projects: [
+          {
+            name: 'ropeteam-api',
+            costUsd: 900,
+            memberIds: ['abhi'],
+            shipped: 1,
+            trend: 'converging',
+          },
+        ],
+      }),
+      [],
+      projects,
     );
     expect(found).toHaveLength(0);
   });

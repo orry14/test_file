@@ -122,7 +122,7 @@ Review in this order — it follows the data:
 
 1. **`electron/dataReader.cjs`** — everything depends on it. Check: dedupe correctness, injection-marker list (`INJECTION_MARKERS`) against your own transcripts, sub-task attribution logic (`startSubtask`), the meaningful-subtask threshold (≥2% of session cost / top 3 / cap 12).
 2. **`electron/pricing.cjs`** — rates against Anthropic's current pricing page; regex model matching order (fable|mythos before opus matters not, but Unknown fallback returns $0 — silent undercount for unrecognized models; consider logging).
-3. **`electron/sync.cjs`** — the security-sensitive file. Verify: nothing transmits unless `settings.sync.enabled && endpoint && enrolled`; Tier-1-only payload builder (no prompt bodies anywhere); canonical-JSON stability; write-ahead seq (fsync before send); audit log append-only.
+3. **`electron/sync.cjs`** — the security-sensitive file. Verify: nothing transmits unless `settings.sync.enabled && endpoint && enrolled`; summary builders carry no raw prompt text (conversation turns go only through the transcript pipeline, redacted, and only when the org enables it); canonical-JSON stability; write-ahead seq (fsync before send); audit log append-only.
 4. **`electron/main.cjs`** — IPC surface (5 handlers), single-instance lock, tray rebuild cadence, hide-on-close behavior.
 5. **`src/`** — presentational; `aggregate.js` window math (weeks start Monday, local time) is the only logic worth scrutiny.
 
@@ -144,4 +144,4 @@ This repo was built entirely with Claude Code. Useful entry points for your own 
 
 ## Trust rules (product constraints — do not "optimize" these away)
 
-Raw transcripts never leave the machine (no code path). Sync is opt-in, off by default. No leaderboards. Token counts never appear as scores or in performance reviews. Wellness signals (future) compute locally and surface to the individual only. Every payload that leaves is signed, receipted, and locally audited. See the white paper's §05–§08 for why these are load-bearing.
+Secrets never leave the machine — redacted at source before any turn syncs. Conversations sync only where the org enables it and are stored encrypted; private sessions never sync, and pre-consent history is never uploaded. Sync is opt-in, off by default. No leaderboards. Token counts never appear as scores or in performance reviews. Wellness signals (future) compute locally and surface to the individual only. Every payload that leaves is signed, receipted, and locally audited. See the white paper's §05–§08 for why these are load-bearing.

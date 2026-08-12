@@ -345,6 +345,7 @@ export const MemberAnalytics: React.FC = () => {
         ropeteamApi
           .adjustItem({ memberId: req.memberId, itemTitle: req.itemTitle, impact: req.impact })
           .then(() => undefined),
+      getTranscriptViews: () => ropeteamApi.transcriptViews().catch(() => null),
     };
   }, [isDemo, passedName]);
 
@@ -451,6 +452,7 @@ export const MemberAnalytics: React.FC = () => {
           memberName={memberName}
           canAdjust={isAdmin}
           showPrep={isAdmin && userId !== currentUserId}
+          showWhoViewed={userId === currentUserId}
           // There is no real report, prep or story for a fabricated member.
           showGenerated={!isSample}
           refreshKey={refreshKey}

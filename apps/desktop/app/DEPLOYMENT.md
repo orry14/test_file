@@ -77,7 +77,7 @@ The app is single-user and local-first by default. To make a fleet of them feed 
 3. **Issue one-time enrollment tokens** out of band (e.g. Slack DM). Each developer enables sync in Settings and enrolls.
 4. **Wire the nightly Tier-2 digests** into the Manager Agent's 1M context (~500 tokens/member/day; ~36 people ≈ 18K tokens).
 
-Only Tier-1 summaries (titles, descriptions, sub-task summaries, spend, check-ins, and the LLM narratives/review commentary) ever leave a machine — never raw transcripts or prompts. Sessions marked private sync as an aggregate count + cost only.
+Tier-1 summaries (titles, descriptions, sub-task summaries, spend, check-ins, and the LLM narratives/review commentary) always lead; where an org enables transcript sync, the conversation follows — code included, secrets redacted at source, stored encrypted. Sessions marked private sync as an aggregate count + cost only.
 
 ---
 
@@ -124,4 +124,4 @@ release/            packaged .app + .dmg (from npm run package)
 
 ## 6. Trust rules (do not "optimize" away)
 
-Raw transcripts never leave the machine (no code path). Sync is opt-in, off by default. No leaderboards. Token counts never appear as scores or in performance reviews. The app's own AI calls (titling, narration, review commentary) are metered in a separate overhead ledger and **excluded from all usage totals**. Every payload that leaves is Ed25519-signed, receipted, and locally audited.
+Secrets never leave the machine — redacted at source before any turn syncs. Conversations sync only where the org enables it and are stored encrypted; private sessions never sync. Sync is opt-in, off by default. No leaderboards. Token counts never appear as scores or in performance reviews. The app's own AI calls (titling, narration, review commentary) are metered in a separate overhead ledger and **excluded from all usage totals**. Every payload that leaves is Ed25519-signed, receipted, and locally audited.

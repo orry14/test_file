@@ -160,3 +160,105 @@ test('privateIdsFrom ignores a malformed list rather than throwing mid-payload',
   assert.strictEqual(privateIdsFrom(null).size, 0);
   assert.strictEqual(privateIdsFrom({ privateSessionIds: ['a', 'b'] }).size, 2);
 });
+
+test('a raw ledger caption never reaches the shot payload', () => {
+  // Ledgers written before the caption went safe hold the sub-task prompt and
+  // the raw command line for up to 200 shots — the boundary rebuilds them.
+  const s = session('shot-raw-caption');
+  s.shot = {
+    ts: iso(Date.now() - 30e3),
+    caption: 'After: “rotate the AWS_SECRET=wJalrXUtnFEMI key in prod” — built via `API_KEY=sk-live-9f2 npm run dev`',
+    dataUrl: `data:image/jpeg;base64,${'a'.repeat(400)}`,
+  };
+  const body = buildSessionSummaries([s], new Set(), [], [], null);
+  const shot = body.sessions[0].shot;
+  assert.strictEqual(shot.caption, 'Built via `npm run dev`');
+  const json = JSON.stringify(body);
+  assert.ok(!json.includes('AWS_SECRET'), 'prompt text reached the payload');
+  assert.ok(!json.includes('sk-live-9f2'), 'secret reached the payload');
+});
+
+test('a caption with no build phrase ships without one', () => {
+  const s = session('shot-no-phrase');
+  s.shot = {
+    ts: iso(Date.now() - 30e3),
+    caption: 'After: “ship it” — built via `./deploy.sh`',
+    dataUrl: `data:image/jpeg;base64,${'a'.repeat(400)}`,
+  };
+  const body = buildSessionSummaries([s], new Set(), [], [], null);
+  assert.strictEqual(body.sessions[0].shot.caption, undefined);
+});
+
+test('prompt-derived text stays home whatever the settings claim', () => {
+  // shareFullDetail is retired: no setting revives the raw description or the
+  // sub-task label. Descriptions are the AI summary or nothing.
+  const s = session('no-flag-revival');
+  s.description = 'raw first prompt with a client name in it';
+  s.seedText = 'seed text is also the prompt';
+  s.aiSummary = '';
+  s.subtasks = [{ label: 'the sub-task prompt text', cost: 1, actions: null }];
+  const body = buildSessionSummaries([s], new Set(), [], [], { sync: { shareFullDetail: true } });
+  const json = JSON.stringify(body);
+  assert.ok(!json.includes('raw first prompt'), 'description prompt leaked');
+  assert.ok(!json.includes('seed text'), 'seed text leaked');
+  assert.ok(!json.includes('sub-task prompt'), 'sub-task label leaked');
+  assert.strictEqual(body.sessions[0].description, undefined);
+  assert.strictEqual(body.sessions[0].subTasks[0].summary, undefined);
+});
+
+test('file sets ship only for an opted-in org, repo-relative, outside-repo reduced', () => {
+  const os = require('node:os');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-repo-'));
+  fs.mkdirSync(path.join(root, '.git'), { recursive: true });
+
+  const mk = (id) => {
+    const s = session(id, { project: 'acme-checkout' });
+    s.projectPath = root;
+    s.files = {
+      edited: [path.join(root, 'src/auth/jwt.guard.ts'), '/Users/someone/personal/taxes-2026.xlsx'],
+      read: [path.join(root, 'src/auth/otp.store.ts')],
+    };
+    return s;
+  };
+
+  const off = buildSessionSummaries([mk('wd-off')], new Set(), [], [], null);
+  assert.strictEqual(off.sessions[0].files, undefined, 'files shipped without the org knob');
+
+  const on = buildSessionSummaries([mk('wd-on')], new Set(), [], [], { sync: { workDetail: true } });
+  const f = on.sessions[0].files;
+  assert.deepStrictEqual(f.edited, ['src/auth/jwt.guard.ts', 'taxes-2026.xlsx']);
+  assert.deepStrictEqual(f.read, ['src/auth/otp.store.ts']);
+  const json = JSON.stringify(on);
+  assert.ok(!json.includes('/Users/someone'), 'an outside-repo path leaked layout');
+  assert.ok(!json.includes(root), 'the absolute repo root leaked');
+});
+
+test('a stale session ships no file set even when the org opted in', () => {
+  const s = session('wd-stale');
+  s.lastTs = iso(Date.now() - 40 * 86400e3);
+  s.firstTs = iso(Date.now() - 41 * 86400e3);
+  s.files = { edited: ['/tmp/x/a.ts'], read: [] };
+  const body = buildSessionSummaries([s], new Set(), [], [], { sync: { workDetail: true } });
+  assert.strictEqual(body.sessions[0].files, undefined);
+});
+
+test('committed ships as a bare fact, flag or nothing', () => {
+  const yes = session('committed-yes');
+  yes.closure = { finalTodos: null, committed: true };
+  const no = session('committed-no');
+  no.closure = { finalTodos: null, committed: false };
+  const body = buildSessionSummaries([yes, no], new Set(), [], [], null);
+  assert.strictEqual(body.sessions.find((s) => s.sessionId === 'committed-yes').committed, true);
+  assert.strictEqual(body.sessions.find((s) => s.sessionId === 'committed-no').committed, undefined);
+});
+
+test('a backslash path reduces to its basename instead of shipping whole', () => {
+  const s = session('wd-win');
+  s.projectPath = null;
+  s.files = { edited: ['C:\\Users\\name\\clients\\acme\\src\\a.ts'], read: [] };
+  const body = buildSessionSummaries([s], new Set(), [], [], { sync: { workDetail: true } });
+  assert.deepStrictEqual(body.sessions[0].files.edited, ['a.ts']);
+  assert.ok(!JSON.stringify(body).includes('clients'), 'windows layout leaked');
+});

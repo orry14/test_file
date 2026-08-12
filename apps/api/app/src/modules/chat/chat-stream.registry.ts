@@ -159,9 +159,15 @@ export class ChatStreamRegistry implements OnModuleInit, OnModuleDestroy {
         const allowed = await this.mayAccess(sub, threadKey);
         if (!allowed) return;
         if (evt.kind === 'message') {
-          this.write(sub, 'message', { threadKey, message: evt.message });
+          // Session threads get their own event name: an already-shipped
+          // desktop badges and chimes on every 'message', and a card reply
+          // must never do that — old builds simply hear nothing.
+          const event = threadKey.startsWith('session:') ? 'session-message' : 'message';
+          this.write(sub, event, { threadKey, message: evt.message });
         } else if (evt.kind === 'reaction') {
           this.write(sub, 'reaction', { threadKey, ...evt.reaction });
+        } else if (evt.kind === 'work') {
+          this.write(sub, 'work', { threadKey, ...evt.work });
         } else {
           this.write(sub, 'typing', { threadKey, userId: evt.userId });
         }

@@ -151,6 +151,32 @@ export interface SessionShot {
   url?: string;
 }
 
+/**
+ * Tier 1½ work detail — synced only when the org turns on `workDetail`.
+ * Paths are repo-relative for files under the session's own repo root;
+ * anything outside the repo is reduced to its basename before it leaves
+ * the machine. Edits and reads are kept apart because only edits count
+ * as working an area — reading isn't colliding.
+ */
+export interface SessionFiles {
+  edited: string[];
+  read: string[];
+}
+
+/**
+ * One conversation turn (Tier 2) — the ruled wire shape {uuid, ts, role, text}.
+ * Text includes code as it appears in the conversation, secrets redacted at
+ * the source; thinking blocks, tool inputs/outputs and non-text content are
+ * never serialized. `uuid` is the JSONL entry id — the server upserts
+ * idempotently by it, so client cursors are an optimization, not correctness.
+ */
+export interface TranscriptTurn {
+  uuid: string;
+  ts: string;
+  role: 'user' | 'assistant';
+  text: string;
+}
+
 export interface SessionSummary {
   sessionId: string;
   title?: string;
@@ -164,6 +190,10 @@ export interface SessionSummary {
   subTasks?: SubTask[];
   /** Latest build screenshot for this session, if the desktop captured one. */
   shot?: SessionShot;
+  /** Tier 1½ file sets — absent unless the org opted in. */
+  files?: SessionFiles;
+  /** The session ran `git commit` — the evidence behind "landed". */
+  committed?: boolean;
 }
 
 export interface PromptMix {
@@ -604,6 +634,7 @@ export interface TeamInsight {
     | 'quiet-risk'
     | 'coverage-gap'
     | 'systemic-churn'
+    | 'collision'
     | 'fragmentation'
     | 'concentration'
     | 'ramping'

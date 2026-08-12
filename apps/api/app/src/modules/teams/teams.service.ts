@@ -208,8 +208,9 @@ export class TeamsService {
    *
    * One function so every read door agrees. It answers ids only: what a peer
    * may then SEE about those ids is the same summarised payload a manager gets
-   * (titles, AI summaries, totals — never a prompt), and writes stay with
-   * managers and admins regardless of what this returns.
+   * (titles, AI summaries, totals — expanded conversations go through the org
+   * transcript door), and writes stay with managers and admins regardless of
+   * what this returns.
    */
   async listTeammateIds(userId: string): Promise<Set<string>> {
     const teams = await this.repo.listForUser(userId);
@@ -236,6 +237,22 @@ export class TeamsService {
       }
     }
     return ids;
+  }
+
+  /**
+   * May EVERY one of `viewerIds` see `candidateId`? The gate for naming
+   * someone in a stored, room-wide artifact — an agent post cannot scope per
+   * reader, so a name goes in only when the room's whole roster could open
+   * that member's cards anyway. Over-suppresses for an admin viewer whose
+   * teammate set doesn't carry the candidate; a dropped heads-up is the
+   * right failure direction.
+   */
+  async visibleToAll(viewerIds: string[], candidateId: string): Promise<boolean> {
+    for (const v of viewerIds) {
+      if (v === candidateId) continue;
+      if (!(await this.listTeammateIds(v)).has(candidateId)) return false;
+    }
+    return true;
   }
 
   /**

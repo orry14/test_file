@@ -227,6 +227,10 @@ export interface ApiOrg {
   seatLimit: number;
   createdBy: string;
   createdAt: string;
+  /** Tier 1½ — desktops may sync repo-relative file paths per session. */
+  workDetail?: boolean;
+  /** Tier 2 — desktops may sync conversations, secrets redacted. Implies workDetail. */
+  transcriptSync?: boolean;
 }
 
 /** One person's membership of one org (see orgs.types.ts on the backend). */
@@ -289,8 +293,13 @@ export const orgsApi = {
    * Admin/owner only. The timezone is what work-report days and digest weeks
    * key to — where this org's "today" begins.
    */
-  update: (body: { name?: string; timezone?: string; autoJoinDomains?: string[] }) =>
-    request<ApiOrg>('/api/orgs/current', { method: 'PATCH', body }),
+  update: (body: {
+    name?: string;
+    timezone?: string;
+    autoJoinDomains?: string[];
+    workDetail?: boolean;
+    transcriptSync?: boolean;
+  }) => request<ApiOrg>('/api/orgs/current', { method: 'PATCH', body }),
   /** The org's own logo. Separate from `current` so the hot org read stays small. */
   branding: () => request<ApiOrgBranding>('/api/orgs/current/branding'),
   /** Admin only. Pass null to clear. */
@@ -597,6 +606,7 @@ export type ApiNotificationKind =
   | 'task_submitted'
   | 'task_done'
   | 'task_deadline'
+  | 'session_reply'
   | 'mention'
   | 'twin_nudge'
   | 'checkin_recorded'
@@ -920,6 +930,25 @@ export const chatApi = {
   /** Every thread I belong to, newest first. */
   inbox: () => request<ApiThreadInboxRow[]>('/api/chat/inbox'),
 
+  /** Deep search over chat + stored conversations — door-checked per hit. */
+  search: (q: string) =>
+    request<{
+      results: {
+        kind: 'message' | 'session';
+        rank?: number;
+        threadKey?: string;
+        messageId?: string;
+        preview?: string;
+        fromId?: string;
+        createdAt?: string;
+        memberId?: string;
+        sessionId?: string;
+        title?: string;
+        project?: string;
+        endedAt?: string;
+      }[];
+    }>('/api/search', { method: 'POST', body: { q } }),
+
   /**
    * Everything I can OPEN — channels from my teams, people I may DM, shared
    * sessions. Distinct from the inbox, which only knows threads that already
@@ -1143,6 +1172,24 @@ export const ropeteamApi = {
       windowsStale: boolean;
     }>('/api/ropeteam/admin/purge', { method: 'POST', body }),
   /** One member's snapshot — admin/manager, or the member themself. */
+  /** A project room's Work tab — every visible member's cards, never money. */
+  projectWork: (projectKey: string) =>
+    request<{ items: { ownerId: string; ownerName: string; session: SessionSummary }[] }>(
+      '/api/ropeteam/project-work',
+      { method: 'POST', body: { projectKey } },
+    ),
+  /** One session's stored conversation — null when nothing is stored. */
+  transcript: (memberId: string, sessionId: string) =>
+    request<{ sessionId: string; turns: { uuid: string; ts: string; role: 'user' | 'assistant'; text: string }[]; omittedTurns: number }>(
+      '/api/ropeteam/transcript',
+      { method: 'POST', body: { memberId, sessionId } },
+    ).catch(() => null),
+  /** Who viewed MY conversations — self only. */
+  transcriptViews: () =>
+    request<{ views: { viewerId: string; viewerName: string; sessionId: string; at: string }[] }>(
+      '/api/ropeteam/transcript-views',
+      { method: 'POST', body: {} },
+    ),
   member: (userId: string) =>
     request<ApiDevSnapshot>(`/api/ropeteam/members/${userId}`).then(atTheBoundary),
   /** Mint a one-time enrollment token to paste into the Ropeteam desktop app. Self-service by

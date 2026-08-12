@@ -1,6 +1,14 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsOptional,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 import { MAX_AUTO_JOIN_DOMAINS } from '../orgs.service.js';
 
 /**
@@ -48,4 +56,22 @@ export class UpdateOrgDto {
   // domain anybody could receive mail at.
   @MaxLength(253, { each: true })
   autoJoinDomains?: string[];
+
+  @ApiPropertyOptional({
+    description:
+      "Work-detail sharing (Tier 1½): members' desktops may sync repo-relative " +
+      'file paths and per-session file sets. Turning it off also turns off transcriptSync.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  workDetail?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      "Transcript sync (Tier 2): members' desktops may sync conversations, secrets " +
+      'redacted. Implies workDetail. On by default per device — members keep an off switch.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  transcriptSync?: boolean;
 }

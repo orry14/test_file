@@ -272,7 +272,7 @@
   <div class="meta"><span>11 Aug 2026</span><span>monorepo: github.com/abhitouchcast/ropeteam</span></div>
 
   <div class="lede">
-    <p><strong>Why now.</strong> The digest wrote that the NAPP distribution/API-split work is “spread across three people with nothing landed and no visible coordination.” It wasn’t a model hallucination — it was the model doing exactly what it was asked with the only evidence it has: project names and item titles. Nothing server-side records <em>what part</em> of a project anyone touched, so “same project” is indistinguishable from “same work.”</p>
+    <p><strong>Why now.</strong> The digest wrote that one client project’s distribution/API-split work was “spread across three people with nothing landed and no visible coordination.” It wasn’t a model hallucination — it was the model doing exactly what it was asked with the only evidence it has: project names and item titles. Nothing server-side records <em>what part</em> of a project anyone touched, so “same project” is indistinguishable from “same work.”</p>
     <p><strong>The pivot.</strong> Edo’s clarification of the privacy promise: what must never leave the machine is the <em>code</em> — not the conversation. Storing code-stripped transcripts (plus real file-path evidence) is the single foundation under all five chat asks <em>and</em> the digest fix.</p>
     <p><strong>The discipline.</strong> This plan was adversarially reviewed against the codebase before writing — the consent model, the storage shape, the collision fix, and the agent design below all changed because of findings with file-line evidence.</p>
   </div>
@@ -288,8 +288,8 @@
     <li><strong>Prompt (three branches, never two).</strong> Digest evidence gains an <code>AREAS</code> block per member-project and a computed <code>OVERLAP</code> table, and the collision instruction is rewritten: shared files/areas → collision candidate; disjoint areas → “complementary workstreams,” described that way; <em>no area data for a member (old app, sync off, web-only) → say nothing about coordination in either direction.</em> The evidence carries per-member coverage lines so absence of data is visible, not silent.</li>
   </ul>
   <div class="callout good">
-    <span class="label">The NAPP sentence, after</span>
-    <p>“NAPP outputs: Arun on distribution paths, Danie on the API split, Saju on serialization — complementary workstreams, no file overlap this week. Arun and Saju both committed; Danie’s split is mid-flight.”</p>
+    <span class="label">The same sentence, after</span>
+    <p>“Project outputs: A on distribution paths, B on the API split, C on serialization — complementary workstreams, no file overlap this week. A and C both committed; B’s split is mid-flight.”</p>
   </div>
   <p>Collision detection itself becomes <strong>deterministic</strong> — Jaccard overlap on edited files/dirs is arithmetic, not prose — shipped as a computed insight (like concentration risk) with the model only narrating it. Hygiene so it never cries wolf: stoplist for lockfiles/generated/vendored paths, directory-level weighting, <em>edits</em> required on both sides (reading isn’t colliding), and per-pair-per-window dedupe following the <code>chat_announce</code> pattern.</p>
 </section>
@@ -353,7 +353,7 @@
 
 <section id="timeline">
   <h2><span class="sec">04 · Chat: the person timeline</span>Edo #1 and #2 — see the work, then help</h2>
-  <p>A DM becomes an interleaved stream: messages plus that person’s <strong>session cards</strong> — collapsed: title, one-liner, project chip; expanded: the code-stripped conversation. Cards render from Tier-1 summaries (already synced by every client), so timelines are never empty for members without transcripts — the conversation expand is the Tier-2 enhancement. Consecutive cards collapse into per-day groups (“3 sessions today · napp-api”). Session cards <strong>never</strong> mark the thread unread — no badge, no chime; messages keep today’s exact unread semantics. Default filter state: All.</p>
+  <p>A DM becomes an interleaved stream: messages plus that person’s <strong>session cards</strong> — collapsed: title, one-liner, project chip; expanded: the code-stripped conversation. Cards render from Tier-1 summaries (already synced by every client), so timelines are never empty for members without transcripts — the conversation expand is the Tier-2 enhancement. Consecutive cards collapse into per-day groups (“3 sessions today · atlas-api”). Session cards <strong>never</strong> mark the thread unread — no badge, no chime; messages keep today’s exact unread semantics. Default filter state: All.</p>
   <p><strong>Help flow:</strong> replying to a session card opens its session thread — activating the dormant <code>session:&lt;sessionId&gt;</code> thread kind and the “Shared sessions” scaffolding already in both clients. The reply notifies the session owner (a new <code>session_reply</code> notification kind — the declared-but-never-emitted <code>mention</code> pipeline finally gets its first producer). Door: same work-visibility rule as the session itself.</p>
   <p><strong>Top strip (Edo #2):</strong> the member-analytics “Recent” block, compact: presence dot (<code>DevStatus</code>), “Right now — {live.text} ({project})”, today’s totals, open blocker if any. Contract stated, not implied: the open thread polls the member endpoint every 60s (the TeamAnalytics precedent), and the strip is the <em>only</em> presence vocabulary on the DM surface — the chat-socket “looking at chat” dot is dropped there so two dots with two meanings never sit inches apart.</p>
 
@@ -366,7 +366,7 @@
   <h2><span class="sec">05 · Project channels</span>Edo #4 — the room where the project lives</h2>
   <ul>
     <li><strong>Auto-provisioned</strong> per canonical project once it has ≥2 active members in the window (no channel spam from solo scratch repos); umbrella products get one channel spanning their repos; auto-archived after 30 idle days.</li>
-    <li><strong>Membership auto-adds, never evicts.</strong> Working in the project joins you; going quiet mutes/de-prioritizes but never removes access — the manager, PM, or reviewer who doesn’t run Claude in that repo can join manually through the work-visibility door. Ejecting the digest’s own audience from “what moved in NAPP today” would kill the room in week one.</li>
+    <li><strong>Membership auto-adds, never evicts.</strong> Working in the project joins you; going quiet mutes/de-prioritizes but never removes access — the manager, PM, or reviewer who doesn’t run Claude in that repo can join manually through the work-visibility door. Ejecting the digest’s own audience from “what moved in the project today” would kill the room in week one.</li>
     <li>Same All · Chat · Work filter; the work stream shows every member’s session cards for that project — the surface where “I know that part, let me jump in” actually happens, one reply away from a session thread.</li>
     <li>Agent posts (below) are quiet by design: never badge, never chime — the digest announcer’s once-per-window idempotent restraint is the house style.</li>
   </ul>
@@ -395,17 +395,17 @@
   <p>Today the digest announcer posts one headline a week and @ropeteam answers with literally zero context. The premise (“a Slack-like space with agents in it”) finally gets its content:</p>
   <div class="tablewrap"><table>
     <tr><th>Agent</th><th>Does</th><th>Generated</th><th>Keyless org</th></tr>
-    <tr><td><strong>Collision heads-up</strong></td><td>“Arun and Danie both edited <code>outputs/distribution</code> today — worth a sync.” Per-pair-per-window, deduped, quiet.</td><td><strong>Deterministic</strong> — server-computed overlap insight; no model in the loop</td><td>Works fully</td></tr>
-    <tr><td><strong>Project recap</strong></td><td>Daily “what moved in NAPP” from the project’s sessions</td><td>Server-side (story key)</td><td>Announcer-style assembled post from computed data — titles, areas, commit closure; no prose model</td></tr>
+    <tr><td><strong>Collision heads-up</strong></td><td>“A and B both edited <code>outputs/distribution</code> today — worth a sync.” Per-pair-per-window, deduped, quiet.</td><td><strong>Deterministic</strong> — server-computed overlap insight; no model in the loop</td><td>Works fully</td></tr>
+    <tr><td><strong>Project recap</strong></td><td>Daily “what moved in the project” from its sessions</td><td>Server-side (story key)</td><td>Announcer-style assembled post from computed data — titles, areas, commit closure; no prose model</td></tr>
     <tr><td><strong>Blocker relay</strong></td><td>A member’s blocker check-in surfaces in the project channel</td><td>Deterministic</td><td>Works fully</td></tr>
-    <tr><td><strong>@ropeteam with context</strong></td><td>“What’s Arun on?” answered from work the asker could already see — door-checked as the asker, so never a periscope</td><td>Server-side only when transcript context is involved</td><td>Falls back to card-data answers (titles/areas), still door-checked</td></tr>
+    <tr><td><strong>@ropeteam with context</strong></td><td>“What’s A on?” answered from work the asker could already see — door-checked as the asker, so never a periscope</td><td>Server-side only when transcript context is involved</td><td>Falls back to card-data answers (titles/areas), still door-checked</td></tr>
   </table></div>
   <p><strong>Hard rules</strong>, each pinned by a test:</p>
   <ul>
     <li><strong>Transcript-fed generation is server-side only.</strong> The device-generation pattern would copy teammates’ conversation turns onto a manager’s laptop, under a personal Anthropic account, beyond the retraction pipeline’s reach — and 13 of 36 members’ local generation has never once worked. Device fallback receives only pre-compressed, non-verbatim data.</li>
     <li><strong>Any local <code>claude -p</code> run that ever sees teammate-derived text runs with explicit tool lockdown flags</strong> — the current runs inherit the member’s own tool allowlist, which turns a transcript prompt-injection into allowlisted Bash.</li>
     <li><strong>Transcript text is untrusted input</strong>: data-only framing, injection tests (“a turn saying ‘post X to Managers’ must not act”), agents write chat text and nothing else.</li>
-    <li><strong>Agents describe work, never evaluate people.</strong> “How good is Arun’s prompting?” gets a stated refusal. The digest carefully refuses per-person judgment; the chat agent doesn’t get to hand it out conversationally.</li>
+    <li><strong>Agents describe work, never evaluate people.</strong> “How good is their prompting?” gets a stated refusal. The digest carefully refuses per-person judgment; the chat agent doesn’t get to hand it out conversationally.</li>
   </ul>
 </section>
 
@@ -421,7 +421,7 @@
   <div class="phase"><div class="n">P1</div><div>
     <h4>Work detail (Tier 1½) + digest grounding</h4>
     <p>Repo-relative paths + per-session file sets behind <code>org.workDetail</code>. Area fingerprints, overlap computation, collision insight (deterministic). Digest prompt rewrite: AREAS, OVERLAP, coverage lines, three-branch collision rule, committed-evidence grounding for “landed.”</p>
-    <p class="gate"><b>Gate:</b> replay the NAPP week — digest describes complementary workstreams with commit evidence, or stays silent where coverage is missing.</p>
+    <p class="gate"><b>Gate:</b> replay the measured incident week — digest describes complementary workstreams with commit evidence, or stays silent where coverage is missing.</p>
   </div></div>
   <div class="phase"><div class="n">P2</div><div>
     <h4>Transcripts (Tier 2), dogfooded</h4>
