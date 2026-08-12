@@ -10,6 +10,7 @@ import {
   Users,
   ShieldCheck,
   Radio,
+  Rss,
   ChartColumnBig,
   KeyRound,
   Building2,
@@ -37,6 +38,7 @@ const VISIBLE_ROUTES = [
   '/overview',
   '/team-analytics',
   '/feed',
+  '/my-feed',
   '/climb',
   '/teams',
   '/roles',
@@ -92,6 +94,9 @@ export const Sidebar: React.FC = () => {
           { icon: Radio, label: 'Ropeteam', to: '/ropeteam' },
         ]
       : []),
+    // Your own sessions as a stream — everyone's, the synced counterpart of the
+    // desktop app's My feed tab.
+    { icon: Rss, label: 'My feed', to: '/my-feed' },
     // Chat is everyone's — channels, DMs and the sessions teammates have shared.
     // Placed here, not at the top: the three personal pages above it are not in
     // VISIBLE_ROUTES, so a higher slot floated Chat to the head of the rail.

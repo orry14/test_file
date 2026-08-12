@@ -1,10 +1,11 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, useEffect } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { MainLayout } from '@components/Layout/MainLayout';
 import { ProtectedRoute } from '@components/Auth/ProtectedRoute';
 import PageLoader from '@components/Feedback/PageLoader';
-import { useAppSelector } from '@store/store';
-import { selectIsAdmin } from '@store/slices/userSlice';
+import { useAppSelector, useAppDispatch } from '@store/store';
+import { selectIsAdmin, selectCurrentUser } from '@store/slices/userSlice';
+import { fetchTeams, selectTeamsStatus, makeSelectIsManagerAnywhere } from '@store/slices/teamsSlice';
 
 // Lazy-loaded pages (connect convention).
 const Login = React.lazy(() => import('@pages/Login'));
@@ -13,6 +14,7 @@ const InviteAccept = React.lazy(() => import('@pages/InviteAccept'));
 const Onboarding = React.lazy(() => import('@pages/Onboarding'));
 const Overview = React.lazy(() => import('@pages/Overview'));
 const TeamFeed = React.lazy(() => import('@pages/TeamFeed'));
+const MyFeed = React.lazy(() => import('@pages/MyFeed'));
 const Climb = React.lazy(() => import('@pages/Climb'));
 const MyDay = React.lazy(() => import('@pages/MyDay'));
 const Work = React.lazy(() => import('@pages/Work'));
@@ -35,8 +37,20 @@ const NotFound = React.lazy(() => import('@pages/NotFound'));
  * two different screens at the same path.
  */
 const RoleRedirect: React.FC = () => {
+  const dispatch = useAppDispatch();
   const isAdmin = useAppSelector(selectIsAdmin);
-  return <Navigate to={isAdmin ? '/overview' : '/me'} replace />;
+  const user = useAppSelector(selectCurrentUser);
+  const isManager = useAppSelector(makeSelectIsManagerAnywhere(user?.id));
+  const teamsStatus = useAppSelector(selectTeamsStatus);
+  // Staff (admins + team managers) land on Overview like the desktop app; wait
+  // for the teams list so a manager isn't sent to /me before their role loads.
+  useEffect(() => {
+    if (teamsStatus === 'idle') void dispatch(fetchTeams());
+  }, [dispatch, teamsStatus]);
+  if (!isAdmin && (teamsStatus === 'idle' || teamsStatus === 'loading')) {
+    return <PageLoader />;
+  }
+  return <Navigate to={isAdmin || isManager ? '/overview' : '/me'} replace />;
 };
 
 export const AppRouter: React.FC = () => (
@@ -189,6 +203,16 @@ export const AppRouter: React.FC = () => (
           element={
             <ProtectedRoute>
               <MyDay />
+            </ProtectedRoute>
+          }
+        />
+        {/* "My feed" — your own sessions as a stream, the synced counterpart of the
+            desktop app's My feed. Personal, so open to everyone signed in. */}
+        <Route
+          path="/my-feed"
+          element={
+            <ProtectedRoute>
+              <MyFeed />
             </ProtectedRoute>
           }
         />
