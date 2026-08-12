@@ -162,6 +162,63 @@ test('a broken manifest falls back to the folder name', () => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+test('date-stamped copies with no manifest still merge on the stem', () => {
+  // The screenshot case: loose copies with no .git and no manifest fell to the
+  // folder basename and split one product across a channel per date.
+  const fs = require('node:fs');
+  const base = path.join(require('node:os').tmpdir(), `rt-stamp-${process.pid}`);
+  const names = ['companion-app-11082026', 'companion-app-10082026', 'companion-app-05-08-2026'];
+  for (const n of names) fs.mkdirSync(path.join(base, n), { recursive: true });
+  const got = names.map((n) => projectNameFromContent(line(path.join(base, n)), 'x'));
+  assert.deepStrictEqual(got, ['companion-app', 'companion-app', 'companion-app']);
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+test('a git repo with a generic manifest still collapses its date stamp', () => {
+  // manifest "app" is refused, so it falls to the basename — which is stamped.
+  const fs = require('node:fs');
+  const base = path.join(require('node:os').tmpdir(), `rt-stampgit-${process.pid}`);
+  for (const n of ['companion-app-29072026-v1', 'companion-app-30072026-v2']) {
+    fs.mkdirSync(path.join(base, n, '.git'), { recursive: true });
+    fs.writeFileSync(path.join(base, n, 'package.json'), '{"name":"app"}');
+  }
+  const a = projectNameFromContent(line(path.join(base, 'companion-app-29072026-v1')), 'x');
+  const b = projectNameFromContent(line(path.join(base, 'companion-app-30072026-v2')), 'x');
+  assert.strictEqual(a, 'companion-app');
+  assert.strictEqual(a, b);
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+test('stamp stripping never eats a real name that ends in digits or a year', () => {
+  const fs = require('node:fs');
+  const base = path.join(require('node:os').tmpdir(), `rt-nostamp-${process.pid}`);
+  for (const n of ['hiring-2026', 's3-mover', 'learn-admin-ui', 'web3-gateway']) {
+    fs.mkdirSync(path.join(base, n), { recursive: true });
+  }
+  assert.strictEqual(projectNameFromContent(line(path.join(base, 'hiring-2026')), 'x'), 'hiring-2026');
+  assert.strictEqual(projectNameFromContent(line(path.join(base, 's3-mover')), 'x'), 's3-mover');
+  assert.strictEqual(projectNameFromContent(line(path.join(base, 'learn-admin-ui')), 'x'), 'learn-admin-ui');
+  assert.strictEqual(projectNameFromContent(line(path.join(base, 'web3-gateway')), 'x'), 'web3-gateway');
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+test('a bare version suffix and a non-date digit run never merge distinct repos', () => {
+  // The dangerous direction: a -vN with no date, or an 8-digit run that is not a
+  // real date, must keep sibling repos apart — merging has no visible symptom.
+  const fs = require('node:fs');
+  const base = path.join(require('node:os').tmpdir(), `rt-overmerge-${process.pid}`);
+  for (const n of ['service-v1', 'service-v2', 'data-12345678', 'report-99999999']) {
+    fs.mkdirSync(path.join(base, n), { recursive: true });
+  }
+  const v1 = projectNameFromContent(line(path.join(base, 'service-v1')), 'x');
+  const v2 = projectNameFromContent(line(path.join(base, 'service-v2')), 'x');
+  assert.strictEqual(v1, 'service-v1');
+  assert.notStrictEqual(v1, v2);
+  assert.strictEqual(projectNameFromContent(line(path.join(base, 'data-12345678')), 'x'), 'data-12345678');
+  assert.strictEqual(projectNameFromContent(line(path.join(base, 'report-99999999')), 'x'), 'report-99999999');
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
 test('PHP, Python and Go repos name themselves too', () => {
   const fs = require('node:fs');
   const root = path.join(require('node:os').tmpdir(), `rt-poly-${process.pid}`);

@@ -314,13 +314,40 @@ function nearestManifestName(dir, root) {
   return null;
 }
 
+// An 8-digit tail is only a date stamp if it reads as one — either yyyymmdd or
+// ddmmyyyy. data-12345678 and report-99999999 are NOT dates and must not strip.
+function isDateish(tok) {
+  const d = tok.replace(/[-_.]/g, '');
+  if (d.length !== 8) return false;
+  const y1 = +d.slice(0, 4);
+  if (y1 >= 1990 && y1 <= 2099 && +d.slice(4, 6) >= 1 && +d.slice(4, 6) <= 12 && +d.slice(6, 8) >= 1 && +d.slice(6, 8) <= 31) return true;
+  const y2 = +d.slice(4, 8);
+  if (y2 >= 1990 && y2 <= 2099 && +d.slice(2, 4) >= 1 && +d.slice(2, 4) <= 12 && +d.slice(0, 2) >= 1 && +d.slice(0, 2) <= 31) return true;
+  return false;
+}
+
+// A date-stamped copy of a repo is the same project as its stem: one product
+// showed up as twelve folders — companion-app-29072026-v1, companion-app-10082026.
+// When the manifest cannot name it (a loose copy with no .git, or no manifest),
+// strip a trailing REAL date (and a -vN that trails it) so the copies collapse.
+// A -vN with no date, or any non-date digit run, is left alone — merging distinct
+// repos has no visible symptom, so it stays conservative: learn-admin-ui,
+// hiring-2026, service-v2 and data-12345678 all survive untouched.
+function stripStamp(name) {
+  if (!name) return name;
+  const s = String(name);
+  const m = s.match(/^(.*?)[-_ ](\d{8}|\d{4}[-_.]\d{2}[-_.]\d{2}|\d{2}[-_.]\d{2}[-_.]\d{4})(?:[-_ ]v\d+)?$/i);
+  if (!m || !isDateish(m[2])) return s;
+  return m[1] || s;
+}
+
 function projectNameFromDir(rawDir, fallbackLabel) {
   const dir = collapseWorktree(String(rawDir).replace(/\\+/g, '/').replace(/\/+$/, ''));
   if (!dir) return fallbackLabel;
   const root = repoRootOf(dir);
   const base = root
-    ? nearestManifestName(dir, root) || root.split('/').pop()
-    : dir.split('/').pop();
+    ? nearestManifestName(dir, root) || stripStamp(root.split('/').pop())
+    : stripStamp(dir.split('/').pop());
   return base || fallbackLabel;
 }
 
