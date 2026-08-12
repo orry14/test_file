@@ -978,6 +978,45 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       expect(who.views).toHaveLength(0);
     });
 
+    it('the excerpt door floors on its own — a below-floor session yields no excerpt even when its id is passed in', async () => {
+      const belowFloor = {
+        sessionId: 'pf-sess',
+        title: 'x',
+        project: 'acme-checkout',
+        startedAt: '2026-07-18T00:00:00.000Z',
+        endedAt: '2026-07-18T00:00:00.000Z',
+        tokens: { total: 1 },
+        costUsd: 0.01,
+      };
+      await summaries(1, [belowFloor]);
+      await pushTurns(2, [turn('u1', 'fix the login flow')], { sessionId: 'pf-sess' });
+      expect(await repo.listTranscriptChunks('pf-sess')).toHaveLength(1);
+
+      // An admin moves the floor past the session. The excerpt door no longer
+      // trusts the caller's id list — it re-clips to the floor itself, so prep
+      // evidence cannot ground on a conversation the read door would refuse.
+      process.env.ROPETEAM_HISTORY_FROM = '2026-07-23';
+      try {
+        const excerpts = await runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+          service.getVisibleTranscriptExcerpts(
+            'edo',
+            'abhi',
+            ['pf-sess'],
+            { perSession: 800, total: 2400 },
+            'admin',
+          ),
+        );
+        expect(excerpts.size).toBe(0);
+        await expect(
+          runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+            service.getSessionTranscript('edo', 'abhi', 'pf-sess'),
+          ),
+        ).rejects.toThrow(/No conversation/);
+      } finally {
+        delete process.env.ROPETEAM_HISTORY_FROM;
+      }
+    });
+
     it('retraction deletes the conversation with the session', async () => {
       await summaries(1, [sess(SID, started)]);
       await pushTurns(2, [turn('u1', 'x')]);

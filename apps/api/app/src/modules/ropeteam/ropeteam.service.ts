@@ -8,7 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { currentOrgId, runInOrg } from '../../common/context/org-context.js';
-import { clipSnapshotToFloor } from './history-floor.js';
+import { aboveFloor, clipSnapshotToFloor } from './history-floor.js';
 import { displayNameFrom } from './display-name.js';
 import { ProjectRegistry, normalizeProjectKey } from './project-registry.js';
 import {
@@ -1473,9 +1473,23 @@ export class RopeteamService {
     budget: { perSession: number; total: number },
   ): Promise<Map<string, string>> {
     const out = new Map<string, string>();
+    // The floor is the excerpt door's own guard, not the caller's — a below-floor
+    // session yields no excerpt however its id reached this list, the same clip
+    // getMemberSnapshot applies to the view door. Prep evidence bypassing the
+    // shared clip is exactly how pre-floor work leaked once.
+    const floor = this.historyFloorMs();
+    const snap = floor === null ? null : await this.repo.getSnapshot(memberId);
+    const allowed = snap
+      ? new Set(
+          aboveFloor(snap.sessions ?? [], floor, (s) => s.endedAt ?? s.startedAt).map(
+            (s) => s.sessionId,
+          ),
+        )
+      : null;
     let remaining = Math.max(0, Math.floor(budget.total));
     for (const sessionId of sessionIds) {
       if (remaining <= 0) break;
+      if (allowed && !allowed.has(sessionId)) continue;
       const index = await this.repo.getTranscriptIndex(sessionId);
       if (!index || index.memberId !== memberId) continue;
       const chunks = await this.repo.listTranscriptChunks(sessionId);
