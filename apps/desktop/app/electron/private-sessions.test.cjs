@@ -253,3 +253,12 @@ test('committed ships as a bare fact, flag or nothing', () => {
   assert.strictEqual(body.sessions.find((s) => s.sessionId === 'committed-yes').committed, true);
   assert.strictEqual(body.sessions.find((s) => s.sessionId === 'committed-no').committed, undefined);
 });
+
+test('a backslash path reduces to its basename instead of shipping whole', () => {
+  const s = session('wd-win');
+  s.projectPath = null;
+  s.files = { edited: ['C:\\Users\\name\\clients\\acme\\src\\a.ts'], read: [] };
+  const body = buildSessionSummaries([s], new Set(), [], [], { sync: { workDetail: true } });
+  assert.deepStrictEqual(body.sessions[0].files.edited, ['a.ts']);
+  assert.ok(!JSON.stringify(body).includes('clients'), 'windows layout leaked');
+});

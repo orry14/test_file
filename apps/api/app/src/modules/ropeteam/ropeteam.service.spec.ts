@@ -565,24 +565,24 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
         contentHash: 'unused-in-these-tests',
       });
 
+    const stored = () => repo.getSnapshot('abhi');
+
     it('drops file sets unless the org turned workDetail on', async () => {
       await sendFiles(1, { edited: ['src/a.ts'], read: [] });
-      const snap = await service.getMemberSnapshot('abhi', 'abhi');
-      expect(snap.sessions[0].files).toBeUndefined();
+      expect((await stored())?.sessions[0].files).toBeUndefined();
     });
 
     it('stores them when the org opted in — absolute paths cut to basenames', async () => {
       // The client already reduced; a hostile or buggy one must still not
-      // ship directory layout.
+      // ship directory layout — POSIX or Windows.
       orgKnobs = { workDetail: true };
       await sendFiles(1, {
-        edited: ['src/a.ts', '/Users/x/secret/layout.ts', '../up.ts'],
-        read: ['src/b.ts'],
+        edited: ['src/a.ts', '/Users/x/secret/layout.ts', '../up.ts', 'C:\\Users\\x\\win.ts'],
+        read: ['src/b.ts', 'C:/Users/x/drive.ts'],
       });
-      const snap = await service.getMemberSnapshot('abhi', 'abhi');
-      expect(snap.sessions[0].files).toEqual({
-        edited: ['src/a.ts', 'layout.ts', 'up.ts'],
-        read: ['src/b.ts'],
+      expect((await stored())?.sessions[0].files).toEqual({
+        edited: ['src/a.ts', 'layout.ts', 'up.ts', 'win.ts'],
+        read: ['src/b.ts', 'drive.ts'],
       });
     });
 
@@ -591,17 +591,26 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       await sendFiles(1, { edited: ['src/a.ts'], read: [] });
       orgKnobs = {};
       await sendFiles(2, undefined);
-      const snap = await service.getMemberSnapshot('abhi', 'abhi');
-      expect(snap.sessions[0].files).toBeUndefined();
+      expect((await stored())?.sessions[0].files).toBeUndefined();
+    });
+
+    it('file sets never leave through the snapshot read doors', async () => {
+      // They are digest evidence; no client surface renders them, so the
+      // member and team reads strip them whatever is stored.
+      orgKnobs = { workDetail: true };
+      await sendFiles(1, { edited: ['src/a.ts'], read: [] });
+      expect((await stored())?.sessions[0].files).toBeDefined();
+      const member = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(member.sessions[0].files).toBeUndefined();
+      const team = await service.getTeamSnapshotForDevice(ctxFor('edo', 'admin'));
+      expect(team.team['abhi'].sessions[0].files).toBeUndefined();
     });
 
     it('committed is a bare boolean fact, never trusted as anything else', async () => {
       await sendFiles(1, undefined, 'yes');
-      const snap = await service.getMemberSnapshot('abhi', 'abhi');
-      expect(snap.sessions[0].committed).toBeUndefined();
+      expect((await stored())?.sessions[0].committed).toBeUndefined();
       await sendFiles(2, undefined, true);
-      const again = await service.getMemberSnapshot('abhi', 'abhi');
-      expect(again.sessions[0].committed).toBe(true);
+      expect((await stored())?.sessions[0].committed).toBe(true);
     });
   });
 

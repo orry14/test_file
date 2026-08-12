@@ -600,6 +600,8 @@ export function buildInsights(input: {
   snapshots: DevSnapshot[];
   /** Canonical project docs — the alias-aware roster concentration reads. */
   projects?: RopeProject[];
+  /** Upper bound for window-scoped evidence — set when reading a CLOSED week. */
+  windowToMs?: number;
   /** Every adjustment, so clear-time can be measured from handled timestamps. */
   adjustments?: { blockerSince?: string; handledAt?: string }[];
   acknowledged: Set<string>;
@@ -623,7 +625,9 @@ export function buildInsights(input: {
 
   const nameOf = new Map(snapshots.map((s) => [s.id, displayNameFrom(s.name, s.email) || s.id]));
   // Tier-1½ area evidence for this window — edits only, stoplist applied.
-  const overlaps = pairwiseOverlap(areaFingerprints(snapshots, Date.parse(digest.windowFrom)));
+  const overlaps = pairwiseOverlap(
+    areaFingerprints(snapshots, Date.parse(digest.windowFrom), input.windowToMs),
+  );
   const insights = [
     ...detectAgingBlockers(digest.items, now),
     ...detectRepeatBlockers(digest.items, previous?.items ?? null),
@@ -673,12 +677,13 @@ export function buildInsights(input: {
     // unacknowledged win is not a reason to keep someone on the page.
     // Positive and contextual findings do not stop the day being clear — only
     // things that actually want the manager's hands do.
-    allClear: insights.every(
-      (i) =>
-        i.kind === 'unacknowledged-win' || i.kind === 'knowledge-spread' || i.kind === 'ramping',
-    ),
+    allClear: insights.every(insightNeedsNobody),
   };
 }
+
+/** True when a finding is positive or contextual — it never wants the manager's hands. */
+export const insightNeedsNobody = (i: TeamInsight): boolean =>
+  i.kind === 'unacknowledged-win' || i.kind === 'knowledge-spread' || i.kind === 'ramping';
 
 /**
  * The digest as a forwardable one-pager. Deterministic markdown — a manager

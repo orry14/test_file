@@ -407,7 +407,10 @@ function normalizeFileSet(raw: unknown): SessionFiles | undefined {
       if (typeof v !== 'string') continue;
       let p = v.trim().slice(0, 240);
       if (!p) continue;
-      if (p.startsWith('/') || p.startsWith('\\') || p.includes('..')) {
+      // Repo-relative paths contain forward slashes and nothing else — a
+      // leading slash, a drive letter, any backslash, or an upward walk is
+      // layout the promise says stays home, so it reduces to the basename.
+      if (p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p) || p.includes('\\') || p.includes('..')) {
         p = p.split(/[\\/]/).pop() ?? '';
       }
       if (!p || seen.has(p)) continue;
@@ -1715,8 +1718,11 @@ export class RopeteamService {
       // The team read loads EVERY member — carrying each session's shot here
       // would multiply the payload for a view that never renders one. Strip
       // them and sign only `lastShot`, which the Overview member card shows.
+      // File sets stay server-side too: they are digest evidence, and no
+      // client surface renders them yet — a door opens deliberately or not
+      // at all.
       snap.sessions = snap.sessions.map((sess) =>
-        sess.shot ? { ...sess, shot: undefined } : sess,
+        sess.shot || sess.files ? { ...sess, shot: undefined, files: undefined } : sess,
       );
       if (snap.lastShot?.key) {
         const url = await this.shots.presign(snap.lastShot.key);
@@ -1775,6 +1781,11 @@ export class RopeteamService {
     } catch {
       /* user deleted — keep whatever the snapshot had */
     }
+    // File sets are digest evidence, never a client payload — see the team
+    // read above for the reasoning.
+    refreshed.sessions = refreshed.sessions.map((sess) =>
+      sess.files ? { ...sess, files: undefined } : sess,
+    );
     // The caller is past the visibility check above, so signing here is what
     // makes the report and story able to render their screenshots.
     await this.signShots(refreshed.sessions);

@@ -33,7 +33,8 @@ import { InvitesService } from '../invites/invites.service.js';
 import type { MembershipsRepository } from '../orgs/memberships.repository.js';
 import type { OrgsService } from '../orgs/orgs.service.js';
 import { ToolSessionStore } from './tool-session.store.js';
-import type { DevSnapshot, WorkReport } from './ropeteam.types.js';
+import type { DevSnapshot, TeamDigest, WorkReport } from './ropeteam.types.js';
+import type { Org } from '../orgs/orgs.types.js';
 
 /** R2 unconfigured in tests — shots stay inline, exactly like local dev. */
 const shotStorageStub = {
@@ -426,6 +427,21 @@ describe('ReportService — structured work reports and the team digest', () => 
       });
 
     beforeEach(async () => {
+      // Tier-1½ evidence reads honor the org knob, so the test org opts in.
+      // Timezone UTC keeps the digest bucket identical to the unknown-org
+      // fallback every other test in this file assumes.
+      await orgsRepo.create({
+        id: TEST_ORG,
+        slug: 'test-org',
+        name: 'Test Org',
+        autoJoinDomains: [],
+        timezone: 'UTC',
+        plan: 'free',
+        seatLimit: 25,
+        createdBy: 'edo',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        workDetail: true,
+      } as Org);
       await usersRepo.create(user('arun'));
       await usersRepo.create(user('danie'));
       await repo.saveSnapshot(
@@ -441,6 +457,10 @@ describe('ReportService — structured work reports and the team digest', () => 
       await saveFor('arun');
       await saveFor('danie');
       await saveFor('abhi');
+    });
+
+    afterEach(async () => {
+      await orgsRepo.update(TEST_ORG, { workDetail: false, transcriptSync: false });
     });
 
     const digestPrompt = async () => {
@@ -467,10 +487,16 @@ describe('ReportService — structured work reports and the team digest', () => 
       expect(p).toContain('say nothing about coordination');
     });
 
-    it('grounds "landed" in commit evidence, per member', async () => {
+    it('grounds "landed" in commit evidence — and absence proves nothing', async () => {
+      // Old clients never send `committed`, and commits from a terminal are
+      // invisible — so the evidence names only positives and says so.
       const p = await digestPrompt();
-      expect(p).toContain('COMMITTED — git commits observed this window: Arun (1)');
-      expect(p).toMatch(/no commit evidence: (Danie, Abhi|Abhi, Danie)/);
+      expect(p).toContain(
+        'COMMITTED — git commits observed inside synced sessions this window: Arun (1)',
+      );
+      expect(p).toContain('Absence here is NOT evidence');
+      expect(p).not.toContain('no commit evidence:');
+      expect(p).toContain('without inventing doubt');
     });
 
     it('the collision instruction decides from evidence, in three branches', async () => {
@@ -494,6 +520,56 @@ describe('ReportService — structured work reports and the team digest', () => 
       expect(p).toContain(
         'Arun + Danie on napp-api: outputs/distribution/feed.ts, outputs/distribution/router.ts',
       );
+    });
+
+    it('an org that turned the knob off feeds no stored file sets into evidence', async () => {
+      await orgsRepo.update(TEST_ORG, { workDetail: false });
+      const p = await digestPrompt();
+      expect(p).not.toContain('outputs/distribution/');
+      expect(p).toMatch(/AREAS coverage: file evidence from 0 member\(s\)/);
+    });
+
+    it("a collision about members outside the reader's scope never reaches them", async () => {
+      // Same files for both → a collision pair (arun, danie). An org admin
+      // sees it; a manager whose team contains neither must not — the insight
+      // names both people and their shared file paths.
+      await repo.saveSnapshot(
+        withWork(
+          'danie',
+          'Danie',
+          ['outputs/distribution/router.ts', 'outputs/distribution/feed.ts'],
+          false,
+        ),
+      );
+      await inOrg('edo', 'admin', () =>
+        repo.saveDigest({
+          id: '2026-07-27T00:00:00.000Z',
+          orgId: TEST_ORG,
+          windowFrom: '2026-07-27T00:00:00.000Z',
+          windowTo: '2026-08-02T00:00:00.000Z',
+          windowLabel: 'This Week',
+          headline: 'x',
+          needs: [],
+          items: [],
+          spendByImpact: { high: 0, medium: 0, low: 0, churn: 0 },
+          projects: [],
+          coveredMemberIds: [],
+          model: 'm',
+          source: 'server',
+          createdAt: new Date().toISOString(),
+        } as unknown as TeamDigest),
+      );
+      const adminView = await inOrg('edo', 'admin', () => service.getDigest('edo', {}, 'admin'));
+      expect(adminView?.insights.some((i) => i.kind === 'collision')).toBe(true);
+
+      await usersRepo.create(user('mia'));
+      const t = await inOrg('edo', 'admin', () =>
+        teams.createTeam('edo', { name: 'Solo', memberIds: ['mia'] }),
+      );
+      await teams.setMemberRole('edo', t.id, 'mia', 'manager');
+      const scoped = await inOrg('mia', 'member', () => service.getDigest('mia', {}, 'member'));
+      expect(scoped?.insights.some((i) => i.kind === 'collision')).toBe(false);
+      expect(JSON.stringify(scoped?.insights ?? [])).not.toContain('outputs/distribution');
     });
   });
 

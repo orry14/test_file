@@ -24,7 +24,7 @@ import {
 } from './report-window.js';
 import { buildDaySpine } from './day-spine.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
-import { buildInsights, buildOnePager } from './insights.js';
+import { buildInsights, buildOnePager, insightNeedsNobody } from './insights.js';
 import { canonicalizerFrom } from './project-registry.js';
 import { areaFingerprints, pairwiseOverlap } from './work-overlap.js';
 import { displayNameFrom } from './display-name.js';
@@ -577,9 +577,21 @@ export class ReportService {
     const floor = historyFloorMsFrom(
       (process.env.ROPETEAM_HISTORY_FROM ?? '').trim() || this.cfg.ropeteam.historyFrom,
     );
+    // Tier-1½ honors the CURRENT knob at read time: an org that turns work
+    // detail off stops feeding stored file sets into digests and insights
+    // immediately — including for members who never sync again.
+    const org = await this.orgs.findById(currentOrgId());
+    const workDetailOn = org?.workDetail === true || org?.transcriptSync === true;
     return Promise.all(
       snapshots.map(async (snap) => {
-        const clipped = clipSnapshotToFloor(snap, floor);
+        // Never mutate: with no floor the clip returns the STORED object.
+        const floored = clipSnapshotToFloor(snap, floor);
+        const clipped = workDetailOn
+          ? floored
+          : {
+              ...floored,
+              sessions: floored.sessions.map((s) => (s.files ? { ...s, files: undefined } : s)),
+            };
         const user = await this.users.findByIdOrNull(snap.id);
         return user ? { ...clipped, name: user.name ?? user.email, email: user.email } : clipped;
       }),
@@ -911,8 +923,20 @@ export class ReportService {
       expectedMemberIds: snapshots
         .map((s) => s.id)
         .filter((id) => !visible || visible.includes(id)),
+      // A closed week is read as it stands: without the ceiling, Monday's
+      // edits would count as last week's collisions.
+      windowToMs: week === 'previous' && cached.windowTo ? Date.parse(cached.windowTo) : undefined,
       now: Date.now(),
     });
+    // Insights carry names — and now Tier-1½ file paths — so they scope to
+    // the reader like the items below do: a manager who may not see someone
+    // must not read a collision about their work either.
+    if (visible) {
+      insights.insights = insights.insights.filter(
+        (i) => !i.memberIds?.length || i.memberIds.every((id) => visible.includes(id)),
+      );
+      insights.allClear = insights.insights.every(insightNeedsNobody);
+    }
     // The stored digest is an ORG artifact — one cache for the whole org — so
     // it carries every member's items. Scope it to THIS reader on the way out:
     // insights were already filtered above, and a manager who may not see
@@ -1450,13 +1474,11 @@ export class ReportService {
     const committedNames = reportMembers
       .filter((id) => committedBy.has(id))
       .map((id) => `${nameOf.get(id) ?? id} (${committedBy.get(id)})`);
-    const noCommits = reportMembers
-      .filter((id) => !committedBy.has(id))
-      .map((id) => nameOf.get(id) ?? id);
     contextLines.push(
-      'COMMITTED — git commits observed this window: ' +
+      'COMMITTED — git commits observed inside synced sessions this window: ' +
         (committedNames.length ? committedNames.join(', ') : 'none') +
-        (noCommits.length ? `; no commit evidence: ${noCommits.join(', ')}` : ''),
+        '. Absence here is NOT evidence: commits made outside recorded sessions, or from an' +
+        ' older app, are invisible.',
     );
     const openBlockers = reports.flatMap((r) =>
       r.items

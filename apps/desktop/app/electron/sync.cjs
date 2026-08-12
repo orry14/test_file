@@ -270,13 +270,16 @@ function safeFileSet(s, settings) {
   if (!s.lastTs || Date.now() - new Date(s.lastTs).getTime() > FILE_SET_RECENCY_MS) {
     return undefined;
   }
+  // Separators normalize first so a Windows host reduces the same way —
+  // otherwise a backslash path never matches the prefix and ships whole.
+  const norm = (p) => String(p).replace(/\\+/g, '/');
   const root = s.projectPath ? repoRootOf(String(s.projectPath)) : null;
-  const prefix = root ? `${root.replace(/\/+$/, '')}/` : null;
+  const prefix = root ? `${norm(root).replace(/\/+$/, '')}/` : null;
   const reduce = (list, cap) => {
     const out = [];
     const seenPaths = new Set();
     for (const p of list || []) {
-      const abs = String(p);
+      const abs = norm(p);
       const rel = prefix && abs.startsWith(prefix) ? abs.slice(prefix.length) : abs.split('/').pop();
       if (!rel || seenPaths.has(rel)) continue;
       seenPaths.add(rel);
