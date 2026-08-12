@@ -1679,7 +1679,26 @@ export default function App() {
 
     const unsubscribe = subscribeChat({
       onReady: refreshUnread,
+      // A reply on MY session — the one chat event that arrives as a bell
+      // item rather than an unread thread. Quiet banner, no chime, no badge.
+      onNotification: (n) => {
+        if (!n || n.kind !== 'session_reply') return;
+        try {
+          if (typeof Notification === 'undefined' || Notification.permission === 'denied') return;
+          const banner = new Notification(String(n.title || 'Ropeteam'), {
+            body: String(n.body || '').slice(0, 140),
+            silent: true,
+          });
+          banner.onclick = () => window.focus();
+        } catch {
+          /* notification centre unavailable */
+        }
+      },
       onMessage: (threadKey, message) => {
+        // Session threads never badge, chime or notify — the reply reaches
+        // the owner through the session_reply notification instead, and a
+        // card must never behave like a message.
+        if (typeof threadKey === 'string' && threadKey.startsWith('session:')) return;
         // `fromId` is absent on older servers — fall back to the full count
         // and stay quiet, announcing my own message is worse than no chime.
         if (!message || !message.fromId) {

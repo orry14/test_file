@@ -597,6 +597,7 @@ export type ApiNotificationKind =
   | 'task_submitted'
   | 'task_done'
   | 'task_deadline'
+  | 'session_reply'
   | 'mention'
   | 'twin_nudge'
   | 'checkin_recorded'
@@ -1143,6 +1144,18 @@ export const ropeteamApi = {
       windowsStale: boolean;
     }>('/api/ropeteam/admin/purge', { method: 'POST', body }),
   /** One member's snapshot — admin/manager, or the member themself. */
+  /** One session's stored conversation — null when nothing is stored. */
+  transcript: (memberId: string, sessionId: string) =>
+    request<{ sessionId: string; turns: { uuid: string; ts: string; role: 'user' | 'assistant'; text: string }[]; omittedTurns: number }>(
+      '/api/ropeteam/transcript',
+      { method: 'POST', body: JSON.stringify({ memberId, sessionId }) },
+    ).catch(() => null),
+  /** Who viewed MY conversations — self only. */
+  transcriptViews: () =>
+    request<{ views: { viewerId: string; viewerName: string; sessionId: string; at: string }[] }>(
+      '/api/ropeteam/transcript-views',
+      { method: 'POST', body: JSON.stringify({}) },
+    ),
   member: (userId: string) =>
     request<ApiDevSnapshot>(`/api/ropeteam/members/${userId}`).then(atTheBoundary),
   /** Mint a one-time enrollment token to paste into the Ropeteam desktop app. Self-service by

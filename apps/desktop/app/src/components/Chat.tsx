@@ -45,6 +45,17 @@ const dataSource: ChatDataSource = {
     const rows = await window.tokenAPI?.chatInbox?.();
     return Array.isArray(rows) ? rows : [];
   },
+  getMember: async (memberId: string) => {
+    const snap = await window.tokenAPI?.syncMemberSnapshot?.(memberId).catch(() => null);
+    return snap && snap.id ? snap : null;
+  },
+  getTranscript: async (memberId: string, sessionId: string) => {
+    if (!window.tokenAPI?.chatTranscript) return null; // older build — cards stay Tier-1
+    const res = await window.tokenAPI.chatTranscript({ memberId, sessionId }).catch(() => null);
+    return res && Array.isArray(res.turns)
+      ? { turns: res.turns, omittedTurns: Number(res.omittedTurns) || 0 }
+      : null;
+  },
   thread: async (threadKey: string, after?: string) => {
     if (!window.tokenAPI?.chatThread) throw new Error('Update the app to use chat.');
     const rows = await window.tokenAPI.chatThread({ threadKey, after });

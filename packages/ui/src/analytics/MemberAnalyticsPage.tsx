@@ -258,6 +258,8 @@ export interface MemberAnalyticsPageProps {
   /** Host-controlled Activities dialog — the header button lives with the host. */
   activitiesOpen?: boolean;
   onActivitiesOpenChange?: (open: boolean) => void;
+  /** Render the who-viewed-my-conversations card — own page only. */
+  showWhoViewed?: boolean;
   /** Second line of the not-synced empty state. */
   emptySubtitle?: string;
   loadingLabel?: string;
@@ -274,6 +276,7 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
   showGenerated = true,
   refreshKey = 0,
   pending = false,
+  showWhoViewed = false,
   activitiesOpen,
   onActivitiesOpenChange,
   emptySubtitle,
@@ -298,6 +301,26 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
   // charts all read it.
   const [win, setWin] = useState<AnalyticsWindowKey>('week');
   const [ownDialogOpen, setOwnDialogOpen] = useState(false);
+  const [transcriptViews, setTranscriptViews] = useState<
+    { viewerId: string; viewerName: string; sessionId: string; at: string }[] | null
+  >(null);
+
+  useEffect(() => {
+    if (!showWhoViewed || !dataSource.getTranscriptViews) return;
+    let dead = false;
+    dataSource
+      .getTranscriptViews()
+      .then((r) => {
+        if (!dead) setTranscriptViews(r?.views ?? null);
+      })
+      .catch(() => {
+        if (!dead) setTranscriptViews(null);
+      });
+    return () => {
+      dead = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showWhoViewed, refreshKey]);
   const [showAllCheckins, setShowAllCheckins] = useState(false);
   const lastIdRef = useRef<string | null>(null);
 
@@ -684,6 +707,32 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
               <KpiTiles window={w} windowLabel={winLabel} showCost={showCost} />
 
               <RecentCard member={member} showCost={showCost} />
+              {showWhoViewed && transcriptViews !== null ? (
+                <Panel
+                  title="Who viewed your conversations"
+                  sub="Every read of a stored conversation is logged — this is your copy"
+                  fitContent
+                >
+                  {transcriptViews.length === 0 ? (
+                    <p className="n-p2 text-text-secondary">Nobody yet.</p>
+                  ) : (
+                    <ul className="flex flex-col gap-1.5">
+                      {transcriptViews.slice(0, 8).map((v) => (
+                        <li
+                          key={`${v.sessionId}:${v.viewerId}:${v.at}`}
+                          className="flex items-baseline gap-2 text-[12.5px]"
+                        >
+                          <span className="font-[550] text-text-primary">{v.viewerName}</span>
+                          <span className="truncate text-text-secondary">opened a session conversation</span>
+                          <span className="ml-auto shrink-0 text-[11px] text-text-muted">
+                            {new Date(v.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Panel>
+              ) : null}
             </>
           )}
 

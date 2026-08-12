@@ -1,3 +1,4 @@
+import type { DevSnapshot, TranscriptTurn } from '@ropeteam/contracts';
 /**
  * Chat wire types — shaped to the payloads both apps already receive (web
  * `chatApi`, desktop `window.tokenAPI.chat*`). Chat is not in
@@ -134,8 +135,34 @@ export interface ChatDataSource {
     body?: { ownerId?: string; title?: string; teamId?: string },
   ): Promise<{ message: ChatMessage; taskId: string }>;
   subscribe(handlers: ChatSubscribeHandlers): () => void;
+  /** The DM peer's snapshot — powers the timeline cards and the top strip.
+   *  Null when the viewer may not see them; the timeline degrades to chat. */
+  getMember?(memberId: string): Promise<DevSnapshot | null>;
+  /** A session's stored conversation (Tier 2) — null when none is stored. */
+  getTranscript?(
+    memberId: string,
+    sessionId: string,
+  ): Promise<{ turns: TranscriptTurn[]; omittedTurns: number } | null>;
 }
 
 /** Composite `<createdAt>|<id>` cursor — mirrors the server's `cursorOf`. */
+/**
+ * `session:<ownerId>:<sessionId>` — the owner rides in the key (mirrors the
+ * server's builder) so the door needs no lookup and clients can build keys
+ * from the cards they already hold.
+ */
+export const sessionThreadKeyFor = (ownerId: string, sessionId: string): string =>
+  `session:${ownerId}:${sessionId}`;
+
+export const sessionThreadOf = (
+  threadKey: string,
+): { ownerId: string; sessionId: string } | null => {
+  if (!threadKey.startsWith('session:')) return null;
+  const rest = threadKey.slice('session:'.length);
+  const cut = rest.indexOf(':');
+  if (cut <= 0 || cut === rest.length - 1) return null;
+  return { ownerId: rest.slice(0, cut), sessionId: rest.slice(cut + 1) };
+};
+
 export const chatCursorOf = (m: Pick<ChatMessage, 'createdAt' | 'id'>): string =>
   `${m.createdAt}|${m.id}`;

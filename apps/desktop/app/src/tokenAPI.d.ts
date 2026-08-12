@@ -47,6 +47,8 @@ interface TokenAPI {
   onGoto(cb: (data: any) => void): () => void;
   onLiveDelta(cb: (data: any) => void): () => void;
   onLiveDone(cb: (data: any) => void): () => void;
+  chatTranscript(args: { memberId: string; sessionId: string }): Promise<any>;
+  chatTranscriptViews(): Promise<any>;
   chatInbox(): Promise<any>;
   chatDirectory(): Promise<any>;
   chatThread(args: unknown): Promise<any>;

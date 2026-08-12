@@ -62,6 +62,7 @@ const KIND_ICON: Record<ApiNotificationKind, LucideIcon> = {
   task_submitted: Inbox,
   task_done: CheckCircle2,
   task_deadline: AlertTriangle,
+  session_reply: MessageSquare,
   mention: MessageSquare,
   twin_nudge: Sparkles,
   checkin_recorded: CheckCircle2,

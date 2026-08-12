@@ -28,6 +28,16 @@ import {
   type ChatReactionTally,
   type ChatUnavailableKind,
 } from './types.js';
+import { sessionThreadKeyFor, sessionThreadOf } from './types.js';
+import {
+  groupSessionsByDay,
+  PeerStrip,
+  SessionCard,
+  SessionDayRow,
+  type ChatTranscript,
+  type TimelineFilter,
+} from './timeline.js';
+import type { DevSnapshot, SessionSummary } from '@ropeteam/contracts';
 
 /** Safety net only — the stream is the delivery path. */
 const STREAM_FALLBACK_MS = 60_000;
@@ -127,6 +137,12 @@ export function ChatPage({
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  // The work half of a DM: the peer's snapshot (cards + top strip), the
+  // All·Chat·Work filter, which day groups are open, and fetched transcripts.
+  const [peer, setPeer] = useState<DevSnapshot | null>(null);
+  const [timelineFilter, setTimelineFilter] = useState<TimelineFilter>('all');
+  const [openDays, setOpenDays] = useState<Set<string>>(new Set());
+  const [transcripts, setTranscripts] = useState<Record<string, ChatTranscript | 'loading' | 'missing'>>({});
 
   // The default comes from the DIRECTORY, never a hardcoded key. Reserved
   // channels are namespaced per org (`channel:<orgId>:org`), so a constant here
@@ -564,6 +580,72 @@ export function ChatPage({
     [dir, active],
   );
 
+  // The peer's snapshot behind a DM — cards and the strip. 60s poll while
+  // visible (the heartbeat cadence ceiling), silent null when the snapshot
+  // door refuses someone the DM door allowed (staff DMs) — chat still works.
+  useEffect(() => {
+    setPeer(null);
+    setTimelineFilter('all');
+    setOpenDays(new Set());
+    setTranscripts({});
+    const peerId = activePerson?.userId;
+    if (!peerId || !ds.getMember) return;
+    let dead = false;
+    const load = () => {
+      if (document.visibilityState !== 'visible') return;
+      ds.getMember!(peerId)
+        .then((m) => {
+          if (!dead) setPeer(m);
+        })
+        .catch(() => {
+          if (!dead) setPeer(null);
+        });
+    };
+    load();
+    const t = setInterval(load, 60_000);
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      dead = true;
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', load);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePerson?.userId]);
+
+  // Cards and messages, one stream: day groups sort among the messages by
+  // their newest activity. Cards are rendered data — they never unread a
+  // thread and never chime, whatever the server's row flags say.
+  const dayGroups = useMemo(
+    () => (activePerson && peer && timelineFilter !== 'chat' ? groupSessionsByDay(peer.sessions ?? []) : []),
+    [activePerson, peer, timelineFilter],
+  );
+  const timeline = useMemo(() => {
+    const msgs =
+      timelineFilter === 'work' && activePerson
+        ? []
+        : messages.filter((m) => !m.replyTo).map((m) => ({ kind: 'msg' as const, ts: m.createdAt, m }));
+    const groups = dayGroups.map((g) => ({ kind: 'day' as const, ts: g.ts, g }));
+    return [...msgs, ...groups].sort((a, b) => a.ts.localeCompare(b.ts));
+  }, [messages, dayGroups, timelineFilter, activePerson]);
+
+  const expandTranscript = (session: SessionSummary) => {
+    const peerId = activePerson?.userId;
+    if (!peerId || !ds.getTranscript) return;
+    setTranscripts((t) => ({ ...t, [session.sessionId]: 'loading' }));
+    ds.getTranscript(peerId, session.sessionId)
+      .then((res) =>
+        setTranscripts((t) => ({ ...t, [session.sessionId]: res ?? 'missing' })),
+      )
+      .catch(() => setTranscripts((t) => ({ ...t, [session.sessionId]: 'missing' })));
+  };
+
+  const replyToSession = (session: SessionSummary) => {
+    const peerId = activePerson?.userId;
+    if (peerId) select(sessionThreadKeyFor(peerId, session.sessionId));
+  };
+
+  const activeSession = useMemo(() => sessionThreadOf(active), [active]);
+
   const activeLabel = useMemo(() => {
     const ch = dir.channels.find((c) => c.threadKey === active);
     if (ch) return `# ${ch.name}`;
@@ -698,6 +780,41 @@ export function ChatPage({
             <p className="text-sm text-text-primary">{activeLabel}</p>
           )}
         </header>
+        {activePerson && ds.getMember ? (
+          <div className="flex items-center gap-1 border-b border-white/10 px-5 py-1.5">
+            {(['all', 'chat', 'work'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setTimelineFilter(f)}
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
+                  timelineFilter === f
+                    ? 'bg-white/10 text-text-primary'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {activePerson && peer ? <PeerStrip peer={peer} /> : null}
+        {activeSession ? (
+          <div className="flex items-center gap-2 border-b border-white/10 bg-white/[0.02] px-5 py-1.5">
+            <span className="text-[12px] text-text-secondary">
+              A thread about one session — replies reach its owner, quietly.
+            </span>
+            {myId ? (
+              <button
+                type="button"
+                className="ml-auto text-[11px] font-semibold text-primary hover:opacity-80"
+                onClick={() => select([myId, activeSession.ownerId].sort().join('|'))}
+              >
+                Back to the conversation
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
           {off ? (
@@ -712,9 +829,35 @@ export function ChatPage({
           {!threadLoading && dirState === 'ready' && messages.length === 0 && !error ? (
             <p className="n-p2 text-text-secondary">Nothing here yet — say the first thing.</p>
           ) : null}
-          {messages
-            .filter((m) => !m.replyTo)
-            .map((m) => (
+          {timeline.map((item) => {
+            if (item.kind === 'day') {
+              return (
+                <SessionDayRow
+                  key={`day:${item.g.day}`}
+                  group={item.g}
+                  expanded={openDays.has(item.g.day)}
+                  onToggle={() =>
+                    setOpenDays((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(item.g.day)) next.delete(item.g.day);
+                      else next.add(item.g.day);
+                      return next;
+                    })
+                  }
+                  renderCard={(sess) => (
+                    <SessionCard
+                      key={sess.sessionId}
+                      session={sess}
+                      transcript={transcripts[sess.sessionId]}
+                      onExpand={ds.getTranscript ? expandTranscript : undefined}
+                      onReply={replyToSession}
+                    />
+                  )}
+                />
+              );
+            }
+            const m = item.m;
+            return (
               <div
                 key={m.id}
                 className="group relative mb-3 flex gap-2.5 rounded-lg px-1 py-0.5 hover:bg-white/[0.03]"
@@ -785,7 +928,8 @@ export function ChatPage({
                   />
                 )}
               </div>
-            ))}
+            );
+          })}
         </div>
 
         {threadParent ? (

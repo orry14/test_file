@@ -68,6 +68,8 @@ contextBridge.exposeInMainWorld('tokenAPI', {
   },
 
   // Chat — channels, DMs and shared session threads, over the device door.
+  chatTranscript: (args) => ipcRenderer.invoke('chat:transcript', args),
+  chatTranscriptViews: () => ipcRenderer.invoke('chat:transcriptViews'),
   chatInbox: () => ipcRenderer.invoke('chat:inbox'),
   chatDirectory: () => ipcRenderer.invoke('chat:directory'),
   chatThread: (args) => ipcRenderer.invoke('chat:thread', args),

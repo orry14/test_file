@@ -8,6 +8,8 @@ export interface ChatHandlers {
   onPresence?: (ids: string[]) => void;
   onReaction?: (threadKey: string, messageId: string, reactions: any[]) => void;
   onRead?: (threadKey: string) => void;
+  /** Bell-style events addressed to THIS user (e.g. session_reply). */
+  onNotification?: (n: any) => void;
 }
 
 /**
@@ -116,6 +118,8 @@ export function openChatSocket(handlers: ChatHandlers = {}) {
     );
     // My own read, from another client — the unread dot drops everywhere.
     socket.on('read', (d) => d?.threadKey && handlers.onRead?.(d.threadKey));
+    // Addressed to this user only — the registry gates on user + org.
+    socket.on('notification', (d) => d?.notification && handlers.onNotification?.(d.notification));
     // A ticket outlives the handshake but not the session, so a reconnect needs
     // a fresh one — tear down and start over rather than retry a dead ticket.
     socket.on('disconnect', (reason) => {

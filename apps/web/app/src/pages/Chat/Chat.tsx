@@ -12,7 +12,7 @@ import { useAppDispatch, useAppSelector } from '@store/store';
 import { fetchRoster, selectRoster } from '@store/slices/teamsSlice';
 import { selectCurrentUser } from '@store/slices/userSlice';
 import { subscribeChat, chatTyping } from '@services/chatSocket';
-import { chatApi } from '@services/api';
+import { ropeteamApi, chatApi } from '@services/api';
 
 const UNREACHABLE: ChatDirectoryResult = { unavailable: 'unreachable' };
 
@@ -34,6 +34,11 @@ const dataSource: ChatDataSource = {
   typing: (threadKey) => chatTyping(threadKey),
   promoteToTask: (messageId, body) => chatApi.toTask(messageId, body),
   subscribe: (handlers) => subscribeChat(handlers),
+  // The snapshot door is narrower than the DM door (staff DMs) — null means
+  // the timeline quietly degrades to messages only.
+  getMember: (memberId) => ropeteamApi.member(memberId).catch(() => null),
+  getTranscript: (memberId, sessionId) =>
+    ropeteamApi.transcript(memberId, sessionId).then((r) => (r ? { turns: r.turns, omittedTurns: r.omittedTurns } : null)),
 };
 
 export function Chat(): React.ReactElement {

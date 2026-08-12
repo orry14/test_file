@@ -656,6 +656,29 @@ export const chatSource: ChatDataSource = {
   },
   markRead: () => undefined,
   typing: () => undefined,
+  getMember: (memberId) => wait(devsById[memberId] ?? null),
+  getTranscript: (_memberId, sessionId) =>
+    wait(
+      sessionId.endsWith('0')
+        ? null
+        : {
+            omittedTurns: sessionId.endsWith('1') ? 12 : 0,
+            turns: [
+              {
+                uuid: 't1',
+                ts: iso(-90),
+                role: 'user' as const,
+                text: 'fix the login flow — the guard 403s on refresh',
+              },
+              {
+                uuid: 't2',
+                ts: iso(-88),
+                role: 'assistant' as const,
+                text: 'Found it. The refresh path skipped the org token swap:\n```ts\nif (!token) return refresh(identity);\n```\nTests green.',
+              },
+            ],
+          },
+    ),
   subscribe: (handlers) => {
     const t = setTimeout(() => {
       handlers.onReady?.();
