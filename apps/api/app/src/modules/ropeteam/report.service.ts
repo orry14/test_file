@@ -135,6 +135,45 @@ const MAX_DIGEST_ITEMS_PER_MEMBER = 5;
  */
 const MIN_DIGEST_AGE_MS = 15 * 60_000;
 
+/**
+ * A member's OWN report may be grounded by a few excerpts from their OWN stored
+ * conversations. How many sessions get one, and the character budget per
+ * session and overall — the excerpt door caps the same numbers again, so these
+ * only decide how much a report asks for.
+ */
+const REPORT_EXCERPT_SESSIONS = 5;
+const REPORT_EXCERPT_PER_SESSION = 1200;
+const REPORT_EXCERPT_TOTAL = 6000;
+
+/**
+ * Which sessions the report shows in detail is decided by volume and sub-task
+ * count, never by money — spend must not silently choose what work the model is
+ * even shown. Lifted to module scope so the excerpt selector ranks identically.
+ */
+const reportSignificance = (s: SessionSummary): number =>
+  (s.tokens?.total || 0) / 1000 + (s.subTasks?.length ?? 0) * 0.25;
+
+/** A window-membership predicate — an undated item stays in (same rule everywhere). */
+function inWindowFn(from: string, to: string): (iso?: string) => boolean {
+  const fromMs = Date.parse(from);
+  const toMs = Date.parse(to);
+  return (iso?: string): boolean => {
+    if (!iso) return true;
+    const t = Date.parse(iso);
+    return Number.isNaN(t) ? true : t >= fromMs && t <= toMs;
+  };
+}
+
+/** The top-N in-window non-private sessions worth an excerpt, most significant first. */
+function excerptSessionIds(snap: DevSnapshot, from: string, to: string, limit: number): string[] {
+  const inWindow = inWindowFn(from, to);
+  return (snap.sessions ?? [])
+    .filter((s) => !s.private && inWindow(s.endedAt || s.startedAt))
+    .sort((a, b) => reportSignificance(b) - reportSignificance(a))
+    .slice(0, limit)
+    .map((s) => s.sessionId);
+}
+
 const EXECUTION_LABELS: ExecutionLabel[] = [
   'stalled',
   'still churning',
@@ -658,7 +697,19 @@ export class ReportService {
     }
 
     const name = displayNameFrom(snap.name, snap.email) || 'This contributor';
-    const { text, counts } = this.buildReportEvidence(snap, name, from, to, zone);
+    // Own report only: a member's stored conversations ground their OWN
+    // narrative and are delivered ONLY to their own machine. A peer- or
+    // manager-prepared report gets an empty map, so no one else's turns ever
+    // ride into a device prompt — the excerpt door refuses them anyway.
+    const excerpts =
+      actorId === memberId
+        ? await this.ropeteam.getOwnTranscriptExcerpts(
+            memberId,
+            excerptSessionIds(snap, from, to, REPORT_EXCERPT_SESSIONS),
+            { perSession: REPORT_EXCERPT_PER_SESSION, total: REPORT_EXCERPT_TOTAL },
+          )
+        : new Map<string, string>();
+    const { text, counts } = this.buildReportEvidence(snap, name, from, to, zone, excerpts);
     if (counts.sessions === 0 && counts.checkins === 0 && counts.checkinCalls === 0) {
       return { status: 'insufficient' };
     }
@@ -1720,18 +1771,13 @@ export class ReportService {
     from: string,
     to: string,
     timeZone?: string,
+    excerpts?: Map<string, string>,
   ): {
     text: string;
     counts: { sessions: number; checkins: number; checkinCalls: number };
     spine: WorkDay[];
   } {
-    const fromMs = Date.parse(from);
-    const toMs = Date.parse(to);
-    const inWindow = (iso?: string): boolean => {
-      if (!iso) return true;
-      const t = Date.parse(iso);
-      return Number.isNaN(t) ? true : t >= fromMs && t <= toMs;
-    };
+    const inWindow = inWindowFn(from, to);
 
     const DETAIL_CAP = 40;
     const windowSessions = (snap.sessions ?? []).filter(
@@ -1745,14 +1791,11 @@ export class ReportService {
       timeZone,
     );
 
-    // Which sessions the model is even shown must not be decided by money.
-    // This was `costUsd + subTasks * 0.25`, so spend silently chose what work
-    // was visible to the report at all. Volume and sub-task count say the same
-    // thing without laundering a price into an editorial decision.
-    const significance = (s: SessionSummary): number =>
-      (s.tokens?.total || 0) / 1000 + (s.subTasks?.length ?? 0) * 0.25;
+    // Which sessions the model is even shown must not be decided by money —
+    // see reportSignificance. Same ranking as the excerpt selector, so any
+    // session that earned an excerpt is one of these detailed rows.
     const detailed = [...windowSessions]
-      .sort((a, b) => significance(b) - significance(a))
+      .sort((a, b) => reportSignificance(b) - reportSignificance(a))
       .slice(0, DETAIL_CAP)
       .sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
     const checkins = (snap.checkins ?? [])
@@ -1827,6 +1870,11 @@ export class ReportService {
         if (files) lines.push(`  sub-tasks: ${files}`);
         for (const st of (s.subTasks ?? []).slice(0, 6)) {
           if (st.summary) lines.push(`  · ${st.summary.slice(0, 160)}`);
+        }
+        const excerpt = excerpts?.get(s.sessionId);
+        if (excerpt) {
+          lines.push('  conversation excerpt (opening and latest turns, redacted):');
+          for (const l of excerpt.split('\n')) lines.push(`    ${l}`);
         }
       }
     }

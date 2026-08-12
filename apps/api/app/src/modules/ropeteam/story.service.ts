@@ -49,6 +49,47 @@ export type StoryPreparation =
 const EPOCH = '1970-01-01T00:00:00.000Z';
 
 /**
+ * A member's OWN story may be grounded by a few excerpts from their OWN stored
+ * conversations. Session count and character budgets — the excerpt door caps
+ * the same numbers again, so these only decide how much a story asks for.
+ */
+const STORY_EXCERPT_SESSIONS = 4;
+const STORY_EXCERPT_PER_SESSION = 1000;
+const STORY_EXCERPT_TOTAL = 4000;
+
+/** Significance ≈ spend + sub-task count — the ranking buildEvidence details by. */
+const storySignificance = (s: SessionSummary): number =>
+  (s.costUsd || 0) + (s.subTasks?.length ?? 0) * 0.25;
+
+/** Story window membership — undated items stay only over the open-ended all-time range. */
+function storyInWindow(from: string, to: string): (iso?: string) => boolean {
+  const fromMs = Date.parse(from);
+  const toMs = Date.parse(to);
+  const bounded = from !== EPOCH;
+  return (iso?: string): boolean => {
+    if (!iso) return !bounded;
+    const t = Date.parse(iso);
+    if (Number.isNaN(t)) return !bounded;
+    return t >= fromMs && t <= toMs;
+  };
+}
+
+/** The top-N in-window non-private sessions worth an excerpt, most significant first. */
+function storyExcerptSessionIds(
+  snap: DevSnapshot,
+  from: string,
+  to: string,
+  limit: number,
+): string[] {
+  const inWindow = storyInWindow(from, to);
+  return (snap.sessions ?? [])
+    .filter((s) => !s.private && inWindow(s.endedAt || s.startedAt))
+    .sort((a, b) => storySignificance(b) - storySignificance(a))
+    .slice(0, limit)
+    .map((s) => s.sessionId);
+}
+
+/**
  * A model that decides it cannot write the story explains itself — to us, not
  * to a manager. That text was being stored and rendered verbatim: "I can't
  * write this story from the inputs provided… if you can supply the sessions,
@@ -167,7 +208,18 @@ export class StoryService {
     }
 
     const name = displayNameFrom(snap.name, snap.email) || 'This contributor';
-    const { text, counts } = this.buildEvidence(snap, name, from, to);
+    // Own story only — a peer-triggered generate (storyForDevice) hands over an
+    // empty map, so no colleague's turns ever enter this evidence. The excerpt
+    // door refuses them regardless of this gate.
+    const excerpts =
+      actorId === memberId
+        ? await this.ropeteam.getOwnTranscriptExcerpts(
+            memberId,
+            storyExcerptSessionIds(snap, from, to, STORY_EXCERPT_SESSIONS),
+            { perSession: STORY_EXCERPT_PER_SESSION, total: STORY_EXCERPT_TOTAL },
+          )
+        : new Map<string, string>();
+    const { text, counts } = this.buildEvidence(snap, name, from, to, excerpts);
     if (counts.sessions === 0 && counts.checkins === 0 && counts.checkinCalls === 0) {
       throw new UnprocessableEntityException(
         'Not enough activity in this timeframe to generate a summary.',
@@ -233,7 +285,16 @@ export class StoryService {
     }
 
     const name = displayNameFrom(snap.name, snap.email) || 'This contributor';
-    const { text, counts } = this.buildEvidence(snap, name, from, to);
+    // Own story only, delivered to the member's own machine — see generate().
+    const excerpts =
+      actorId === memberId
+        ? await this.ropeteam.getOwnTranscriptExcerpts(
+            memberId,
+            storyExcerptSessionIds(snap, from, to, STORY_EXCERPT_SESSIONS),
+            { perSession: STORY_EXCERPT_PER_SESSION, total: STORY_EXCERPT_TOTAL },
+          )
+        : new Map<string, string>();
+    const { text, counts } = this.buildEvidence(snap, name, from, to, excerpts);
     if (counts.sessions === 0 && counts.checkins === 0 && counts.checkinCalls === 0) {
       return { status: 'insufficient' };
     }
@@ -332,6 +393,7 @@ export class StoryService {
     name: string,
     from: string,
     to: string,
+    excerpts?: Map<string, string>,
   ): { text: string; counts: NonNullable<ProgressStory['evidence']> } {
     const fromMs = Date.parse(from);
     const toMs = Date.parse(to);
@@ -340,13 +402,7 @@ export class StoryService {
     // model was then handed last month's work, saw none of it fell in range,
     // and refused. That refusal was stored and shown as the story.
     // Over all time there is no range to fall outside of, so keep them there.
-    const bounded = from !== EPOCH;
-    const inWindow = (iso?: string): boolean => {
-      if (!iso) return !bounded;
-      const t = Date.parse(iso);
-      if (Number.isNaN(t)) return !bounded;
-      return t >= fromMs && t <= toMs;
-    };
+    const inWindow = storyInWindow(from, to);
 
     // All sessions in the window (the story reaches as far back as the data;
     // there is no date floor). For long ranges we can't feed every session to
@@ -357,11 +413,9 @@ export class StoryService {
     const windowSessions = (snap.sessions ?? []).filter(
       (s: SessionSummary) => !s.private && inWindow(s.endedAt || s.startedAt),
     );
-    const significance = (s: SessionSummary): number =>
-      (s.costUsd || 0) + (s.subTasks?.length ?? 0) * 0.25;
     // Top-N by significance across the whole window, then shown newest-first.
     const detailed = [...windowSessions]
-      .sort((a, b) => significance(b) - significance(a))
+      .sort((a, b) => storySignificance(b) - storySignificance(a))
       .slice(0, DETAIL_CAP)
       .sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
     const checkins = (snap.checkins ?? [])
@@ -413,6 +467,11 @@ export class StoryService {
             lines.push(
               `  · ${st.summary.slice(0, 160)}${st.resolved === false ? ' (unresolved)' : ''}`,
             );
+        }
+        const excerpt = excerpts?.get(s.sessionId);
+        if (excerpt) {
+          lines.push('  conversation excerpt (opening and latest turns, redacted):');
+          for (const l of excerpt.split('\n')) lines.push(`    ${l}`);
         }
       }
     }

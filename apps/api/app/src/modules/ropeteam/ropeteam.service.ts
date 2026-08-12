@@ -441,6 +441,40 @@ function normalizeTurns(raw: unknown): TranscriptTurn[] {
   return out;
 }
 
+/** One stored turn as a single compact line — speaker, whitespace collapsed, re-redacted, capped. */
+function condenseTurn(t: TranscriptTurn, max: number): string {
+  const who = t.role === 'assistant' ? 'assistant' : 'member';
+  const text = secondPassRedact((t.text || '').replace(/\s+/g, ' ').trim()).slice(0, max);
+  return text ? `${who}: ${text}` : '';
+}
+
+/**
+ * A short excerpt of one conversation — the opening exchange and the latest
+ * turns, never the raw middle, so a report can say how the work started and
+ * where it stands without the whole thread riding into a prompt. Budget is a
+ * character ceiling shared across the picked turns.
+ */
+function excerptFromTurns(turns: TranscriptTurn[], budget: number): string {
+  if (!turns.length || budget <= 0) return '';
+  const idx = new Set<number>();
+  for (const i of [0, 1, 2, turns.length - 2, turns.length - 1]) {
+    if (i >= 0 && i < turns.length) idx.add(i);
+  }
+  const picks = [...idx].sort((a, b) => a - b);
+  const perTurn = Math.max(80, Math.floor(budget / picks.length));
+  const lines: string[] = [];
+  let used = 0;
+  for (const i of picks) {
+    if (used >= budget) break;
+    const line = condenseTurn(turns[i], Math.min(perTurn, budget - used));
+    if (line) {
+      lines.push(line);
+      used += line.length;
+    }
+  }
+  return lines.join('\n');
+}
+
 const FILES_EDITED_MAX = 200;
 const FILES_READ_MAX = 100;
 
@@ -1340,6 +1374,48 @@ export class RopeteamService {
       });
     }
     return { sessionId, turns, omittedTurns: index?.omittedTurns ?? 0 };
+  }
+
+  /**
+   * A few short excerpts from the member's OWN stored conversations, to ground
+   * their OWN report or story — never a peer's. Empty unless transcript sync is
+   * on for the org, and each session is skipped unless its stored index names
+   * this same member (defence in depth — the caller already scopes to own
+   * sessions). Only the head and tail chunk of a session decrypt, so a
+   * months-long thread costs two reads, and the excerpt is a handful of
+   * already-redacted turns, condensed and budget-capped. No access is logged
+   * because a member reading their own work is not a peer read.
+   */
+  async getOwnTranscriptExcerpts(
+    memberId: string,
+    sessionIds: string[],
+    budget: { perSession: number; total: number },
+  ): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (!sessionIds.length || !transcriptCryptoConfigured()) return out;
+    const orgId = currentOrgId();
+    const org = await this.orgs.findById(orgId);
+    if (org?.transcriptSync !== true) return out;
+    let remaining = Math.max(0, Math.floor(budget.total));
+    for (const sessionId of sessionIds) {
+      if (remaining <= 0) break;
+      const index = await this.repo.getTranscriptIndex(sessionId);
+      if (!index || index.memberId !== memberId) continue;
+      const chunks = await this.repo.listTranscriptChunks(sessionId);
+      if (!chunks.length) continue;
+      const sorted = [...chunks].sort((a, b) => a.chunkIndex - b.chunkIndex);
+      const picked = sorted.length <= 2 ? sorted : [sorted[0], sorted[sorted.length - 1]];
+      const seen = new Set<string>();
+      const turns = picked
+        .flatMap((c) => decryptJson<TranscriptTurn[]>(orgId, c.enc))
+        .filter((t) => (seen.has(t.uuid) ? false : (seen.add(t.uuid), true)));
+      const excerpt = excerptFromTurns(turns, Math.min(budget.perSession, remaining));
+      if (excerpt) {
+        out.set(sessionId, excerpt);
+        remaining -= excerpt.length;
+      }
+    }
+    return out;
   }
 
   /**

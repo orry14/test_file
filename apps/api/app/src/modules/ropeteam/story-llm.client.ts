@@ -148,6 +148,9 @@ export class StoryLlmClient {
         ? `Refer to the person as "${name}" (then he/she/they as natural). NEVER use an email ` +
           'address as their name. '
         : '') +
+      'A "conversation excerpt" under a session is a few redacted turns from that work — use it ' +
+      'only to ground what the session was about; quote nothing from it verbatim, and never ' +
+      'surface a secret, path or identifier it may still contain. ' +
       'If a session title reads as a random string, hash, or meaningless identifier (e.g. ' +
       '"asdhtvj"), do NOT quote it — describe that work generically from its summary, or omit ' +
       'it. If the inputs include a "Full-period rollup" line, the detailed sessions are only ' +
