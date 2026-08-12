@@ -938,6 +938,44 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       expect(who.views).toHaveLength(1);
       expect(who.views[0].viewerId).toBe('edo');
       expect(who.views[0].sessionId).toBe(SID);
+      expect(who.views[0].kind).toBe('view');
+    });
+
+    it('prep grounding leaves one coarse row per member per window, not per run', async () => {
+      await summaries(1, [sess(SID, started)]);
+      await pushTurns(2, [turn('u1', 'fix the login flow'), turn('u2', 'now the logout side')]);
+      const budget = { perSession: 800, total: 2400 };
+      const ground = (windowFrom: string) =>
+        runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+          service.getVisibleTranscriptExcerpts('edo', 'abhi', [SID], budget, 'admin', windowFrom),
+        );
+      await ground('2026-08-10T00:00:00.000Z');
+      await ground('2026-08-10T00:00:00.000Z');
+      let who = await service.getTranscriptViews('abhi');
+      expect(who.views).toHaveLength(1);
+      expect(who.views[0].kind).toBe('prep');
+      expect(who.views[0].viewerId).toBe('edo');
+      expect(who.views[0].sessionId).toBe('');
+      await ground('2026-08-17T00:00:00.000Z');
+      who = await service.getTranscriptViews('abhi');
+      expect(who.views.filter((v) => v.kind === 'prep')).toHaveLength(2);
+    });
+
+    it('a member grounding their own prep logs nothing', async () => {
+      await summaries(1, [sess(SID, started)]);
+      await pushTurns(2, [turn('u1', 'fix the login flow'), turn('u2', 'now the logout side')]);
+      await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'member' }, () =>
+        service.getVisibleTranscriptExcerpts(
+          'abhi',
+          'abhi',
+          [SID],
+          { perSession: 800, total: 2400 },
+          'member',
+          '2026-08-10T00:00:00.000Z',
+        ),
+      );
+      const who = await service.getTranscriptViews('abhi');
+      expect(who.views).toHaveLength(0);
     });
 
     it('retraction deletes the conversation with the session', async () => {

@@ -1186,10 +1186,15 @@ export const ropeteamApi = {
     ).catch(() => null),
   /** Who viewed MY conversations — self only. */
   transcriptViews: () =>
-    request<{ views: { viewerId: string; viewerName: string; sessionId: string; at: string }[] }>(
-      '/api/ropeteam/transcript-views',
-      { method: 'POST', body: {} },
-    ),
+    request<{
+      views: {
+        viewerId: string;
+        viewerName: string;
+        sessionId: string;
+        at: string;
+        kind?: 'view' | 'prep';
+      }[];
+    }>('/api/ropeteam/transcript-views', { method: 'POST', body: {} }),
   member: (userId: string) =>
     request<ApiDevSnapshot>(`/api/ropeteam/members/${userId}`).then(atTheBoundary),
   /** Mint a one-time enrollment token to paste into the Ropeteam desktop app. Self-service by

@@ -285,6 +285,7 @@ export interface RopeTranscriptAccess {
   viewerId: string;
   sessionId: string;
   at: string;
+  kind?: 'view' | 'prep';
 }
 
 /**

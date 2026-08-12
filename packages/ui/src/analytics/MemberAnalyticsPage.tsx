@@ -302,7 +302,13 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
   const [win, setWin] = useState<AnalyticsWindowKey>('week');
   const [ownDialogOpen, setOwnDialogOpen] = useState(false);
   const [transcriptViews, setTranscriptViews] = useState<
-    { viewerId: string; viewerName: string; sessionId: string; at: string }[] | null
+    {
+      viewerId: string;
+      viewerName: string;
+      sessionId: string;
+      at: string;
+      kind?: 'view' | 'prep';
+    }[] | null
   >(null);
 
   useEffect(() => {
@@ -710,7 +716,7 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
               {showWhoViewed && transcriptViews !== null ? (
                 <Panel
                   title="Who viewed your conversations"
-                  sub="Every read of a stored conversation is logged — this is your copy"
+                  sub="Reads of a stored conversation, and when your recent work grounds a 1:1 — this is your copy"
                   fitContent
                 >
                   {transcriptViews.length === 0 ? (
@@ -723,7 +729,11 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
                           className="flex items-baseline gap-2 text-[12.5px]"
                         >
                           <span className="font-[550] text-text-primary">{v.viewerName}</span>
-                          <span className="truncate text-text-secondary">opened a session conversation</span>
+                          <span className="truncate text-text-secondary">
+                            {v.kind === 'prep'
+                              ? 'used your recent work to prepare a 1:1'
+                              : 'opened a session conversation'}
+                          </span>
                           <span className="ml-auto shrink-0 text-[11px] text-text-muted">
                             {new Date(v.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                           </span>

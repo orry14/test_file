@@ -326,7 +326,11 @@ export class RopeteamRepository {
   }
 
   async appendTranscriptAccess(entry: RopeTranscriptAccess): Promise<void> {
-    this.transcriptAccess.push(entry);
+    // Upsert on id, mirroring the postgres store — a window-keyed prep id
+    // throttles to one row per window instead of one per tick.
+    const i = this.transcriptAccess.findIndex((a) => a.id === entry.id);
+    if (i >= 0) this.transcriptAccess[i] = entry;
+    else this.transcriptAccess.push(entry);
   }
 
   /** Reads of THIS member's conversations, newest first — the who-viewed list. */

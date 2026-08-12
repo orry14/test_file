@@ -1092,6 +1092,8 @@ export class ReportService {
       memberId,
       excerptSessionIds(snap, from, to, PREP_EXCERPT_SESSIONS),
       { perSession: PREP_EXCERPT_PER_SESSION, total: PREP_EXCERPT_TOTAL },
+      undefined,
+      from,
     );
     const { text } = this.buildReportEvidence(snap, name, from, to, await this.orgTimeZone(), excerpts);
     try {
@@ -1164,6 +1166,7 @@ export class ReportService {
         excerptSessionIds(snap, from, to, PREP_EXCERPT_SESSIONS),
         { perSession: PREP_EXCERPT_PER_SESSION, total: PREP_EXCERPT_TOTAL },
         actorRole,
+        from,
       );
       const { text, counts } = this.buildReportEvidence(
         snap,

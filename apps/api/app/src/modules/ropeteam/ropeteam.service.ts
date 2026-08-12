@@ -1371,6 +1371,7 @@ export class RopeteamService {
         viewerId: actorId,
         sessionId,
         at: new Date().toISOString(),
+        kind: 'view',
       });
     }
     return { sessionId, turns, omittedTurns: index?.omittedTurns ?? 0 };
@@ -1405,9 +1406,11 @@ export class RopeteamService {
    * the actor must be able to SEE the member — the same admin/teammate check
    * that governs the transcript view — or nothing comes back. Best-effort by
    * design: a member the actor cannot see yields an empty map instead of an
-   * error, so enrichment never breaks the prep it grounds. Deliberately NOT
-   * logged as a view — this is derived-artifact assembly, not a human opening
-   * the conversation, and per-tick prep runs would drown the real read log.
+   * error, so enrichment never breaks the prep it grounds. This is not a human
+   * opening the conversation, so it does not log a per-session view; instead,
+   * when it actually grounds a prep, it leaves ONE coarse 'prep' row per member
+   * per window — throttled by a window-keyed id — so the member still sees that
+   * their recent work fed a 1:1, without a per-tick run flooding the trail.
    */
   async getVisibleTranscriptExcerpts(
     actorId: string,
@@ -1415,6 +1418,7 @@ export class RopeteamService {
     sessionIds: string[],
     budget: { perSession: number; total: number },
     actorRole?: OrgRole,
+    windowFrom?: string,
   ): Promise<Map<string, string>> {
     const out = new Map<string, string>();
     if (!sessionIds.length || !transcriptCryptoConfigured()) return out;
@@ -1425,7 +1429,34 @@ export class RopeteamService {
     const orgId = currentOrgId();
     const org = await this.orgs.findById(orgId);
     if (org?.transcriptSync !== true) return out;
-    return this.collectExcerpts(orgId, memberId, sessionIds, budget);
+    const excerpts = await this.collectExcerpts(orgId, memberId, sessionIds, budget);
+    if (excerpts.size && actorId !== memberId && windowFrom) {
+      await this.logPrepGrounding(memberId, actorId, windowFrom);
+    }
+    return excerpts;
+  }
+
+  /**
+   * One coarse audit row when a peer's stored work grounds a 1:1 prep. The id
+   * is keyed to the window day, so repeated prep runs in the same window upsert
+   * the same row — the member sees one 'prep' entry per window, not one per
+   * tick. No sessionId: this reflects assembly across a window, not a read of a
+   * single conversation.
+   */
+  private async logPrepGrounding(
+    memberId: string,
+    viewerId: string,
+    windowFrom: string,
+  ): Promise<void> {
+    const day = windowFrom.slice(0, 10);
+    await this.repo.appendTranscriptAccess({
+      id: `taccess:prep:${memberId}:${viewerId}:${day}`,
+      memberId,
+      viewerId,
+      sessionId: '',
+      at: new Date().toISOString(),
+      kind: 'prep',
+    });
   }
 
   /**
@@ -1631,9 +1662,15 @@ export class RopeteamService {
   }
 
   /** Who opened MY conversations — the member-visible half of access logging. */
-  async getTranscriptViews(
-    actorId: string,
-  ): Promise<{ views: { viewerId: string; viewerName: string; sessionId: string; at: string }[] }> {
+  async getTranscriptViews(actorId: string): Promise<{
+    views: {
+      viewerId: string;
+      viewerName: string;
+      sessionId: string;
+      at: string;
+      kind: 'view' | 'prep';
+    }[];
+  }> {
     const rows = await this.repo.listTranscriptAccessForMember(actorId);
     const views = [];
     for (const r of rows) {
@@ -1644,7 +1681,13 @@ export class RopeteamService {
       } catch {
         /* viewer since removed — the id is still an honest answer */
       }
-      views.push({ viewerId: r.viewerId, viewerName, sessionId: r.sessionId, at: r.at });
+      views.push({
+        viewerId: r.viewerId,
+        viewerName,
+        sessionId: r.sessionId,
+        at: r.at,
+        kind: r.kind ?? 'view',
+      });
     }
     return { views };
   }

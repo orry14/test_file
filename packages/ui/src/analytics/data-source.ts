@@ -74,6 +74,12 @@ export interface AnalyticsDataSource {
   /** Who opened MY stored conversations — the member-visible half of the
    *  transcript access log. Self only; the server enforces it. */
   getTranscriptViews?(): Promise<{
-    views: { viewerId: string; viewerName: string; sessionId: string; at: string }[];
+    views: {
+      viewerId: string;
+      viewerName: string;
+      sessionId: string;
+      at: string;
+      kind?: 'view' | 'prep';
+    }[];
   } | null>;
 }
