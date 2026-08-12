@@ -35,6 +35,7 @@ async function fileToAvatarDataUrl(file: File) {
 // "Saved ✓" right after a successful save.
 export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: () => void; aiAvailable?: boolean }) {
   const [saved, setSaved] = useState<any>(null);   // last persisted state (flat)
+  const [full, setFull] = useState<any>(null);     // unflattened settings — org knobs, consent
   const [draft, setDraft] = useState<any>(null);   // what the form shows
   const [phase, setPhase] = useState('idle'); // idle | saving | saved
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -135,6 +136,7 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
       const flat = flatten(s);
       setSaved(flat);
       setDraft(flat);
+      setFull(s);
       setSyncEnvs(s.syncEnvironments || {});
       setConfigEndpoint(s.sync?.endpoint || '');
       setVersion(s.appVersion || '');
@@ -494,7 +496,7 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
       <div className="card">
         <p className="panel-title">What leaves this machine</p>
         <p className="panel-sub">
-          {saved && saved.sync && saved.sync.transcriptSync ? (
+          {full && full.sync && full.sync.transcriptSync ? (
             <>
               Your organization has turned on <b>transcript sync</b>. Alongside session titles,
               spend and the files and commands you touched, the conversation itself — code
@@ -515,6 +517,43 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
           )}
         </p>
       </div>
+
+      {/* The consent gate: the org knob only ENABLES the capability. Nothing
+          uploads from this device until the member says yes here, and only
+          sessions started after that moment ever will. */}
+      {full && full.sync && full.sync.transcriptSync && (
+        <div className="card">
+          <p className="panel-title">Conversation sync on this device</p>
+          {full.transcriptConsentAt ? (
+            <p className="panel-sub">
+              On since {new Date(full.transcriptConsentAt).toLocaleDateString()}. Conversations
+              from sessions started after that date sync to your org, encrypted, secrets stripped.
+              Earlier sessions never upload, and marking a session private keeps — or takes —
+              its conversation out.
+            </p>
+          ) : (
+            <>
+              <p className="panel-sub">
+                Your organization turned on transcript sync, but nothing uploads from this device
+                until you accept. If you do, conversations — code included, secrets stripped —
+                from sessions started after this moment sync to your org's server, encrypted.
+                Sessions from before now are never uploaded.
+              </p>
+              <button
+                className="btn"
+                onClick={() => {
+                  const transcriptConsentAt = new Date().toISOString();
+                  window.tokenAPI.setSettings({ transcriptConsentAt }).then(() => {
+                    setFull((f: any) => ({ ...f, transcriptConsentAt }));
+                  });
+                }}
+              >
+                Start syncing my conversations
+              </button>
+            </>
+          )}
+        </div>
+      )}
 
       <div className="card">
         <p className="panel-title">AI session titling</p>
