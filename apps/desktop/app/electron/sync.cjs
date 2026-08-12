@@ -19,6 +19,7 @@ const { net } = require('electron');
 const { buildSignals } = require('./signals.cjs');
 const { safeShotCaption } = require('./shot-caption.cjs');
 const { repoRootOf } = require('./dataReader.cjs');
+const transcript = require('./transcript.cjs');
 
 // v2 folds the org into the signed bytes (server: SYNC_PROTOCOL_VERSION).
 const SYNC_PROTOCOL_VERSION = 2;
@@ -29,6 +30,7 @@ function init(userDataPath) {
   dataDir = userDataPath;
   fs.mkdirSync(dataDir, { recursive: true });
   orgPeriodsCache = null; // journal belongs to the data dir just selected
+  transcript.init(userDataPath);
 }
 
 const keyPath = () => path.join(dataDir, 'device-key.pem');       // file-backed, 0600 — not Keychain
@@ -1264,6 +1266,23 @@ function buildHeartbeat(sessions, privateIds = new Set()) {
 
 // ---- one-shot sends (used by the throttled loop below, and directly for tests) ----
 
+
+// Tier 2, ordered after session_summaries so the server can refuse turns for
+// any session its snapshot does not hold (private, excluded, forgotten,
+// below the floor). A successful POST is what advances the cursor.
+async function sendTranscripts(cfg, sessions, privateIds, settings, results) {
+  let body;
+  try {
+    body = transcript.buildTranscriptBatch(sessions, privateIds, settings);
+  } catch (e) {
+    audit({ payloadType: 'session_transcripts', error: String((e && e.message) || e) });
+    return;
+  }
+  if (!body) return;
+  results.push(await sendPayload(cfg.endpoint, 'session_transcripts', body));
+  transcript.commitTranscriptBatch(body);
+}
+
 async function sendPayload(endpoint, payloadType, body) {
   const { envelope, header } = makeEnvelope(payloadType, body);
   const receipt = await postSigned(endpoint, '/sync', envelope, header);
@@ -1914,6 +1933,8 @@ async function syncOnce({ settings, sessions, checkins, checkinCalls, records, i
     // counts and the forget list, and does its own exclusion.
     results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(scoped.sessions, privateIds, open.records, open.inputs, settings)));
     if (switching) return aborted();
+    await sendTranscripts(cfg, scoped.sessions, privateIds, settings, results);
+    if (switching) return aborted();
     results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(scoped.checkins, settings)));
     if (switching) return aborted();
     if (scoped.checkinCalls.length) {
@@ -1982,6 +2003,8 @@ async function trySync({ settings, sessions, checkins, checkinCalls, records, in
     if (now - lastBatchAt >= BATCH_THROTTLE_MS) {
       lastBatchAt = now;
       results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(scoped.sessions, privateIds, open.records, open.inputs, settings)));
+      if (switching) return aborted();
+      await sendTranscripts(cfg, scoped.sessions, privateIds, settings, results);
       if (switching) return aborted();
       results.push(await sendPayload(cfg.endpoint, 'checkins', buildCheckins(scoped.checkins, settings)));
       if (switching) return aborted();

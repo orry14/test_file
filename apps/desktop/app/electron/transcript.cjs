@@ -1,0 +1,188 @@
+'use strict';
+
+// Tier 2 — the conversation leaves the machine only when the org turned
+// transcript sync on AND this member accepted it on this device, and only for
+// sessions STARTED after that acceptance (the consent floor: nothing recorded
+// under the old promise ever uploads). Code SHIPS in turns (ruled 12 Aug),
+// secrets redacted at the source. What never serializes: thinking blocks,
+// tool inputs and outputs, images and every other non-text block. A turn the
+// redactor throws on ships as [redaction failed], never unredacted.
+
+const fs = require('fs');
+const path = require('path');
+const { redact } = require('./redact.cjs');
+const { forEachLine, resolveProjectDirs } = require('./dataReader.cjs');
+
+const MAX_TURN_CHARS = 16000;
+const MAX_TURNS = 500;
+const HEAD_TURNS = 50;
+// A session syncs its turns only once it has been idle this long — the window
+// in which the private toggle still keeps the whole conversation home.
+const IDLE_BEFORE_SYNC_MS = 10 * 60 * 1000;
+const POST_BUDGET_BYTES = 512 * 1024;
+
+let dataDir = null;
+function init(userDataPath) {
+  dataDir = userDataPath;
+}
+const cursorPath = () => path.join(dataDir, 'transcript-cursor.json');
+
+function readCursors() {
+  try {
+    return JSON.parse(fs.readFileSync(cursorPath(), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+function writeCursors(cursors) {
+  try {
+    fs.writeFileSync(cursorPath(), JSON.stringify(cursors));
+  } catch {
+    /* best effort — the server dedupes by uuid either way */
+  }
+}
+
+function textOf(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .filter((b) => b && b.type === 'text' && typeof b.text === 'string')
+    .map((b) => b.text)
+    .join('\n');
+}
+
+const hasToolResult = (c) => Array.isArray(c) && c.some((b) => b && b.type === 'tool_result');
+
+function findSessionFile(sessionId) {
+  if (!/^[\w.-]+$/.test(String(sessionId))) return null; // never a path fragment
+  for (const root of resolveProjectDirs()) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      const f = path.join(root, e.name, `${sessionId}.jsonl`);
+      if (fs.existsSync(f)) return f;
+    }
+  }
+  return null;
+}
+
+/** One line → one shippable turn, or null. Exported for the golden tests. */
+function turnFromLine(line) {
+  let obj;
+  try {
+    obj = JSON.parse(line);
+  } catch {
+    return null; // oversized/salvaged lines (image payloads) never serialize
+  }
+  if (!obj || !obj.uuid || obj.isSidechain) return null;
+  const msg = obj.message;
+  if (!msg || typeof msg !== 'object') return null;
+  let role = null;
+  if (obj.type === 'user' && msg.role === 'user' && !hasToolResult(msg.content)) role = 'user';
+  else if (obj.type === 'assistant' && msg.role === 'assistant') role = 'assistant';
+  if (!role) return null;
+  const raw = textOf(msg.content).trim();
+  if (!raw) return null;
+  let text;
+  try {
+    text = redact(raw).slice(0, MAX_TURN_CHARS);
+  } catch {
+    text = '[redaction failed]';
+  }
+  if (!text) return null;
+  return { uuid: String(obj.uuid), ts: String(obj.timestamp || ''), role, text };
+}
+
+/** Every shippable turn of one session, oldest first, explicitly truncated. */
+function readTurns(sessionId) {
+  const file = findSessionFile(sessionId);
+  if (!file) return { turns: [], omittedTurns: 0 };
+  const turns = [];
+  forEachLine(file, (line) => {
+    const t = turnFromLine(line);
+    if (t) turns.push(t);
+  });
+  if (turns.length <= MAX_TURNS) return { turns, omittedTurns: 0 };
+  // First HEAD + latest tail, and the count of what fell out — a truncated
+  // conversation must never read as a complete one.
+  return {
+    turns: [...turns.slice(0, HEAD_TURNS), ...turns.slice(turns.length - (MAX_TURNS - HEAD_TURNS))],
+    omittedTurns: turns.length - MAX_TURNS,
+  };
+}
+
+/**
+ * The next transcript payload: newest sessions first, each resumed after the
+ * last uuid the server already has, drained across ticks under a byte budget.
+ * Only sessions the org and the member both said yes to, only after the idle
+ * window, never private ones. Returns null when there is nothing to send.
+ */
+function buildTranscriptBatch(sessions, privateIds, settings, now = Date.now()) {
+  const consentAt = settings && settings.transcriptConsentAt;
+  if (!consentAt) return null;
+  if (!(settings.sync && settings.sync.transcriptSync)) return null;
+  const cursors = readCursors();
+  const out = [];
+  let bytes = 0;
+  const eligible = (sessions || [])
+    .filter((s) => (s.agentKind || 'main') === 'main')
+    .filter((s) => !privateIds.has(s.id))
+    .filter((s) => s.firstTs && s.firstTs >= consentAt)
+    .filter((s) => s.lastTs && now - new Date(s.lastTs).getTime() >= IDLE_BEFORE_SYNC_MS)
+    .sort((a, b) => (b.lastTs || '').localeCompare(a.lastTs || ''));
+  for (const s of eligible) {
+    if (bytes >= POST_BUDGET_BYTES) break;
+    const { turns, omittedTurns } = readTurns(s.id);
+    if (!turns.length) continue;
+    const lastSent = cursors[s.id];
+    let from = 0;
+    if (lastSent) {
+      const at = turns.findIndex((t) => t.uuid === lastSent);
+      // Cursor uuid gone (truncation shifted the window) → resend the window;
+      // the server upserts by uuid, so a resend is never a duplicate.
+      from = at >= 0 ? at + 1 : 0;
+    }
+    const fresh = turns.slice(from);
+    if (!fresh.length) continue;
+    const entry = {
+      sessionId: s.id,
+      project: s.projectName || s.project,
+      startedAt: s.firstTs,
+      omittedTurns,
+      turns: [],
+    };
+    for (const t of fresh) {
+      const size = t.text.length + 120;
+      if (bytes + size > POST_BUDGET_BYTES && entry.turns.length) break;
+      entry.turns.push(t);
+      bytes += size;
+    }
+    if (entry.turns.length) out.push(entry);
+  }
+  if (!out.length) return null;
+  return { consentAt, sessions: out };
+}
+
+/** After a successful POST: remember the newest uuid the server now holds. */
+function commitTranscriptBatch(body) {
+  const cursors = readCursors();
+  for (const s of body.sessions) {
+    const last = s.turns[s.turns.length - 1];
+    if (last) cursors[s.sessionId] = last.uuid;
+  }
+  writeCursors(cursors);
+}
+
+module.exports = {
+  init,
+  buildTranscriptBatch,
+  commitTranscriptBatch,
+  readTurns,
+  turnFromLine,
+  findSessionFile,
+};

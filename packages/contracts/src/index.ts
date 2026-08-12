@@ -163,6 +163,20 @@ export interface SessionFiles {
   read: string[];
 }
 
+/**
+ * One conversation turn (Tier 2) — the ruled wire shape {uuid, ts, role, text}.
+ * Text includes code as it appears in the conversation, secrets redacted at
+ * the source; thinking blocks, tool inputs/outputs and non-text content are
+ * never serialized. `uuid` is the JSONL entry id — the server upserts
+ * idempotently by it, so client cursors are an optimization, not correctness.
+ */
+export interface TranscriptTurn {
+  uuid: string;
+  ts: string;
+  role: 'user' | 'assistant';
+  text: string;
+}
+
 export interface SessionSummary {
   sessionId: string;
   title?: string;
