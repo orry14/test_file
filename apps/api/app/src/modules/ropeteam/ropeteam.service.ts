@@ -8,7 +8,13 @@ import {
 } from '@nestjs/common';
 import { currentOrgId, runInOrg } from '../../common/context/org-context.js';
 import { clipSnapshotToFloor } from './history-floor.js';
-import { ProjectRegistry } from './project-registry.js';
+import { ProjectRegistry, normalizeProjectKey } from './project-registry.js';
+import {
+  decryptJson,
+  encryptJson,
+  secondPassRedact,
+  transcriptCryptoConfigured,
+} from './transcript-crypto.js';
 import { AppConfigService } from '../config/config.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { TeamsService } from '../teams/teams.service.js';
@@ -70,6 +76,7 @@ import {
   type Rollup,
   type SessionFiles,
   type SessionShot,
+  type TranscriptTurn,
   type SessionSummary,
   type TeamSnapshot,
   type TrailPoint,
@@ -384,6 +391,39 @@ function normalizeShot(raw: unknown): SessionShot | undefined {
     caption: safeShotCaption(shot.caption),
     dataUrl: shot.dataUrl,
   };
+}
+
+const TURNS_PER_CHUNK = 40;
+const MAX_STORED_TURNS = 2000;
+const MAX_TURNS_PER_POST = 600;
+const MAX_TURN_TEXT = 16000;
+
+/**
+ * Tier-2 turns, untrusted like everything a device sends. The second-pass
+ * redaction runs here because an old or hostile client may not have run the
+ * desktop's — more, never less.
+ */
+function normalizeTurns(raw: unknown): TranscriptTurn[] {
+  if (!Array.isArray(raw)) return [];
+  const out: TranscriptTurn[] = [];
+  const seen = new Set<string>();
+  for (const v of raw) {
+    if (out.length >= MAX_TURNS_PER_POST) break;
+    if (!v || typeof v !== 'object') continue;
+    const t = v as Record<string, unknown>;
+    if (typeof t.uuid !== 'string' || !t.uuid || t.uuid.length > 80) continue;
+    if (t.role !== 'user' && t.role !== 'assistant') continue;
+    if (typeof t.text !== 'string' || !t.text) continue;
+    if (seen.has(t.uuid)) continue;
+    seen.add(t.uuid);
+    out.push({
+      uuid: t.uuid,
+      ts: typeof t.ts === 'string' ? t.ts.slice(0, 40) : '',
+      role: t.role,
+      text: secondPassRedact(t.text.slice(0, MAX_TURN_TEXT)),
+    });
+  }
+  return out;
 }
 
 const FILES_EDITED_MAX = 200;
@@ -977,6 +1017,11 @@ export class RopeteamService {
     // member's next sync, which may never come for a departed member.
     registry.setMemberActivity(input.memberId, sessions);
     for (const p of registry.changed()) await this.repo.saveProject(p);
+    const keptAfterPurge = new Set(sessions.map((s) => s.sessionId));
+    const purgedIds = snap.sessions
+      .filter((s) => !keptAfterPurge.has(s.sessionId))
+      .map((s) => s.sessionId);
+    if (purgedIds.length) await this.repo.deleteTranscripts(purgedIds);
     this.logger.log(
       `Purge by admin ${actorId} on ${input.memberId}: ` +
         `${removed.sessions} sessions, ${removed.checkins} check-ins` +
@@ -1045,6 +1090,8 @@ export class RopeteamService {
     // applyProfile, because reports and stories read that.
     if (envelope.payloadType === 'profile') {
       await this.applyProfile(envelope.memberId, envelope.body);
+    } else if (envelope.payloadType === 'session_transcripts') {
+      await this.applyTranscripts(envelope.memberId, envelope.deviceId, envelope.body, ctx.orgId);
     } else {
       await this.applyToSnapshot(
         envelope.memberId,
@@ -1066,6 +1113,183 @@ export class RopeteamService {
    * same length cap PATCH /me accepts (a rename never clears — the desktop
    * falls back locally instead of sending an empty name).
    */
+  /**
+   * Tier 2 ingest — every gate fails closed. The org knob is the per-org kill
+   * switch; without the master key nothing stores rather than storing
+   * plaintext; a session the snapshot does not hold (private, excluded,
+   * forgotten, below the floor) has no door in; and the consent floor means
+   * sessions started before this device's member accepted never upload.
+   */
+  private async applyTranscripts(
+    memberId: string,
+    deviceId: string,
+    body: Record<string, unknown>,
+    orgId: string,
+  ): Promise<void> {
+    const org = await this.orgs.findById(orgId);
+    if (org?.transcriptSync !== true) return;
+    if (!transcriptCryptoConfigured()) {
+      this.logger.warn('Transcript payload dropped — encryption is not configured');
+      return;
+    }
+    const device = await this.repo.findDevice(memberId, deviceId);
+    if (!device) return;
+    // The FIRST consent this device ever reported wins — a later backdate
+    // cannot widen what the original acceptance allowed.
+    if (!device.transcriptConsentAt) {
+      const claimed = typeof body.consentAt === 'string' ? body.consentAt : '';
+      if (!claimed || Number.isNaN(Date.parse(claimed))) return;
+      device.transcriptConsentAt = claimed;
+      await this.repo.saveDevice(device);
+    }
+    const consentAt = device.transcriptConsentAt;
+    const snapshot = await this.repo.getSnapshot(memberId);
+    const known = new Map((snapshot?.sessions ?? []).map((s) => [s.sessionId, s]));
+    const rawSessions = Array.isArray(body.sessions)
+      ? (body.sessions as Record<string, unknown>[]).slice(0, 40)
+      : [];
+    for (const raw of rawSessions) {
+      if (!raw || typeof raw.sessionId !== 'string') continue;
+      const session = known.get(raw.sessionId);
+      if (!session) continue;
+      if (!session.startedAt || session.startedAt < consentAt) continue;
+      const turns = normalizeTurns(raw.turns);
+      if (!turns.length) continue;
+      await this.appendTranscriptTurns(orgId, memberId, session, turns, raw);
+    }
+  }
+
+  private async appendTranscriptTurns(
+    orgId: string,
+    memberId: string,
+    session: SessionSummary,
+    turns: TranscriptTurn[],
+    raw: Record<string, unknown>,
+  ): Promise<void> {
+    const sessionId = session.sessionId;
+    const projectKey = session.project ? normalizeProjectKey(session.project) : undefined;
+    const index = (await this.repo.getTranscriptIndex(sessionId)) ?? {
+      id: `transcript-index:${sessionId}`,
+      sessionId,
+      memberId,
+      projectKey,
+      uuids: [],
+      chunks: 0,
+      omittedTurns: 0,
+      updatedAt: new Date().toISOString(),
+    };
+    const seen = new Set(index.uuids);
+    let fresh = turns.filter((t) => !seen.has(t.uuid));
+    // Bounded per session: past the cap, new turns count as omitted rather
+    // than growing the row set without limit.
+    const room = MAX_STORED_TURNS - index.uuids.length;
+    if (fresh.length > room) {
+      index.omittedTurns += fresh.length - Math.max(0, room);
+      fresh = room > 0 ? fresh.slice(0, room) : [];
+    }
+    const claimedOmitted = Number(raw.omittedTurns);
+    if (Number.isFinite(claimedOmitted) && claimedOmitted > 0) {
+      index.omittedTurns = Math.max(index.omittedTurns, Math.min(claimedOmitted, 100000));
+    }
+    if (!fresh.length) {
+      await this.repo.saveTranscriptIndex({ ...index, updatedAt: new Date().toISOString() });
+      return;
+    }
+    // Fill the tail chunk, then start new ones. The tail is decrypted to
+    // append — the only write path that ever reads a chunk back.
+    let chunkIndex = Math.max(0, index.chunks - 1);
+    let current: TranscriptTurn[] = [];
+    if (index.chunks > 0) {
+      const tail = (await this.repo.listTranscriptChunks(sessionId)).find(
+        (c) => c.chunkIndex === chunkIndex,
+      );
+      if (tail) current = decryptJson<TranscriptTurn[]>(orgId, tail.enc);
+      if (current.length >= TURNS_PER_CHUNK) {
+        chunkIndex += 1;
+        current = [];
+      }
+    }
+    const queue = [...fresh];
+    while (queue.length) {
+      while (current.length < TURNS_PER_CHUNK && queue.length) current.push(queue.shift()!);
+      const now = new Date().toISOString();
+      await this.repo.saveTranscriptChunk({
+        id: `transcript:${sessionId}:${chunkIndex}`,
+        sessionId,
+        memberId,
+        projectKey,
+        chunkIndex,
+        turnCount: current.length,
+        enc: encryptJson(orgId, current),
+        createdAt: now,
+        updatedAt: now,
+      });
+      if (queue.length) {
+        chunkIndex += 1;
+        current = [];
+      }
+    }
+    index.uuids = [...index.uuids, ...fresh.map((t) => t.uuid)];
+    index.chunks = chunkIndex + 1;
+    index.projectKey = projectKey ?? index.projectKey;
+    await this.repo.saveTranscriptIndex({ ...index, updatedAt: new Date().toISOString() });
+  }
+
+  /**
+   * The read door — the ONLY place a stored conversation decrypts. Visibility
+   * is the same door as the session itself (getMemberSnapshot throws for a
+   * stranger; private, forgotten and below-floor sessions are not in the
+   * snapshot). Every read of someone else\'s conversation is logged, and the
+   * member can see who looked.
+   */
+  async getSessionTranscript(
+    actorId: string,
+    memberId: string,
+    sessionId: string,
+  ): Promise<{ sessionId: string; turns: TranscriptTurn[]; omittedTurns: number }> {
+    const snap = await this.getMemberSnapshot(actorId, memberId);
+    const session = snap.sessions.find((x) => x.sessionId === sessionId);
+    if (!session) throw new NotFoundException('No conversation is stored for that session');
+    const orgId = currentOrgId();
+    const org = await this.orgs.findById(orgId);
+    if (org?.transcriptSync !== true) {
+      throw new NotFoundException('Transcript sync is off for this organization');
+    }
+    const chunks = await this.repo.listTranscriptChunks(sessionId);
+    if (!chunks.length) throw new NotFoundException('No conversation is stored for that session');
+    const turns = chunks.flatMap((c) => decryptJson<TranscriptTurn[]>(orgId, c.enc));
+    const index = await this.repo.getTranscriptIndex(sessionId);
+    if (actorId !== memberId) {
+      await this.repo.appendTranscriptAccess({
+        id: `taccess:${sessionId}:${actorId}:${new Date().toISOString()}`,
+        memberId,
+        viewerId: actorId,
+        sessionId,
+        at: new Date().toISOString(),
+      });
+    }
+    return { sessionId, turns, omittedTurns: index?.omittedTurns ?? 0 };
+  }
+
+  /** Who opened MY conversations — the member-visible half of access logging. */
+  async getTranscriptViews(
+    actorId: string,
+  ): Promise<{ views: { viewerId: string; viewerName: string; sessionId: string; at: string }[] }> {
+    const rows = await this.repo.listTranscriptAccessForMember(actorId);
+    const views = [];
+    for (const r of rows) {
+      let viewerName = r.viewerId;
+      try {
+        const user = await this.users.findById(r.viewerId);
+        viewerName = user.name ?? user.email;
+      } catch {
+        /* viewer since removed — the id is still an honest answer */
+      }
+      views.push({ viewerId: r.viewerId, viewerName, sessionId: r.sessionId, at: r.at });
+    }
+    return { views };
+  }
+
   private async applyProfile(memberId: string, body: Record<string, unknown>): Promise<void> {
     const patch: { name?: string; avatarDataUrl?: string } = {};
     const avatarDataUrl = body.avatarDataUrl;
@@ -1240,6 +1464,12 @@ export class RopeteamService {
           .filter((s) => s.shot?.key && !keptIds.has(s.sessionId))
           .map((s) => s.shot!.key!);
         if (orphaned.length) void this.shots.remove(orphaned);
+        // A session leaving the snapshot takes its conversation with it —
+        // retraction, the floor and the cap all pass through this one gate.
+        const droppedIds = next.sessions
+          .filter((s) => !keptIds.has(s.sessionId))
+          .map((s) => s.sessionId);
+        if (droppedIds.length) await this.repo.deleteTranscripts(droppedIds);
         next.sessions = kept;
         // Stored rows self-heal — canonical names, and captions written by
         // older builds shed their raw prompt/command text — then this member's

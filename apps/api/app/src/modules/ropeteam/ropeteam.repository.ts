@@ -11,6 +11,9 @@ import type {
   ManagerAdjustment,
   OneOnOnePrep,
   RopeProject,
+  RopeTranscriptAccess,
+  RopeTranscriptChunk,
+  RopeTranscriptIndex,
   TeamDigest,
   WorkReport,
 } from './ropeteam.types.js';
@@ -34,6 +37,9 @@ export class RopeteamRepository {
   private readonly adjustments = new Map<string, ManagerAdjustment>(); // by itemKey
   private readonly preps = new Map<string, OneOnOnePrep>(); // `${memberId}:${windowFrom}`
   private readonly projects = new Map<string, RopeProject>(); // by stable id
+  private readonly transcriptChunks = new Map<string, RopeTranscriptChunk>(); // by id
+  private readonly transcriptIndexes = new Map<string, RopeTranscriptIndex>(); // by sessionId
+  private readonly transcriptAccess: RopeTranscriptAccess[] = [];
 
   // ── devices ───────────────────────────────────────────────────────────
   async findDevice(memberId: string, deviceId: string): Promise<RopeDevice | null> {
@@ -288,6 +294,49 @@ export class RopeteamRepository {
   async saveProject(project: RopeProject): Promise<RopeProject> {
     this.projects.set(project.id, project);
     return project;
+  }
+
+  // ── transcripts (Tier 2 — encrypted chunks + per-session index) ───────────
+  async getTranscriptIndex(sessionId: string): Promise<RopeTranscriptIndex | null> {
+    return this.transcriptIndexes.get(sessionId) ?? null;
+  }
+
+  async saveTranscriptIndex(index: RopeTranscriptIndex): Promise<void> {
+    this.transcriptIndexes.set(index.sessionId, index);
+  }
+
+  async saveTranscriptChunk(chunk: RopeTranscriptChunk): Promise<void> {
+    this.transcriptChunks.set(chunk.id, chunk);
+  }
+
+  async listTranscriptChunks(sessionId: string): Promise<RopeTranscriptChunk[]> {
+    return [...this.transcriptChunks.values()]
+      .filter((c) => c.sessionId === sessionId)
+      .sort((a, b) => a.chunkIndex - b.chunkIndex);
+  }
+
+  /** Retraction, purge, the floor and the session cap all end up here. */
+  async deleteTranscripts(sessionIds: string[]): Promise<void> {
+    const gone = new Set(sessionIds);
+    for (const [id, c] of [...this.transcriptChunks]) {
+      if (gone.has(c.sessionId)) this.transcriptChunks.delete(id);
+    }
+    for (const id of sessionIds) this.transcriptIndexes.delete(id);
+  }
+
+  async appendTranscriptAccess(entry: RopeTranscriptAccess): Promise<void> {
+    this.transcriptAccess.push(entry);
+  }
+
+  /** Reads of THIS member's conversations, newest first — the who-viewed list. */
+  async listTranscriptAccessForMember(
+    memberId: string,
+    limit = 200,
+  ): Promise<RopeTranscriptAccess[]> {
+    return this.transcriptAccess
+      .filter((a) => a.memberId === memberId)
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .slice(0, limit);
   }
 
   // ── 1:1 prep cards ────────────────────────────────────────────────────────

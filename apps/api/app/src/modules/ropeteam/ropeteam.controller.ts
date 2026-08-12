@@ -26,6 +26,7 @@ import { RevokeDeviceDto } from './dto/revoke-device.dto.js';
 import { RotateKeyDto } from './dto/rotate-key.dto.js';
 import { StoryRequestDto } from './dto/story-request.dto.js';
 import { AdjustItemDto, ReportRequestDto, TeamDigestRequestDto } from './dto/report-request.dto.js';
+import { TranscriptRequestDto } from './dto/transcript-request.dto.js';
 import { SyncEnvelopeDto } from './dto/sync-envelope.dto.js';
 import { JwtService } from '@nestjs/jwt';
 import { STREAM_TICKET_TTL_SECONDS, STREAM_TOKEN_TYPE } from '../chat/chat-stream.tokens.js';
@@ -393,6 +394,30 @@ export class RopeteamController {
       label: dto.window,
       date: dto.date,
     });
+  }
+
+  @Post('transcript')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: "Read one session's conversation (Tier 2)",
+    description:
+      'Decrypts and returns the stored turns for a session the caller may already see. ' +
+      'Org transcript sync must be on; private, forgotten and below-floor sessions have no ' +
+      "conversation to read. Every read of someone else's conversation is logged and " +
+      'visible to that member.',
+  })
+  transcript(@CurrentUser() user: AuthenticatedUser, @Body() dto: TranscriptRequestDto) {
+    return this.ropeteam.getSessionTranscript(user.id, dto.memberId, dto.sessionId);
+  }
+
+  @Post('transcript-views')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Who viewed MY conversations',
+    description: 'The member-visible half of transcript access logging. Self only.',
+  })
+  transcriptViews(@CurrentUser() user: AuthenticatedUser) {
+    return this.ropeteam.getTranscriptViews(user.id);
   }
 
   @Post('team-digest')

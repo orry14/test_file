@@ -66,6 +66,12 @@ export const DOC_TYPE = {
   ROPE_PREP: 'rope_prep',
   /** A canonical project — name, aliases absorbing observed drift, rolling member roster. */
   ROPE_PROJECT: 'rope_project',
+  /** One encrypted chunk of a session's conversation turns (Tier 2). */
+  ROPE_TRANSCRIPT: 'rope_transcript',
+  /** Per-session transcript bookkeeping — turn uuids seen, chunk count, omissions. */
+  ROPE_TRANSCRIPT_INDEX: 'rope_transcript_index',
+  /** One transcript read — who opened whose conversation, when. Member-visible. */
+  ROPE_TRANSCRIPT_ACCESS: 'rope_transcript_access',
   /** One in-app notification for a single recipient — powers the top-bar bell. */
   NOTIFICATION: 'notification',
   /** A tenant — the organization record itself (name, slug, plan, auto-join domains). */

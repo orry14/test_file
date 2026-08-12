@@ -614,6 +614,192 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
     });
   });
 
+  describe('tier 2 — transcripts, end to end', () => {
+    const KEY = Buffer.alloc(32, 9).toString('base64');
+    const CONSENT = '2026-08-01T00:00:00.000Z';
+    const SID = 'tsess-1';
+
+    beforeEach(async () => {
+      process.env.ROPETEAM_TRANSCRIPT_MASTER_KEY = KEY;
+      orgKnobs = { transcriptSync: true };
+      await repo.saveDevice(device('abhi'));
+    });
+    afterEach(() => {
+      delete process.env.ROPETEAM_TRANSCRIPT_MASTER_KEY;
+      orgKnobs = {};
+    });
+
+    const summaries = (seq: number, sessions: Record<string, unknown>[]) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions },
+        contentHash: 'unused-in-these-tests',
+      });
+
+    const sess = (sessionId: string, startedAt: string) => ({
+      sessionId,
+      title: 'x',
+      project: 'acme-checkout',
+      startedAt,
+      endedAt: new Date().toISOString(),
+      tokens: { total: 1 },
+      costUsd: 0.01,
+    });
+
+    const turn = (uuid: string, text: string, role = 'user') => ({
+      uuid,
+      ts: '2026-08-12T09:00:00.000Z',
+      role,
+      text,
+    });
+
+    const pushTurns = (seq: number, turns: unknown[], over: Record<string, unknown> = {}) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_transcripts',
+        body: {
+          consentAt: CONSENT,
+          sessions: [{ sessionId: SID, startedAt: '2026-08-10T00:00:00.000Z', turns, ...over }],
+        },
+        contentHash: 'unused-in-these-tests',
+      });
+
+    const started = '2026-08-10T00:00:00.000Z';
+
+    it('stores turns encrypted, dedupes replays, and the read door decrypts', async () => {
+      await summaries(1, [sess(SID, started)]);
+      await pushTurns(2, [
+        turn('u1', 'fix the login flow'),
+        turn('a1', 'done, see the diff', 'assistant'),
+      ]);
+      const chunks = await repo.listTranscriptChunks(SID);
+      expect(chunks).toHaveLength(1);
+      expect(JSON.stringify(chunks)).not.toContain('login flow');
+      await pushTurns(3, [turn('u1', 'fix the login flow'), turn('u2', 'now the logout side')]);
+      const read = await runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+        service.getSessionTranscript('edo', 'abhi', SID),
+      );
+      expect(read.turns.map((t) => t.uuid)).toEqual(['u1', 'a1', 'u2']);
+      expect(read.turns[0].text).toBe('fix the login flow');
+    });
+
+    it('the second pass strips what a client missed', async () => {
+      await summaries(1, [sess(SID, started)]);
+      await pushTurns(2, [turn('u1', 'the key is sk-ant-api03-abcdefghij123456 for now')]);
+      const read = await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'member' }, () =>
+        service.getSessionTranscript('abhi', 'abhi', SID),
+      );
+      expect(read.turns[0].text).toContain('[redacted]');
+      expect(read.turns[0].text).not.toContain('sk-ant-api03');
+    });
+
+    it('nothing stores without the org knob, consent, or a snapshot session', async () => {
+      await summaries(1, [sess(SID, started)]);
+      orgKnobs = {};
+      await pushTurns(2, [turn('u1', 'x')]);
+      expect(await repo.listTranscriptChunks(SID)).toHaveLength(0);
+      orgKnobs = { transcriptSync: true };
+      await service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 3,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_transcripts',
+        body: { sessions: [{ sessionId: SID, turns: [turn('u1', 'x')] }] },
+        contentHash: 'unused-in-these-tests',
+      });
+      expect(await repo.listTranscriptChunks(SID)).toHaveLength(0);
+      await pushTurns(4, [turn('u1', 'x')], { sessionId: 'never-synced' });
+      expect(await repo.listTranscriptChunks('never-synced')).toHaveLength(0);
+    });
+
+    it('the consent floor holds server-side too', async () => {
+      await summaries(1, [sess('old-sess', '2026-07-20T00:00:00.000Z')]);
+      await service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 2,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_transcripts',
+        body: {
+          consentAt: CONSENT,
+          sessions: [
+            {
+              sessionId: 'old-sess',
+              startedAt: '2026-07-20T00:00:00.000Z',
+              turns: [turn('u1', 'x')],
+            },
+          ],
+        },
+        contentHash: 'unused-in-these-tests',
+      });
+      expect(await repo.listTranscriptChunks('old-sess')).toHaveLength(0);
+    });
+
+    it('unconfigured encryption stores nothing rather than plaintext', async () => {
+      delete process.env.ROPETEAM_TRANSCRIPT_MASTER_KEY;
+      await summaries(1, [sess(SID, started)]);
+      await pushTurns(2, [turn('u1', 'x')]);
+      expect(await repo.listTranscriptChunks(SID)).toHaveLength(0);
+    });
+
+    it('reads of someone else are logged and member-visible; self-reads are not', async () => {
+      await summaries(1, [sess(SID, started)]);
+      await pushTurns(2, [turn('u1', 'x')]);
+      await runInOrg({ orgId: TEST_ORG, userId: 'abhi', role: 'member' }, () =>
+        service.getSessionTranscript('abhi', 'abhi', SID),
+      );
+      await runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+        service.getSessionTranscript('edo', 'abhi', SID),
+      );
+      const who = await service.getTranscriptViews('abhi');
+      expect(who.views).toHaveLength(1);
+      expect(who.views[0].viewerId).toBe('edo');
+      expect(who.views[0].sessionId).toBe(SID);
+    });
+
+    it('retraction deletes the conversation with the session', async () => {
+      await summaries(1, [sess(SID, started)]);
+      await pushTurns(2, [turn('u1', 'x')]);
+      expect(await repo.listTranscriptChunks(SID)).toHaveLength(1);
+      await summaries(3, []);
+      expect(await repo.listTranscriptChunks(SID)).toHaveLength(1);
+      await service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 4,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions: [], forgetSessionIds: [SID] },
+        contentHash: 'unused-in-these-tests',
+      });
+      expect(await repo.listTranscriptChunks(SID)).toHaveLength(0);
+      await expect(
+        runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+          service.getSessionTranscript('edo', 'abhi', SID),
+        ),
+      ).rejects.toThrow(/No conversation/);
+    });
+
+    it('the org turning the knob off closes the read door', async () => {
+      await summaries(1, [sess(SID, started)]);
+      await pushTurns(2, [turn('u1', 'x')]);
+      orgKnobs = {};
+      await expect(
+        runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+          service.getSessionTranscript('edo', 'abhi', SID),
+        ),
+      ).rejects.toThrow(/off for this organization/);
+    });
+  });
+
   describe('getTeamsForDevice — the Team tab switcher, per role', () => {
     it('admin on NO team still gets every team (they administer all of them)', async () => {
       await makeAbhiATeamManager(); // creates team "Platform"; edo is not a member

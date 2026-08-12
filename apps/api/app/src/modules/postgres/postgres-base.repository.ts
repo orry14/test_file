@@ -172,19 +172,34 @@ export class PostgresBaseRepository {
       docType === DOC_TYPE.USER
         ? ((domain as { managerId?: string | null }).managerId ?? null)
         : null;
-    const params: unknown[] = [orgId, docType, pk, domain.id, JSON.stringify(domain), managerId];
+    // project_key follows the same pattern for transcript rows — channel and
+    // sidebar reads ask "recent transcripts for project X" across members.
+    const projectKey =
+      typeof (domain as { projectKey?: unknown }).projectKey === 'string'
+        ? ((domain as { projectKey?: string }).projectKey ?? null)
+        : null;
+    const params: unknown[] = [
+      orgId,
+      docType,
+      pk,
+      domain.id,
+      JSON.stringify(domain),
+      managerId,
+      projectKey,
+    ];
     if (ttl != null) params.push(ttl);
-    const ttlParam = ttl != null ? '$7' : null;
+    const ttlParam = ttl != null ? '$8' : null;
     const insertExpiresSql = ttlParam ? `now() + make_interval(secs => ${ttlParam})` : 'NULL';
     const updateExpiresSql = ttlParam ? 'EXCLUDED.expires_at' : `${table}.expires_at`;
 
     const res = await this.pg.query<{ doc: T }>(
-      `INSERT INTO ${table} (org_id, type, pk, id, doc, manager_id, expires_at, version, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6, ${insertExpiresSql}, 1, now(), now())
+      `INSERT INTO ${table} (org_id, type, pk, id, doc, manager_id, project_key, expires_at, version, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, ${insertExpiresSql}, 1, now(), now())
        ON CONFLICT (org_id, pk, id) DO UPDATE SET
-         doc        = EXCLUDED.doc,
-         type       = EXCLUDED.type,
-         manager_id = EXCLUDED.manager_id,
+         doc         = EXCLUDED.doc,
+         type        = EXCLUDED.type,
+         manager_id  = EXCLUDED.manager_id,
+         project_key = EXCLUDED.project_key,
          expires_at = ${updateExpiresSql},
          version    = ${table}.version + 1,
          updated_at = now()

@@ -15,6 +15,9 @@ import type {
   ManagerAdjustment,
   OneOnOnePrep,
   RopeProject,
+  RopeTranscriptAccess,
+  RopeTranscriptChunk,
+  RopeTranscriptIndex,
   TeamDigest,
   WorkReport,
 } from './ropeteam.types.js';
@@ -432,6 +435,72 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
       id: `project:${project.id}`,
     });
     return { ...stored, id: project.id };
+  }
+
+  // ── transcripts ───────────────────────────────────────────────────────────
+  // pk = memberId, like the snapshot: a conversation is the member's data, and
+  // every id is prefixed so it cannot collide with report:/story: rows.
+  override async getTranscriptIndex(sessionId: string): Promise<RopeTranscriptIndex | null> {
+    const docs = await this.base.queryDocs<RopeTranscriptIndex>(
+      `type = $1 AND doc->>'sessionId' = $2`,
+      [DOC_TYPE.ROPE_TRANSCRIPT_INDEX, sessionId],
+      { limit: 1 },
+    );
+    return docs[0] ?? null;
+  }
+
+  override async saveTranscriptIndex(index: RopeTranscriptIndex): Promise<void> {
+    await this.base.upsert(DOC_TYPE.ROPE_TRANSCRIPT_INDEX, index.memberId, {
+      ...index,
+      id: `transcript-index:${index.sessionId}`,
+    });
+  }
+
+  override async saveTranscriptChunk(chunk: RopeTranscriptChunk): Promise<void> {
+    await this.base.upsert(DOC_TYPE.ROPE_TRANSCRIPT, chunk.memberId, chunk);
+  }
+
+  override async listTranscriptChunks(sessionId: string): Promise<RopeTranscriptChunk[]> {
+    const docs = await this.base.queryDocs<RopeTranscriptChunk>(
+      `type = $1 AND doc->>'sessionId' = $2`,
+      [DOC_TYPE.ROPE_TRANSCRIPT, sessionId],
+    );
+    return docs.sort((a, b) => a.chunkIndex - b.chunkIndex);
+  }
+
+  override async deleteTranscripts(sessionIds: string[]): Promise<void> {
+    for (const sessionId of sessionIds) {
+      const chunks = await this.base.queryDocs<RopeTranscriptChunk>(
+        `type = $1 AND doc->>'sessionId' = $2`,
+        [DOC_TYPE.ROPE_TRANSCRIPT, sessionId],
+      );
+      for (const c of chunks) {
+        await this.base.pointDelete(DOC_TYPE.ROPE_TRANSCRIPT, c.id, c.memberId);
+      }
+      const index = await this.getTranscriptIndex(sessionId);
+      if (index) {
+        await this.base.pointDelete(
+          DOC_TYPE.ROPE_TRANSCRIPT_INDEX,
+          `transcript-index:${sessionId}`,
+          index.memberId,
+        );
+      }
+    }
+  }
+
+  override async appendTranscriptAccess(entry: RopeTranscriptAccess): Promise<void> {
+    await this.base.upsert(DOC_TYPE.ROPE_TRANSCRIPT_ACCESS, entry.memberId, entry);
+  }
+
+  override async listTranscriptAccessForMember(
+    memberId: string,
+    limit = 200,
+  ): Promise<RopeTranscriptAccess[]> {
+    return this.base.queryDocs<RopeTranscriptAccess>(
+      `type = $1 AND pk = $2`,
+      [DOC_TYPE.ROPE_TRANSCRIPT_ACCESS, memberId],
+      { orderBy: `doc->>'at' DESC`, limit },
+    );
   }
 
   // ── manager adjustments ───────────────────────────────────────────────────

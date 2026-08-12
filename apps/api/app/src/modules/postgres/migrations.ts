@@ -70,6 +70,18 @@ export const MIGRATIONS: Migration[] = [
           AND (doc->>'threadKey' = 'channel:org' OR doc->>'threadKey' = 'channel:managers');
     `,
   },
+  {
+    // Transcript chunks are read by project for channels and sidebar sorting.
+    // Same reasoning as 001: a doc-expression index would kill HOT updates
+    // store-wide, so the key is mirrored into a real column (see the upsert).
+    // Metadata-only ADD COLUMN; the partial index covers only transcript rows.
+    id: '003-project-key-column',
+    sql: (table) => `
+      ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS project_key text;
+      CREATE INDEX IF NOT EXISTS ${table}_project_key_idx
+        ON ${table} (org_id, project_key) WHERE project_key IS NOT NULL;
+    `,
+  },
 ];
 
 /** DDL for the ledger itself — idempotent, and applied before any migration. */

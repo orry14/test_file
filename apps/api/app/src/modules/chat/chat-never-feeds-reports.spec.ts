@@ -66,3 +66,40 @@ describe('chat content never feeds the work layer (S13)', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+/**
+ * The transcript pivot extends the firewall in both directions: report and
+ * digest assembly MAY read rope_transcript (that is the point of storing it),
+ * but thread messages must never be written INTO a transcript, and the chat
+ * domain must never touch the transcript store at all — a conversation with
+ * Claude and a conversation with a colleague are different promises.
+ */
+describe('chat and transcripts stay on their own sides (S13, extended)', () => {
+  const CHAT_LAYER = join(process.cwd(), 'src/modules/chat');
+  const TRANSCRIPT_NEEDLES = [
+    'ROPE_TRANSCRIPT',
+    'rope_transcript',
+    'saveTranscriptChunk',
+    'saveTranscriptIndex',
+    'transcript-crypto',
+  ];
+
+  it('no chat file writes or reads the transcript store', () => {
+    const offenders = readdirSync(CHAT_LAYER)
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts'))
+      .filter((f) => {
+        const src = readFileSync(join(CHAT_LAYER, f), 'utf8');
+        return TRANSCRIPT_NEEDLES.some((n) => src.includes(n));
+      });
+    expect(offenders).toEqual([]);
+  });
+
+  it('the transcript write path never handles chat messages', () => {
+    for (const file of ['ropeteam.service.ts', 'transcript-crypto.ts']) {
+      const src = readFileSync(join(REPORT_LAYER, file), 'utf8');
+      expect(
+        `${file}:${src.includes('CHAT_MESSAGE') || src.includes('ChatMessage') ? 'dirty' : 'clean'}`,
+      ).toBe(`${file}:clean`);
+    }
+  });
+});

@@ -59,6 +59,9 @@ export interface RopeDevice {
   revokedAt?: string;
   displayName?: string;
   deviceInfo?: { hostname?: string; os?: string; appVersion?: string };
+  /** When this device's member accepted transcript sync — the consent floor.
+   *  First value wins; sessions started before it never store turns. */
+  transcriptConsentAt?: string;
 }
 
 /**
@@ -154,6 +157,7 @@ export interface RopeSeqCounter {
  */
 export type RopePayloadType =
   | 'session_summaries'
+  | 'session_transcripts'
   | 'checkins'
   | 'signals'
   | 'heartbeat'
@@ -245,6 +249,42 @@ export interface RopeProject {
   products?: string[];
   createdAt: string;
   updatedAt: string;
+}
+
+/** One encrypted chunk of a session's conversation (Tier 2). pk = memberId. */
+export interface RopeTranscriptChunk {
+  id: string; // transcript:${sessionId}:${n}
+  sessionId: string;
+  memberId: string;
+  /** Canonical project key — mirrored into a real column for channel reads. */
+  projectKey?: string;
+  chunkIndex: number;
+  turnCount: number;
+  enc: { v: 1; iv: string; tag: string; data: string };
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Per-session transcript bookkeeping — what makes chunk appends idempotent. */
+export interface RopeTranscriptIndex {
+  id: string; // transcript-index:${sessionId}
+  sessionId: string;
+  memberId: string;
+  projectKey?: string;
+  /** Every turn uuid stored, in order — the dedupe set. Bounded by MAX turns. */
+  uuids: string[];
+  chunks: number;
+  omittedTurns: number;
+  updatedAt: string;
+}
+
+/** One transcript read. pk = the VIEWED member, so "who viewed" is one query. */
+export interface RopeTranscriptAccess {
+  id: string;
+  memberId: string;
+  viewerId: string;
+  sessionId: string;
+  at: string;
 }
 
 /**
