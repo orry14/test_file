@@ -15,7 +15,7 @@ import { ChatRepository } from './chat.repository.js';
 /** "Active in the window" for a project room — the digest's week, roughly. */
 const PROJECT_ACTIVE_WINDOW_MS = 7 * 24 * 3600e3;
 
-const hourQuantized = (iso: string): string => {
+export const hourQuantized = (iso: string): string => {
   const t = Date.parse(iso);
   return Number.isNaN(t) ? iso : new Date(Math.floor(t / 3600e3) * 3600e3).toISOString();
 };
@@ -108,19 +108,21 @@ export class ThreadAccess {
       const teammates = staff ? null : await this.teams.listTeammateIds(actorId);
       const now = Date.now();
       for (const p of projects) {
-        const active = p.members.filter(
+        // The roster stays complete on the write side, but a room's existence
+        // and recency are computed from the members THIS actor may see —
+        // otherwise a hidden person's activity spawns rooms and moves
+        // lastWorkAt for the very peers they are hidden from. listTeammateIds
+        // already keeps hidden people for their manager and drops them for
+        // everyone else, so the visibility rule cannot drift from the rest of
+        // the product.
+        const mine = staff
+          ? p.members
+          : p.members.filter((m) => m.memberId === actorId || teammates!.has(m.memberId));
+        const active = mine.filter(
           (m) => now - Date.parse(m.lastActiveAt) <= PROJECT_ACTIVE_WINDOW_MS,
         );
         if (active.length < 2) continue;
-        const visible =
-          staff ||
-          p.members.some((m) => m.memberId === actorId) ||
-          p.members.some((m) => teammates!.has(m.memberId));
-        if (!visible) continue;
-        const newest = p.members.reduce(
-          (top, m) => (m.lastActiveAt > top ? m.lastActiveAt : top),
-          '',
-        );
+        const newest = mine.reduce((top, m) => (m.lastActiveAt > top ? m.lastActiveAt : top), '');
         channels.push({
           threadKey: projectChannelKey(orgId, p.key),
           name: p.name,
@@ -131,13 +133,18 @@ export class ThreadAccess {
     return channels;
   }
 
-  /** Every member's newest work instant, hour-quantized — the sidebar's
-   *  second sort tier. Derived from the same rosters the rooms come from. */
-  async lastWorkByMember(): Promise<Map<string, string>> {
+  /** Every VISIBLE member's newest work instant, hour-quantized — the
+   *  sidebar's second sort tier. Scoped to the actor like every other read,
+   *  so a hidden member's recency never rides out through this map. */
+  async lastWorkByMember(actorId: string, actorRole?: OrgRole): Promise<Map<string, string>> {
     const projects = (await this.chatRepo?.listChannelProjects()) ?? [];
+    if (!projects.length) return new Map();
+    const staff = callerIsOrgStaff(actorRole);
+    const teammates = staff ? null : await this.teams.listTeammateIds(actorId);
     const byMember = new Map<string, string>();
     for (const p of projects) {
       for (const m of p.members) {
+        if (!staff && m.memberId !== actorId && !teammates!.has(m.memberId)) continue;
         const cur = byMember.get(m.memberId);
         if (!cur || m.lastActiveAt > cur) byMember.set(m.memberId, m.lastActiveAt);
       }

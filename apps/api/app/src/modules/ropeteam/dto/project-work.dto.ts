@@ -5,6 +5,6 @@ export class ProjectWorkRequestDto {
   @IsString()
   @MinLength(1)
   @MaxLength(120)
-  @Matches(/^[^\s]+$/)
+  @Matches(/^\S(?:[\s\S]*\S)?$/)
   projectKey!: string;
 }

@@ -18,7 +18,8 @@ export interface SessionsDroppedEvent {
 
 export interface WorkArrivedEvent {
   orgId: string;
-  memberId: string;
-  /** Canonical project keys the arriving sessions touched. */
+  /** Canonical project keys the arriving sessions touched. Deliberately no
+   *  member id: the chat side fans this out on the ROOM door, which is not
+   *  the member-visibility door. */
   projectKeys: string[];
 }

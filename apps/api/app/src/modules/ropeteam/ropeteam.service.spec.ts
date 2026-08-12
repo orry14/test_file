@@ -586,11 +586,26 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       domainEvents.on('ropeteam.work-arrived', (e) => pings.push(e));
       await send(1, [sess('s1', 'acme-checkout')]);
       expect(pings).toHaveLength(1);
-      expect(pings[0]).toMatchObject({
-        memberId: 'abhi',
-        projectKeys: ['acme-checkout'],
-      });
+      expect(pings[0]).toMatchObject({ projectKeys: ['acme-checkout'] });
+      // No member id, no card text: the room door is not the visibility
+      // door, so the frame may carry nothing a hidden person is named by.
+      expect(JSON.stringify(pings[0])).not.toContain('abhi');
       expect(JSON.stringify(pings[0])).not.toContain('work in');
+    });
+
+    it('a session that never survives the merge pings nothing', async () => {
+      const pings: unknown[] = [];
+      domainEvents.on('ropeteam.work-arrived', (e) => pings.push(e));
+      await service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq: 1,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions: [sess('gone', 'acme-checkout')], forgetSessionIds: ['gone'] },
+        contentHash: 'unused-in-these-tests',
+      });
+      expect(pings).toHaveLength(0);
     });
   });
 

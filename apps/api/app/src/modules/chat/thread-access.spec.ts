@@ -209,6 +209,81 @@ describe('ThreadAccess — the one door', () => {
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
 
+    it('a member the actor cannot see neither spawns a room nor moves its clock', async () => {
+      // hideFromPeers lands here as absence from listTeammateIds. The roster
+      // itself stays complete — managers and staff still see the true picture
+      // — but for THIS actor the room must behave as if the hidden person
+      // were not on it: no room from their activity, no recency from it.
+      const hourAgo = new Date(Date.now() - 3600e3).toISOString();
+      const justNow = new Date(Date.now() - 60e3).toISOString();
+      const repo = {
+        findChannelProject: jest.fn(async () => null),
+        findMembership: jest.fn(async () => null),
+        listChannelProjects: jest.fn(async () => [
+          {
+            key: 'atlas-api',
+            name: 'atlas-api',
+            members: [
+              { memberId: ACTOR, lastActiveAt: hourAgo },
+              { memberId: 'hidden-1', lastActiveAt: justNow },
+            ],
+          },
+        ]),
+      };
+      const withRepo = new ThreadAccess(
+        users as never,
+        teams as never,
+        memberships as never,
+        repo as never,
+      );
+      // Invisible colleague: only the actor is visible-active, so no room.
+      teams.listTeammateIds.mockResolvedValue(new Set<string>());
+      const closed = await asMember(() => withRepo.listChannelsFor(ACTOR));
+      expect(closed.some((c) => c.threadKey.startsWith('channel:project:'))).toBe(false);
+      // The same colleague visible: the room appears, and its lastWorkAt is
+      // their newest instant, hour-quantized.
+      teams.listTeammateIds.mockResolvedValue(new Set(['hidden-1']));
+      const open = await asMember(() => withRepo.listChannelsFor(ACTOR));
+      const room = open.find((c) => c.threadKey === `channel:project:${ORG}:atlas-api`);
+      expect(room).toBeDefined();
+      expect(Date.parse(room!.lastWorkAt!) % 3600e3).toBe(0);
+      // Staff sees every roster whatever the teammate graph says.
+      const admin = await runInOrg({ orgId: ORG, userId: ACTOR, role: 'admin' }, () =>
+        withRepo.listChannelsFor(ACTOR, 'admin' as OrgRole),
+      );
+      expect(admin.some((c) => c.threadKey === `channel:project:${ORG}:atlas-api`)).toBe(true);
+    });
+
+    it('lastWorkByMember carries only people the actor may see', async () => {
+      const at = new Date(Date.now() - 3600e3).toISOString();
+      const repo = {
+        findChannelProject: jest.fn(async () => null),
+        findMembership: jest.fn(async () => null),
+        listChannelProjects: jest.fn(async () => [
+          {
+            key: 'atlas-api',
+            name: 'atlas-api',
+            members: [
+              { memberId: ACTOR, lastActiveAt: at },
+              { memberId: 'vis-1', lastActiveAt: at },
+              { memberId: 'hidden-1', lastActiveAt: at },
+            ],
+          },
+        ]),
+      };
+      const withRepo = new ThreadAccess(
+        users as never,
+        teams as never,
+        memberships as never,
+        repo as never,
+      );
+      teams.listTeammateIds.mockResolvedValue(new Set(['vis-1']));
+      const map = await asMember(() => withRepo.lastWorkByMember(ACTOR));
+      expect(map.has(ACTOR)).toBe(true);
+      expect(map.has('vis-1')).toBe(true);
+      expect(map.has('hidden-1')).toBe(false);
+    });
+
     it('opens a teammate-owned session thread — the work-visibility rule', async () => {
       teams.listTeammateIds.mockResolvedValue(new Set(['owner-1']));
       await expect(

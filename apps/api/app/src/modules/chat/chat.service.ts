@@ -39,7 +39,7 @@ import {
   type ThreadInboxRow,
 } from './chat.types.js';
 import { ChatStreamBus } from './chat-stream.bus.js';
-import { ThreadAccess } from './thread-access.js';
+import { hourQuantized, ThreadAccess } from './thread-access.js';
 
 const MAX_TEXT = 4000;
 /** An emoji is a handful of code points; anything longer is not one. Capping
@@ -609,10 +609,11 @@ export class ChatService {
    * has no way to start anything.
    */
   async directory(actorId: string, actorRole?: OrgRole): Promise<ChatDirectory> {
-    const [channelDefs, rows, lastWork] = await Promise.all([
+    const [channelDefs, rows, lastWork, teammateIds] = await Promise.all([
       this.access.listChannelsFor(actorId, actorRole),
       this.inbox(actorId, actorRole),
-      this.access.lastWorkByMember(),
+      this.access.lastWorkByMember(actorId, actorRole),
+      this.teams.listTeammateIds(actorId),
     ]);
     const byKey = new Map(rows.map((r) => [r.threadKey, r]));
 
@@ -631,14 +632,16 @@ export class ChatService {
     // you — membership mutes on decay, never evicts. It only leaves the list
     // when BOTH its chat and its work have been quiet past the archive line.
     const listed = new Set(channels.map((c) => c.threadKey));
+    const staff = callerIsOrgStaff(actorRole);
     for (const row of rows) {
       const project = projectChannelOf(row.threadKey);
       if (!project || listed.has(row.threadKey)) continue;
       const doc = await this.repo.findChannelProject(project.projectKey);
-      const newestWork = (doc?.members ?? []).reduce(
-        (top, m) => (m.lastActiveAt > top ? m.lastActiveAt : top),
-        '',
-      );
+      // Work recency answers to the members THIS actor may see — same rule
+      // as the derived rooms — and ships hour-quantized like every lastWorkAt.
+      const newestWork = (doc?.members ?? [])
+        .filter((m) => staff || m.memberId === actorId || teammateIds.has(m.memberId))
+        .reduce((top, m) => (m.lastActiveAt > top ? m.lastActiveAt : top), '');
       const cutoff = Date.now() - ARCHIVE_AFTER_MS;
       const chatQuiet = !row.lastMessageAt || Date.parse(row.lastMessageAt) < cutoff;
       const workQuiet = !newestWork || Date.parse(newestWork) < cutoff;
@@ -649,13 +652,13 @@ export class ChatService {
         unread: row.unread ?? false,
         preview: row.preview ?? '',
         lastMessageAt: row.lastMessageAt ?? null,
-        ...(newestWork ? { lastWorkAt: newestWork } : {}),
+        ...(newestWork ? { lastWorkAt: hourQuantized(newestWork) } : {}),
       });
       listed.add(row.threadKey);
     }
 
     // People I may message: my teammates, minus anyone hidden, minus me.
-    const peerIds = [...(await this.teams.listTeammateIds(actorId))].filter((id) => id !== actorId);
+    const peerIds = [...teammateIds].filter((id) => id !== actorId);
     // ONE read for the whole roster. A point read per teammate made this the
     // single most expensive endpoint in the product — the directory poll ran
     // O(teammates) round trips every 30s, per member.

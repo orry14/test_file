@@ -31,8 +31,10 @@ export interface ChatStreamEvent {
   /** Present for `notification` — the stored record, as the list endpoint returns it. */
   notification?: unknown;
   /** Present for `work` — card summaries changed for a project room. Only
-   *  the pointer travels: WHO worked in WHICH project, never a turn of it. */
-  work?: { projectKey: string; memberId: string };
+   *  the pointer travels: WHICH project changed, never who or a turn of it.
+   *  Naming the member here would broadcast hideFromPeers people to every
+   *  room subscriber; the Work tab re-fetches through the visibility door. */
+  work?: { projectKey: string };
 }
 
 /**

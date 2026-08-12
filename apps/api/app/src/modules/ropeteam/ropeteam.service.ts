@@ -1345,7 +1345,10 @@ export class RopeteamService {
       >;
     }[];
   }> {
-    const key = normalizeProjectKey(projectKey);
+    // Every name the project has been seen under counts — a room minted
+    // before a manifest rename keeps serving cards stored under either key.
+    const registry = new ProjectRegistry(await this.repo.listProjects());
+    const accepted = new Set(registry.namesOf(projectKey));
     const staff = callerIsOrgStaff(actorRole);
     const visible = staff ? null : await this.teams.listTeammateIds(actorId);
     const floor = this.historyFloorMs();
@@ -1369,7 +1372,7 @@ export class RopeteamService {
       const ownerName =
         displayNameFrom(user?.name ?? snap.name, user?.email ?? snap.email) || snap.id;
       for (const s of clipped.sessions ?? []) {
-        if (!s.project || normalizeProjectKey(s.project) !== key) continue;
+        if (!s.project || !accepted.has(normalizeProjectKey(s.project))) continue;
         items.push({
           ownerId: snap.id,
           ownerName,
@@ -1619,9 +1622,13 @@ export class RopeteamService {
         for (const p of registry.changed()) await this.repo.saveProject(p);
         // The chat side turns this into a quiet 'work' stream ping — card
         // summaries only, never turns — so an open project room refreshes.
+        // Only sessions that SURVIVED into the snapshot announce: a session
+        // forgotten in this same batch, below the floor or aged past the cap
+        // holds no card, so its room has nothing new to show.
         const arrivedKeys = [
           ...new Set(
             admitted
+              .filter((s) => keptIds.has(s.sessionId))
               .map((s) => (s.project ? normalizeProjectKey(s.project) : null))
               .filter((k): k is string => !!k),
           ),
@@ -1629,7 +1636,6 @@ export class RopeteamService {
         if (arrivedKeys.length) {
           this.domainEvents?.emit(ROPETEAM_EVENTS.WORK_ARRIVED, {
             orgId,
-            memberId,
             projectKeys: arrivedKeys,
           } satisfies WorkArrivedEvent);
         }

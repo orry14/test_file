@@ -238,6 +238,9 @@ export interface ChannelProject {
   key: string;
   name: string;
   members: { memberId: string; lastActiveAt: string }[];
+  /** Old canonical keys a manifest rename left behind — rooms minted under
+   *  one keep resolving. */
+  aliases?: string[];
 }
 /**
  * `session:<ownerId>:<sessionId>` — the OWNER rides in the key, same as the

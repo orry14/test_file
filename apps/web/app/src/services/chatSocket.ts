@@ -23,7 +23,7 @@ export interface ChatSocketHandlers {
   onMessage?: (threadKey: string, message?: ApiChatMessage) => void;
   onTyping?: (threadKey: string, userId: string) => void;
   /** Card summaries changed for a project room — a pointer, never content. */
-  onWork?: (threadKey: string, projectKey: string, memberId: string) => void;
+  onWork?: (threadKey: string, projectKey: string) => void;
   onPresence?: (online: string[]) => void;
   /** Counts only — `mine` is per reader and the server cannot broadcast it. */
   onReaction?: (
@@ -83,6 +83,7 @@ const fanOutHandlers: ChatSocketHandlers = {
     fanOut('onReaction', threadKey, messageId, reactions),
   onRead: (threadKey) => fanOut('onRead', threadKey),
   onNotification: (notification) => fanOut('onNotification', notification),
+  onWork: (threadKey, projectKey) => fanOut('onWork', threadKey, projectKey),
 };
 
 /** Subscribe to the shared socket, opening it if this is the first caller. */
@@ -120,8 +121,8 @@ export function openChatSocket(handlers: ChatSocketHandlers): ChatSocket {
   socket.on('read', (d: { threadKey?: string }) => {
     if (d?.threadKey) handlers.onRead?.(d.threadKey);
   });
-  socket.on('work', (d: { threadKey?: string; projectKey?: string; memberId?: string }) => {
-    if (d?.threadKey) handlers.onWork?.(d.threadKey, d.projectKey ?? '', d.memberId ?? '');
+  socket.on('work', (d: { threadKey?: string; projectKey?: string }) => {
+    if (d?.threadKey) handlers.onWork?.(d.threadKey, d.projectKey ?? '');
   });
   socket.on('session-message', (d: { threadKey?: string; message?: ApiChatMessage }) => {
     if (d?.threadKey) handlers.onMessage?.(d.threadKey, d.message);

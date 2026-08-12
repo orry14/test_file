@@ -26,9 +26,10 @@ export class ChatSessionRetirementListener {
 
   /**
    * New work landed for some projects — ping their rooms so an open Work tab
-   * refreshes. Card summaries changed is ALL this says: who, which project.
-   * The registry runs the door per subscriber, so nobody hears about a room
-   * they could not open.
+   * refreshes. Card summaries changed is ALL this says: which project. Never
+   * who — the room door is not the member-visibility door, so a name on this
+   * frame would leak hidden members. The registry runs the door per
+   * subscriber, so nobody hears about a room they could not open.
    */
   @OnEvent(ROPETEAM_EVENTS.WORK_ARRIVED)
   onWorkArrived(evt: WorkArrivedEvent): void {
@@ -37,7 +38,7 @@ export class ChatSessionRetirementListener {
         orgId: evt.orgId,
         threadKey: projectChannelKey(evt.orgId, projectKey),
         kind: 'work',
-        work: { projectKey, memberId: evt.memberId },
+        work: { projectKey },
       });
     }
   }

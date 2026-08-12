@@ -110,8 +110,9 @@ export interface ChatSubscribeHandlers {
   onReaction?: (threadKey: string, messageId: string, reactions: ChatReactionTally[]) => void;
   /** Another of MY clients read this thread — drop its unread dot here too. */
   onRead?: (threadKey: string) => void;
-  /** Card summaries changed for a project room — a pointer, never content. */
-  onWork?: (threadKey: string, projectKey: string, memberId: string) => void;
+  /** Card summaries changed for a project room — a pointer, never content
+   *  and never a name: who worked is the visibility door's answer, on fetch. */
+  onWork?: (threadKey: string, projectKey: string) => void;
 }
 
 /**

@@ -28,18 +28,40 @@ export class PostgresChatRepository extends ChatRepository {
   }
 
   override async listChannelProjects(): Promise<ChannelProject[]> {
-    const docs = await this.base.queryDocs<ChannelProject>(`type = $1`, [DOC_TYPE.ROPE_PROJECT]);
-    return docs.map((d) => ({ key: d.key, name: d.name, members: d.members ?? [] }));
+    // Paged to completion like the ropeteam twin: queryDocs caps at 1000
+    // unordered rows, and a truncated list makes rooms flap between polls.
+    const out: ChannelProject[] = [];
+    for (let offset = 0; ; offset += 1000) {
+      const page = await this.base.queryDocs<ChannelProject>(`type = $1`, [DOC_TYPE.ROPE_PROJECT], {
+        orderBy: 'id',
+        offset,
+        limit: 1000,
+      });
+      out.push(
+        ...page.map((d) => ({
+          key: d.key,
+          name: d.name,
+          members: d.members ?? [],
+          aliases: d.aliases ?? [],
+        })),
+      );
+      if (page.length < 1000) break;
+    }
+    return out;
   }
 
   override async findChannelProject(projectKey: string): Promise<ChannelProject | null> {
+    // A manifest rename upgrades the canonical key in place; rooms minted
+    // under the old key keep resolving through the aliases it leaves behind.
     const docs = await this.base.queryDocs<ChannelProject>(
-      `type = $1 AND doc->>'key' = $2`,
+      `type = $1 AND (doc->>'key' = $2 OR doc->'aliases' @> to_jsonb($2::text))`,
       [DOC_TYPE.ROPE_PROJECT, projectKey],
       { limit: 1 },
     );
     const d = docs[0];
-    return d ? { key: d.key, name: d.name, members: d.members ?? [] } : null;
+    return d
+      ? { key: d.key, name: d.name, members: d.members ?? [], aliases: d.aliases ?? [] }
+      : null;
   }
 
   override async deleteThreadCascade(threadKey: string): Promise<void> {

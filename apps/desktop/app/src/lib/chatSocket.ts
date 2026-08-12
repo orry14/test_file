@@ -11,7 +11,7 @@ export interface ChatHandlers {
   /** Bell-style events addressed to THIS user (e.g. session_reply). */
   onNotification?: (n: any) => void;
   /** Card summaries changed for a project room — a pointer, never content. */
-  onWork?: (threadKey: string, projectKey: string, memberId: string) => void;
+  onWork?: (threadKey: string, projectKey: string) => void;
 }
 
 /**
@@ -90,6 +90,8 @@ const fanOutHandlers: ChatHandlers = {
   onReaction: (threadKey, messageId, reactions) =>
     fanOut('onReaction', threadKey, messageId, reactions),
   onRead: (threadKey) => fanOut('onRead', threadKey),
+  onNotification: (n) => fanOut('onNotification', n),
+  onWork: (threadKey, projectKey) => fanOut('onWork', threadKey, projectKey),
 };
 
 export function openChatSocket(handlers: ChatHandlers = {}) {
@@ -115,7 +117,7 @@ export function openChatSocket(handlers: ChatHandlers = {}) {
       if (d?.threadKey) handlers.onMessage?.(d.threadKey, d.message);
     });
     socket.on('work', (d) => {
-      if (d?.threadKey) handlers.onWork?.(d.threadKey, d.projectKey ?? '', d.memberId ?? '');
+      if (d?.threadKey) handlers.onWork?.(d.threadKey, d.projectKey ?? '');
     });
     socket.on('typing', (d) => d?.threadKey && d?.userId && handlers.onTyping?.(d.threadKey, d.userId));
     socket.on('presence', (d) => handlers.onPresence?.(d?.online ?? []));
