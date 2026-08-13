@@ -190,9 +190,12 @@ export type ThreadKind = 'dm' | 'channel' | 'session';
  * Agents post as themselves, not as a person.
  *
  * A reserved sender id rather than a seeded user row: an agent must never be
- * assignable as a manager, invitable, countable against a seat, or reachable in
- * a DM — all of which a real user row would silently allow. Clients recognise
- * the prefix and render a chip instead of looking the id up in the roster.
+ * assignable as a manager, invitable, or countable against a seat — all of
+ * which a real user row would silently allow. It CAN be the far side of a DM:
+ * the system speaks privately when a heads-up names one person (a collision, a
+ * possible unblock), but only ever as the SENDER — it has no membership and no
+ * inbox of its own. Clients recognise the prefix and render a chip instead of
+ * looking the id up in the roster.
  */
 export const AGENT_PREFIX = 'agent:';
 export const ROPETEAM_AGENT = 'agent:ropeteam';

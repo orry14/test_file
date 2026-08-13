@@ -9,6 +9,7 @@ import {
   channelKeyForTeam,
   managersChannelKey,
   orgChannelKey,
+  ROPETEAM_AGENT,
   sessionThreadKey,
   threadKeyFor,
 } from './chat.types.js';
@@ -101,6 +102,17 @@ describe('ThreadAccess — the one door', () => {
       await expect(access.assertCanAccess(ACTOR, threadKeyFor('x', 'y'))).rejects.toBeInstanceOf(
         ForbiddenException,
       );
+    });
+
+    it('lets a member open their own agent DM without a roster lookup', async () => {
+      // The agent is the far side, has no user row, and is not on any team —
+      // the pair-shares-a-team rule cannot resolve it, so the member (the only
+      // human party, and the one it is for) is admitted directly.
+      teams.listForActor.mockResolvedValue([]);
+      await expect(
+        asMember(() => access.assertCanAccess(ACTOR, threadKeyFor(ROPETEAM_AGENT, ACTOR))),
+      ).resolves.toBeUndefined();
+      expect(users.findByIdOrNull).not.toHaveBeenCalled();
     });
 
     const inOrg = <T>(fn: () => Promise<T>, orgId = ORG): Promise<T> =>

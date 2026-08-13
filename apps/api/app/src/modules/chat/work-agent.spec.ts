@@ -6,7 +6,7 @@ import type { TasksService } from '../tasks/tasks.service.js';
 import { InProcessChatStreamBus } from './chat-stream.bus.js';
 import { ChatRepository } from './chat.repository.js';
 import { ChatService } from './chat.service.js';
-import { projectChannelKey, ROPETEAM_AGENT } from './chat.types.js';
+import { projectChannelKey, ROPETEAM_AGENT, threadKeyFor } from './chat.types.js';
 import type { ThreadAccess } from './thread-access.js';
 import { WorkAgentListener } from './work-agent.listener.js';
 
@@ -40,7 +40,11 @@ describe('the project-room agents', () => {
       listHiddenFromPeers: async () => hidden,
     } as never;
     const teams = { listTeammateIds: async () => new Set<string>(), visibleToAll } as never;
-    const access = { assertCanAccess: jest.fn(async () => undefined) } as never as ThreadAccess;
+    const access = {
+      assertCanAccess: jest.fn(async () => undefined),
+      listChannelsFor: async () => [],
+      lastWorkByMember: async () => new Map<string, string>(),
+    } as never as ThreadAccess;
     chat = new ChatService(
       repo,
       {} as TasksService,
@@ -60,13 +64,62 @@ describe('the project-room agents', () => {
       windowFrom: '2026-08-10T00:00:00.000Z',
       pairs: [{ a: 'u-1', b: 'u-2', sharedDirs: ['src/auth'] }],
     };
-    expect(await listener.headsUp(evt)).toBe(1);
+    // One room post plus a private heads-up to each of the two it names.
+    expect(await listener.headsUp(evt)).toBe(3);
     expect(await listener.headsUp(evt)).toBe(0);
     const rows = await repo.listThread(ROOM);
     expect(rows).toHaveLength(1);
     expect(rows[0].fromId).toBe(ROPETEAM_AGENT);
     expect(rows[0].text).toContain('Name of u-1');
     expect(rows[0].text).toContain('src/auth');
+  });
+
+  itInOrg('a collision DMs each of the two it names, once, phrased to them', async () => {
+    const evt = {
+      orgId: TEST_ORG,
+      projectKey: 'atlas-api',
+      windowFrom: '2026-08-10T00:00:00.000Z',
+      pairs: [{ a: 'u-1', b: 'u-2', sharedDirs: ['src/auth'] }],
+    };
+    await listener.headsUp(evt);
+    const toA = await repo.listThread(threadKeyFor(ROPETEAM_AGENT, 'u-1'));
+    const toB = await repo.listThread(threadKeyFor(ROPETEAM_AGENT, 'u-2'));
+    expect(toA).toHaveLength(1);
+    expect(toA[0].fromId).toBe(ROPETEAM_AGENT);
+    expect(toA[0].toId).toBe('u-1');
+    expect(toA[0].text).toContain('you and Name of u-2');
+    expect(toB[0].text).toContain('you and Name of u-1');
+    // Re-offered: neither person is DM'd twice.
+    await listener.headsUp(evt);
+    expect(await repo.listThread(threadKeyFor(ROPETEAM_AGENT, 'u-1'))).toHaveLength(1);
+  });
+
+  itInOrg('a collision DM reaches the recipient inbox and directory as Ropeteam', async () => {
+    await listener.headsUp({
+      orgId: TEST_ORG,
+      projectKey: 'atlas-api',
+      windowFrom: '2026-08-10T00:00:00.000Z',
+      pairs: [{ a: 'u-1', b: 'u-2', sharedDirs: ['src/auth'] }],
+    });
+    const inbox = await chat.inbox('u-1');
+    const dm = inbox.find((r) => r.threadKind === 'dm' && r.peerId === ROPETEAM_AGENT);
+    expect(dm).toBeDefined();
+    // Quiet by design — an agent tail never lights the dot.
+    expect(dm!.unread).toBe(false);
+    const dir = await chat.directory('u-1');
+    expect(dir.people.some((p) => p.userId === ROPETEAM_AGENT && p.name === 'Ropeteam')).toBe(true);
+  });
+
+  itInOrg('a hidden member in the pair blocks the DMs too, not just the room', async () => {
+    hidden.add('u-2');
+    await listener.headsUp({
+      orgId: TEST_ORG,
+      projectKey: 'atlas-api',
+      windowFrom: '2026-08-10T00:00:00.000Z',
+      pairs: [{ a: 'u-1', b: 'u-2', sharedDirs: ['src/auth'] }],
+    });
+    expect(await repo.listThread(threadKeyFor(ROPETEAM_AGENT, 'u-1'))).toEqual([]);
+    expect(await repo.listThread(threadKeyFor(ROPETEAM_AGENT, 'u-2'))).toEqual([]);
   });
 
   itInOrg('a pair naming a hidden member never surfaces', async () => {

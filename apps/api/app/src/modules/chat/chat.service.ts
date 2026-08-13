@@ -526,6 +526,60 @@ export class ChatService {
   }
 
   /**
+   * DM as the agent — the system speaking privately to one member.
+   *
+   * The sibling of {@link postAsAgent} for a direct thread. A heads-up that
+   * names one person (a collision, a possible unblock) reaches that person, not
+   * only the room. Same shape as the channel path: a server-computed message,
+   * never a model call, and no membership for the agent — it is not a
+   * participant with an inbox. The recipient's membership IS ensured, so the
+   * note lands in their thread list. The org is named explicitly because the
+   * callers (event listeners) run outside any request scope.
+   *
+   * There is no per-person door here on purpose: the only callers are internal
+   * heads-ups the work layer already gated (a collision post proves the room
+   * may name both people; the matcher checks its own opt-outs), and the
+   * recipient is always the person the note is FOR.
+   */
+  async dmAsAgent(
+    orgId: string,
+    recipientId: string,
+    text: string,
+    agent: string = ROPETEAM_AGENT,
+  ): Promise<ChatMessage | null> {
+    if (!recipientId || isAgentSender(recipientId)) return null;
+    const trimmed = text.trim();
+    if (!trimmed) return null;
+    const threadKey = threadKeyFor(agent, recipientId);
+    return runInOrg({ orgId, userId: agent, role: 'member' as OrgRole }, async () => {
+      const now = new Date().toISOString();
+      const message = await this.repo.create({
+        id: uuidv4(),
+        threadKey,
+        fromId: agent,
+        toId: recipientId,
+        text: trimmed.slice(0, MAX_TEXT),
+        createdAt: now,
+        threadKind: 'dm',
+        readAt: null,
+        taskId: null,
+      });
+      await this.repo.upsertThread({
+        threadKey,
+        threadKind: 'dm',
+        lastMessageAt: now,
+        lastMessageId: message.id,
+        lastMessageFrom: agent,
+        preview: message.text.slice(0, PREVIEW_LENGTH),
+        updatedAt: now,
+      });
+      await this.ensureMembership(recipientId, threadKey, 'dm', now);
+      this.bus.publish({ orgId, threadKey, kind: 'message', message });
+      return message;
+    });
+  }
+
+  /**
    * An agent answer produced on a MEMBER's machine, posted back to the thread.
    *
    * The member's device did the model call — on their own subscription, in a
@@ -717,6 +771,21 @@ export class ChatService {
     // Shared session threads keep whatever the inbox already knows about them.
     const sessions = rows.filter((r) => r.threadKind === 'session');
 
+    // The agent DMs a member directly (a collision, a possible unblock). Those
+    // threads have no roster person behind them, so surface each as its own DM
+    // row — the clients already draw an agent id as the Ropeteam chip, so this
+    // needs no client change.
+    const agentDms = rows
+      .filter((r) => r.threadKind === 'dm' && r.peerId && isAgentSender(r.peerId))
+      .map((r) => ({
+        userId: r.peerId as string,
+        name: 'Ropeteam',
+        threadKey: r.threadKey,
+        unread: r.unread ?? false,
+        preview: r.preview ?? '',
+        lastMessageAt: r.lastMessageAt ?? null,
+      }));
+
     // The reader themselves. They are absent from `people` by design, which
     // left both clients unable to draw their own avatar on their own messages.
     const self = await this.users.findByIdOrNull(actorId);
@@ -730,8 +799,7 @@ export class ChatService {
 
     return {
       channels,
-      people: people
-        .filter((p): p is NonNullable<typeof p> => p !== null)
+      people: [...people.filter((p): p is NonNullable<typeof p> => p !== null), ...agentDms]
         // Most recent first, like every chat app: alphabetical buries the
         // conversation you are actually having under whoever is called Aarav.
         // Never-messaged people keep their alphabetical order at the bottom.

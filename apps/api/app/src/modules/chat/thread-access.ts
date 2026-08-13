@@ -23,6 +23,7 @@ import { UsersService } from '../users/users.service.js';
 import {
   channelKeyForTeam,
   dmPeerOf,
+  isAgentSender,
   managersChannelKey,
   orgChannelKey,
   reservedChannelOf,
@@ -62,6 +63,11 @@ export class ThreadAccess {
       case 'dm': {
         const peer = dmPeerOf(threadKey, actorId);
         if (!peer) throw new ForbiddenException('Not your conversation');
+        // The agent DMs a member directly (a collision, a possible unblock).
+        // The member is the only human party and always the one it is for, so
+        // they may open it; the pair-shares-a-team rule is about two people and
+        // has no agent to resolve.
+        if (isAgentSender(peer)) return;
         return this.assertDmPair(actorId, peer);
       }
       case 'channel':

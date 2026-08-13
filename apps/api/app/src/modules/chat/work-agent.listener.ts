@@ -62,11 +62,13 @@ export class WorkAgentListener {
     });
   }
 
-  /** Once per pair per project per week: worth a sync, said quietly. */
+  /** Once per pair per project per week: worth a sync, said quietly in the room
+   *  AND privately to the two it names, each debounced on its own. */
   async headsUp(evt: CollisionDetectedEvent): Promise<number> {
     let posted = 0;
     for (const pair of evt.pairs.slice(0, 3)) {
-      const key = `collision:${evt.projectKey}:${pair.a}:${pair.b}:${evt.windowFrom}`;
+      const base = `${evt.projectKey}:${pair.a}:${pair.b}:${evt.windowFrom}`;
+      const key = `collision:${base}`;
       if (!(await this.claim(evt.orgId, key))) continue;
       if (!(await this.mayName(evt.projectKey, [pair.a, pair.b]))) continue;
       const names = await this.namesOf([pair.a, pair.b]);
@@ -74,8 +76,39 @@ export class WorkAgentListener {
       const where = dirs.length ? ` (${dirs.join(', ')})` : '';
       const text = `**Worth a sync** — ${names[pair.a]} and ${names[pair.b]} are editing the same files this week${where}.`;
       if (await this.post(evt.orgId, evt.projectKey, key, text)) posted += 1;
+      // The same fact, privately, to the two it names. mayName already proved
+      // the room can name both and both can open that room, so a DM carrying
+      // what the room already holds reveals nothing new.
+      posted += await this.dmPair(evt.orgId, base, pair, names, where);
     }
     return posted;
+  }
+
+  /** DM each side of a colliding pair about the other, debounced per recipient
+   *  so a re-offered event never messages the same person twice. */
+  private async dmPair(
+    orgId: string,
+    base: string,
+    pair: { a: string; b: string },
+    names: Record<string, string>,
+    where: string,
+  ): Promise<number> {
+    let sent = 0;
+    for (const [me, other] of [
+      [pair.a, pair.b],
+      [pair.b, pair.a],
+    ] as const) {
+      const key = `collision-dm:${base}:${me}`;
+      if (!(await this.claim(orgId, key))) continue;
+      const text = `**Worth a sync** — you and ${names[other]} are editing the same files this week${where}.`;
+      try {
+        if (await this.chat.dmAsAgent(orgId, me, text)) sent += 1;
+      } catch (e) {
+        this.logger.warn(`Agent DM failed: ${e instanceof Error ? e.message : 'unknown'}`);
+        await this.repo.clearAnnounced(orgId, key).catch(() => {});
+      }
+    }
+    return sent;
   }
 
   /**
