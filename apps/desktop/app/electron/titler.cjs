@@ -2,7 +2,11 @@
 
 // Naming and narration on the MEMBER'S OWN Claude — no API key anywhere.
 // Sessions and agent runs without native Claude Code titles get a readable name
-// AND a 1-2 sentence summary of what the task was.
+// AND a summary; sessions Claude Code DID name still get a summary (the native
+// title is left alone). The summary is grounded in what was actually DONE (files,
+// commands, tools parsed from the session) and leads with the most recent work,
+// because these sessions run for hours and a name from the first prompt goes
+// stale — the card, the feed and the report evidence all read this one field.
 // - One BATCHED call per refresh through the local `claude` CLI, cached forever.
 // - The run happens in the CLI scratch cwd, which dataReader.cjs excludes, so
 //   these tokens never land in the member's own sessions or totals. That's why
@@ -15,6 +19,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const cli = require('./claude-cli.cjs');
+const { redact } = require('./redact.cjs');
 
 // Fast + cheap for titles and live lines; narration gets the default model.
 const FAST_MODEL = 'haiku';
@@ -241,24 +246,57 @@ function outgrewItsTitle(session, entry) {
   return now - then >= RETITLE_MIN_PROMPTS && now >= then * 2;
 }
 
-// Collect untitled sessions + agent runs into one candidate list.
+// Did-grounded steps for the summary: the prompt plus what was actually DONE,
+// so the summary reflects the work and not just the request. Secrets are masked
+// before anything reaches the model, because a fallback command slice or a path
+// can carry one and the summary it produces is synced off the machine.
+function stepsForSummary(session, recent) {
+  const chrono = chronoSubtasks(session);
+  // Lead with the latest work when a session is long: it has drifted far from
+  // its opening, so its summary must say where it stands NOW. Keep the opener
+  // for context, then the most recent steps.
+  const picked = chrono.length > 6
+    ? (recent ? [chrono[0], ...chrono.slice(-5)] : chrono.slice(0, 6))
+    : chrono;
+  const red = (t) => redact(String(t || ''));
+  return picked.map((st) => ({
+    prompt: red(st.label).slice(0, 100),
+    did: st.actions ? {
+      files: (st.actions.files || []).slice(0, 5).map((f) => red(f).slice(0, 80)),
+      commands: (st.actions.cmds || []).slice(0, 4).map((c) => red(c).slice(0, 70)),
+      tools: st.actions.tools,
+    } : undefined,
+  }));
+}
+
+// Collect sessions + agent runs that need a name AND/OR a summary. A session
+// Claude Code already named still needs a DESCRIPTION for the team card, the
+// feed and the report evidence — none of which have one today, so all three
+// fall back to the frozen opening title. It is summarized WITHOUT proposing a
+// title, so the native name (which /resume matches) is left untouched.
 function candidates(sessions, entries) {
   const out = [];
   for (const s of sessions) {
+    const hasContent = !!(s.seedText || s.description || (s.subtasks || []).length);
     const stale = outgrewItsTitle(s, entries[s.id]);
-    if ((s.needsTitle || stale) && (stale || !entries[s.id]) && (s.seedText || s.description || (s.subtasks || []).length)) {
+    const wantsTitle = (s.needsTitle || stale) && (stale || !entries[s.id]);
+    const wantsSummary =
+      !wantsTitle && !entries[s.id]?.summary && (s.agentKind || 'main') === 'main';
+    if (hasContent && (wantsTitle || wantsSummary)) {
       out.push({
         id: s.id, kind: s.agentKind || 'main', project: s.project, prompts: s.prompts || 0,
-        opening: (s.description || s.seedText || '').slice(0, 350),
-        // Recent sub-tasks first on a re-title: the latest work is what the
-        // name has stopped describing.
-        subtasks: (stale ? (s.subtasks || []).slice(-4) : (s.subtasks || []).slice(0, 3))
-          .map((st) => st.label.slice(0, 90)),
+        needsTitle: wantsTitle,
+        ts: s.lastTs || s.firstTs || '',
+        opening: redact((s.description || s.seedText || '').slice(0, 350)),
+        steps: stepsForSummary(s, stale || wantsSummary),
       });
     }
     for (const run of s.agentRuns || []) {
       if (run.needsTitle && !entries[run.id] && run.seedText) {
-        out.push({ id: run.id, kind: run.kind, project: s.project, opening: run.seedText.slice(0, 350), subtasks: [] });
+        out.push({
+          id: run.id, kind: run.kind, project: s.project, prompts: 0,
+          needsTitle: true, ts: '', opening: redact(run.seedText.slice(0, 350)), steps: [],
+        });
       }
     }
   }
@@ -270,18 +308,21 @@ async function refreshTitles(sessions, settings) {
   if (!cli.available() || inFlight || Date.now() - lastRun < THROTTLE_MS) return { skipped: true };
 
   const cache = normalizeCache(readCache());
-  const pending = candidates(sessions, cache.entries).slice(0, MAX_BATCH);
+  // Freshest sessions first — the visible card should improve before the backlog.
+  const pending = candidates(sessions, cache.entries)
+    .sort((a, b) => (b.ts || '').localeCompare(a.ts || ''))
+    .slice(0, MAX_BATCH);
   if (!pending.length) return { skipped: true };
 
   inFlight = true;
   lastRun = Date.now();
   try {
     const prompt =
-            'Each item below describes a Claude Code work session or agent run (opening prompt + sub-task prompts). ' +
-            'For each, write: "title" — a concise 4-8 word name of what was worked on; ' +
-            '"summary" — 1-2 plain sentences describing the task and its goal, readable by a teammate. ' +
-            'No quotes in values, no trailing periods in titles. ' +
-            'Respond with ONLY a JSON object: {"<id>": {"title": "...", "summary": "..."}, ...}\n\n' +
+            'Each item below is a Claude Code work session or agent run: an "opening" request and "steps" — the developer prompts in order, each with "did" (what was ACTUALLY done that step: files edited, commands, tools), parsed from the session. The steps favour the MOST RECENT work. ' +
+            'For each item write "summary" — 2-3 plain sentences in active past tense: what the developer built or worked on and, since these sessions run for hours, WHERE IT STANDS NOW, leading with the most recent focus. Ground every claim in the "did" data — name concrete features, files or areas; do not invent specifics and do not quote the prompts. It should read like a teammate glancing at what got done. ' +
+            'Also write "title" — a concise 4-8 word name, no trailing period — ONLY for items whose "needsTitle" is true; omit "title" for the rest. ' +
+            'No quotes inside any value. ' +
+            'Respond with ONLY a JSON object mapping each id to its fields: {"<id>": {"summary": "..."}, "<id2>": {"title": "...", "summary": "..."}}\n\n' +
             JSON.stringify(pending);
     const r = await cli.runJson(prompt, FAST_MODEL);
     if (r.error) throw new Error(`titler: ${r.error}`);
@@ -291,15 +332,24 @@ async function refreshTitles(sessions, settings) {
     let saved = 0;
     for (const c of pending) {
       const v = parsed[c.id];
-      if (v && typeof v.title === 'string' && v.title.trim()) {
-        cache.entries[c.id] = {
-          title: v.title.trim().slice(0, 80),
-          summary: typeof v.summary === 'string' ? v.summary.trim().slice(0, 300) : '',
-          at: new Date().toISOString(),
-          prompts: c.prompts || 0,
-        };
-        saved += 1;
-      }
+      if (!v) continue;
+      const title = typeof v.title === 'string' ? v.title.trim() : '';
+      // Redact again on the way out — the summary is model prose over did-data
+      // and this field syncs off the machine.
+      const summary = typeof v.summary === 'string' ? redact(v.summary.trim()).slice(0, 500) : '';
+      // Title candidates need a title; summary-only ones need a summary and keep
+      // their native title. Merge, so a summary never wipes an existing title
+      // and a re-title never wipes its summary.
+      if (c.needsTitle ? !title : !summary) continue;
+      const prev = cache.entries[c.id] || {};
+      cache.entries[c.id] = {
+        ...prev,
+        ...(c.needsTitle && title ? { title: title.slice(0, 80) } : {}),
+        ...(summary ? { summary } : {}),
+        at: new Date().toISOString(),
+        prompts: c.prompts || 0,
+      };
+      saved += 1;
     }
     writeCache(cache);
     return { titled: saved, overhead: cache.overhead };
