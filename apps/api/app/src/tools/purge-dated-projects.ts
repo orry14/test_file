@@ -5,6 +5,11 @@
  *
  *   pnpm rope:purge-dated                 # dry run, lists what would go
  *   pnpm rope:purge-dated -- --confirm    # writes
+ *   pnpm rope:purge-dated -- --also=a,b   # also remove these exact keys/names
+ *
+ * `--also` names projects outright, bypassing the date heuristic — for the
+ * `-v1-dev` / `-v1-2` variants a trailing-date match can't reach. It only
+ * deletes what an operator types, so it carries no false-positive risk.
  *
  * The desktop now names a repo by its manifest and strips a trailing date stamp
  * (dataReader.cjs), so these docs stop being created — but ones already stored
@@ -67,6 +72,12 @@ function stemOf(name: string): string | null {
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const confirm = argv.includes('--confirm');
+  const also = new Set(
+    (argv.find((a) => a.startsWith('--also='))?.slice('--also='.length) ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
 
   try {
@@ -85,18 +96,27 @@ async function main(): Promise<void> {
         const dated = projects
           .map((p) => ({ p, stem: stemOf(p.name) }))
           .filter((x): x is { p: (typeof projects)[number]; stem: string } => x.stem !== null);
-        if (!dated.length) return;
+        const named = also.size
+          ? projects
+              .filter((p) => also.has(p.id) || also.has(p.key) || also.has(p.name))
+              .filter((p) => !dated.some((d) => d.p.id === p.id))
+              .map((p) => ({ p, stem: null as string | null }))
+          : [];
+        const cuts = [...dated, ...named];
+        if (!cuts.length) return;
 
         orgsTouched += 1;
         console.log(`${org.slug ?? org.id}`);
-        for (const { p, stem } of dated) {
+        for (const { p, stem } of cuts) {
           projectsCut += 1;
           const last =
             p.members
               .map((m) => m.lastActiveAt)
               .sort()
               .at(-1) ?? '—';
-          console.log(`  ${p.name} → ${stem}  (${p.members.length} members, last ${last})`);
+          console.log(
+            `  ${p.name} → ${stem ?? '(named)'}  (${p.members.length} members, last ${last})`,
+          );
           if (!confirm) continue;
           await repo.deleteProject(p.id);
           await chat.deleteThreadCascade(projectChannelKey(org.id, p.key));
