@@ -75,6 +75,21 @@ test('the live heartbeat drops a private session instead of naming it', () => {
   assert.ok(!JSON.stringify(hidden).includes('secret-thing'));
 });
 
+test('the live heartbeat carries the narration, or nothing — never the session title', () => {
+  // The wall card reads live.text first, so a title echo here flips the headline
+  // off its AI summary on every new prompt until the narration lands. The card's
+  // echo-detection is a backstop; the source must never emit the title.
+  const withSummary = session('narrated', { project: 'api' });
+  withSummary.sittings = [{ startTs: iso(Date.now() - 600e3), endTs: iso(Date.now() - 1000), tokens: 50, cost: 1, liveSummary: 'wiring the toggle' }];
+  assert.strictEqual(buildHeartbeat([withSummary]).live.text, 'wiring the toggle');
+
+  const bare = session('pre-narration', { project: 'secret-thing' });
+  bare.sittings = [{ startTs: iso(Date.now() - 600e3), endTs: iso(Date.now() - 1000), tokens: 50, cost: 1 }];
+  const shared = buildHeartbeat([bare]);
+  assert.strictEqual(shared.live.text, '', 'a bare session emitted a title as live.text');
+  assert.ok(!JSON.stringify(shared).includes('work on secret-thing'), 'the session title reached the heartbeat');
+});
+
 test('the id set is read off settings, and bad input fails closed to empty', () => {
   assert.deepStrictEqual([...privateIdsFrom({ privateSessionIds: ['x', 'y'] })], ['x', 'y']);
   for (const bad of [null, undefined, {}, { privateSessionIds: null }, { privateSessionIds: 'x' }]) {

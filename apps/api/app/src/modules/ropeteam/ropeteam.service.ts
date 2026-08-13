@@ -3141,7 +3141,7 @@ export class RopeteamService {
       name,
       status: snap.status,
       lastActivity: snap.lastActivity,
-      workingOnNow: snap.live ? { project: snap.live.project, text: snap.live.text } : null,
+      workingOnNow: snap.live?.text ? { project: snap.live.project, text: snap.live.text } : null,
       today: {
         costUsd: Number(snap.windows.today.cost.toFixed(2)),
         prompts: snap.windows.today.prompts,

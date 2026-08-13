@@ -346,7 +346,7 @@ export const useOrgSource = (): OrgSource => {
         status: m?.status ?? 'idle',
         blocked: m?.blocked ?? false,
         ...(m?.reason ? { blockedReason: m.reason } : {}),
-        currentTask: dev?.live?.text ?? 'No activity ingested yet',
+        currentTask: dev?.live?.text || 'No activity ingested yet',
         tokens: m?.tokens ?? 0,
         closure: m?.closure ?? 0,
         // Unknown, and left unknown. The fixture derived these from a person's

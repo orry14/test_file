@@ -138,7 +138,7 @@ export class NapsterKbSyncService {
     }
     lines.push(`- Status: ${snap.status}`);
     if (snap.lastActivity) lines.push(`- Last active: ${snap.lastActivity}`);
-    if (snap.live) lines.push(`- Working on right now: ${snap.live.text} (${snap.live.project})`);
+    if (snap.live?.text) lines.push(`- Working on right now: ${snap.live.text} (${snap.live.project})`);
     const projects = [...new Set(snap.sessions.map((s) => s.project).filter(Boolean))];
     if (projects.length) lines.push(`- Recent projects: ${projects.slice(0, 8).join(', ')}`);
     lines.push('');

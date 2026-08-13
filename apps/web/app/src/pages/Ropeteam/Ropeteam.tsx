@@ -160,7 +160,9 @@ const MemberCard: React.FC<{ dev: ApiDevSnapshot }> = ({ dev }) => {
               <Radio size={14} className="mt-0.5 shrink-0 text-primary-light" />
               <div className="flex flex-col gap-0.5">
                 <span className="text-xs font-medium text-primary-light">Live · {dev.live.project}</span>
-                <span className="text-sm text-text-secondary">{dev.live.text}</span>
+                {dev.live.text ? (
+                  <span className="text-sm text-text-secondary">{dev.live.text}</span>
+                ) : null}
               </div>
             </div>
           )}

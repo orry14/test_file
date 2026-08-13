@@ -148,7 +148,7 @@ function snapshotFromLocal(records, sessions, inputs, name) {
       live = {
         project: s.projectName || s.project,
         sessionId: s.id,
-        text: si.liveSummary || si.overview || s.title,
+        text: si.liveSummary || si.overview || '', // a summary or nothing — never the raw title
         trail: (si.liveTrail || []).slice(-3),
         startTs: si.startTs, endTs: si.endTs,
         tokens: si.tokens, cost: Number(si.cost.toFixed(2)),

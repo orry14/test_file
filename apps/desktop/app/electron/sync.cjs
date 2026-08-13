@@ -1258,7 +1258,10 @@ function buildHeartbeat(sessions, privateIds = new Set()) {
     live: {
       project: s.projectName || s.project,
       sessionId: s.id,
-      text: si.liveSummary || safeTitle(s),
+      // Narration or nothing — never the session title. The card reads this
+      // first, so echoing the title flipped the headline off its AI summary
+      // every time a new prompt landed, before the narration was generated.
+      text: si.liveSummary || '',
       startTs: si.startTs,
       endTs: si.endTs,
       tokens: si.tokens,

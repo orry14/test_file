@@ -44,14 +44,23 @@ export function headlineFor(dev?: DevSnapshot | null, liveText?: string | null) 
   // Prefer the freshest session that HAS a summary, not simply the newest — a
   // new session becomes newest-by-endedAt before its summary is generated, so
   // keying on the raw newest flips the headline to a bare title until the
-  // summary syncs. Mirrors MemberWallCard.
+  // summary syncs. And live.text falls back to the live session's own title
+  // before its narration exists, so a title echo must not win either. Mirrors
+  // MemberWallCard.
   const byRecency = [...(dev?.sessions ?? [])]
     .filter((s) => !s.private)
     .sort((a, b) => (b.endedAt ?? '').localeCompare(a.endedAt ?? ''));
   const summarised = byRecency.find((s) => s.description?.trim());
+  const liveSession = live?.sessionId
+    ? byRecency.find((s) => s.sessionId === live.sessionId)
+    : undefined;
+  const liveNarration =
+    live?.text?.trim() && live.text.trim() !== (liveSession?.title ?? '').trim()
+      ? live.text.trim()
+      : null;
   return (
     hinted ||
-    live?.text?.trim() ||
+    liveNarration ||
     summarised?.description ||
     byRecency[0]?.title ||
     (dev?.status === 'active' ? 'Working now.' : 'No active session right now.')

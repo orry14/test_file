@@ -349,8 +349,21 @@ export const MemberWallCard: React.FC<MemberWallCardProps> = ({
     .filter((s) => !s.private)
     .sort((a, b) => (b.endedAt ?? '').localeCompare(a.endedAt ?? ''));
   const summarised = byRecency.find((s) => s.description?.trim());
+  // live.text carries the "working now" narration — but the desktop falls it
+  // back to the live session's OWN title before that narration exists, and
+  // live.text is read first, so a fresh prompt would flip the headline to the
+  // bare claude title until the narration lands. A title echo is byte-identical
+  // to its session's title; drop it and fall through to the real summary. A
+  // genuine narration (2-3 sentences) never matches.
+  const liveSession = live?.sessionId
+    ? byRecency.find((s) => s.sessionId === live.sessionId)
+    : undefined;
+  const liveNarration =
+    live?.text?.trim() && live.text.trim() !== (liveSession?.title ?? '').trim()
+      ? live.text.trim()
+      : '';
   const liveText =
-    live?.text?.trim() ||
+    liveNarration ||
     summarised?.description ||
     byRecency[0]?.title ||
     (presence === 'active' ? 'Working now.' : 'No active session right now.');

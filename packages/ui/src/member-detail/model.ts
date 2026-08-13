@@ -150,7 +150,7 @@ export const devToMemberDetail = (dev: MemberDetailDev, opts?: { team?: string }
     blockedReason: reason,
     currentProject: live?.project ?? primary?.project,
     liveTrail: crumbsOf(live?.trail),
-    summary: live?.text ?? primary?.description ?? checkins[0]?.text,
+    summary: live?.text || primary?.description || checkins[0]?.text,
     shot: shot && shotSrc ? { ts: shot.ts, caption: shot.caption, src: shotSrc } : undefined,
     tasks: sessions
       .flatMap((s, si) =>

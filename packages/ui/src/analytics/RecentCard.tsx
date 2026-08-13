@@ -97,7 +97,7 @@ export const RecentCard: React.FC<{ member: DevSnapshot; showCost: boolean }> = 
             · last active {member.lastActivity ? timeAgo(member.lastActivity) : 'never'}
           </span>
         </p>
-        {live ? (
+        {live?.text?.trim() ? (
           <p className="n-p3 text-text-secondary">
             Right now — {live.text}
             {live.project && <span className="text-text-muted"> ({live.project})</span>}
