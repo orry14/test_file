@@ -337,10 +337,17 @@ async function refreshTitles(sessions, settings) {
       // Redact again on the way out — the summary is model prose over did-data
       // and this field syncs off the machine.
       const summary = typeof v.summary === 'string' ? redact(v.summary.trim()).slice(0, 500) : '';
-      // Title candidates need a title; summary-only ones need a summary and keep
-      // their native title. Merge, so a summary never wipes an existing title
-      // and a re-title never wipes its summary.
-      if (c.needsTitle ? !title : !summary) continue;
+      // A stale main session is asked to re-title AND summarise, but the summary
+      // is the load-bearing field — the card, feed and report all read it. Haiku
+      // routinely returns a summary and no title for a session that already reads
+      // fine, so requiring the title discarded the good summary and left the card
+      // stuck on the stale opening name. Save whichever came back; the native
+      // title stays if none did. Agent runs are title-only — a title-less save
+      // would create an entry that blocks their re-title forever, so they still
+      // require a title; a summary-only main still requires its summary.
+      const isMain = (c.kind || 'main') === 'main';
+      const skip = isMain ? (c.needsTitle ? (!title && !summary) : !summary) : !title;
+      if (skip) continue;
       const prev = cache.entries[c.id] || {};
       cache.entries[c.id] = {
         ...prev,

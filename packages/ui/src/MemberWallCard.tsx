@@ -338,13 +338,21 @@ export const MemberWallCard: React.FC<MemberWallCardProps> = ({
   // app open but no sitting in the last ten minutes got a placeholder that
   // asserted something the payload does not say. Their most recent shared
   // session is already here, and its description is the AI summary.
-  const newest = [...(dev.sessions ?? [])]
+  //
+  // Prefer the freshest session that actually HAS a summary, not simply the
+  // newest one: a session becomes newest-by-endedAt the instant it starts, but
+  // its summary is generated a batch later, so keying the headline on the raw
+  // newest made the card flip to a bare title every time a new session opened —
+  // then snap back once the summary synced. Fall through to the newest title
+  // only when nothing summarised exists at all.
+  const byRecency = [...(dev.sessions ?? [])]
     .filter((s) => !s.private)
-    .sort((a, b) => (b.endedAt ?? '').localeCompare(a.endedAt ?? ''))[0];
+    .sort((a, b) => (b.endedAt ?? '').localeCompare(a.endedAt ?? ''));
+  const summarised = byRecency.find((s) => s.description?.trim());
   const liveText =
     live?.text?.trim() ||
-    newest?.description ||
-    newest?.title ||
+    summarised?.description ||
+    byRecency[0]?.title ||
     (presence === 'active' ? 'Working now.' : 'No active session right now.');
 
   const dur = live?.startTs ? duration(live.startTs, live.endTs) : null;

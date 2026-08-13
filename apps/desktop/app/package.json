@@ -28,7 +28,8 @@
     "test:chatagent": "node --test electron/chat-agent.test.cjs",
     "check:undef": "eslint --no-inline-config electron",
     "test:gitstat": "node --test electron/git-stat.test.cjs",
-    "verify": "vite build && pnpm check:hooks && pnpm check:undef && pnpm typecheck && npm run test:workbench --silent && npm run test:chatagent --silent && npm run test:gitstat --silent && npm run test:presence --silent && npm run test:orgscope --silent",
+    "test:titler": "node --test electron/titler.test.cjs",
+    "verify": "vite build && pnpm check:hooks && pnpm check:undef && pnpm typecheck && npm run test:workbench --silent && npm run test:chatagent --silent && npm run test:gitstat --silent && npm run test:presence --silent && npm run test:orgscope --silent && npm run test:titler --silent",
     "test:presence": "node --test electron/chat-presence.test.cjs",
     "typecheck": "tsc --noEmit"
   },

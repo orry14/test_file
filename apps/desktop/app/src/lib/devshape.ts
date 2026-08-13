@@ -41,14 +41,19 @@ export const timeAgo = (iso?: string | null) => {
 export function headlineFor(dev?: DevSnapshot | null, liveText?: string | null) {
   const live = dev?.status === 'away' ? null : dev?.live;
   const hinted = liveText != null && liveText !== '' ? liveText : null;
-  const newest = [...(dev?.sessions ?? [])]
+  // Prefer the freshest session that HAS a summary, not simply the newest — a
+  // new session becomes newest-by-endedAt before its summary is generated, so
+  // keying on the raw newest flips the headline to a bare title until the
+  // summary syncs. Mirrors MemberWallCard.
+  const byRecency = [...(dev?.sessions ?? [])]
     .filter((s) => !s.private)
-    .sort((a, b) => (b.endedAt ?? '').localeCompare(a.endedAt ?? ''))[0];
+    .sort((a, b) => (b.endedAt ?? '').localeCompare(a.endedAt ?? ''));
+  const summarised = byRecency.find((s) => s.description?.trim());
   return (
     hinted ||
     live?.text?.trim() ||
-    newest?.description ||
-    newest?.title ||
+    summarised?.description ||
+    byRecency[0]?.title ||
     (dev?.status === 'active' ? 'Working now.' : 'No active session right now.')
   );
 }
