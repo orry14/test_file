@@ -2,6 +2,7 @@ import React from 'react';
 import { MessageSquareIcon, PencilIcon, SmilePlusIcon, Trash2Icon } from './icons.js';
 import { QUICK_EMOJI } from './emoji.js';
 import { splitMentions } from './mentions.js';
+import { renderInline } from './richtext.js';
 import type { ChatMessage } from './types.js';
 
 /**
@@ -137,7 +138,7 @@ export const MessageText: React.FC<{ msg: ChatMessage; meId?: string }> = ({ msg
           {part.text}
         </span>
       ) : (
-        <React.Fragment key={i}>{part.text}</React.Fragment>
+        <React.Fragment key={i}>{renderInline(part.text, `t${i}`)}</React.Fragment>
       ),
     )}
     {msg.editedAt ? <span className="text-[11px] text-text-muted opacity-60"> (edited)</span> : null}

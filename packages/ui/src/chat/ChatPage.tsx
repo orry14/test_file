@@ -28,6 +28,7 @@ import {
 } from './icons.js';
 import { activeMentionQuery, applyMention } from './mentions.js';
 import { HoverActions, MessageMarks, MessageText } from './message.js';
+import { stripInline } from './richtext.js';
 import {
   chatCursorOf,
   type ChatDataSource,
@@ -794,7 +795,7 @@ export function ChatPage({
               >
                 {c.name}
               </span>
-              {c.preview ? <span className="block truncate text-[11px] text-text-muted">{c.preview}</span> : null}
+              {c.preview ? <span className="block truncate text-[11px] text-text-muted">{stripInline(c.preview)}</span> : null}
             </span>
             {c.unread ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" /> : null}
           </button>
@@ -826,7 +827,7 @@ export function ChatPage({
               >
                 {p.name}
               </span>
-              {p.preview ? <span className="block truncate text-[11px] text-text-muted">{p.preview}</span> : null}
+              {p.preview ? <span className="block truncate text-[11px] text-text-muted">{stripInline(p.preview)}</span> : null}
             </span>
             {p.unread ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" /> : null}
           </button>
@@ -848,7 +849,7 @@ export function ChatPage({
                 <TerminalIcon size={14} className="shrink-0 opacity-60" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-text-primary">Shared session</span>
-                  <span className="block truncate text-[11px] text-text-muted">{sn.preview}</span>
+                  <span className="block truncate text-[11px] text-text-muted">{stripInline(sn.preview)}</span>
                 </span>
               </button>
             ))}
@@ -873,7 +874,7 @@ export function ChatPage({
                   >
                     <MessageSquareIcon size={13} className="shrink-0 opacity-60" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[12px] text-text-primary">{h.preview}</span>
+                      <span className="block truncate text-[12px] text-text-primary">{stripInline(h.preview)}</span>
                       {h.createdAt ? (
                         <span className="block truncate text-[10.5px] text-text-muted">{h.createdAt.slice(0, 10)}</span>
                       ) : null}
@@ -1113,7 +1114,7 @@ export function ChatPage({
                     <span className="text-sm text-text-primary">{nameOf(threadParent.fromId, threadParent)}</span>
                     <span className="text-xs text-text-secondary">{timeOf(threadParent.createdAt)}</span>
                   </span>
-                  <span className="whitespace-pre-wrap text-sm text-text-secondary">{threadParent.text}</span>
+                  <MessageText msg={threadParent} meId={myId} />
                 </div>
               </div>
               {replies.map((r) => (
@@ -1124,7 +1125,7 @@ export function ChatPage({
                       <span className="text-sm text-text-primary">{nameOf(r.fromId, r)}</span>
                       <span className="text-xs text-text-secondary">{timeOf(r.createdAt)}</span>
                     </span>
-                    <span className="whitespace-pre-wrap text-sm text-text-secondary">{r.text}</span>
+                    <MessageText msg={r} meId={myId} />
                     <MessageMarks
                       msg={r}
                       onReact={toggleReaction}
