@@ -95,6 +95,48 @@ function timeOf(iso: string): string {
     : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
+// Full absolute stamp for the hover title — the per-message label only shows
+// time, so this is where the exact date lives for anyone who needs it.
+function stampOf(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
+}
+
+// Local calendar day, used to decide where a date divider goes. Keying on the
+// local Y-M-D means a divider tracks the reader's midnight, not UTC's.
+function dayKeyOf(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+function dayDividerLabel(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (dayKeyOf(iso) === dayKeyOf(now.toISOString())) return 'Today';
+  if (dayKeyOf(iso) === dayKeyOf(yesterday.toISOString())) return 'Yesterday';
+  return d.toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  });
+}
+
+function DateDivider({ label }: { label: string }) {
+  return (
+    <div className="my-3 flex items-center gap-3">
+      <span className="h-px flex-1 bg-white/10" />
+      <span className="text-[11px] font-medium uppercase tracking-wide text-text-muted">
+        {label}
+      </span>
+      <span className="h-px flex-1 bg-white/10" />
+    </div>
+  );
+}
+
 // The edit box opens with the full message already in it, so it has to be
 // sized on mount, not just while typing. Cap matches the CSS max-height.
 function sizeEditBox(el: HTMLTextAreaElement | null): void {
@@ -982,7 +1024,18 @@ export function ChatPage({
           {!threadLoading && dirState === 'ready' && messages.length === 0 && !error ? (
             <p className="n-p2 text-text-secondary">Nothing here yet — say the first thing.</p>
           ) : null}
-          {timeline.map((item) => {
+          {(() => {
+            // Messages carry only a time; a divider on each day change is where
+            // the date shows. Session day-rows already print their own date, so
+            // they never get one — but they still advance `lastDay`, so a
+            // message that follows a same-day session block isn't re-labelled.
+            let lastDay: string | null = null;
+            return timeline.map((item) => {
+            const dividerLabel =
+              item.kind === 'msg' && dayKeyOf(item.ts) !== lastDay
+                ? dayDividerLabel(item.ts)
+                : null;
+            lastDay = dayKeyOf(item.ts);
             if (item.kind === 'day') {
               return (
                 <SessionDayRow
@@ -1012,10 +1065,9 @@ export function ChatPage({
             }
             const m = item.m;
             return (
-              <div
-                key={m.id}
-                className="group relative mb-3 flex gap-2.5 rounded-lg px-1 py-0.5 hover:bg-white/[0.03]"
-              >
+              <React.Fragment key={m.id}>
+                {dividerLabel != null ? <DateDivider label={dividerLabel} /> : null}
+                <div className="group relative mb-3 flex gap-2.5 rounded-lg px-1 py-0.5 hover:bg-white/[0.03]">
                 <ChatAvatar
                   name={nameOf(m.fromId, m)}
                   avatarUrl={avatarOf(m.fromId, m)}
@@ -1030,7 +1082,9 @@ export function ChatPage({
                         agent
                       </span>
                     ) : null}
-                    <span className="text-xs text-text-secondary">{timeOf(m.createdAt)}</span>
+                    <span className="text-xs text-text-secondary" title={stampOf(m.createdAt)}>
+                      {timeOf(m.createdAt)}
+                    </span>
                   </span>
                   {m.deletedAt ? (
                     <span className="text-sm italic text-text-muted opacity-60">
@@ -1081,9 +1135,11 @@ export function ChatPage({
                     onTogglePicker={() => setPickerFor((c) => (c === m.id ? null : m.id))}
                   />
                 )}
-              </div>
+                </div>
+              </React.Fragment>
             );
-          })}
+            });
+          })()}
         </div>
 
         {threadParent ? (
@@ -1112,7 +1168,12 @@ export function ChatPage({
                 <div className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
                     <span className="text-sm text-text-primary">{nameOf(threadParent.fromId, threadParent)}</span>
-                    <span className="text-xs text-text-secondary">{timeOf(threadParent.createdAt)}</span>
+                    <span
+                      className="text-xs text-text-secondary"
+                      title={stampOf(threadParent.createdAt)}
+                    >
+                      {dayDividerLabel(threadParent.createdAt)} · {timeOf(threadParent.createdAt)}
+                    </span>
                   </span>
                   <MessageText msg={threadParent} meId={myId} />
                 </div>
@@ -1123,7 +1184,9 @@ export function ChatPage({
                   <div className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2">
                       <span className="text-sm text-text-primary">{nameOf(r.fromId, r)}</span>
-                      <span className="text-xs text-text-secondary">{timeOf(r.createdAt)}</span>
+                      <span className="text-xs text-text-secondary" title={stampOf(r.createdAt)}>
+                        {timeOf(r.createdAt)}
+                      </span>
                     </span>
                     <MessageText msg={r} meId={myId} />
                     <MessageMarks
