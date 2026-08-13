@@ -38,6 +38,7 @@ export function renderInline(text: string, keyBase = 'i'): React.ReactNode[] {
 /** Drop the markers for a one-line preview — a truncated label reads better plain than as raw `**`. */
 export function stripInline(text?: string | null): string {
   return String(text ?? '')
+    .replace(/@\[([^\]]+)\]\(([^)]+)\)/g, '@$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/(?<![\w])_([^_\n]+)_(?![\w])/g, '$1')
     .replace(/\*([^*\n]+)\*/g, '$1')
