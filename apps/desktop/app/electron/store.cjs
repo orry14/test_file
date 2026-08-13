@@ -68,6 +68,10 @@ const DEFAULT_SETTINGS = {
   avatarDataUrl: '',       // the member's own profile photo, a 256px base64 data URL ('' = initials)
   digestCadence: 'weekly', // 'weekly' | 'daily' | 'off' — how often the team digest emails go out
   stuckMatchOptOut: false, // true = never DM'd a match and shipped work never surfaced as someone's unblock
+  // Set once, the first time an already-enrolled device runs a build that knows
+  // sign-in should enable sync. Guards the startup heal so a member who LATER
+  // turns sharing off in Settings is never re-enabled behind their back.
+  signInSyncHealed: false,
   // Sessions the member marked private. Excluded at source: sync.cjs never puts
   // them in a payload, and their ids ride along as a forget list so anything
   // already on the server is deleted.

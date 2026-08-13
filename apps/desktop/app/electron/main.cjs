@@ -1032,9 +1032,16 @@ ipcMain.handle('sync:enroll', async (_e, { enrollToken, displayName }) => {
       displayName: displayName || settings.sync.typedName,
       deviceInfo: { hostname: require('os').hostname(), os: process.platform, appVersion: app.getVersion() },
     });
+    // Signing in IS the opt-in — turn sync on, the mirror of logout's disable
+    // ("until the next sign-in"). Enrollment alone only writes the identity, so
+    // without this a signed-in device keeps the off-by-default and every read
+    // short-circuits to "not connected"/"no team data" unless a bundled config
+    // happens to force it on.
+    store.setSettings({ sync: { enabled: true } });
     // Now that we're enrolled, pull the shared companion config right away so
     // the check-in call works without the member pasting any keys.
     refreshCompanionConfig();
+    rebuildTray();
     return { ok: true, ...identity };
   } catch (e) {
     return { ok: false, error: String(e.message || e) };
@@ -1069,9 +1076,13 @@ ipcMain.handle('auth:enrollWithOtp', async (_e, { email, otp }) => {
       displayName: settings.sync.typedName,
       deviceInfo: { hostname: require('os').hostname(), os: process.platform, appVersion: app.getVersion() },
     });
+    // Signing in IS the opt-in — enable sync (see sync:enroll above). Without
+    // it a successful OTP login leaves sync off and chat/team read as broken.
+    store.setSettings({ sync: { enabled: true } });
     // Enrolled — pull the shared companion config right away so the check-in
     // call works with zero further setup.
     refreshCompanionConfig();
+    rebuildTray();
     return { ok: true, ...identity };
   } catch (e) {
     return { ok: false, error: String(e.message || e) };
@@ -1322,6 +1333,20 @@ app.whenReady().then(() => {
   syncClient.init(app.getPath('userData'));
   storyGen.init(app.getPath('userData'));
   reportGen.init(app.getPath('userData'));
+
+  // Heal devices enrolled before sign-in turned sync on — the bug that left an
+  // enrolled member stuck on "not connected"/"no team data". Enrollment is the
+  // opt-in, so completing it here is the same act, but exactly ONCE: the marker
+  // means a member who later turns sharing off in Settings is never re-enabled.
+  // New sign-ins already enable at enroll (see the sync:enroll handler).
+  try {
+    if (syncClient.getStatus().enrolled && !store.getSettings().signInSyncHealed) {
+      const patch = { signInSyncHealed: true };
+      if (!store.getSettings().sync.enabled) patch.sync = { enabled: true };
+      store.setSettings(patch);
+    }
+  } catch (e) { console.warn('[main] sync heal skipped', e); }
+
   refreshCompanionConfig(); // pull shared keys from the API (if enrolled)
   setInterval(refreshCompanionConfig, COMPANION_CONFIG_REFRESH_MS);
   teamhub.start(); // Manager Hub (loopback WS) — local test mode of the Rope Team Protocol
