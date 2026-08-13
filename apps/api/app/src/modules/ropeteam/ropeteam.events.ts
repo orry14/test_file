@@ -16,6 +16,8 @@ export const ROPETEAM_EVENTS = {
   BLOCKER_RAISED: 'ropeteam.blocker-raised',
   /** A project's daily recap text is ready to post. */
   RECAP_READY: 'ropeteam.recap-ready',
+  /** A stuck member has a teammate whose shipped work may unblock them. */
+  UNBLOCK_MATCHED: 'ropeteam.unblock-matched',
   /** Someone summoned @ropeteam in a channel. */
   AGENT_ASKED: 'ropeteam.agent-asked',
   /** The server-side agent wrote its answer. */
@@ -61,6 +63,21 @@ export interface RecapReadyEvent {
   /** Local calendar day the recap covers, org timezone — the dedupe key. */
   day: string;
   text: string;
+}
+
+export interface UnblockMatchedEvent {
+  orgId: string;
+  /** The digest window the match came out of — the DM's dedupe scope. */
+  windowFrom: string;
+  /** Already gated for opt-out and visibility on the work side: the blocked
+   *  member may see the solver, and neither has opted the matcher off. */
+  matches: {
+    blockedId: string;
+    solverId: string;
+    /** What the solver shipped, and where — the DM names both, no numbers. */
+    solverTitle: string;
+    project: string;
+  }[];
 }
 
 export interface AgentAskedEvent {

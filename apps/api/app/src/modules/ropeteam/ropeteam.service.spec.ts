@@ -941,6 +941,19 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       expect(who.views[0].kind).toBe('view');
     });
 
+    it('unblock surfacings never appear in the who-viewed-me list', async () => {
+      await repo.appendTranscriptAccess({
+        id: 'unblock:2026-08-10T00:00:00.000Z:abhi:edo',
+        memberId: 'abhi',
+        viewerId: 'edo',
+        sessionId: 'unblock-sess',
+        at: '2026-08-10T00:00:00.000Z',
+        kind: 'unblock',
+      });
+      const who = await service.getTranscriptViews('abhi');
+      expect(who.views).toHaveLength(0);
+    });
+
     it('prep grounding leaves one coarse row per member per window, not per run', async () => {
       await summaries(1, [sess(SID, started)]);
       await pushTurns(2, [turn('u1', 'fix the login flow'), turn('u2', 'now the logout side')]);

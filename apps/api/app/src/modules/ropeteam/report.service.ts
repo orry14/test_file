@@ -10,6 +10,9 @@ import { clipSnapshotToFloor, historyFloorMsFrom } from './history-floor.js';
 import { ReportLlmClient } from './report-llm.client.js';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { REPORT_EVENTS, type DigestSavedEvent } from './report.events.js';
+import { ROPETEAM_EVENTS, type UnblockMatchedEvent } from './ropeteam.events.js';
+import { matchUnblocks } from './unblock-match.js';
+import { MembershipsRepository } from '../orgs/memberships.repository.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { AppConfigService } from '../config/config.service.js';
 import { UsersService } from '../users/users.service.js';
@@ -608,6 +611,7 @@ export class ReportService {
     private readonly events: EventEmitter2,
     private readonly users: UsersService,
     private readonly cfg: AppConfigService,
+    private readonly memberships: MembershipsRepository,
   ) {}
 
   /**
@@ -1100,7 +1104,14 @@ export class ReportService {
       undefined,
       from,
     );
-    const { text } = this.buildReportEvidence(snap, name, from, to, await this.orgTimeZone(), excerpts);
+    const { text } = this.buildReportEvidence(
+      snap,
+      name,
+      from,
+      to,
+      await this.orgTimeZone(),
+      excerpts,
+    );
     try {
       const json = (await this.llm.generateJson(
         this.llm.buildPrepPrompt({
@@ -1753,7 +1764,75 @@ export class ReportService {
       headline: saved.headline,
     } satisfies DigestSavedEvent);
 
+    // The stuck↔solved matcher: a blocked member and a teammate who already
+    // shipped the answer. Computed here where the digest, the opt-outs and the
+    // visibility door all live, then handed to chat as an event — this layer
+    // must not import chat (S13), same as the digest announcer above.
+    await this.surfaceUnblocks(saved).catch((e) =>
+      this.logger.warn(`Unblock matcher failed: ${e instanceof Error ? e.message : 'unknown'}`),
+    );
+
     return saved;
+  }
+
+  /**
+   * Match blocked members to teammates whose shipped work may unblock them, and
+   * emit the ones worth a nudge. On by default; a member who opted out is never
+   * DM'd and their work is never offered as someone else's answer. The blocked
+   * member must already be able to see the solver — the suggestion names them,
+   * so it rides the same peer-visibility door as the rest of the product.
+   *
+   * An audit row per surfaced pair records that one member's work was pointed at
+   * another, keyed so the digest regenerating on every read re-stamps rather
+   * than piles up. The DM's once-only guard lives on the chat side.
+   */
+  private async surfaceUnblocks(digest: TeamDigest): Promise<void> {
+    const ranked = matchUnblocks(digest.items);
+    if (!ranked.length) return;
+    const optedOut = await this.optedOutMembers(digest.orgId);
+    const out: UnblockMatchedEvent['matches'] = [];
+    const now = new Date().toISOString();
+    const chosen = new Set<string>();
+    const teammatesOf = new Map<string, Set<string>>();
+    for (const m of ranked) {
+      if (chosen.has(m.blockedId)) continue;
+      if (optedOut.has(m.blockedId) || optedOut.has(m.solverId)) continue;
+      let teammates = teammatesOf.get(m.blockedId);
+      if (!teammates) {
+        teammates = await this.teams.listTeammateIds(m.blockedId);
+        teammatesOf.set(m.blockedId, teammates);
+      }
+      if (!teammates.has(m.solverId)) continue;
+      chosen.add(m.blockedId);
+      await this.repo.appendTranscriptAccess({
+        id: `unblock:${digest.windowFrom}:${m.blockedId}:${m.solverId}`,
+        memberId: m.solverId,
+        viewerId: m.blockedId,
+        sessionId: m.solverSessionId,
+        at: now,
+        kind: 'unblock',
+      });
+      out.push({
+        blockedId: m.blockedId,
+        solverId: m.solverId,
+        solverTitle: m.solverTitle,
+        project: m.project,
+      });
+    }
+    if (out.length) {
+      this.events.emit(ROPETEAM_EVENTS.UNBLOCK_MATCHED, {
+        orgId: digest.orgId,
+        windowFrom: digest.windowFrom,
+        matches: out,
+      } satisfies UnblockMatchedEvent);
+    }
+  }
+
+  private async optedOutMembers(orgId: string): Promise<Set<string>> {
+    // Every membership, not just active — a member who opted out and then left
+    // must still have their work kept out of a teammate's unblock nudge.
+    const members = await this.memberships.listForOrg(orgId);
+    return new Set(members.filter((m) => m.stuckMatchOptOut).map((m) => m.userId));
   }
 
   /**
