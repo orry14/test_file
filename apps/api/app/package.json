@@ -21,6 +21,7 @@
     "org:bootstrap": "nest build && node build/tools/bootstrap-org.js",
     "gen:sources": "nest build && node build/tools/gen-sources.js",
     "org:seats": "nest build && node build/tools/org-seats.js",
+    "org:role": "nest build && node build/tools/org-set-role.js",
     "seed:checkins": "nest build && node build/tools/seed-checkins.js",
     "seed:checkins:demo": "DATA_MODE=demo nest build && DATA_MODE=demo node build/tools/seed-checkins.js",
     "org:lines": "nest build && node build/tools/org-lines.js",
