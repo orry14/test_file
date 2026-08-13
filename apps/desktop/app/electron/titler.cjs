@@ -53,6 +53,15 @@ function trackUsage(cache) {
   cache.overhead.calls += 1;
 }
 
+// Model prose opens lowercase in active tense ("wired the toggle", "researched
+// the API"), which reads as unfinished on a card. Capitalise the first character
+// deterministically — the model is inconsistent about it. No-op on punctuation
+// or a redaction placeholder.
+function capitalize(s) {
+  const t = String(s || '');
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+}
+
 // Chronological work items for a session (same ordering the UI uses).
 function chronoSubtasks(session) {
   return [...(session.subtasks || [])].sort((a, b) => (a.ts || '').localeCompare(b.ts || ''));
@@ -136,10 +145,10 @@ async function narrateSession(session, settings) {
     trackUsage(cache);
     const parsed = r.data || {};
     const narrative = {
-      overview: String(parsed.overview || '').slice(0, 1200),
-      reviewSummary: String(parsed.reviewSummary || '').slice(0, 900),
-      tokenStory: String(parsed.tokenStory || '').slice(0, 700),
-      steps: Array.isArray(parsed.steps) ? parsed.steps.map((x) => String(x).slice(0, 350)) : [],
+      overview: capitalize(String(parsed.overview || '').slice(0, 1200)),
+      reviewSummary: capitalize(String(parsed.reviewSummary || '').slice(0, 900)),
+      tokenStory: capitalize(String(parsed.tokenStory || '').slice(0, 700)),
+      steps: Array.isArray(parsed.steps) ? parsed.steps.map((x) => capitalize(String(x).slice(0, 350))) : [],
     };
     cache.narratives[session.id] = { ...narrative, hash: sessionHash(session), at: new Date().toISOString() };
     writeCache(cache);
@@ -365,7 +374,7 @@ async function refreshTitles(sessions, settings) {
       const title = typeof v.title === 'string' ? v.title.trim() : '';
       // Redact again on the way out — the summary is model prose over did-data
       // and this field syncs off the machine.
-      const summary = typeof v.summary === 'string' ? redact(v.summary.trim()).slice(0, 500) : '';
+      const summary = typeof v.summary === 'string' ? capitalize(redact(v.summary.trim()).slice(0, 500)) : '';
       // A stale main session is asked to re-title AND summarise, but the summary
       // is the load-bearing field — the card, feed and report all read it. Haiku
       // routinely returns a summary and no title for a session that already reads
@@ -516,7 +525,7 @@ async function refreshLiveSummaries(sessions, settings, broadcast) {
       const r = await cli.run(prompt, FAST_MODEL, LIVE_RUN_TIMEOUT_MS);
       if (r.error) throw new Error(`live-summary: ${r.error}`);
       trackUsage(cache);
-      let text = (r.text || '').trim().slice(0, 500);
+      let text = capitalize((r.text || '').trim().slice(0, 500));
       if (text) send('live:delta', { key: k, sessionId: s.id, startTs: si.startTs, text });
       if (text) {
         // Breadcrumbs: archive the summary being replaced on a ~4-min cadence,

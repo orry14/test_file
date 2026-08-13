@@ -126,7 +126,8 @@ test('a settled summary re-summarises once the session outgrows it, native title
   });
 
   nextReply = {
-    grown: { summary: 'Now wiring the transcript pipeline; verifying sync.' },
+    // Lowercase-first active tense, as Haiku routinely returns it.
+    grown: { summary: 'now wiring the transcript pipeline; verifying sync.' },
     // `steady` is not a candidate, so even offered a reply it must be ignored.
     steady: { summary: 'THIS MUST NOT BE SAVED.' },
   };
@@ -135,7 +136,7 @@ test('a settled summary re-summarises once the session outgrows it, native title
   assert.ok(!res.skipped, 'batch should run, not skip');
 
   const g = entry2('grown');
-  assert.equal(g.summary, 'Now wiring the transcript pipeline; verifying sync.', 'grown re-summarises');
+  assert.equal(g.summary, 'Now wiring the transcript pipeline; verifying sync.', 'grown re-summarises, first letter capitalised');
   assert.equal(g.summaryPrompts, 20, 'baseline advances to the current prompt count');
   assert.equal(g.title, undefined, 'no title proposed — the native name stays');
 
