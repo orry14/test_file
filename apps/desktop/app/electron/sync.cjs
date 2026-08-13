@@ -854,7 +854,11 @@ async function fetchMyTeams({ settings }) {
 // the active org by display name.
 async function fetchMyOrgs({ settings }) {
   const cfg = settings && settings.sync;
-  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return { skipped: true, orgs: [] };
+  // Not gated on `enabled` like the team-data reads: the org list is the
+  // member's OWN membership, not anyone's work, and switchOrg already runs with
+  // sharing off — so pausing sharing must not strip the ability to see or change
+  // which org this device is bound to.
+  if (!cfg || !cfg.endpoint || !getIdentity()) return { skipped: true, orgs: [] };
   const { envelope, header } = makeEnvelope('query', {});
   const res = await postSigned(cfg.endpoint, '/my-orgs', envelope, header);
   const data = res && res.data ? res.data : res;
