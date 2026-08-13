@@ -1003,6 +1003,11 @@ export class ReportService {
       ? {
           ...withOverrides,
           items: withOverrides.items.filter((i) => !i.memberId || visible.includes(i.memberId)),
+          // needs name who is stuck or colliding — scope them like the insights
+          // and items, or a team manager reads a blocker about someone off-team.
+          needs: (withOverrides.needs ?? []).filter(
+            (n) => !n.memberIds?.length || n.memberIds.every((id) => visible.includes(id)),
+          ),
           coveredMemberIds: (withOverrides.coveredMemberIds ?? []).filter((id) =>
             visible.includes(id),
           ),
@@ -1154,11 +1159,19 @@ export class ReportService {
       (s) => !visible || visible.includes(s.id),
     );
 
+    const inWindow = inWindowFn(from, to);
     for (const snap of snapshots) {
       // A manager does not prep a 1:1 with themselves.
       if (snap.id === actorId) continue;
       const cached = await this.repo.getPrep(snap.id, from);
       if (cached && !hasActivitySince(cached.createdAt, snap)) continue;
+      // Prep is built from their own words; with no check-ins there is nothing
+      // to build it from. Decide that from the snapshot before opening a
+      // transcript — reading one only to skip them writes a false access row.
+      const hasCheckins =
+        (snap.checkins ?? []).some((c) => inWindow(c.ts)) ||
+        (snap.checkinCalls ?? []).some((c) => inWindow(c.ts));
+      if (!hasCheckins) continue;
       const name = displayNameFrom(snap.name, snap.email) || 'This contributor';
       const excerpts = await this.ropeteam.getVisibleTranscriptExcerpts(
         actorId,
@@ -1168,7 +1181,7 @@ export class ReportService {
         actorRole,
         from,
       );
-      const { text, counts } = this.buildReportEvidence(
+      const { text } = this.buildReportEvidence(
         snap,
         name,
         from,
@@ -1176,9 +1189,6 @@ export class ReportService {
         await this.orgTimeZone(),
         excerpts,
       );
-      // Prep is built from their own words; with no check-ins there is nothing
-      // to build it from, and inventing one would defeat the point.
-      if (counts.checkins === 0 && counts.checkinCalls === 0) continue;
       return {
         status: 'ok',
         memberId: snap.id,

@@ -1208,13 +1208,21 @@ export class RopeteamService {
     }
     const device = await this.repo.findDevice(memberId, deviceId);
     if (!device) return stored;
-    // Recorded for the member-facing "on since" copy — it no longer floors
-    // anything. An opted-out device simply never sends this payload.
-    if (!device.transcriptConsentAt) {
-      const claimed = typeof body.consentAt === 'string' ? body.consentAt : '';
-      if (!claimed || Number.isNaN(Date.parse(claimed))) return stored;
-      device.transcriptConsentAt = claimed;
-      await this.repo.saveDevice(device);
+    // Consent is on by default under the org knob, and the device stamps a
+    // consentAt on every payload — the 1970 sentinel when the member never
+    // explicitly accepted. A payload with no parseable claim at all is still
+    // refused; the turns resend once a conforming client sends one.
+    const claimed = typeof body.consentAt === 'string' ? body.consentAt : '';
+    const claimedMs = claimed ? Date.parse(claimed) : NaN;
+    if (Number.isNaN(claimedMs)) return stored;
+    // Record only a REAL accept for the "on since" copy — never the sentinel —
+    // and heal a sentinel already stored when a later explicit accept arrives.
+    if (claimedMs > 0) {
+      const storedMs = device.transcriptConsentAt ? Date.parse(device.transcriptConsentAt) : NaN;
+      if (Number.isNaN(storedMs) || storedMs <= 0 || claimedMs > storedMs) {
+        device.transcriptConsentAt = new Date(claimedMs).toISOString();
+        await this.repo.saveDevice(device);
+      }
     }
     const snapshot = await this.repo.getSnapshot(memberId);
     const known = new Map((snapshot?.sessions ?? []).map((s) => [s.sessionId, s]));
@@ -1417,8 +1425,8 @@ export class RopeteamService {
     memberId: string,
     sessionIds: string[],
     budget: { perSession: number; total: number },
-    actorRole?: OrgRole,
-    windowFrom?: string,
+    actorRole: OrgRole | undefined,
+    windowFrom: string,
   ): Promise<Map<string, string>> {
     const out = new Map<string, string>();
     if (!sessionIds.length || !transcriptCryptoConfigured()) return out;
@@ -1430,7 +1438,7 @@ export class RopeteamService {
     const org = await this.orgs.findById(orgId);
     if (org?.transcriptSync !== true) return out;
     const excerpts = await this.collectExcerpts(orgId, memberId, sessionIds, budget);
-    if (excerpts.size && actorId !== memberId && windowFrom) {
+    if (excerpts.size && actorId !== memberId) {
       await this.logPrepGrounding(memberId, actorId, windowFrom);
     }
     return excerpts;

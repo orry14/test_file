@@ -1004,6 +1004,7 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
             ['pf-sess'],
             { perSession: 800, total: 2400 },
             'admin',
+            '2026-07-23T00:00:00.000Z',
           ),
         );
         expect(excerpts.size).toBe(0);

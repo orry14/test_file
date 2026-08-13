@@ -59,28 +59,54 @@ export function decryptJson<T>(orgId: string, blob: EncryptedBlob): T {
   return JSON.parse(plain.toString('utf8')) as T;
 }
 
-// The server's second pass over turn text — a lean port of the desktop's
-// redact.cjs shapes, because an old or hostile client may not have run it.
-// More, never less: a false positive strips one value; a false negative
-// stores a credential.
+// The server's second pass over turn text — a faithful port of the desktop's
+// redact.cjs, because an old or hostile client may not have run it. More, never
+// less: a false positive strips one value; a false negative stores a credential.
+// Ordered most-specific first, so a bearer header is caught as a header rather
+// than a bare token and the surrounding text survives.
+const REDACTED = '[redacted]';
 const SECOND_PASS = [
-  /\b(?:sk|rk|pk)-[A-Za-z0-9_-]{16,}\b/g,
-  /\b(?:ghp|gho|ghu|ghs|glpat|xoxb|xoxp|xoxa|xoxs)[-_][A-Za-z0-9-]{10,}\b/g,
+  /\b(?:sk|pk|rk|ak)-[A-Za-z0-9_-]{12,}/g,
+  /\bsk-ant-[A-Za-z0-9_-]{8,}/g,
+  /\bgh[pousr]_[A-Za-z0-9]{16,}/g,
+  /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
-  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
-  /(\b(?:bearer|basic)\s+)[A-Za-z0-9+/_=.-]{16,}/gi,
-  /-----BEGIN [A-Z ]+PRIVATE KEY-----[\s\S]*?-----END [A-Z ]+PRIVATE KEY-----/g,
-  /([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)[A-Z0-9_]*\s*[=:]\s*['"]?)[^\s'"]{8,}/gi,
+  /\bAIza[0-9A-Za-z_-]{20,}/g,
+  /\bey[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}/g,
+  /\b(?:Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi,
+  /\b([A-Za-z0-9_.-]*(?:secret|token|passwd|password|apikey|api_key|access_key|private_key|client_secret|auth)[A-Za-z0-9_.-]*)("?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|`[^`]*`|[^\s,;)}\]]+)/gi,
+  /\b([a-z][a-z0-9+.-]*:\/\/)[^/\s:@]+:[^/\s@]+@/gi,
+  /-----BEGIN[^-]{0,40}PRIVATE KEY-----[\s\S]*?-----END[^-]{0,40}PRIVATE KEY-----/g,
 ];
 
+/** Long, high-entropy, no vowels or separators — the shape of a raw secret. */
+function looksLikeSecret(token: string): boolean {
+  if (token.length < 32) return false;
+  if (!/^[A-Za-z0-9+/_=-]+$/.test(token)) return false;
+  const letters = token.replace(/[^a-zA-Z]/g, '');
+  const vowelRatio = letters.length
+    ? (letters.match(/[aeiou]/gi) || []).length / letters.length
+    : 0;
+  return vowelRatio < 0.2 && /[0-9]/.test(token);
+}
+
 export function secondPassRedact(text: string): string {
+  if (typeof text !== 'string' || text === '') return '';
   let out = text;
   for (const re of SECOND_PASS) {
-    out = out.replace(re, (m, keep) =>
-      typeof keep === 'string' ? `${keep}[redacted]` : '[redacted]',
-    );
+    out = out.replace(re, (match: string, ...groups: unknown[]) => {
+      // The key=value and URL-userinfo patterns keep their leading capture, so
+      // the text still says WHAT was configured, just not to what.
+      const g0 = groups[0];
+      if (typeof g0 === 'string' && g0 && match.startsWith(g0)) {
+        const sep = typeof groups[1] === 'string' ? groups[1] : '';
+        return g0.endsWith('://') ? `${g0}${REDACTED}@` : `${g0}${sep}${REDACTED}`;
+      }
+      return REDACTED;
+    });
   }
-  return out;
+  // Catch-all for tokens with no recognisable prefix.
+  return out.replace(/[A-Za-z0-9+/_=-]{32,}/g, (t) => (looksLikeSecret(t) ? REDACTED : t));
 }
 
 const searchKey = (orgId: string): Buffer => {
