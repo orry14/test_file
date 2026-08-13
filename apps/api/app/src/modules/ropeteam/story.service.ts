@@ -57,9 +57,9 @@ const STORY_EXCERPT_SESSIONS = 4;
 const STORY_EXCERPT_PER_SESSION = 1000;
 const STORY_EXCERPT_TOTAL = 4000;
 
-/** Significance ≈ spend + sub-task count — the ranking buildEvidence details by. */
+/** Significance ≈ token volume + sub-task count — spend must not choose what the model is shown. */
 const storySignificance = (s: SessionSummary): number =>
-  (s.costUsd || 0) + (s.subTasks?.length ?? 0) * 0.25;
+  (s.tokens?.total || 0) / 1000 + (s.subTasks?.length ?? 0) * 0.25;
 
 /** Story window membership — undated items stay only over the open-ended all-time range. */
 function storyInWindow(from: string, to: string): (iso?: string) => boolean {
@@ -114,6 +114,21 @@ function hasActivitySince(storyCreatedAt: string, snap: DevSnapshot): boolean {
   const made = Date.parse(storyCreatedAt);
   if (Number.isNaN(last) || Number.isNaN(made)) return false;
   return last > made;
+}
+
+/**
+ * A story younger than this is served as-is even if newer work exists — an
+ * actively-worked member bumps lastActivity every heartbeat, so regenerating a
+ * minutes-old arc on every tick burns the member's own CLI (or the server key)
+ * for no real change. Mirrors the digest's MIN_DIGEST_AGE_MS.
+ */
+const MIN_STORY_AGE_MS = 15 * 60_000;
+
+/** Newer work than the story, and the story is old enough to be worth redoing. */
+function storyIsStale(storyCreatedAt: string, snap: DevSnapshot): boolean {
+  if (!hasActivitySince(storyCreatedAt, snap)) return false;
+  const made = Date.parse(storyCreatedAt);
+  return Number.isNaN(made) || Date.now() - made >= MIN_STORY_AGE_MS;
 }
 
 /**
@@ -191,7 +206,7 @@ export class StoryService {
     // since it was generated. This auto-refreshes on new activity (no manual
     // "Regenerate", even for the fixed-start "All available" / "This Week"
     // windows) while keeping repeat opens free when nothing has changed.
-    if (!opts.refresh && cached && !hasActivitySince(cached.createdAt, snap)) return cached;
+    if (!opts.refresh && cached && !storyIsStale(cached.createdAt, snap)) return cached;
 
     // Keyless mode (no storyApiKey): stories are generated on each member's own
     // Claude and pushed (see prepareForPush / savePushed); the server no longer
@@ -259,6 +274,23 @@ export class StoryService {
   }
 
   /**
+   * The sweep's entry (see story-sweep.service.ts): regenerate a member's story
+   * server-side when their own device is away, the member acting as themself —
+   * the sweep holds no reader's scope. No-ops without a key; a window with too
+   * little activity (or a refusal) throws inside generate() and is a quiet skip,
+   * not a failure, exactly as it is on a read.
+   */
+  async refreshStoryForSweep(memberId: string, window: StoryWindow): Promise<boolean> {
+    if (!this.llm.isConfigured()) return false;
+    try {
+      await this.generate(memberId, memberId, window, { refresh: true });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Prepare a story for DESKTOP generation: authorize + assemble the evidence,
    * then hand back the EXACT prompt the member's own Claude Code CLI should run
    * (same `buildPrompt` the server-side path uses, so the narrative's format is
@@ -280,7 +312,7 @@ export class StoryService {
     const to = window.to || new Date().toISOString();
 
     const cached = await this.repo.getStory(memberId, from);
-    if (cached && !hasActivitySince(cached.createdAt, snap)) {
+    if (cached && !storyIsStale(cached.createdAt, snap)) {
       return { status: 'up_to_date', story: cached };
     }
 

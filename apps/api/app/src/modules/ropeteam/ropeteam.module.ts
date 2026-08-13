@@ -21,6 +21,7 @@ import { StoryService } from './story.service.js';
 import { ReportLlmClient } from './report-llm.client.js';
 import { ReportService } from './report.service.js';
 import { ReportSweepService } from './report-sweep.service.js';
+import { StorySweepService } from './story-sweep.service.js';
 import { RecapService } from './recap.service.js';
 import { MentionAgentService } from './mention-agent.service.js';
 import { DigestMailService } from './digest-mail.service.js';
@@ -42,6 +43,7 @@ import { ToolSessionStore } from './tool-session.store.js';
     ReportService,
     ReportLlmClient,
     ReportSweepService,
+    StorySweepService,
     RecapService,
     MentionAgentService,
     DigestMailService,
