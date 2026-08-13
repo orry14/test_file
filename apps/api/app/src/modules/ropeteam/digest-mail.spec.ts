@@ -121,6 +121,7 @@ describe('digest email — per-recipient cadence', () => {
       markdown: `# ${w.label}`,
     }));
     const sendEmail = jest.fn(async () => undefined);
+    const isManagerAnywhere = jest.fn(async (id: string) => !!opts.managers?.has(id));
     const svc = new DigestMailService(
       { sendEmail } as never,
       {
@@ -130,10 +131,10 @@ describe('digest email — per-recipient cadence', () => {
       { listForOrg: async () => opts.members } as never,
       { getDigest } as never,
       { getOnePager } as never,
-      { isManagerAnywhere: async (id: string) => !!opts.managers?.has(id) } as never,
+      { isManagerAnywhere } as never,
     );
     clearInterval((svc as unknown as { timer: NodeJS.Timeout }).timer);
-    return { svc, getDigest, getOnePager, sendEmail };
+    return { svc, getDigest, getOnePager, sendEmail, isManagerAnywhere };
   };
 
   const some = { headline: 'shipped things', items: [] };
@@ -171,6 +172,18 @@ describe('digest email — per-recipient cadence', () => {
     const res = await svc.tick(false, tuesday8);
     expect(res.sent).toBe(0);
     expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('skips the manager scan on a non-Monday when nobody wants daily', async () => {
+    const { svc, isManagerAnywhere } = build({
+      members: [{ userId: 'u1', email: 'w@acme.test', role: 'member', digestCadence: 'weekly' }],
+      weekly: some,
+      managers: new Set(['u1']),
+    });
+    const res = await svc.tick(false, tuesday8);
+    expect(res.sent).toBe(0);
+    // The whole point of the gate: no per-member manager lookup on a wasted tick.
+    expect(isManagerAnywhere).not.toHaveBeenCalled();
   });
 
   it('treats an unset cadence as weekly', async () => {

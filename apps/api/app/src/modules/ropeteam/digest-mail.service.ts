@@ -4,7 +4,7 @@ import { OrgsRepository } from '../orgs/orgs.repository.js';
 import { MembershipsRepository } from '../orgs/memberships.repository.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
 import { digestWindowFrom, previousDigestWindowFrom } from './digest-window.js';
-import type { DigestCadence, OrgRole } from '../orgs/orgs.types.js';
+import type { DigestCadence, OrgMembership, OrgRole } from '../orgs/orgs.types.js';
 import { ReportService } from './report.service.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { runInOrg, runUnscoped } from '../../common/context/org-context.js';
@@ -115,7 +115,14 @@ export class DigestMailService {
 
   /** Returns how many recipients were mailed for this org. */
   private async sendForOrg(orgId: string, orgName: string, when: SendWhen): Promise<number> {
-    const recipients = await this.managersOf(orgId);
+    const members = await this.memberships.listForOrg(orgId, 'active');
+    // A non-Monday tick only serves daily-cadence recipients. If nobody in the
+    // org asked for daily, skip the O(members) manager resolution entirely — a
+    // weekly-only org would otherwise pay that scan six mornings for nothing.
+    if (!when.isMonday && !members.some((m) => (m.digestCadence ?? 'weekly') === 'daily')) {
+      return 0;
+    }
+    const recipients = await this.managersOf(members);
     if (recipients.length === 0) return 0;
 
     const org = await this.orgs.findById(orgId);
@@ -183,8 +190,7 @@ export class DigestMailService {
    * email cannot leak past what its reader could already see on the page. The
    * cadence rides along so the caller sends the right bucket on the right day.
    */
-  private async managersOf(orgId: string): Promise<Recipient[]> {
-    const members = await this.memberships.listForOrg(orgId, 'active');
+  private async managersOf(members: OrgMembership[]): Promise<Recipient[]> {
     const out: Recipient[] = [];
     for (const m of members) {
       if (!m.email) continue;
