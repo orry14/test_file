@@ -3,18 +3,24 @@ import { MailService } from '../mail/mail.service.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
 import { MembershipsRepository } from '../orgs/memberships.repository.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
-import { previousDigestWindowFrom } from './digest-window.js';
+import { digestWindowFrom, previousDigestWindowFrom } from './digest-window.js';
+import type { DigestCadence, OrgRole } from '../orgs/orgs.types.js';
 import { ReportService } from './report.service.js';
 import { TeamsService } from '../teams/teams.service.js';
 import { runInOrg, runUnscoped } from '../../common/context/org-context.js';
 
 /**
- * The weekly digest, delivered rather than fetched.
+ * The digest, delivered rather than fetched.
  *
  * Managers live in inboxes. A dashboard nobody opens is worth nothing, so the
- * one-pager the Overview page already produces goes out as an email on Monday
- * morning — covering the week that just closed. A Monday email about the
- * current week would describe a week a few hours old.
+ * one-pager the Overview page already produces goes out as an email. Each
+ * recipient picks their own cadence (OrgMembership.digestCadence):
+ *
+ *   - `weekly` (the default) — Monday morning, the week that just closed. A
+ *     Monday email about the current week would describe a week a few hours old.
+ *   - `daily` — every morning, the current week so far. A standing recap for
+ *     people who want the pulse rather than the wrap-up.
+ *   - `off` — nothing.
  *
  * Nothing here generates content: it reads the digest the devices (or the server
  * fallback) already produced. If no digest exists, no email goes out — an empty
@@ -22,7 +28,7 @@ import { runInOrg, runUnscoped } from '../../common/context/org-context.js';
  */
 
 const HOUR_MS = 60 * 60 * 1000;
-/** How often to look for orgs due a send. Hourly is enough for a weekly email. */
+/** How often to look for recipients due a send. Hourly hits every 8am once. */
 const TICK_MS = HOUR_MS;
 /** Local hour to aim for. 8am is before most standups it is meant to replace. */
 const SEND_HOUR = 8;
@@ -33,7 +39,12 @@ const SEND_DAY = 1;
 export class DigestMailService {
   private readonly logger = new Logger(DigestMailService.name);
   private timer: NodeJS.Timeout | null = null;
-  /** Last ISO week we sent for, per org — the idempotence guard. */
+  /**
+   * Last period key we sent to a recipient, keyed `${orgId}:${userId}`. The
+   * period is the ISO week for a weekly recipient and the calendar day for a
+   * daily one, so a mid-hour restart never double-sends and a cadence change
+   * takes effect on the next due morning.
+   */
   private readonly sentFor = new Map<string, string>();
 
   constructor(
@@ -54,106 +65,137 @@ export class DigestMailService {
   }
 
   /**
-   * Send this week's digest to every manager and admin of every org.
+   * Send the digest to every recipient due one right now, across every org.
    *
    * Opt-in by env: an unexpected email to a whole company is far worse than a
    * missing one, so this stays off until somebody turns it on deliberately.
+   *
+   * `force` bypasses the clock and the per-recipient idempotence guard, sending
+   * each recipient the digest their cadence names — used by the probe and tests.
    */
-  async tick(force = false): Promise<{ sent: number; skipped: number }> {
+  async tick(force = false, now = new Date()): Promise<{ sent: number; skipped: number }> {
     if (!force && !this.isEnabled()) return { sent: 0, skipped: 0 };
 
-    const now = new Date();
-    if (!force && (now.getDay() !== SEND_DAY || now.getHours() !== SEND_HOUR)) {
-      return { sent: 0, skipped: 0 };
-    }
+    // Weekly and daily both fire at the same hour; the day is what separates
+    // them. Off-hour ticks do nothing but keep the timer cheap.
+    if (!force && now.getHours() !== SEND_HOUR) return { sent: 0, skipped: 0 };
+    const when = {
+      force,
+      isMonday: force || now.getDay() === SEND_DAY,
+      week: `W:${isoWeekKey(now)}`,
+      day: `D:${dayKey(now)}`,
+    };
 
-    const week = isoWeekKey(now);
     let sent = 0;
     let skipped = 0;
 
     // Listing orgs is genuinely cross-tenant — it is the loop that then enters
     // each tenant's own scope.
-    const orgs = await runUnscoped('weekly digest: enumerate orgs to send for', () =>
+    const orgs = await runUnscoped('digest email: enumerate orgs to send for', () =>
       this.orgs.listAll(),
     );
 
     for (const org of orgs) {
-      if (!force && this.sentFor.get(org.id) === week) {
-        skipped += 1;
-        continue;
-      }
       try {
         const count = await runInOrg({ orgId: org.id, userId: 'system', role: 'owner' }, () =>
-          this.sendForOrg(org.id, org.name),
+          this.sendForOrg(org.id, org.name, when),
         );
-        if (count > 0) {
-          this.sentFor.set(org.id, week);
-          sent += count;
-        } else {
-          skipped += 1;
-        }
+        if (count > 0) sent += count;
+        else skipped += 1;
       } catch (err) {
         // One org failing must not stop the rest.
         this.logger.warn(
-          `Weekly digest failed for org ${org.id}: ${err instanceof Error ? err.message : String(err)}`,
+          `Digest email failed for org ${org.id}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
     }
-    if (sent > 0) this.logger.log(`Weekly digest: ${sent} sent, ${skipped} orgs skipped`);
+    if (sent > 0) this.logger.log(`Digest email: ${sent} sent, ${skipped} orgs skipped`);
     return { sent, skipped };
   }
 
   /** Returns how many recipients were mailed for this org. */
-  private async sendForOrg(orgId: string, orgName: string): Promise<number> {
-    // The bucket the closed week lives in — see digest-window.ts. This used to
-    // read the CURRENT week, which on a Monday morning is hours old: the email
-    // either found nothing to send or recapped an empty week.
-    const org = await this.orgs.findById(orgId);
-    const from = previousDigestWindowFrom(org?.timezone);
-    const digest = await this.repo.getDigest(from);
-    // No digest means no devices produced one and no key is set to fall back on.
-    // Sending "here is your week" with nothing in it would be worse than silence.
-    if (!digest || (!digest.headline && digest.items.length === 0)) return 0;
-
+  private async sendForOrg(orgId: string, orgName: string, when: SendWhen): Promise<number> {
     const recipients = await this.managersOf(orgId);
     if (recipients.length === 0) return 0;
 
+    const org = await this.orgs.findById(orgId);
+    // The two buckets a cadence can read: last week (Monday recap) and this week
+    // so far (daily). Each is fetched at most once, and only if a recipient who
+    // is actually due wants it.
+    const weeklyFrom = previousDigestWindowFrom(org?.timezone);
+    const dailyFrom = digestWindowFrom(org?.timezone);
+    const ready = new Map<string, boolean>();
+    const bucketReady = async (from: string): Promise<boolean> => {
+      const cached = ready.get(from);
+      if (cached !== undefined) return cached;
+      // No digest means no devices produced one and no key is set to fall back
+      // on. Sending "here is your week" with nothing in it is worse than silence.
+      const digest = await this.repo.getDigest(from);
+      const ok = !!digest && !(!digest.headline && digest.items.length === 0);
+      ready.set(from, ok);
+      return ok;
+    };
+
     let count = 0;
     for (const r of recipients) {
+      const cadence: DigestCadence = r.digestCadence ?? 'weekly';
+      if (cadence === 'off') continue;
+      const due = cadence === 'weekly' ? when.isMonday : true;
+      if (!due) continue;
+
+      const guardKey = `${orgId}:${r.userId}`;
+      const period = cadence === 'weekly' ? when.week : when.day;
+      if (!when.force && this.sentFor.get(guardKey) === period) continue;
+
+      const from = cadence === 'weekly' ? weeklyFrom : dailyFrom;
+      if (!(await bucketReady(from))) continue;
+
+      // The reader's window names what the same bucket is to THEM: a weekly
+      // recipient reads last week's closed bucket, a daily one reads the week in
+      // progress. getOnePager relabels the stored digest to match.
+      const window =
+        cadence === 'weekly'
+          ? { from, label: 'Last Week' as const }
+          : { from, label: 'This Week' as const };
       const onePager = await this.reports.getOnePager(
         r.userId,
-        { from, label: 'Last Week' },
+        window,
         r.role,
-        'previous',
+        cadence === 'weekly' ? 'previous' : 'current',
       );
       if (!onePager?.markdown) continue;
       await this.mail.sendEmail({
         to: r.email,
-        subject: `${orgName} — last week`,
+        subject: cadence === 'weekly' ? `${orgName} — last week` : `${orgName} — this week`,
         textBody: onePager.markdown,
         htmlBody: markdownToHtml(onePager.markdown, this.appUrl()),
       });
+      this.sentFor.set(guardKey, period);
       count += 1;
     }
     return count;
   }
 
   /**
-   * Who gets it: org staff, plus anyone who manages a team. Each recipient's
-   * one-pager is generated against their OWN scope, so a team manager sees their
-   * team and an admin sees the org — the email cannot leak past what its reader
-   * could already see on the page.
+   * Who gets it: org staff, plus anyone who manages a team, minus anyone who
+   * turned it off. Each recipient's one-pager is generated against their OWN
+   * scope, so a team manager sees their team and an admin sees the org — the
+   * email cannot leak past what its reader could already see on the page. The
+   * cadence rides along so the caller sends the right bucket on the right day.
    */
-  private async managersOf(
-    orgId: string,
-  ): Promise<{ userId: string; email: string; role: 'owner' | 'admin' | 'member' }[]> {
+  private async managersOf(orgId: string): Promise<Recipient[]> {
     const members = await this.memberships.listForOrg(orgId, 'active');
-    const out: { userId: string; email: string; role: 'owner' | 'admin' | 'member' }[] = [];
+    const out: Recipient[] = [];
     for (const m of members) {
       if (!m.email) continue;
       const isStaff = m.role === 'owner' || m.role === 'admin';
       if (isStaff || (await this.teams.isManagerAnywhere(m.userId))) {
-        out.push({ userId: m.userId, email: m.email, role: m.role });
+        out.push({
+          userId: m.userId,
+          email: m.email,
+          role: m.role,
+          digestCadence: m.digestCadence,
+        });
       }
     }
     return out;
@@ -164,6 +206,29 @@ export class DigestMailService {
     const raw = (process.env.APP_BASE_URL ?? '').trim();
     return raw.replace(/\/+$/, '') || 'https://app.ropeteam.ai';
   }
+}
+
+/** A digest-email recipient: who, where to, their scope, and how often. */
+interface Recipient {
+  userId: string;
+  email: string;
+  role: OrgRole;
+  digestCadence?: DigestCadence;
+}
+
+/** What this tick knows about the clock — resolved once, shared across orgs. */
+interface SendWhen {
+  force: boolean;
+  isMonday: boolean;
+  week: string;
+  day: string;
+}
+
+/** Local calendar day, the daily-cadence idempotence period. */
+function dayKey(d: Date): string {
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
 }
 
 /** Year + ISO week, so "already sent this week" survives a restart mid-Monday. */

@@ -34,6 +34,14 @@ export type OrgRole = 'owner' | 'admin' | 'member';
 export type MemberStatus = 'invited' | 'active' | 'deactivated';
 
 /**
+ * How often a recipient wants the manager digest email. `weekly` (the default
+ * when unset) is the Monday recap of the closed week; `daily` is the current
+ * week-so-far every morning; `off` stops the email without touching what the
+ * person can see in the app.
+ */
+export type DigestCadence = 'off' | 'daily' | 'weekly';
+
+/**
  * The tenant record.
  *
  * Storage: `pk = id = orgId`, type `org`. ORG is a GLOBAL doc type — it lives in
@@ -106,6 +114,18 @@ export interface OrgMembership {
   managerId?: string | null;
   /** When they finished/skipped onboarding for THIS org. Null/undefined = pending. */
   onboardingCompletedAt?: string | null;
+  /**
+   * How often this person receives the digest email. Unset means `weekly` — the
+   * default nobody has to opt into. Per-org because the same human can manage a
+   * team in one org and want nothing from another.
+   */
+  digestCadence?: DigestCadence;
+  /**
+   * The stuck↔solved matcher is on for everyone by default. `true` opts this
+   * member out entirely — they are never DM'd a match, and their shipped work is
+   * never surfaced to someone else as the answer to a blocker.
+   */
+  stuckMatchOptOut?: boolean;
   deactivatedAt?: string;
   /**
    * Bumped on every event that must invalidate already-issued tokens for this

@@ -1851,12 +1851,14 @@ async function syncCheckinCallsNow({ settings, calls }) {
 const NAME_MAX_LENGTH = 80; // server rejects longer (PATCH /me cap) — clamp, don't loop on 400s
 let lastNamePushAt = 0;
 
-async function syncProfileNow({ settings, avatarDataUrl, name }) {
+async function syncProfileNow({ settings, avatarDataUrl, name, digestCadence, stuckMatchOptOut }) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return { skipped: 'sync disabled or not enrolled' };
   const body = {};
   if (typeof avatarDataUrl === 'string') body.avatarDataUrl = avatarDataUrl;
   if (typeof name === 'string' && name.trim()) body.name = name.trim().slice(0, NAME_MAX_LENGTH).trim();
+  if (digestCadence === 'off' || digestCadence === 'daily' || digestCadence === 'weekly') body.digestCadence = digestCadence;
+  if (typeof stuckMatchOptOut === 'boolean') body.stuckMatchOptOut = stuckMatchOptOut;
   if (Object.keys(body).length === 0) return { skipped: 'nothing to send' };
   if (body.name) {
     // Pushing a name is explicit intent — un-retire whatever the drift loop

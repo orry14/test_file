@@ -111,6 +111,8 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
     syncDisplayName: s.sync?.displayName || '',
     developerName: s.developerName || '',
     avatarDataUrl: s.avatarDataUrl || '',
+    digestCadence: s.digestCadence || 'weekly',
+    stuckMatchOptOut: !!s.stuckMatchOptOut,
   });
 
   const pickAvatar = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -200,11 +202,15 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
     const nameChanged =
       saved?.syncDisplayName !== draft.syncDisplayName.trim() ||
       (saved?.developerName !== draft.developerName.trim() && !draft.syncDisplayName.trim());
+    const prefsChanged =
+      saved?.digestCadence !== draft.digestCadence || saved?.stuckMatchOptOut !== draft.stuckMatchOptOut;
     primeShowCost(draft.showCost);
     const merged = await window.tokenAPI.setSettings({
       autostart: draft.autostart,
       showCost: draft.showCost,
       visionMatch: draft.visionMatch,
+      digestCadence: draft.digestCadence,
+      stuckMatchOptOut: draft.stuckMatchOptOut,
       sync: {
         enabled: draft.syncEnabled,
         environment: draft.syncEnvironment,
@@ -216,7 +222,7 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
     // Push the (now-persisted) photo and display name to the backend so the
     // team views render them. Best-effort — a sync failure shouldn't block
     // saving locally.
-    if (avatarChanged || nameChanged) {
+    if (avatarChanged || nameChanged || prefsChanged) {
       try {
         // Only the fields that actually changed go up — see the sync:profile
         // handler. A cleared name is not pushed: it falls back locally instead
@@ -224,6 +230,8 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
         const r = await window.tokenAPI.syncProfile({
           avatar: avatarChanged,
           name: nameChanged && !!(draft.syncDisplayName.trim() || draft.developerName.trim()),
+          digestCadence: draft.digestCadence,
+          stuckMatchOptOut: draft.stuckMatchOptOut,
         });
         if (r && r.error) setAvatarErr(`Saved locally, but couldn't sync to the team: ${r.error}`);
       } catch (err) {
@@ -433,6 +441,34 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
             onChange={(e) => edit({ syncDisplayName: e.target.value })}
           />
         </div>
+        <div className="set-field">
+          <label>Digest email cadence</label>
+          <select
+            value={draft.digestCadence}
+            onChange={(e) => edit({ digestCadence: e.target.value })}
+          >
+            <option value="weekly">Weekly</option>
+            <option value="daily">Daily</option>
+            <option value="off">Off</option>
+          </select>
+          <p className="set-note" style={{ marginTop: 4 }}>
+            How often the team digest lands in your inbox.
+          </p>
+        </div>
+        <label className="set-row">
+          <input
+            type="checkbox"
+            checked={!draft.stuckMatchOptOut}
+            onChange={(e) => edit({ stuckMatchOptOut: !e.target.checked })}
+          />
+          <span>
+            Suggest teammates who can unblock me{' '}
+            <span className="set-note">
+              (on by default — opt out and you're never DM'd a match, and your shipped work is
+              never surfaced to someone else as the answer to their blocker)
+            </span>
+          </span>
+        </label>
         <div className="set-field" style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
           <label>Device enrollment</label>
           {syncStatus === null ? (

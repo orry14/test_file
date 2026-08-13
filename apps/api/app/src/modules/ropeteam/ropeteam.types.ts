@@ -285,7 +285,8 @@ export interface RopeTranscriptAccess {
   viewerId: string;
   sessionId: string;
   at: string;
-  kind?: 'view' | 'prep';
+  /** `unblock`: the agent surfaced this member's shipped work to a stuck peer. */
+  kind?: 'view' | 'prep' | 'unblock';
 }
 
 /**

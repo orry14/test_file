@@ -131,15 +131,26 @@ export const Settings: React.FC = () => {
     null,
   );
   const [sharingBusy, setSharingBusy] = useState(false);
+  // Per-member preferences — ungated, every member reads their own. Null until loaded.
+  const [prefs, setPrefs] = useState<{
+    digestCadence: 'off' | 'daily' | 'weekly';
+    stuckMatchOptOut: boolean;
+  } | null>(null);
+  const [prefsBusy, setPrefsBusy] = useState(false);
   useEffect(() => {
-    if (!isAdmin) return;
     void orgsApi
       .current()
-      .then(({ org }) => {
-        setTimezone(org.timezone);
-        setSharing({
-          workDetail: org.workDetail === true || org.transcriptSync === true,
-          transcriptSync: org.transcriptSync === true,
+      .then(({ org, membership }) => {
+        if (isAdmin) {
+          setTimezone(org.timezone);
+          setSharing({
+            workDetail: org.workDetail === true || org.transcriptSync === true,
+            transcriptSync: org.transcriptSync === true,
+          });
+        }
+        setPrefs({
+          digestCadence: membership.digestCadence ?? 'weekly',
+          stuckMatchOptOut: membership.stuckMatchOptOut ?? false,
         });
       })
       .catch(() => setTimezone(''));
@@ -186,6 +197,35 @@ export const Settings: React.FC = () => {
         toast.error('Could not save that timezone');
       })
       .finally(() => setTzBusy(false));
+  };
+
+  const pickCadence = (next: 'off' | 'daily' | 'weekly'): void => {
+    if (!prefs) return;
+    const previous = prefs;
+    setPrefs({ ...prefs, digestCadence: next });
+    setPrefsBusy(true);
+    void orgsApi
+      .preferences({ digestCadence: next })
+      .catch(() => {
+        setPrefs(previous);
+        toast.error('Could not save that');
+      })
+      .finally(() => setPrefsBusy(false));
+  };
+
+  const toggleStuckMatch = (): void => {
+    if (!prefs) return;
+    const previous = prefs;
+    const next = !prefs.stuckMatchOptOut;
+    setPrefs({ ...prefs, stuckMatchOptOut: next });
+    setPrefsBusy(true);
+    void orgsApi
+      .preferences({ stuckMatchOptOut: next })
+      .catch(() => {
+        setPrefs(previous);
+        toast.error('Could not save that');
+      })
+      .finally(() => setPrefsBusy(false));
   };
 
   /** Downscaled to a 128px square before it is stored — this renders at 18px. */
@@ -503,6 +543,54 @@ export const Settings: React.FC = () => {
           </span>
         </label>
       </div>
+
+      {/* Section: Preferences — per-member, applies wherever you read. */}
+      <h2 className="n-h4 text-text-primary">Preferences</h2>
+
+      {prefs && (
+        <div className="flex flex-col gap-5 rounded-2xl border border-white/10 bg-white/5 p-5 md:p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex flex-col gap-0.5">
+              <p className="text-sm text-text-primary">Digest email</p>
+              <p className="n-p3 max-w-lg text-text-muted">
+                How often your team digest lands in your inbox.
+              </p>
+            </div>
+            <select
+              value={prefs.digestCadence}
+              disabled={prefsBusy}
+              onChange={(e) => pickCadence(e.target.value as 'off' | 'daily' | 'weekly')}
+              className="h-11 max-w-xs rounded-xl border border-white/10 bg-white/5 px-3 text-sm text-text-primary outline-none focus:border-white/25 [&>option]:bg-[#1c1424]"
+            >
+              <option value="weekly">Weekly</option>
+              <option value="daily">Daily</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex flex-col gap-0.5">
+              <p className="text-sm text-text-primary">Suggest teammates who can unblock me</p>
+              <p className="n-p3 max-w-lg text-text-muted">
+                On by default. Opt out and you're never DM'd a match, and your shipped work is
+                never surfaced to someone else as the answer to their blocker.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={prefsBusy}
+              onClick={toggleStuckMatch}
+              className={
+                'shrink-0 rounded-xl border px-3.5 py-2 text-sm transition ' +
+                (!prefs.stuckMatchOptOut
+                  ? 'border-white/20 bg-white/15 text-text-primary'
+                  : 'border-white/10 bg-white/5 text-text-muted hover:bg-white/10')
+              }
+            >
+              {!prefs.stuckMatchOptOut ? 'On' : 'Off'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Framing note — consistent with the rest of the product */}
       <p className="text-xs text-text-muted">

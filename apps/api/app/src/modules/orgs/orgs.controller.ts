@@ -24,6 +24,7 @@ import { CreateOrgDto } from './dto/create-org.dto.js';
 import { SlugAvailabilityQueryDto } from './dto/slug-availability.dto.js';
 import { UpdateMemberRoleDto } from './dto/update-member-role.dto.js';
 import { UpdateOrgDto } from './dto/update-org.dto.js';
+import { UpdatePreferencesDto } from './dto/update-preferences.dto.js';
 import { UpdateBrandingDto } from './dto/update-branding.dto.js';
 import { OrgsService, type RosterActor } from './orgs.service.js';
 
@@ -116,6 +117,22 @@ export class OrgsController {
   update(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateOrgDto) {
     const { orgId } = requireOrgActor(user);
     return this.orgs.updateCurrentOrg(orgId, dto);
+  }
+
+  @Patch('current/preferences')
+  @Roles('member')
+  @ApiOperation({
+    summary:
+      "Set the caller's own preferences — digest-email cadence (off, daily, weekly) " +
+      'and the stuck↔solved matcher opt-out. Any member may set their own; it changes ' +
+      'their inbox and whether the matcher involves them, never what they can see.',
+  })
+  setPreferences(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdatePreferencesDto) {
+    const { orgId } = requireOrgActor(user);
+    return this.orgs.updateMemberPreferences(orgId, user.id, {
+      digestCadence: dto.digestCadence,
+      stuckMatchOptOut: dto.stuckMatchOptOut,
+    });
   }
 
   @Get('current/branding')

@@ -18,6 +18,7 @@ import {
   isReservedSlug,
   isValidSlug,
   normalizeSlug,
+  type DigestCadence,
   type Org,
   type OrgMembership,
   type OrgRole,
@@ -494,6 +495,28 @@ export class OrgsService {
 
     const updated = await this.orgs.update(orgId, patch);
     if (!updated) throw new NotFoundException('Organization not found.');
+    return updated;
+  }
+
+  /**
+   * Set the caller's own per-member preferences — digest cadence and whether the
+   * stuck↔solved matcher may involve them. Member-level, not admin: you decide
+   * what lands in your inbox and whether your work is offered as someone else's
+   * answer. Only the fields present in `patch` are touched, so the two controls
+   * write independently; an empty patch is a no-op that reads back the row.
+   */
+  async updateMemberPreferences(
+    orgId: string,
+    userId: string,
+    patch: { digestCadence?: DigestCadence; stuckMatchOptOut?: boolean },
+  ): Promise<OrgMembership> {
+    const membership = await this.requireMembership(orgId, userId);
+    const fields: Partial<OrgMembership> = {};
+    if (patch.digestCadence !== undefined) fields.digestCadence = patch.digestCadence;
+    if (patch.stuckMatchOptOut !== undefined) fields.stuckMatchOptOut = patch.stuckMatchOptOut;
+    if (Object.keys(fields).length === 0) return membership;
+    const updated = await this.memberships.update(membership.id, fields);
+    if (!updated) throw new NotFoundException('Membership not found.');
     return updated;
   }
 

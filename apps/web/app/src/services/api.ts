@@ -247,6 +247,8 @@ export interface ApiOrgMembership {
   managerId?: string | null;
   hideFromPeers?: boolean;
   onboardingCompletedAt?: string | null;
+  digestCadence?: 'off' | 'daily' | 'weekly';
+  stuckMatchOptOut?: boolean;
 }
 
 export interface CreateOrgResponse {
@@ -300,6 +302,9 @@ export const orgsApi = {
     workDetail?: boolean;
     transcriptSync?: boolean;
   }) => request<ApiOrg>('/api/orgs/current', { method: 'PATCH', body }),
+  /** The caller's own per-member preferences — digest cadence and the stuck↔solved matcher. */
+  preferences: (body: { digestCadence?: 'off' | 'daily' | 'weekly'; stuckMatchOptOut?: boolean }) =>
+    request<ApiOrgMembership>('/api/orgs/current/preferences', { method: 'PATCH', body }),
   /** The org's own logo. Separate from `current` so the hot org read stays small. */
   branding: () => request<ApiOrgBranding>('/api/orgs/current/branding'),
   /** Admin only. Pass null to clear. */

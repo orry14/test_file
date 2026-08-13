@@ -1198,6 +1198,8 @@ ipcMain.handle('sync:profile', async (_e, changed) => {
       settings,
       avatarDataUrl: c.avatar ? settings.avatarDataUrl || '' : undefined,
       name: c.name ? (settings.sync && settings.sync.typedName) || '' : undefined,
+      digestCadence: settings.digestCadence,
+      stuckMatchOptOut: settings.stuckMatchOptOut,
     });
   } catch (e) {
     return { error: String(e.message || e) };

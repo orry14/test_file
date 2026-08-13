@@ -59,6 +59,8 @@ const DEFAULT_SETTINGS = {
   transcriptConsentAt: '', // ISO — when THIS member explicitly accepted on THIS device ('' = default consent)
   transcriptOptOut: false, // consent is ON by default under the org knob; this is the per-device off switch
   avatarDataUrl: '',       // the member's own profile photo, a 256px base64 data URL ('' = initials)
+  digestCadence: 'weekly', // 'weekly' | 'daily' | 'off' — how often the team digest emails go out
+  stuckMatchOptOut: false, // true = never DM'd a match and shipped work never surfaced as someone's unblock
   // Sessions the member marked private. Excluded at source: sync.cjs never puts
   // them in a payload, and their ids ride along as a forget list so anything
   // already on the server is deleted.

@@ -31,7 +31,7 @@ import {
 import { AppConfigService } from '../config/config.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { TeamsService } from '../teams/teams.service.js';
-import type { OrgRole } from '../orgs/orgs.types.js';
+import type { DigestCadence, OrgRole } from '../orgs/orgs.types.js';
 import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { UsersService } from '../users/users.service.js';
 import { buildRosterTemplateCsv, parseRosterCsv } from '../users/roster-import.js';
@@ -1148,7 +1148,7 @@ export class RopeteamService {
     // row. A rename additionally lands on the snapshot's own name copy inside
     // applyProfile, because reports and stories read that.
     if (envelope.payloadType === 'profile') {
-      await this.applyProfile(envelope.memberId, envelope.body);
+      await this.applyProfile(ctx.orgId, envelope.memberId, envelope.body);
     } else if (envelope.payloadType === 'session_transcripts') {
       const transcriptSessions = await this.applyTranscripts(
         envelope.memberId,
@@ -1696,6 +1696,9 @@ export class RopeteamService {
     const rows = await this.repo.listTranscriptAccessForMember(actorId);
     const views = [];
     for (const r of rows) {
+      // 'unblock' is an agent surfacing, not a human opening a conversation —
+      // it belongs to the matcher's audit, not this who-viewed-me list.
+      if (r.kind === 'unblock') continue;
       let viewerName = r.viewerId;
       try {
         const user = await this.users.findById(r.viewerId);
@@ -1714,7 +1717,31 @@ export class RopeteamService {
     return { views };
   }
 
-  private async applyProfile(memberId: string, body: Record<string, unknown>): Promise<void> {
+  private async applyProfile(
+    orgId: string,
+    memberId: string,
+    body: Record<string, unknown>,
+  ): Promise<void> {
+    // Digest cadence and the matcher opt-out are per-org membership preferences,
+    // not User fields — the device carries them on the same profile payload so a
+    // member can set them from the app without a second door.
+    const prefs: { digestCadence?: DigestCadence; stuckMatchOptOut?: boolean } = {};
+    if (body.digestCadence !== undefined) {
+      const cadence = body.digestCadence;
+      if (cadence !== 'off' && cadence !== 'daily' && cadence !== 'weekly') {
+        throw new BadRequestException("digestCadence must be 'off', 'daily', or 'weekly'");
+      }
+      prefs.digestCadence = cadence;
+    }
+    if (body.stuckMatchOptOut !== undefined) {
+      if (typeof body.stuckMatchOptOut !== 'boolean') {
+        throw new BadRequestException('stuckMatchOptOut must be a boolean');
+      }
+      prefs.stuckMatchOptOut = body.stuckMatchOptOut;
+    }
+    if (prefs.digestCadence !== undefined || prefs.stuckMatchOptOut !== undefined) {
+      await this.orgsService.updateMemberPreferences(orgId, memberId, prefs);
+    }
     const patch: { name?: string; avatarDataUrl?: string } = {};
     const avatarDataUrl = body.avatarDataUrl;
     if (typeof avatarDataUrl === 'string') {
