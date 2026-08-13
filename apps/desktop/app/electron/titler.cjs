@@ -235,6 +235,11 @@ function apiKey(settings) {
 // that started on parity and spent six hours elsewhere still announced parity.
 // Re-title once a session has roughly doubled in prompts since it was named.
 const RETITLE_MIN_PROMPTS = 12;
+// Refresh a settled summary once the session has added this many prompts since
+// the summary was written. Smaller than the re-title threshold because the card
+// headline should track recent work, and this path never re-proposes the native
+// title — only the summary is rewritten.
+const SUMMARY_REFRESH_PROMPTS = 6;
 function outgrewItsTitle(session, entry) {
   const now = session.prompts || 0;
   if (!entry || !entry.title) {
@@ -252,21 +257,37 @@ function outgrewItsTitle(session, entry) {
 // can carry one and the summary it produces is synced off the machine.
 function stepsForSummary(session, recent) {
   const chrono = chronoSubtasks(session);
-  // Lead with the latest work when a session is long: it has drifted far from
-  // its opening, so its summary must say where it stands NOW. Keep the opener
-  // for context, then the most recent steps.
-  const picked = chrono.length > 6
-    ? (recent ? [chrono[0], ...chrono.slice(-5)] : chrono.slice(0, 6))
-    : chrono;
   const red = (t) => redact(String(t || ''));
-  return picked.map((st) => ({
+  const toStep = (st) => ({
     prompt: red(st.label).slice(0, 100),
     did: st.actions ? {
       files: (st.actions.files || []).slice(0, 5).map((f) => red(f).slice(0, 80)),
       commands: (st.actions.cmds || []).slice(0, 4).map((c) => red(c).slice(0, 70)),
       tools: st.actions.tools,
     } : undefined,
-  }));
+  });
+  if (!recent) {
+    return (chrono.length > 6 ? chrono.slice(0, 6) : chrono).map(toStep);
+  }
+  // Long/drifted session: the summary must say where it stands NOW. The
+  // costliest-only `session.subtasks` can drop the latest work when it was cheap
+  // (a rename, a doc edit, a config tweak), so lead with the real chronological
+  // tail — the newest sitting's last ~10 steps — and keep the opener for context.
+  // Falls back to the costliest tail when a session carries no sitting steps.
+  const tail = ((session.sittings || [])[0]?.steps || []).slice(-10);
+  const seen = new Set();
+  const picked = [];
+  for (const st of [chrono[0], ...tail]) {
+    if (!st) continue;
+    const key = (st.ts || '') + '|' + (st.label || '');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    picked.push(st);
+  }
+  const src = picked.length > 1
+    ? picked
+    : (chrono.length > 6 ? [chrono[0], ...chrono.slice(-5)] : chrono);
+  return src.map(toStep);
 }
 
 // Collect sessions + agent runs that need a name AND/OR a summary. A session
@@ -278,10 +299,18 @@ function candidates(sessions, entries) {
   const out = [];
   for (const s of sessions) {
     const hasContent = !!(s.seedText || s.description || (s.subtasks || []).length);
-    const stale = outgrewItsTitle(s, entries[s.id]);
-    const wantsTitle = (s.needsTitle || stale) && (stale || !entries[s.id]);
+    const entry = entries[s.id];
+    const stale = outgrewItsTitle(s, entry);
+    const wantsTitle = (s.needsTitle || stale) && (stale || !entry);
+    // A summary written once, early, freezes on the session's first act while the
+    // work moves on — the card then reads like "the first part". Re-summarise
+    // (without touching the native title) once the session has grown past the
+    // prompt count the current summary covered.
+    const summaryStale =
+      !!entry?.summary &&
+      (s.prompts || 0) - (entry.summaryPrompts ?? entry.prompts ?? 0) >= SUMMARY_REFRESH_PROMPTS;
     const wantsSummary =
-      !wantsTitle && !entries[s.id]?.summary && (s.agentKind || 'main') === 'main';
+      !wantsTitle && (s.agentKind || 'main') === 'main' && (!entry?.summary || summaryStale);
     if (hasContent && (wantsTitle || wantsSummary)) {
       out.push({
         id: s.id, kind: s.agentKind || 'main', project: s.project, prompts: s.prompts || 0,
@@ -352,7 +381,10 @@ async function refreshTitles(sessions, settings) {
       cache.entries[c.id] = {
         ...prev,
         ...(c.needsTitle && title ? { title: title.slice(0, 80) } : {}),
-        ...(summary ? { summary } : {}),
+        // Stamp the prompt count this summary covered, so a later pass can tell
+        // the session moved on — the shared `prompts` field is overwritten by any
+        // save (title too) and cannot serve as a stable summary baseline.
+        ...(summary ? { summary, summaryPrompts: c.prompts || 0 } : {}),
         at: new Date().toISOString(),
         prompts: c.prompts || 0,
       };

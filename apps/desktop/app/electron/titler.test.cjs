@@ -87,3 +87,59 @@ test('one batch: the save guard keeps a summary when the re-title is absent', as
   // Agent run with a title is saved.
   assert.equal(entry('run-title').title, 'Run Title');
 });
+
+test('a settled summary re-summarises once the session outgrows it, native title untouched', async () => {
+  // Fresh module instance so the previous batch's throttle does not gate this one.
+  delete require.cache[require.resolve('./titler.cjs')];
+  const titler2 = require('./titler.cjs');
+  const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-titler2-'));
+  titler2.init(tmp2);
+  const cachePath2 = path.join(tmp2, 'title-cache.json');
+  const entry2 = (id) => {
+    try { return JSON.parse(fs.readFileSync(cachePath2, 'utf8')).entries[id] || null; }
+    catch { return null; }
+  };
+
+  // Two Claude-named mains that already carry OUR summary. `grown` has moved on
+  // well past SUMMARY_REFRESH_PROMPTS since it was summarised; `steady` has not.
+  fs.writeFileSync(cachePath2, JSON.stringify({
+    entries: {
+      grown: { summary: 'Set up the initial scaffold.', prompts: 10, summaryPrompts: 10, at: '2026-08-13T00:00:00.000Z' },
+      steady: { summary: 'Set up the initial scaffold.', prompts: 20, summaryPrompts: 20, at: '2026-08-13T00:00:00.000Z' },
+    },
+  }));
+
+  const named = (id, prompts) => ({
+    id, agentKind: 'main', project: 'p',
+    // Claude Code named it (titleIsOurs false), so the re-title path stays shut.
+    title: 'A native name', needsTitle: false, titleIsOurs: false,
+    prompts, seedText: 'seed',
+    subtasks: [{ label: 'opening step', ts: '2026-08-13T00:00:00.000Z', requests: 1, actions: null }],
+    sittings: [{
+      startTs: '2026-08-13T09:00:00.000Z', endTs: '2026-08-13T10:00:00.000Z',
+      steps: [
+        { label: 'latest cheap step A', ts: '2026-08-13T09:50:00.000Z', actions: { files: ['a.ts'], cmds: [], tools: {} } },
+        { label: 'latest cheap step B', ts: '2026-08-13T09:59:00.000Z', actions: { files: ['b.ts'], cmds: [], tools: {} } },
+      ],
+    }],
+    firstTs: '2026-08-13T00:00:00.000Z', lastTs: '2026-08-13T10:00:00.000Z',
+  });
+
+  nextReply = {
+    grown: { summary: 'Now wiring the transcript pipeline; verifying sync.' },
+    // `steady` is not a candidate, so even offered a reply it must be ignored.
+    steady: { summary: 'THIS MUST NOT BE SAVED.' },
+  };
+
+  const res = await titler2.refreshTitles([named('grown', 20), named('steady', 22)], {});
+  assert.ok(!res.skipped, 'batch should run, not skip');
+
+  const g = entry2('grown');
+  assert.equal(g.summary, 'Now wiring the transcript pipeline; verifying sync.', 'grown re-summarises');
+  assert.equal(g.summaryPrompts, 20, 'baseline advances to the current prompt count');
+  assert.equal(g.title, undefined, 'no title proposed — the native name stays');
+
+  const s = entry2('steady');
+  assert.equal(s.summary, 'Set up the initial scaffold.', 'steady is below the refresh floor — summary untouched');
+  assert.equal(s.summaryPrompts, 20, 'steady baseline unchanged');
+});
