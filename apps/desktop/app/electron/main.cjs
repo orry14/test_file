@@ -54,7 +54,10 @@ async function refreshCompanionConfig() {
     const s = store.getSettings();
     if (!s.sync?.endpoint || !syncClient.getStatus().enrolled) return;
     const cfg = await syncClient.fetchCompanionConfig({ endpoint: s.sync.endpoint });
-    if (cfg && (cfg.napster || cfg.titling)) store.setRemoteConfig(cfg);
+    // Persist any well-formed config: the sync block (transcriptSync, workDetail,
+    // historyFrom) rides here too, so gating on napster/titling would silently
+    // drop an org-knob flip and leave transcript sync off on this device.
+    if (cfg && typeof cfg === 'object') store.setRemoteConfig(cfg);
   } catch { /* best-effort */ }
 }
 
@@ -63,6 +66,10 @@ let tray = null;
 let isQuitting = false;
 
 const TRAY_REFRESH_MS = 30000;
+// Org knobs (transcript sync, work detail, history floor) live in the companion
+// config. Re-pull on a slow loop so a flip reaches a long-running app within
+// minutes instead of only at enroll / startup / org-switch.
+const COMPANION_CONFIG_REFRESH_MS = 5 * 60 * 1000;
 
 // ---------- data ----------
 
@@ -1316,6 +1323,7 @@ app.whenReady().then(() => {
   storyGen.init(app.getPath('userData'));
   reportGen.init(app.getPath('userData'));
   refreshCompanionConfig(); // pull shared keys from the API (if enrolled)
+  setInterval(refreshCompanionConfig, COMPANION_CONFIG_REFRESH_MS);
   teamhub.start(); // Manager Hub (loopback WS) — local test mode of the Rope Team Protocol
   nativeTheme.themeSource = 'dark';
   openMain();

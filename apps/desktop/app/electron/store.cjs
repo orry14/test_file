@@ -9,6 +9,13 @@ const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
 
+// A shipped build must never talk to localhost — the sign-in screen has no
+// environment picker, so a stale 'local' pick or a legacy localhost endpoint
+// would strand the user with no way back. `app.isPackaged` tells the two apart;
+// required defensively so non-Electron contexts (tests) still load this module.
+let electronApp = null;
+try { ({ app: electronApp } = require('electron')); } catch { /* not under Electron */ }
+
 let dataDir = null;
 
 // Shared config baked into the app (keys / sync endpoint) so the team doesn't
@@ -202,11 +209,19 @@ function getSettings() {
       // through SYNC_ENVIRONMENTS. A raw config `endpoint` acts as a custom
       // override (e.g. a tunnel) when no environment is chosen; legacy
       // user-saved endpoints are the last resort.
-      const environment = firstFilled(s.sync.environment, rs.environment, cs.environment);
-      const endpoint =
+      let environment = firstFilled(s.sync.environment, rs.environment, cs.environment);
+      let endpoint =
         SYNC_ENVIRONMENTS[environment] ||
         firstFilled(rs.endpoint, cs.endpoint, s.sync.endpoint) ||
         SYNC_ENVIRONMENTS.local;
+      // A packaged build has no environment picker on the sign-in screen, so a
+      // stale 'local' pick or a legacy localhost endpoint would strand the user
+      // with nothing pointing at production. Force production and let the view
+      // self-correct — dev builds keep whatever they resolved.
+      if (electronApp?.isPackaged && /\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(endpoint)) {
+        environment = 'production';
+        endpoint = SYNC_ENVIRONMENTS.production;
+      }
       return {
         ...s.sync,
         environment,

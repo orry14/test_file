@@ -44,20 +44,58 @@ function scratchCwd() {
   return dir;
 }
 
-// GUI-launched apps inherit a minimal PATH; augment it so `claude` and `which`
-// resolve the same way they do in the user's terminal.
-function augmentedPath() {
+// Bin dirs where `claude` commonly lands, across the version managers and
+// package managers people actually use. One list so augmentedPath() (env) and
+// locateBinary() (direct file probe) can never drift out of agreement.
+function claudeDirs() {
   const home = os.homedir();
-  const extra = [
+  return [
     path.join(home, '.claude', 'local'),
     '/opt/homebrew/bin',
     '/usr/local/bin',
     path.join(home, '.local', 'bin'),
     path.join(home, '.bun', 'bin'),
+    path.join(home, '.deno', 'bin'),
+    path.join(home, '.volta', 'bin'),
+    path.join(home, '.asdf', 'shims'),
+    path.join(home, '.local', 'share', 'mise', 'shims'),
+    path.join(home, 'Library', 'pnpm'),
+    path.join(home, '.local', 'share', 'pnpm'),
+    path.join(home, 'bin'),
     '/usr/bin',
     '/bin',
   ];
-  return [process.env.PATH || '', ...extra].filter(Boolean).join(path.delimiter);
+}
+
+// The member's real login-shell PATH — the one their terminal sees. A GUI-
+// launched app inherits a minimal PATH that omits every version manager, so a
+// member with `claude` on their shell PATH still reads as "not installed". Ask
+// the login shell once (interactive + login, so rc files that add to PATH run)
+// and cache it; the sentinels fence the value off from shell banner noise.
+let shellPath; // undefined = not probed; null = probed, unavailable; string = value
+function loginShellPath() {
+  if (shellPath !== undefined) return shellPath;
+  shellPath = null;
+  if (process.platform === 'win32') return shellPath;
+  const shell = process.env.SHELL || '/bin/zsh';
+  try {
+    const raw = execFileSync(
+      shell,
+      ['-lic', "printf '%s%s%s' '__ROPE_PATH__' \"$PATH\" '__ROPE_PATH__'"],
+      { timeout: 4000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    const m = raw.split('__ROPE_PATH__');
+    if (m.length >= 3 && m[1].trim()) shellPath = m[1].trim();
+  } catch { /* no login shell / timed out — fall back to the static dirs */ }
+  return shellPath;
+}
+
+// GUI-launched apps inherit a minimal PATH; augment it so `claude` and `which`
+// resolve the same way they do in the user's terminal.
+function augmentedPath() {
+  return [process.env.PATH || '', loginShellPath() || '', ...claudeDirs()]
+    .filter(Boolean)
+    .join(path.delimiter);
 }
 
 // Child env: inherit, force the SUBSCRIPTION (not an API key), and a fixed PATH.
@@ -79,13 +117,7 @@ function locateBinary() {
   binaryPath = null;
   const home = os.homedir();
 
-  const direct = [
-    path.join(home, '.claude', 'local', 'claude'),
-    '/opt/homebrew/bin/claude',
-    '/usr/local/bin/claude',
-    path.join(home, '.local', 'bin', 'claude'),
-    path.join(home, '.bun', 'bin', 'claude'),
-  ];
+  const direct = claudeDirs().map((d) => path.join(d, 'claude'));
   for (const p of direct) {
     try {
       if (fs.existsSync(p)) { binaryPath = p; return binaryPath; }
