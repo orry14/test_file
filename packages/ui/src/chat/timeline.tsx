@@ -66,6 +66,21 @@ const topProjectOf = (sessions: SessionSummary[]): string | undefined => {
 const timeShort = (iso?: string): string =>
   iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 
+// A conversation uploads only after its session has been idle for a spell and
+// then rides the next sync batch, so a session that just wrapped may simply
+// have nothing stored YET rather than nothing that will ever arrive. We can
+// only read the session's own timestamp here — not whether the org syncs
+// transcripts at all — so the recent-session copy stays a possibility that
+// still names the never-cases (sync off, or predating consent); it must not
+// promise an upload the payload gives no basis for. The window is the
+// idle-before-sync span plus a batch's grace. The sync timing is untouched.
+const RECENT_SESSION_MS = 15 * 60 * 1000;
+function endedRecently(session: SessionSummary): boolean {
+  const last = session.endedAt ?? session.startedAt;
+  const t = last ? new Date(last).getTime() : NaN;
+  return Number.isFinite(t) && Date.now() - t < RECENT_SESSION_MS;
+}
+
 function TurnRow({ turn }: { turn: TranscriptTurn }): React.ReactElement {
   return (
     <div className="mb-2">
@@ -151,8 +166,9 @@ export function SessionCard({
             <p className="text-[12px] text-text-secondary">Loading…</p>
           ) : transcript === 'missing' ? (
             <p className="text-[12px] text-text-secondary">
-              No conversation is stored for this session — transcript sync may be off, or the
-              session predates their consent.
+              {endedRecently(session)
+                ? 'This conversation may still be uploading — a session’s turns sync a few minutes after it goes idle. It won’t appear if transcript sync is off for the org, or the session predates their consent.'
+                : 'No conversation is stored for this session — transcript sync may be off, or the session predates their consent.'}
             </p>
           ) : (
             <>
