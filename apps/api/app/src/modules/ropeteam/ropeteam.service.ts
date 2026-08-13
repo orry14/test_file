@@ -2777,7 +2777,15 @@ export class RopeteamService {
         const role = str('role');
         if (role !== 'admin' && role !== 'member')
           throw new BadRequestException('role must be admin or member');
-        return this.users.setRole(actor, str('userId'), role);
+        // The per-org MEMBERSHIP role is what authorization reads — the same
+        // door the web dropdown now uses. Its guards (owner-only promotions,
+        // last-owner protection, tokenVersion bump) ride along here too.
+        return this.orgsService.setMemberRole(
+          ctx.orgId,
+          { id: actor, role: ctx.role },
+          str('userId'),
+          role,
+        );
       }
       case 'user-remove':
         if (!staff) throw new ForbiddenException('Only an admin can remove people');

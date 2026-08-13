@@ -19,7 +19,7 @@ import {
   selectTeamsError,
   selectTeams,
 } from '@store/slices/teamsSlice';
-import { usersApi } from '@services/api';
+import { orgsApi, usersApi } from '@services/api';
 import { ImportRosterModal } from '@components/Teams/ImportRosterModal';
 import { AddMemberModal } from '@components/Teams/AddMemberModal';
 
@@ -80,7 +80,9 @@ export const Roles: React.FC = () => {
   const source = useMemo<RolesDataSource>(
     () => ({
       setPlatformRole: async (userId, role) => {
-        await usersApi.setRole(userId, role);
+        // The per-org membership role is what authorization reads — the legacy
+        // global user role the old call wrote was never consulted.
+        await orgsApi.setMemberRole(userId, role);
         await dispatch(fetchRoster());
       },
       setPeerVisibility: async (userId, hidden) => {

@@ -30,6 +30,7 @@ const activeMembershipsStub = {
 describe('adminOpForDevice — roster admin', () => {
   let service: RopeteamService;
   let inviteCalls: { actor: unknown; input: unknown }[];
+  let roleSetCalls: { orgId: string; actor: unknown; userId: string; role: string }[];
 
   const ctx = (role: 'admin' | 'member'): RopeSyncContext => ({
     device: {
@@ -47,6 +48,7 @@ describe('adminOpForDevice — roster admin', () => {
 
   beforeEach(() => {
     inviteCalls = [];
+    roleSetCalls = [];
     const users = new UsersService(new UsersRepository(), {} as AppConfigService);
     const invites = {
       createInvites: async (actor: unknown, input: unknown) => {
@@ -61,6 +63,14 @@ describe('adminOpForDevice — roster admin', () => {
       findBranding: async () => null,
     } as unknown as OrgsRepository;
 
+    /** role-set delegates here — the same door the JWT controller uses. */
+    const orgsServiceStub = {
+      setMemberRole: async (orgId: string, actor: unknown, userId: string, role: string) => {
+        roleSetCalls.push({ orgId, actor, userId, role });
+        return { role };
+      },
+    } as unknown as OrgsService;
+
     service = new RopeteamService(
       new RopeteamRepository(),
       users,
@@ -73,7 +83,7 @@ describe('adminOpForDevice — roster admin', () => {
       { configured: false } as unknown as ShotStorageService,
       invites,
       orgsStub,
-      {} as unknown as OrgsService,
+      orgsServiceStub,
       {} as unknown as MembershipsRepository,
     );
   });
@@ -84,6 +94,27 @@ describe('adminOpForDevice — roster admin', () => {
     })) as { csv: string };
     expect(res.csv).toContain('email');
     expect(res.csv.split('\n').length).toBeGreaterThan(1);
+  });
+
+  it('refuses a role change from a non-admin', async () => {
+    await expect(
+      service.adminOpForDevice(ctx('member'), { op: 'role-set', userId: 'u1', role: 'admin' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(roleSetCalls).toHaveLength(0);
+  });
+
+  it('role-set writes the per-org membership role, not the legacy user role', async () => {
+    await service.adminOpForDevice(ctx('admin'), { op: 'role-set', userId: 'u1', role: 'admin' });
+    expect(roleSetCalls).toEqual([
+      { orgId: 'org-test', actor: { id: 'abhi', role: 'admin' }, userId: 'u1', role: 'admin' },
+    ]);
+  });
+
+  it('rejects a role the membership model does not know', async () => {
+    await expect(
+      service.adminOpForDevice(ctx('admin'), { op: 'role-set', userId: 'u1', role: 'superuser' }),
+    ).rejects.toThrow(/admin or member/i);
+    expect(roleSetCalls).toHaveLength(0);
   });
 
   it('refuses a roster import from a non-admin', async () => {

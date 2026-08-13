@@ -43,6 +43,20 @@ export function deriveUserId(email: string): string {
   return uuidv5(email.toLowerCase(), USERS_NAMESPACE);
 }
 
+/**
+ * Present a roster row through its membership in the CURRENT org: the admin
+ * badge follows the per-org membership role (owner/admin → admin), not the
+ * legacy global `User.role` that authorization no longer consults, and the
+ * status reflects this org so a member only invited here never reads as active.
+ * `User.role` is `admin | member`, so an owner collapses to `admin` for display.
+ */
+function withOrgMembership(u: User, m: OrgMembership | undefined): User {
+  if (!m) return u;
+  const role: UserRole = m.role === 'member' ? 'member' : 'admin';
+  const status = m.status === 'invited' && u.status !== 'invited' ? 'invited' : u.status;
+  return u.role === role && u.status === status ? u : { ...u, role, status };
+}
+
 @Injectable()
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
@@ -254,14 +268,12 @@ export class UsersService {
         return m !== undefined && m.status !== 'deactivated';
       })
       .map((u) => {
-        // The MEMBERSHIP is the org-scoped truth: someone active in another
-        // org but only invited here must read as invited here, or the Teams
-        // page presents them as a signed-in member of an org they never
-        // accepted.
+        // The MEMBERSHIP is the org-scoped truth for both status and role:
+        // someone active in another org but only invited here must read as
+        // invited here, and their admin badge follows THIS org's membership,
+        // not the legacy global `User.role` that authorization ignores.
         const m = members.get(u.id);
-        return m?.status === 'invited' && u.status !== 'invited'
-          ? { ...u, status: 'invited' as const }
-          : u;
+        return withOrgMembership(u, m);
       });
   }
 
@@ -269,7 +281,9 @@ export class UsersService {
   async listForAdmin(): Promise<User[]> {
     const members = await this.orgMemberships();
     const users = await this.repo.listForAdmin();
-    return users.filter((u) => members.has(u.id));
+    return users
+      .filter((u) => members.has(u.id))
+      .map((u) => withOrgMembership(u, members.get(u.id)));
   }
 
   /**

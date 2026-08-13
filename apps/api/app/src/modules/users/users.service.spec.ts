@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from '@jest/globals';
+import { runInOrg } from '../../common/context/org-context.js';
 import type { AppConfigService } from '../config/config.service.js';
+import type { MembershipsRepository } from '../orgs/memberships.repository.js';
+import type { OrgRole } from '../orgs/orgs.types.js';
 import { UsersRepository } from './users.repository.js';
 import { UsersService } from './users.service.js';
 import type { User } from './users.types.js';
@@ -136,5 +139,52 @@ describe('UsersService — hideFromPeers must not fail open', () => {
     expect(calls).toBe(1);
     expect(found.size).toBe(3);
     expect(found.get('b')?.email).toBe('b@x.com');
+  });
+});
+
+/**
+ * The admin roster badge must follow the per-org MEMBERSHIP role — the thing
+ * authorization actually reads — not the legacy global `User.role` that the
+ * dropdown used to write and nothing consults. Same person can be an admin in
+ * one org and a plain member in another, so the display is org-scoped.
+ */
+describe('UsersService — roster reports the membership role, not legacy User.role', () => {
+  const inOrg = <T>(fn: () => Promise<T>): Promise<T> =>
+    runInOrg({ orgId: 'org-1', userId: 'admin', role: 'owner' }, fn);
+
+  const memberships = (roleByUser: Record<string, OrgRole>): MembershipsRepository =>
+    ({
+      listForOrg: async () =>
+        Object.entries(roleByUser).map(([userId, role]) => ({
+          id: `m-${userId}`,
+          orgId: 'org-1',
+          userId,
+          email: `${userId}@example.com`,
+          role,
+          status: 'active',
+          joinedAt: '2026-01-01T00:00:00.000Z',
+        })),
+    }) as unknown as MembershipsRepository;
+
+  it('an owner or admin membership reads as admin; a member wins over a stale legacy admin', async () => {
+    const repo = new UsersRepository();
+    await repo.create(user('boss', { role: 'member' })); // legacy member, but org owner
+    await repo.create(user('lead', { role: 'member' })); // legacy member, but org admin
+    await repo.create(user('plain', { role: 'admin' })); // stale legacy admin, org member
+    const service = new UsersService(
+      repo,
+      {} as AppConfigService,
+      memberships({ boss: 'owner', lead: 'admin', plain: 'member' }),
+    );
+
+    for (const roster of [
+      await inOrg(() => service.listAssignable()),
+      await inOrg(() => service.listForAdmin()),
+    ]) {
+      const byId = new Map(roster.map((u) => [u.id, u.role]));
+      expect(byId.get('boss')).toBe('admin');
+      expect(byId.get('lead')).toBe('admin');
+      expect(byId.get('plain')).toBe('member');
+    }
   });
 });

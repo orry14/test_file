@@ -305,6 +305,16 @@ export const orgsApi = {
   /** The caller's own per-member preferences — digest cadence and the stuck↔solved matcher. */
   preferences: (body: { digestCadence?: 'off' | 'daily' | 'weekly'; stuckMatchOptOut?: boolean }) =>
     request<ApiOrgMembership>('/api/orgs/current/preferences', { method: 'PATCH', body }),
+  /**
+   * Admin/owner only. Change a member's role in THIS org — the membership role
+   * authorization actually reads, not the legacy global user role. Owner grants
+   * and last-owner demotions are gated server-side.
+   */
+  setMemberRole: (userId: string, role: ApiOrgRole) =>
+    request<ApiOrgMembership>(`/api/orgs/current/members/${encodeURIComponent(userId)}/role`, {
+      method: 'PATCH',
+      body: { role },
+    }),
   /** The org's own logo. Separate from `current` so the hot org read stays small. */
   branding: () => request<ApiOrgBranding>('/api/orgs/current/branding'),
   /** Admin only. Pass null to clear. */
