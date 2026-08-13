@@ -1722,26 +1722,11 @@ export class RopeteamService {
     memberId: string,
     body: Record<string, unknown>,
   ): Promise<void> {
-    // Digest cadence and the matcher opt-out are per-org membership preferences,
-    // not User fields — the device carries them on the same profile payload so a
-    // member can set them from the app without a second door.
-    const prefs: { digestCadence?: DigestCadence; stuckMatchOptOut?: boolean } = {};
-    if (body.digestCadence !== undefined) {
-      const cadence = body.digestCadence;
-      if (cadence !== 'off' && cadence !== 'daily' && cadence !== 'weekly') {
-        throw new BadRequestException("digestCadence must be 'off', 'daily', or 'weekly'");
-      }
-      prefs.digestCadence = cadence;
-    }
-    if (body.stuckMatchOptOut !== undefined) {
-      if (typeof body.stuckMatchOptOut !== 'boolean') {
-        throw new BadRequestException('stuckMatchOptOut must be a boolean');
-      }
-      prefs.stuckMatchOptOut = body.stuckMatchOptOut;
-    }
-    if (prefs.digestCadence !== undefined || prefs.stuckMatchOptOut !== undefined) {
-      await this.orgsService.updateMemberPreferences(orgId, memberId, prefs);
-    }
+    // Name and avatar are the User fields and go first. A synced envelope is
+    // idempotent-once: the seq has already advanced by the time we get here, so
+    // if a malformed preference below threw, the retry would short-circuit as a
+    // duplicate and the valid name/avatar would be lost for good. Committing them
+    // before touching the preferences keeps a bad pref from costing a good rename.
     const patch: { name?: string; avatarDataUrl?: string } = {};
     const avatarDataUrl = body.avatarDataUrl;
     if (typeof avatarDataUrl === 'string') {
@@ -1764,9 +1749,32 @@ export class RopeteamService {
       }
       patch.name = name;
     }
-    if (patch.name === undefined && patch.avatarDataUrl === undefined) return; // nothing to change
-    await this.users.updateProfile(memberId, patch);
-    if (patch.name) await this.refreshSnapshotName(memberId, patch.name);
+    if (patch.name !== undefined || patch.avatarDataUrl !== undefined) {
+      await this.users.updateProfile(memberId, patch);
+      if (patch.name) await this.refreshSnapshotName(memberId, patch.name);
+    }
+
+    // Digest cadence and the matcher opt-out are per-org membership preferences,
+    // not User fields — the device carries them on the same profile payload so a
+    // member can set them from the app without a second door. They come last so a
+    // rejected value here never rolls back the name/avatar already committed above.
+    const prefs: { digestCadence?: DigestCadence; stuckMatchOptOut?: boolean } = {};
+    if (body.digestCadence !== undefined) {
+      const cadence = body.digestCadence;
+      if (cadence !== 'off' && cadence !== 'daily' && cadence !== 'weekly') {
+        throw new BadRequestException("digestCadence must be 'off', 'daily', or 'weekly'");
+      }
+      prefs.digestCadence = cadence;
+    }
+    if (body.stuckMatchOptOut !== undefined) {
+      if (typeof body.stuckMatchOptOut !== 'boolean') {
+        throw new BadRequestException('stuckMatchOptOut must be a boolean');
+      }
+      prefs.stuckMatchOptOut = body.stuckMatchOptOut;
+    }
+    if (prefs.digestCadence !== undefined || prefs.stuckMatchOptOut !== undefined) {
+      await this.orgsService.updateMemberPreferences(orgId, memberId, prefs);
+    }
   }
 
   /**

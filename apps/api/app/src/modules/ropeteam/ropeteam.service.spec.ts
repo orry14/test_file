@@ -2002,6 +2002,17 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       expect((await usersRepo.findById('abhi'))?.name).toBe('Abhijith');
     });
 
+    it('keeps a valid rename even when a preference in the same payload is malformed', async () => {
+      await usersRepo.update('abhi', { name: 'Abhijith' });
+      // Name is committed before the preferences are validated, so a bad cadence
+      // in the same envelope can no longer roll back the rename — the seq has
+      // already advanced and the retry would ack as a duplicate, losing it.
+      await expect(accept(1, { name: 'Abhijith Babu', digestCadence: 'nonsense' })).rejects.toThrow(
+        BadRequestException,
+      );
+      expect((await usersRepo.findById('abhi'))?.name).toBe('Abhijith Babu');
+    });
+
     it('converges a snapshot name frozen before a rename on the next batch', async () => {
       await service.acceptSync(ctxFor('abhi'), {
         memberId: 'abhi',
