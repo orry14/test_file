@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -371,6 +371,23 @@ export const MemberWallCard: React.FC<MemberWallCardProps> = ({
   const dur = live?.startTs ? duration(live.startTs, live.endTs) : null;
   const w = dev.windows;
 
+  // The summary is clamped to three lines so cards stay a uniform height; the
+  // toggle only appears when there is more to read, and expanding keeps the
+  // card in place rather than routing away. Re-measured on text and resize.
+  const summaryRef = useRef<HTMLParagraphElement>(null);
+  const [showFull, setShowFull] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const measure = () => {
+      const el = summaryRef.current;
+      if (!el || showFull) return;
+      setOverflows(el.scrollHeight - el.clientHeight > 1);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [liveText, showFull]);
+
   // The whole card opens this person's full analytics; nested controls (the
   // day picker, the button) stop propagation.
   const open = onOpen ? () => onOpen(dev.id) : undefined;
@@ -428,7 +445,28 @@ export const MemberWallCard: React.FC<MemberWallCardProps> = ({
         />
       </div>
 
-      <p className="line-clamp-3 wrap-anywhere text-sm text-text-secondary">{liveText}</p>
+      <div className="flex flex-col gap-1">
+        <p
+          ref={summaryRef}
+          title={liveText}
+          className={`wrap-anywhere text-sm text-text-secondary${showFull ? '' : ' line-clamp-3'}`}
+        >
+          {liveText}
+        </p>
+        {(overflows || showFull) && (
+          <button
+            type="button"
+            aria-expanded={showFull}
+            className="self-start text-[11px] font-semibold text-text-secondary hover:text-text-primary"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowFull((v) => !v);
+            }}
+          >
+            {showFull ? 'Show less' : 'Show more'}
+          </button>
+        )}
+      </div>
 
       {/* The live sitting; today's effort lives in the pill below. */}
       <div className="flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-text-dim">

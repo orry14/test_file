@@ -54,7 +54,7 @@ export const AttentionCard: React.FC<AttentionCardProps> = ({ member, cells, tod
             <span className="n-label-medium text-error">{member.blockedForDays}d blocked</span>
           )}
         </div>
-        <p className="n-p3 mt-1.5 truncate text-text-primary/90">
+        <p className="n-p3 mt-1.5 truncate text-text-primary/90" title={member.currentTask}>
           <span className="text-text-muted">
             {member.source === 'Check-in' ? 'From check-in · ' : `via ${member.source} · `}
           </span>

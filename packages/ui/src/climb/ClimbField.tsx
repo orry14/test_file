@@ -796,7 +796,7 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
                 {m.blocked && m.reason ? ` — ${m.reason}` : ''}
               </p>
               {m.now && (
-                <p className="mt-1.5 line-clamp-2 n-label-regular text-text-secondary">
+                <p className="mt-1.5 n-label-regular text-text-secondary">
                   <span className="text-text-muted">Now · </span>
                   {m.now}
                 </p>
@@ -811,7 +811,7 @@ export const ClimbField: React.FC<ClimbFieldProps> = ({
                 </p>
               ))}
               {!m.now && recent.length === 0 && m.work && (
-                <p className="mt-1.5 line-clamp-2 n-label-regular text-text-secondary">{m.work}</p>
+                <p className="mt-1.5 n-label-regular text-text-secondary">{m.work}</p>
               )}
               {signals && (
                 <p className="mt-2 n-label-regular text-text-muted">

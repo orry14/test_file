@@ -138,7 +138,9 @@ export function SessionCard({
         </span>
       </span>
       {session.description ? (
-        <p className="mt-1 line-clamp-2 text-[12px] text-text-secondary">{session.description}</p>
+        <p className="mt-1 line-clamp-2 text-[12px] text-text-secondary" title={session.description}>
+          {session.description}
+        </p>
       ) : null}
       <span className="mt-1.5 flex items-center gap-3">
         {onExpand ? (

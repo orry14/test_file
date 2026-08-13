@@ -313,7 +313,7 @@ const MemberCard: React.FC<{ member: AnalyticsMember }> = ({ member }) => {
       {/* Working on */}
       <div className="rounded-xl border border-white/[0.06] bg-white/[0.03] px-3 py-2">
         <p className="text-xs text-text-muted">Working on</p>
-        <p className="mt-0.5 truncate text-sm text-text-primary">{currentTask}</p>
+        <p className="mt-0.5 truncate text-sm text-text-primary" title={currentTask}>{currentTask}</p>
       </div>
 
       {/* Metrics */}
