@@ -85,3 +85,30 @@ describe('org sharing knobs', () => {
     expect(updated.workDetail).toBe(true);
   });
 });
+
+/**
+ * A brand-new org has transcript sync on so chat, work detail and the team feed
+ * work without an admin hunting for a toggle. transcriptSync implies workDetail.
+ */
+describe('createOrg defaults', () => {
+  it('turns transcript sync (and work detail) on from creation', async () => {
+    const repo = new OrgsRepository();
+    const service = new OrgsService(
+      repo,
+      new MembershipsRepository(),
+      { issueOrgToken: async () => 'token' } as unknown as TokenService,
+      new InvitesRepository(),
+    );
+
+    const { org: created } = await service.createOrg(
+      { id: 'owner', email: 'owner@acme.com' },
+      { name: 'Acme' },
+    );
+
+    expect(created.transcriptSync).toBe(true);
+    expect(created.workDetail).toBe(true);
+    const stored = await repo.findById(created.id);
+    expect(stored?.transcriptSync).toBe(true);
+    expect(stored?.workDetail).toBe(true);
+  });
+});

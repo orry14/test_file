@@ -281,6 +281,13 @@ export class OrgsService {
       seatLimit: DEFAULT_SEAT_LIMIT,
       createdBy: user.id,
       createdAt: now,
+      // Transcript sync on from day one so chat, work detail and the team feed
+      // work out of the box — an off-by-default knob left every new org looking
+      // broken until an admin found the toggle. Each member still has a
+      // per-device off switch and private sessions never sync; an admin can turn
+      // the whole thing off in Settings. transcriptSync implies workDetail.
+      workDetail: true,
+      transcriptSync: true,
     });
 
     let membership: OrgMembership;
