@@ -39,12 +39,7 @@ export type ReportWindowKind = 'day' | 'week' | 'month' | 'quarter' | 'year' | '
  * a different kind of window.
  */
 export type ReportWindowLabel =
-  | 'Today'
-  | 'This Week'
-  | 'This Month'
-  | 'Quarter'
-  | 'Year'
-  | 'All Time';
+  'Today' | 'This Week' | 'This Month' | 'Quarter' | 'Year' | 'All Time';
 
 export interface ResolvedReportWindow {
   kind: ReportWindowKind;
@@ -89,7 +84,12 @@ function kindOf(label: string | undefined): { kind: ReportWindowKind; back: numb
 }
 
 /** y/m/d of the calendar date `days` after the given one (pure date math). */
-function shiftDate(y: number, m: number, d: number, days: number): { y: number; m: number; d: number } {
+function shiftDate(
+  y: number,
+  m: number,
+  d: number,
+  days: number,
+): { y: number; m: number; d: number } {
   const t = new Date(Date.UTC(y, m - 1, d) + days * DAY_MS);
   return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() };
 }

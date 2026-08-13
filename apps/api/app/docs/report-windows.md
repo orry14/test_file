@@ -20,7 +20,7 @@ Three production bugs taught us the same lesson from three directions:
    what members' machines had already produced for free.
 3. **The org clock is wrong for people far from it.** With one org timezone
    deciding where a day begins, a California member's 8pm work files under
-   the org's *tomorrow*, and a manager west of the team spends every
+   the org's _tomorrow_, and a manager west of the team spends every
    afternoon looking at the org's empty new day.
 
 Orgs in talks span Australia, India, the US and the UK, so #3 stops being
@@ -39,7 +39,7 @@ Correct for single-region orgs; #3 remains for multi-region ones.
 
 Every member has an effective timezone: reported by their desktop app on
 heartbeat (`Intl.DateTimeFormat().resolvedOptions().timeZone`), falling back
-to the org timezone, then UTC. A member's "Aug 7" report covers *their*
+to the org timezone, then UTC. A member's "Aug 7" report covers _their_
 Aug 7 — the only definition under which someone's evening work lands in their
 own day. It also makes the device the naturally correct generator again: the
 windows a member's machine computes locally ARE their windows.
@@ -50,13 +50,13 @@ One artifact per member per window, keyed by business date — `2026-08-07`,
 week-of-`2026-08-03`, `2026-08`, `2026-Q3`, `2026`, all-time. A date string is
 the cross-timezone rendezvous: everyone who asks for Aug 7 means the same
 social day, so one date is one bucket and one generation, however many
-timezones read it. The member's timezone defines only the span *behind* the
+timezones read it. The member's timezone defines only the span _behind_ the
 date, so a member changing zones shifts future spans without invalidating any
 key.
 
 ### 3. Reads select on the viewer's clock, with a latest-day fallback
 
-The viewer's client names *their* current date (recoverable today from the
+The viewer's client names _their_ current date (recoverable today from the
 local-midnight instant clients already send). Per member, the server returns
 that member's report for that date — and when the member's day has not
 meaningfully started, their most recent completed day instead, labeled
@@ -66,12 +66,12 @@ nothing recent.
 
 ### Who owns which clock
 
-| Artifact | Clock |
-|---|---|
+| Artifact                                          | Clock                 |
+| ------------------------------------------------- | --------------------- |
 | Member report spans (day/week/month/quarter/year) | The member's timezone |
-| Which date a "Today" click asks for | The viewer's timezone |
-| Team digest, one-pager, weekly email | The org's timezone |
-| Sweep pacing, staleness, age floors | Absolute time |
+| Which date a "Today" click asks for               | The viewer's timezone |
+| Team digest, one-pager, weekly email              | The org's timezone    |
+| Sweep pacing, staleness, age floors               | Absolute time         |
 
 ### Walkthrough: London manager, Friday 9am UK
 
@@ -131,7 +131,7 @@ Unchanged by this design, deliberately.
 - Generation stays device-first with the server fallback: any idle
   manager/admin device asks, the server hands it the org-wide prompt, and the
   server itself regenerates only when the cache is stale past the 15-minute
-  floor and a key is configured. A multi-region org makes this *better* — a
+  floor and a key is configured. A multi-region org makes this _better_ — a
   UK manager's laptop is awake while the US sleeps, so the free path covers
   more of the clock.
 - The digest is assembled from member week-reports by a range match that

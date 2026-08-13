@@ -74,9 +74,7 @@ export class ReportSweepService {
    * ROPETEAM_REPORT_SWEEP=false turns it off without removing the key.
    */
   isEnabled(): boolean {
-    return (
-      this.llm.isConfigured() && (process.env.ROPETEAM_REPORT_SWEEP ?? '').trim() !== 'false'
-    );
+    return this.llm.isConfigured() && (process.env.ROPETEAM_REPORT_SWEEP ?? '').trim() !== 'false';
   }
 
   async tick(): Promise<{ generated: number; skipped: number }> {
