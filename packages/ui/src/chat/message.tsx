@@ -1,7 +1,6 @@
 import React from 'react';
 import { MessageSquareIcon, PencilIcon, SmilePlusIcon, Trash2Icon } from './icons.js';
 import { QUICK_EMOJI } from './emoji.js';
-import { splitMentions } from './mentions.js';
 import { renderInline } from './richtext.js';
 import type { ChatMessage } from './types.js';
 
@@ -126,21 +125,19 @@ export const MessageMarks: React.FC<{
 /** Message body with mentions marked and the (edited) tail. */
 export const MessageText: React.FC<{ msg: ChatMessage; meId?: string }> = ({ msg, meId }) => (
   <span className="whitespace-pre-wrap text-sm text-text-secondary">
-    {splitMentions(msg.text).map((part, i) =>
-      part.kind === 'mention' ? (
+    {renderInline(msg.text, 't', {
+      mention: (name, userId, key) => (
         <span
-          key={i}
+          key={key}
           className={
             'rounded px-1 font-medium ' +
-            (meId && part.userId === meId ? 'bg-primary/20 text-primary' : 'bg-white/10 text-text-primary')
+            (meId && userId === meId ? 'bg-primary/20 text-primary' : 'bg-white/10 text-text-primary')
           }
         >
-          {part.text}
+          @{name}
         </span>
-      ) : (
-        <React.Fragment key={i}>{renderInline(part.text, `t${i}`)}</React.Fragment>
       ),
-    )}
+    })}
     {msg.editedAt ? <span className="text-[11px] text-text-muted opacity-60"> (edited)</span> : null}
   </span>
 );

@@ -9,9 +9,16 @@ import React from 'react';
  */
 const INLINE_MAX = 4000;
 
-const INLINE_RE = /(`[^`\n]+`)|(\*\*[^*]+\*\*)|(\*[^*\n]+\*)|((?<![\w])_[^_\n]+_(?![\w]))|(~~[^~]+~~)/;
+// Mentions come first so `**@[Ada](id)**` matches the mention as one unit inside
+// the bold, instead of splitMentions carving the body up before emphasis is seen.
+const INLINE_RE = /(@\[[^\]]+\]\([^)]+\))|(`[^`\n]+`)|(\*\*[^*]+\*\*)|(\*[^*\n]+\*)|((?<![\w])_[^_\n]+_(?![\w]))|(~~[^~]+~~)/;
+const MENTION_TOK = /^@\[([^\]]+)\]\(([^)]+)\)$/;
 
-export function renderInline(text: string, keyBase = 'i'): React.ReactNode[] {
+export type RenderInlineOpts = {
+  mention?: (name: string, userId: string, key: string) => React.ReactNode;
+};
+
+export function renderInline(text: string, keyBase = 'i', opts?: RenderInlineOpts): React.ReactNode[] {
   const out: React.ReactNode[] = [];
   let rest = String(text ?? '');
   if (rest.length > INLINE_MAX) return [rest];
@@ -26,10 +33,13 @@ export function renderInline(text: string, keyBase = 'i'): React.ReactNode[] {
     if (at > 0) out.push(rest.slice(0, at));
     const tok = m[0];
     const key = `${keyBase}-${k++}`;
-    if (m[1]) out.push(<code key={key} className="rounded bg-white/10 px-1 font-mono text-[0.85em]">{tok.slice(1, -1)}</code>);
-    else if (m[2]) out.push(<strong key={key} className="font-semibold text-text-primary">{renderInline(tok.slice(2, -2), key)}</strong>);
-    else if (m[3] || m[4]) out.push(<em key={key} className="italic">{renderInline(tok.slice(1, -1), key)}</em>);
-    else if (m[5]) out.push(<s key={key} className="line-through">{renderInline(tok.slice(2, -2), key)}</s>);
+    if (m[1]) {
+      const mt = tok.match(MENTION_TOK);
+      out.push(opts?.mention && mt ? opts.mention(mt[1], mt[2], key) : `@${mt?.[1] ?? tok}`);
+    } else if (m[2]) out.push(<code key={key} className="rounded bg-white/10 px-1 font-mono text-[0.85em]">{tok.slice(1, -1)}</code>);
+    else if (m[3]) out.push(<strong key={key} className="font-semibold text-text-primary">{renderInline(tok.slice(2, -2), key, opts)}</strong>);
+    else if (m[4] || m[5]) out.push(<em key={key} className="italic">{renderInline(tok.slice(1, -1), key, opts)}</em>);
+    else if (m[6]) out.push(<s key={key} className="line-through">{renderInline(tok.slice(2, -2), key, opts)}</s>);
     rest = rest.slice(at + tok.length);
   }
   return out;
