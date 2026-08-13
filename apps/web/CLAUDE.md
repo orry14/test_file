@@ -1,17 +1,64 @@
-## RULES
+# Code and Git Rules
 
-1. Never add verbose comments , it should always be like human dev
-2. Never add verbose commit messages , it should always be like human dev, no multi line comments
-3. Never add coauthored by in commit messages or comments , it should always be like human dev
-3. Do not ever mention ticket number in code or comments
-4. Do not ever write TODOs in code
-5. Do not ever write FIXMEs in code
-6. Do not ever write XXXs in code
-7. Do not ever write HACKs in code
-8. Do not ever write WIPs in code
-9. Do not ever write TBDs in code
-10. Do not ever write TEMP in code
-11. Do not ever write DEBUG in code
-12. Do not ever write LOG in code
-13. Commit message should be in this format feat: (ticket number) description, fix: (ticket number) description, chore: (ticket number) description, refactor: (ticket number) description, test: (ticket number) description, docs: (ticket number) description, style: (ticket number) description, ci: (ticket number) description, perf: (ticket number) description, build: (ticket number) description, merge: (ticket number) description, revert: (ticket number) description**
+## Code Comments
 
+- Keep comments concise and natural, as written by a human developer.
+- Never add verbose comments or comments that merely describe obvious code.
+- Add a comment only when it explains non-obvious reasoning, behavior, or constraints.
+- Never mention ticket numbers in source code or code comments.
+- Never introduce placeholder or process comments containing:
+    - TODO
+    - FIXME
+    - XXX
+    - HACK
+    - WIP
+    - TBD
+    - TEMP
+    - DEBUG
+    - LOG
+- These restrictions apply to comments and temporary markers. They do not prohibit legitimate logging or debugging functionality.
+- Do not add AI attribution or references to Claude in source code or comments.
+
+## Commit Messages
+
+- Commit messages must be concise and natural, as written by a human developer.
+- Never add `Co-authored-by` trailers.
+- Never mention Claude, AI assistance, or generated code.
+- Use only the following commit types:
+    - `feat`
+    - `fix`
+    - `chore`
+    - `refactor`
+    - `test`
+    - `docs`
+    - `style`
+    - `ci`
+    - `perf`
+    - `build`
+    - `merge`
+    - `revert`
+
+### With a ticket number
+
+Use:
+
+`type: (TICKET-NUMBER) concise description`
+
+Example:
+
+`feat: (TC-1234) add playlist filtering`
+
+### Without a ticket number
+
+Use:
+
+`type: concise description`
+
+Example:
+
+`fix: prevent duplicate playlist entries`
+
+- Never invent a ticket number.
+- Never use `XXX` or another placeholder when no ticket number is available.
+- Do not end the subject with a period.
+- Do not add a detailed commit body unless I explicitly request one.
