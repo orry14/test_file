@@ -953,5 +953,6 @@ function and its callers already use `useTheme()`.
 11. Do not ever write DEBUG in code
 12. Do not ever write LOG in code
 13. Commit message should be in this format feat: (ticket number) description, fix: (ticket number) description, chore: (ticket number) description, refactor: (ticket number) description, test: (ticket number) description, docs: (ticket number) description, style: (ticket number) description, ci: (ticket number) description, perf: (ticket number) description, build: (ticket number) description, merge: (ticket number) description, revert: (ticket number) description**
+14. If no ticket number then use feat:, fix:, chore:, refactor:, test:, docs:, style:, ci:, perf:, build:, merge:, revert:, do not add XXX
 
 
