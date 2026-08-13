@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Mail, ShieldCheck, KeyRound } from 'lucide-react';
 import { useAppIcon } from '../lib/brand';
 
@@ -84,13 +84,6 @@ export default function Onboarding({ onEnrolled }: { onEnrolled?: () => void }) 
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [endpoint, setEndpoint] = useState('');
-
-  useEffect(() => {
-    window.tokenAPI.getSettings()
-      .then((s) => setEndpoint(s.sync?.endpoint || ''))
-      .catch(() => {});
-  }, []);
 
   const fail = (msg?: string) => setError(msg || 'Something went wrong — try again.');
 
@@ -247,11 +240,6 @@ export default function Onboarding({ onEnrolled }: { onEnrolled?: () => void }) 
             first, and sessions you mark private never leave at all.
           </span>
         </div>
-        {endpoint && (
-          <div className="onboarding-endpoint">
-            Signing in to <code>{String(endpoint).replace(/^https?:\/\//, '').replace(/\/.*$/, '')}</code>
-          </div>
-        )}
       </div>
     </div>
   );
