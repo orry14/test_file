@@ -20,15 +20,17 @@ export function chime() {
     [880, 1174.7].forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'sine';
+      // Triangle over sine at a higher peak — the old sine at 0.055 was
+      // inaudible on laptop speakers, people missed every DM.
+      osc.type = 'triangle';
       osc.frequency.value = freq;
       const at = now + i * 0.09;
       gain.gain.setValueAtTime(0, at);
-      gain.gain.linearRampToValueAtTime(0.055, at + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.16);
+      gain.gain.linearRampToValueAtTime(0.16, at + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.22);
       osc.connect(gain).connect(ctx.destination);
       osc.start(at);
-      osc.stop(at + 0.18);
+      osc.stop(at + 0.24);
     });
   } catch {
     /* no audio device — a missing sound must never break the app */
