@@ -80,6 +80,14 @@ export class ChatController {
     });
   }
 
+  @Get('thread/:threadKey/members')
+  @ApiOperation({
+    summary: 'A channel’s members — avatar, name and org-role badge, scoped to what I can see.',
+  })
+  threadMembers(@CurrentUser() user: AuthenticatedUser, @Param('threadKey') threadKey: string) {
+    return this.chat.members(user.id, threadKey, user.role);
+  }
+
   @Get('thread/:threadKey/replies/:parentId')
   @ApiOperation({ summary: 'The replies hanging off one message, oldest → newest.' })
   threadReplies(

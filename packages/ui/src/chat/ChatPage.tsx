@@ -24,6 +24,7 @@ import {
   SendIcon,
   SmilePlusIcon,
   TerminalIcon,
+  UsersIcon,
   XIcon,
 } from './icons.js';
 import { activeMentionQuery, applyMention } from './mentions.js';
@@ -33,6 +34,7 @@ import {
   chatCursorOf,
   type ChatDataSource,
   type ChatDirectory,
+  type ChatMember,
   type ChatMessage,
   type ChatReactionTally,
   type ChatUnavailableKind,
@@ -200,6 +202,10 @@ export function ChatPage({
   const [transcripts, setTranscripts] = useState<Record<string, ChatTranscript | 'loading' | 'missing'>>({});
   const [projectWork, setProjectWork] = useState<ChatWorkItem[] | null>(null);
   const workPingRef = useRef<(() => void) | null>(null);
+  // The channel members panel — its own right-side pane, mutually exclusive
+  // with the reply thread (both occupy the same absolute column).
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [members, setMembers] = useState<ChatMember[] | null>(null);
 
   // The default comes from the DIRECTORY, never a hardcoded key. Reserved
   // channels are namespaced per org (`channel:<orgId>:org`), so a constant here
@@ -400,6 +406,7 @@ export function ChatPage({
   const openThread = useCallback(
     async (parent: ChatMessage) => {
       setThreadParent(parent);
+      setMembersOpen(false);
       setReplies([]);
       if (!active) return;
       try {
@@ -673,6 +680,13 @@ export function ChatPage({
   // thread and never chime, whatever the server's row flags say.
   const activeProject = useMemo(() => projectChannelOf(active), [active]);
 
+  // A channel is any row in the directory's channels — reserved (org/managers),
+  // team, or project. This is how the header knows to offer the members button.
+  const activeChannel = useMemo(
+    () => dir.channels.find((c) => c.threadKey === active) ?? null,
+    [dir.channels, active],
+  );
+
   const workOwner = useMemo(() => {
     const m = new Map<string, ChatWorkItem>();
     for (const w of projectWork ?? []) m.set(w.session.sessionId, w);
@@ -746,6 +760,28 @@ export function ChatPage({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProject?.projectKey]);
+
+  // A channel's members, fetched when the channel changes. Reset closes the
+  // panel and drops the previous channel's roster — neither is cleared on a
+  // plain thread switch, so a stale list would linger otherwise.
+  useEffect(() => {
+    setMembers(null);
+    setMembersOpen(false);
+    const key = activeChannel?.threadKey;
+    if (!key || !ds.getChannelMembers) return;
+    let dead = false;
+    ds.getChannelMembers(key)
+      .then((rows) => {
+        if (!dead) setMembers(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (!dead) setMembers([]);
+      });
+    return () => {
+      dead = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeChannel?.threadKey]);
 
   // Pinned-to-bottom follows the reader, not the data: a card group resolving
   // mid-scroll must not yank the view, but a reader at the bottom stays there
@@ -963,6 +999,30 @@ export function ChatPage({
                   Online
                 </span>
               ) : null}
+            </span>
+          ) : activeChannel && ds.getChannelMembers ? (
+            <span className="flex min-w-0 items-center justify-between gap-2">
+              <p className="truncate text-sm text-text-primary">{activeLabel}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setMembersOpen((v) => !v);
+                  // The two right panes share one column — opening members
+                  // closes the reply thread.
+                  setThreadParent(null);
+                }}
+                title="Members"
+                aria-pressed={membersOpen}
+                className={
+                  'flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 px-2.5 py-0.5 text-[11px] font-semibold transition ' +
+                  (membersOpen
+                    ? 'bg-white/10 text-text-primary'
+                    : 'text-text-secondary hover:text-text-primary')
+                }
+              >
+                <UsersIcon size={13} />
+                {members ? members.length : '—'}
+              </button>
             </span>
           ) : (
             <p className="text-sm text-text-primary">{activeLabel}</p>
@@ -1231,6 +1291,56 @@ export function ChatPage({
               >
                 <SendIcon size={14} />
               </button>
+            </div>
+          </div>
+        ) : null}
+
+        {membersOpen ? (
+          <div className="absolute inset-y-0 right-0 z-30 flex w-[380px] flex-col border-l border-white/10 bg-background">
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+              <strong className="text-sm text-text-primary">
+                Members{members ? ` · ${members.length}` : ''}
+              </strong>
+              <button
+                type="button"
+                aria-label="Close members"
+                onClick={() => setMembersOpen(false)}
+                className="rounded-md p-1 text-text-muted hover:bg-white/10 hover:text-text-primary"
+              >
+                <XIcon size={14} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-2 py-2">
+              {members === null ? (
+                <p className="n-p2 px-2 text-text-secondary">Loading…</p>
+              ) : members.length === 0 ? (
+                <p className="n-p2 px-2 text-text-secondary">No one to show here yet.</p>
+              ) : (
+                members.map((m) => (
+                  <div
+                    key={m.userId}
+                    className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-white/[0.03]"
+                  >
+                    <span className="relative inline-flex shrink-0">
+                      <ChatAvatar name={m.name} avatarUrl={m.avatarUrl} size={28} />
+                      {online.has(m.userId) ? (
+                        <span
+                          className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-background bg-emerald-500"
+                          title="Online now"
+                        />
+                      ) : null}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-sm text-text-primary">
+                      {m.userId === myId ? `${m.name} (you)` : m.name}
+                    </span>
+                    {m.role === 'owner' || m.role === 'admin' ? (
+                      <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-secondary">
+                        {m.role === 'owner' ? 'Owner' : 'Admin'}
+                      </span>
+                    ) : null}
+                  </div>
+                ))
+              )}
             </div>
           </div>
         ) : null}

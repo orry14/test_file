@@ -637,6 +637,16 @@ export class RopeteamController {
     return this.chat.readThread(ctx.device.memberId, threadKey, after);
   }
 
+  @Post('chat-members')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET /chat/thread/:key/members — a channel’s members.' })
+  chatMembersForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const threadKey = typeof b.threadKey === 'string' ? b.threadKey : '';
+    return this.chat.members(ctx.device.memberId, threadKey, ctx.role);
+  }
+
   @Post('chat-post')
   @Public()
   @UseGuards(DeviceSignatureGuard)

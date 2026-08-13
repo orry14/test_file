@@ -64,6 +64,16 @@ export interface ChatPersonRow {
   avatarUrl?: string;
 }
 
+/** One row in a channel's member list — avatar, name and an org-role badge.
+ *  Presence is NOT here: the page reads it from its live `online` set. */
+export interface ChatMember {
+  userId: string;
+  name: string;
+  avatarUrl?: string;
+  /** Owner/Admin get a chip; a plain member renders none. */
+  role?: 'owner' | 'admin' | 'member';
+}
+
 /** A shared-session thread row — the unified inbox row shape. */
 export interface ChatSessionRow {
   threadKey: string;
@@ -169,6 +179,9 @@ export interface ChatDataSource {
   ): Promise<{ turns: TranscriptTurn[]; omittedTurns: number } | null>;
   /** A project room's Work tab: every visible member's cards for it. */
   getProjectWork?(projectKey: string): Promise<ChatWorkItem[]>;
+  /** A channel's members, scoped to what the reader may see. Absent = no
+   *  members panel (older adapter), so the header control simply hides. */
+  getChannelMembers?(threadKey: string): Promise<ChatMember[]>;
   /** Deep search over chat + stored conversations. Absent = no search door. */
   search?(q: string): Promise<SearchHit[]>;
 }

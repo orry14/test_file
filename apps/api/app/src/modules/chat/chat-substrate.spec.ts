@@ -431,3 +431,92 @@ describe('session threads — the conversation about a session', () => {
     expect(await repo.findMembership('peer-1', SKEY)).toBeNull();
   });
 });
+
+describe('members panel — mapping and hygiene', () => {
+  const build = (
+    rows: Array<{ userId: string; role?: OrgRole }>,
+    users: Array<{
+      id: string;
+      status: string;
+      name?: string;
+      email?: string;
+      avatarDataUrl?: string;
+    }>,
+  ): ChatService => {
+    const access = {
+      assertCanAccess: jest.fn(async () => undefined),
+      listChannelMemberIds: jest.fn(async () => rows),
+    } as never;
+    const usersById = new Map(users.map((u) => [u.id, u]));
+    const usersSvc = { findManyByIds: async () => usersById } as never;
+    return new ChatService(
+      new ChatRepository(),
+      {} as TasksService,
+      access,
+      stubTeams,
+      usersSvc,
+      bus,
+      new EventEmitter2(),
+    );
+  };
+
+  itInOrg('drops pending/deactivated, sorts by name, carries avatar and role', async () => {
+    const svc = build(
+      [
+        { userId: 'a', role: 'owner' },
+        { userId: 'b', role: 'member' },
+        { userId: 'pending', role: 'member' },
+        { userId: 'gone', role: 'member' },
+      ],
+      [
+        { id: 'a', status: 'active', name: 'Zoe', avatarDataUrl: 'data:image/png;base64,zzz' },
+        { id: 'b', status: 'active', name: 'Amir' },
+        { id: 'pending', status: 'pending', name: 'Nope' },
+        { id: 'gone', status: 'deactivated', name: 'Ghost' },
+      ],
+    );
+    const out = await svc.members('actor', KEY);
+    expect(out.map((m) => m.userId)).toEqual(['b', 'a']); // Amir before Zoe
+    expect(out.find((m) => m.userId === 'a')).toMatchObject({
+      name: 'Zoe',
+      role: 'owner',
+      avatarUrl: 'data:image/png;base64,zzz',
+    });
+    expect(out.find((m) => m.userId === 'b')).not.toHaveProperty('avatarUrl');
+  });
+
+  itInOrg('names fall back email → "Someone"', async () => {
+    const svc = build(
+      [{ userId: 'e' }, { userId: 'n' }],
+      [
+        { id: 'e', status: 'active', email: 'e@x.co' },
+        { id: 'n', status: 'active' },
+      ],
+    );
+    const out = await svc.members('actor', KEY);
+    expect(out.find((m) => m.userId === 'e')?.name).toBe('e@x.co');
+    expect(out.find((m) => m.userId === 'n')?.name).toBe('Someone');
+  });
+
+  itInOrg('refuses through the door before listing — a non-member learns no roster', async () => {
+    const access = {
+      assertCanAccess: jest.fn(async () => {
+        throw new ForbiddenException();
+      }),
+      listChannelMemberIds: jest.fn(async () => []),
+    } as never;
+    const svc = new ChatService(
+      new ChatRepository(),
+      {} as TasksService,
+      access,
+      stubTeams,
+      stubUsers,
+      bus,
+      new EventEmitter2(),
+    );
+    await expect(svc.members('actor', KEY)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(
+      (access as unknown as { listChannelMemberIds: jest.Mock }).listChannelMemberIds,
+    ).not.toHaveBeenCalled();
+  });
+});

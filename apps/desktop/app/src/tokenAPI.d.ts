@@ -54,6 +54,7 @@ interface TokenAPI {
   chatInbox(): Promise<any>;
   chatDirectory(): Promise<any>;
   chatThread(args: unknown): Promise<any>;
+  chatMembers(args: unknown): Promise<any>;
   chatPost(args: unknown): Promise<any>;
   chatMarkRead(args: unknown): Promise<any>;
   chatStreamTicket(): Promise<any>;

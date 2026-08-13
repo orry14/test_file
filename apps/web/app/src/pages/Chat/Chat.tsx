@@ -39,6 +39,7 @@ const dataSource: ChatDataSource = {
   getMember: (memberId) => ropeteamApi.member(memberId).catch(() => null),
   getProjectWork: (projectKey) =>
     ropeteamApi.projectWork(projectKey).then((r) => (r?.items ?? []) as never),
+  getChannelMembers: (threadKey) => chatApi.channelMembers(threadKey).catch(() => []),
   getTranscript: (memberId, sessionId) =>
     ropeteamApi.transcript(memberId, sessionId).then((r) => (r ? { turns: r.turns, omittedTurns: r.omittedTurns } : null)),
   search: (q) => chatApi.search(q).then((r) => r?.results ?? []),

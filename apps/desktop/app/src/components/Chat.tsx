@@ -77,6 +77,17 @@ const dataSource: ChatDataSource = {
     const rows = await window.tokenAPI.chatThread({ threadKey, after });
     return Array.isArray(rows) ? rows : [];
   },
+  // Absent on an older bridge, and defined-or-not is what hides the header
+  // control — same conditional-capability shape as `search` below, so the
+  // members button never renders against a build that can't answer it.
+  ...(window.tokenAPI?.chatMembers
+    ? {
+        getChannelMembers: async (threadKey: string) => {
+          const rows = await window.tokenAPI.chatMembers({ threadKey }).catch(() => null);
+          return Array.isArray(rows) ? rows : [];
+        },
+      }
+    : {}),
   post: async (threadKey: string, text: string, replyTo?: any) => {
     if (!window.tokenAPI?.chatPost) throw new Error('Update the app to use chat.');
     const res = await window.tokenAPI

@@ -238,6 +238,15 @@ export const projectChannelOf = (
   return { orgId: rest.slice(0, cut), projectKey: rest.slice(cut + 1) };
 };
 
+/** One member of a channel, as a client draws them — avatar, name and the
+ *  org-role badge. Scoped on the read to what the reader may see. */
+export interface ChatMember {
+  userId: string;
+  name: string;
+  avatarUrl?: string;
+  role?: 'owner' | 'admin' | 'member';
+}
+
 /** The slice of the canonical project entity the chat layer reads. */
 export interface ChannelProject {
   key: string;

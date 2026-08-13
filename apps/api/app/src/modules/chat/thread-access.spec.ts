@@ -29,7 +29,7 @@ describe('ThreadAccess — the one door', () => {
   let teams: jest.Mocked<
     Pick<TeamsService, 'listForActor' | 'getTeam' | 'isManagerAnywhere' | 'listTeammateIds'>
   >;
-  let memberships: jest.Mocked<Pick<MembershipsRepository, 'findByOrgAndUser'>>;
+  let memberships: jest.Mocked<Pick<MembershipsRepository, 'findByOrgAndUser' | 'listForOrg'>>;
   let access: ThreadAccess;
 
   beforeEach(() => {
@@ -42,7 +42,10 @@ describe('ThreadAccess — the one door', () => {
       isManagerAnywhere: jest.fn(async () => false),
       listTeammateIds: jest.fn(async () => new Set<string>()),
     } as never;
-    memberships = { findByOrgAndUser: jest.fn(async () => null) } as never;
+    memberships = {
+      findByOrgAndUser: jest.fn(async () => null),
+      listForOrg: jest.fn(async () => []),
+    } as never;
     access = new ThreadAccess(users as never, teams as never, memberships as never);
   });
 
@@ -317,6 +320,82 @@ describe('ThreadAccess — the one door', () => {
       await expect(access.assertCanAccess(ACTOR, 'session:s-1')).rejects.toBeInstanceOf(
         ForbiddenException,
       );
+    });
+  });
+
+  describe('listChannelMemberIds — the members panel', () => {
+    const roster = [
+      { userId: ACTOR, role: 'member' as OrgRole },
+      { userId: 'lead-1', role: 'admin' as OrgRole },
+      { userId: 'owner-1', role: 'owner' as OrgRole },
+      { userId: 'peer-1', role: 'member' as OrgRole },
+      { userId: 'stranger-1', role: 'member' as OrgRole },
+    ];
+    const withRoster = () => memberships.listForOrg.mockResolvedValue(roster as never);
+
+    it('project channel: only project members the actor can see, tagged with org role', async () => {
+      withRoster();
+      const repo = {
+        findChannelProject: jest.fn(async () => ({
+          key: 'atlas-api',
+          name: 'atlas-api',
+          members: [
+            { memberId: 'owner-1', lastActiveAt: '2026-08-12T10:00:00.000Z' },
+            { memberId: 'stranger-1', lastActiveAt: '2026-08-12T10:00:00.000Z' },
+          ],
+        })),
+        findMembership: jest.fn(async () => null),
+        listChannelProjects: jest.fn(async () => []),
+      };
+      const withRepo = new ThreadAccess(
+        users as never,
+        teams as never,
+        memberships as never,
+        repo as never,
+      );
+      // Shares the room with owner-1 only; stranger-1 is invisible to the actor.
+      teams.listTeammateIds.mockResolvedValue(new Set([ACTOR, 'owner-1']));
+      const rows = await asMember(() =>
+        withRepo.listChannelMemberIds(ACTOR, `channel:project:${ORG}:atlas-api`),
+      );
+      expect(rows.map((r) => r.userId)).toEqual(['owner-1']);
+      expect(rows[0].role).toBe('owner');
+    });
+
+    it('#general: staff see the whole roster, a plain member sees only teammates', async () => {
+      withRoster();
+      const all = await asAdmin(() => access.listChannelMemberIds(ACTOR, orgChannelKey(ORG)));
+      expect(all.map((r) => r.userId).sort()).toEqual(
+        [ACTOR, 'lead-1', 'owner-1', 'peer-1', 'stranger-1'].sort(),
+      );
+      expect(all.find((r) => r.userId === 'lead-1')?.role).toBe('admin');
+
+      teams.listTeammateIds.mockResolvedValue(new Set([ACTOR, 'peer-1']));
+      const mine = await asMember(() => access.listChannelMemberIds(ACTOR, orgChannelKey(ORG)));
+      expect(mine.map((r) => r.userId).sort()).toEqual([ACTOR, 'peer-1'].sort());
+    });
+
+    it('managers channel: org staff plus every team-manager', async () => {
+      withRoster();
+      teams.listForActor.mockResolvedValue([
+        {
+          id: 't',
+          members: [
+            { userId: 'peer-1', role: 'manager' },
+            { userId: ACTOR, role: 'member' },
+          ],
+        },
+      ] as never);
+      const rows = await asAdmin(() => access.listChannelMemberIds(ACTOR, managersChannelKey(ORG)));
+      // owner-1 and lead-1 are org staff; peer-1 is a team manager.
+      expect(rows.map((r) => r.userId).sort()).toEqual(['lead-1', 'owner-1', 'peer-1'].sort());
+    });
+
+    it('a hidden member never leaks — absent from teammates, absent from the list', async () => {
+      withRoster();
+      teams.listTeammateIds.mockResolvedValue(new Set([ACTOR]));
+      const rows = await asMember(() => access.listChannelMemberIds(ACTOR, orgChannelKey(ORG)));
+      expect(rows.map((r) => r.userId)).toEqual([ACTOR]);
     });
   });
 });

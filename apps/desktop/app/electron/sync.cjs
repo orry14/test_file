@@ -1733,6 +1733,14 @@ async function chatThread({ settings, threadKey, after } = {}) {
   return res && res.data !== undefined ? res.data : res;
 }
 
+async function chatMembers({ settings, threadKey } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || !threadKey) return null;
+  const { envelope, header } = makeEnvelope('query', { threadKey });
+  const res = await postSigned(cfg.endpoint, '/chat-members', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
 async function chatPost({ settings, threadKey, text, replyTo } = {}) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || !threadKey) return null;
@@ -2115,7 +2123,7 @@ module.exports = {
   adminOpForDevice, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
   fetchTeamDigest, fetchWorkReport, fetchTranscript, fetchTranscriptViews, fetchProjectWork, fetchMentionContext, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
-  chatInbox, chatDirectory, chatThread, chatPost, chatMarkRead, chatStreamTicket, chatAgentReply, searchDevice,
+  chatInbox, chatDirectory, chatThread, chatMembers, chatPost, chatMarkRead, chatStreamTicket, chatAgentReply, searchDevice,
   chatReact, chatReplies, chatEdit, chatDelete,
   audit, readAudit, contentHash, canonical,
   buildWindows, historyFromMs, privateIdsFrom, withoutPrivate,

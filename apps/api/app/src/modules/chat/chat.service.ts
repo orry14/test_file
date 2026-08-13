@@ -38,6 +38,7 @@ import {
   threadKeyFor,
   threadKindOf,
   type ChatDirectory,
+  type ChatMember,
   type ChatMessage,
   type ThreadInboxRow,
 } from './chat.types.js';
@@ -814,6 +815,33 @@ export class ChatService {
       sessions,
       ...(me ? { me } : {}),
     };
+  }
+
+  /**
+   * A channel's members — avatar, name and org-role badge — resolved through
+   * the same door and the same visibility scope as the directory's people
+   * list. The door refuses first, so a non-member never learns the roster.
+   */
+  async members(actorId: string, rawThreadKey: string, actorRole?: OrgRole): Promise<ChatMember[]> {
+    const threadKey = canonicalThreadKey(rawThreadKey);
+    await this.access.assertCanAccess(actorId, threadKey, actorRole);
+    const rows = await this.access.listChannelMemberIds(actorId, threadKey, actorRole);
+    const usersById = await this.users.findManyByIds(rows.map((r) => r.userId));
+    return rows
+      .map(({ userId, role }): ChatMember | null => {
+        const user = usersById.get(userId);
+        // A removed member flips to 'pending', a deactivated one to
+        // 'deactivated' — the roster hides both, so the panel must too.
+        if (!user || user.status === 'pending' || user.status === 'deactivated') return null;
+        return {
+          userId,
+          name: user.name || user.email || 'Someone',
+          ...(user.avatarDataUrl ? { avatarUrl: user.avatarDataUrl } : {}),
+          ...(role ? { role } : {}),
+        };
+      })
+      .filter((m): m is ChatMember => m !== null)
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   /** Move my read cursor to the thread's newest message. */

@@ -139,6 +139,70 @@ export class ThreadAccess {
     return channels;
   }
 
+  /**
+   * The member ids of a thread, by kind, each tagged with its org role — the
+   * data behind the channel members panel. SCOPED to what the actor may see:
+   * org staff get everyone, everyone else gets the intersection with their
+   * teammates (the same Set the directory's people list runs through, so the
+   * two never drift and a hidden person never leaks in here either).
+   *
+   * The caller asserts access first; this only enumerates. Reserved and project
+   * keys carry their own org, which the access door already refused on mismatch.
+   */
+  async listChannelMemberIds(
+    actorId: string,
+    threadKey: string,
+    actorRole?: OrgRole,
+  ): Promise<Array<{ userId: string; role?: OrgRole }>> {
+    const roster = (await this.memberships?.listForOrg(currentOrgId(), 'active')) ?? [];
+    const roleById = new Map(roster.map((m) => [m.userId, m.role]));
+    const staff = callerIsOrgStaff(actorRole);
+    const teammates = staff ? null : await this.teams.listTeammateIds(actorId);
+
+    const ids = new Set<string>();
+    switch (threadKindOf(threadKey)) {
+      case 'channel': {
+        const project = projectChannelOf(threadKey);
+        const reserved = reservedChannelOf(threadKey);
+        if (project) {
+          const doc = await this.chatRepo?.findChannelProject(project.projectKey);
+          for (const m of doc?.members ?? []) ids.add(m.memberId);
+        } else if (reserved?.kind === 'org') {
+          for (const m of roster) ids.add(m.userId);
+        } else if (reserved?.kind === 'managers') {
+          for (const m of roster) if (isOrgStaff(m.role)) ids.add(m.userId);
+          const teams = await this.teams.listForActor(actorId, actorRole);
+          for (const t of teams) {
+            for (const m of t.members) if (m.role === 'manager') ids.add(m.userId);
+          }
+        } else {
+          const teamId = teamIdFromChannelKey(threadKey);
+          if (teamId) {
+            const team = await this.teams.getTeam(actorId, teamId, actorRole);
+            for (const m of team.members) ids.add(m.userId);
+          }
+        }
+        break;
+      }
+      case 'dm': {
+        ids.add(actorId);
+        const peer = dmPeerOf(threadKey, actorId);
+        if (peer && !isAgentSender(peer)) ids.add(peer);
+        break;
+      }
+      case 'session': {
+        ids.add(actorId);
+        const session = sessionThreadOf(threadKey);
+        if (session) ids.add(session.ownerId);
+        break;
+      }
+    }
+
+    return [...ids]
+      .filter((id) => staff || teammates!.has(id))
+      .map((userId) => ({ userId, role: roleById.get(userId) }));
+  }
+
   /** Every VISIBLE member's newest work instant, hour-quantized — the
    *  sidebar's second sort tier. Scoped to the actor like every other read,
    *  so a hidden member's recency never rides out through this map. */

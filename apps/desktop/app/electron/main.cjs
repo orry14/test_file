@@ -614,6 +614,15 @@ ipcMain.handle('chat:thread', async (_e, { threadKey, after } = {}) => {
   }
 });
 
+ipcMain.handle('chat:members', async (_e, { threadKey } = {}) => {
+  try {
+    return await syncClient.chatMembers({ settings: store.getSettings(), threadKey });
+  } catch (e) {
+    console.warn('[main] chat members failed:', e?.message || e);
+    return null;
+  }
+});
+
 // The dock badge. macOS shows a count on the app icon; nothing was ever setting
 // it, so a message arriving while the window was behind something was invisible
 // everywhere. The renderer counts what it can already see and tells us.

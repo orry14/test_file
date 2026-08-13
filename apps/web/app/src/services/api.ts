@@ -993,6 +993,12 @@ export const chatApi = {
       `/api/chat/thread/${encodeURIComponent(threadKey)}/replies/${encodeURIComponent(parentId)}`,
     ),
 
+  /** A channel's members — avatar, name and org-role badge, scoped server-side. */
+  channelMembers: (threadKey: string) =>
+    request<
+      { userId: string; name: string; avatarUrl?: string; role?: 'owner' | 'admin' | 'member' }[]
+    >(`/api/chat/thread/${encodeURIComponent(threadKey)}/members`),
+
   /** Toggle: the same call adds and removes, which is what a pill click means. */
   react: (threadKey: string, messageId: string, emoji: string) =>
     request<{ messageId: string; reactions: ApiReaction[] }>(
