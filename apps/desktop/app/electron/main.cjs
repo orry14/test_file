@@ -49,15 +49,105 @@ process.on('uncaughtException', (err) => {
 // Pull the shared companion config (Napster key / companion / voice) from the
 // backend and cache it, so members get the keys centrally instead of pasting
 // their own. Best-effort and no-op unless enrolled + an endpoint is configured.
+// One network writer at a time for the project-routing setting: the member's
+// edits push up, the web's edits pull down through companion-config, and
+// interleaving the two (a fetch read before a push landed) is what would let a
+// stale server row silently revert an explicit local choice. Local writes stay
+// synchronous and instant — only the network halves queue here.
+let projectSyncChain = Promise.resolve();
+function chainProjectSync(job) {
+  const run = projectSyncChain.then(job, job);
+  projectSyncChain = run.catch(() => {});
+  return run;
+}
+
+// Push one project's rule, derived from the local map AT PUSH TIME so a burst
+// of edits collapses into the latest state: a pin to the current org is 'sync',
+// 'off' stays 'off', a pin to ANOTHER org reads as 'off' here (not synced to
+// this org), and an absent row follows the default. Dirty marks are edit
+// STAMPS, not booleans — success clears the mark only if no newer edit landed
+// while the push was in flight, or that edit would lose its protection and the
+// next refresh's server-wins would silently revert it.
+async function pushProjectSyncRule(name) {
+  const settings = store.getSettings();
+  const endpoint = settings.sync?.endpoint;
+  if (!endpoint || !syncClient.getStatus().enrolled) return;
+  const stamp = (settings.projectSyncDirty || {})[name];
+  const cur = syncClient.getIdentity()?.orgId || null;
+  const r = syncClient.projectSyncMap(settings)[name] || '';
+  const rule = !r ? 'follow' : r === 'off' ? 'off' : r === cur ? 'sync' : 'off';
+  await syncClient.setProjectSyncForDevice({ endpoint, project: name, rule });
+  const s = store.getSettings();
+  const dirty = { ...(s.projectSyncDirty || {}) };
+  if (dirty[name] === stamp) {
+    delete dirty[name];
+    store.setSettings({ projectSyncDirty: dirty });
+  }
+}
+
 async function refreshCompanionConfig() {
   try {
-    const s = store.getSettings();
-    if (!s.sync?.endpoint || !syncClient.getStatus().enrolled) return;
-    const cfg = await syncClient.fetchCompanionConfig({ endpoint: s.sync.endpoint });
-    // Persist any well-formed config: the sync block (transcriptSync, workDetail,
-    // historyFrom) rides here too, so gating on napster/titling would silently
-    // drop an org-knob flip and leave transcript sync off on this device.
-    if (cfg && typeof cfg === 'object') store.setRemoteConfig(cfg);
+    const s0 = store.getSettings();
+    if (!s0.sync?.endpoint || !syncClient.getStatus().enrolled) return;
+    await chainProjectSync(async () => {
+      const orgId = syncClient.getIdentity()?.orgId;
+      if (orgId) {
+        // First refresh bound to this org: mark every local rule dirty once, so
+        // the re-push below expresses the whole map here — rules that predate
+        // the server source (or were set while bound elsewhere) reach the web.
+        const s1 = store.getSettings();
+        const seeded = s1.projectSyncSeeded || {};
+        if (!seeded[orgId]) {
+          const dirty = { ...(s1.projectSyncDirty || {}) };
+          for (const k of Object.keys(syncClient.projectSyncMap(s1))) dirty[k] = (dirty[k] || 0) + 1;
+          store.setSettings({ projectSyncDirty: dirty, projectSyncSeeded: { ...seeded, [orgId]: true } });
+        }
+      }
+      // Re-push edits an earlier push missed (offline, restart, a failed call)
+      // so the fetch below already reflects them; anything still dirty after
+      // this is protected from server-wins in the merge.
+      for (const name of Object.keys(store.getSettings().projectSyncDirty || {})) {
+        try { await pushProjectSyncRule(name); } catch (e) { console.warn('[main] project-sync re-push failed:', e?.message || e); }
+      }
+      const cfg = await syncClient.fetchCompanionConfig({ endpoint: s0.sync.endpoint });
+      if (!cfg || typeof cfg !== 'object') return;
+      // An org switch mid-fetch means this config belongs to the OLD org —
+      // storing it would resurrect what the switch just cleared, and merging
+      // its routing would pin the old org's rules into the new one.
+      if (syncClient.getIdentity()?.orgId !== orgId) return;
+      // The member's own project routing, edited on the web, reaches the device
+      // that enforces it here. The delta baseline is what THIS org last served,
+      // kept per org in settings so an org switch cannot blind the deletion
+      // half of the delta; the settings re-read matters because an edit may
+      // have landed mid-fetch.
+      if (orgId && cfg.projectSync && typeof cfg.projectSync === 'object') {
+        const s = store.getSettings();
+        const served = s.projectSyncServed || {};
+        const merged = syncClient.mergeServerProjectSync(
+          s.projectSync,
+          served[orgId] || {},
+          cfg.projectSync,
+          orgId,
+          Object.keys(s.projectSyncDirty || {}),
+        );
+        // A server 'sync' refused in favor of a cross-org pin means this org's
+        // map is stale — mark the key dirty so the next pass pushes the local
+        // truth ('off' here) instead of leaving the stale row to mislead the web.
+        const dirty = { ...(s.projectSyncDirty || {}) };
+        for (const k of syncClient.projectSyncRefusals(merged, cfg.projectSync, orgId)) {
+          dirty[k] = (dirty[k] || 0) + 1;
+        }
+        store.setSettings({
+          projectSync: merged,
+          projectSyncDirty: dirty,
+          projectSyncServed: { ...served, [orgId]: cfg.projectSync },
+        });
+      }
+      // Persist any well-formed config: the sync block (transcriptSync, workDetail,
+      // historyFrom) rides here too, so gating on napster/titling would silently
+      // drop an org-knob flip and leave transcript sync off on this device.
+      store.setRemoteConfig(cfg);
+    });
   } catch { /* best-effort */ }
 }
 
@@ -1157,15 +1247,33 @@ ipcMain.handle('projects:syncList', async () => {
   try {
     const { sessions } = await readAllAsync();
     const settings = store.getSettings();
-    const map = settings.projectSync && typeof settings.projectSync === 'object' ? settings.projectSync : {};
+    // Normalized to the lowercased key space the UI looks up by, so a rule set
+    // before this normalization (or from the web) still lines up with a session.
+    const map = syncClient.projectSyncMap(settings);
+    // The history floor holds here like everywhere else: a project whose last
+    // activity predates it never syncs anything, so listing it only invites a
+    // routing decision about data that already can't leave the machine. Same
+    // rule as the sync clip — LAST activity, lenient on missing timestamps.
+    const floor = syncClient.historyFromMs(settings);
+    const beforeFloor = (s) => {
+      if (floor === null) return false;
+      const t = Date.parse(s.lastTs || s.firstTs || '');
+      return !Number.isNaN(t) && t < floor;
+    };
     const byName = new Map();
     for (const s of sessions || []) {
       const name = s.projectName || s.project;
-      if (!name) continue;
+      if (!name || beforeFloor(s)) continue;
       const row = byName.get(name) || { name, sessions: 0, lastTs: '' };
       row.sessions += 1;
       if ((s.lastTs || '') > row.lastTs) row.lastTs = s.lastTs || '';
       byName.set(name, row);
+    }
+    // A ruled project stays listed even with nothing above the floor, so the
+    // rule is still visible and reversible — mirrors the web page.
+    const listed = new Set([...byName.keys()].map((n) => n.toLowerCase()));
+    for (const key of Object.keys(map)) {
+      if (!listed.has(key)) byName.set(key, { name: key, sessions: 0, lastTs: '' });
     }
     const projects = [...byName.values()].sort((a, b) => (b.lastTs || '').localeCompare(a.lastTs || ''));
     let orgs = [];
@@ -1180,16 +1288,30 @@ ipcMain.handle('projects:syncList', async () => {
 
 // Read-modify-write lives here, like session privacy — the renderer never
 // round-trips a whole map it could clobber. Takes effect on the next sync
-// tick; the org losing the project also gets its retraction there.
+// tick; the org losing the project also gets its retraction there. The map is
+// keyed lowercase to match the server (a web edit and a desktop edit are one
+// setting), and the edit is pushed up best-effort so the web reflects it — the
+// local map enforces immediately regardless of whether the push lands.
 ipcMain.handle('projects:setSync', (_e, { project, rule } = {}) => {
-  const name = String(project || '').trim();
+  const name = String(project || '').trim().toLowerCase();
   if (!name) return { error: 'no project' };
   const settings = store.getSettings();
-  const map = { ...(settings.projectSync && typeof settings.projectSync === 'object' ? settings.projectSync : {}) };
+  // The normalized (lowercased) view, not the raw stored map — deleting the
+  // lowercased key from a raw map that still holds a legacy mixed-case one
+  // would no-op, and the push below would then re-send the stale rule.
+  const map = { ...syncClient.projectSyncMap(settings) };
   const r = String(rule || '').trim();
   if (!r) delete map[name];
   else map[name] = r;
-  store.setSettings({ projectSync: map });
+  // Dirty until the server acknowledges the push — the merge on the config poll
+  // must not let a stale server row revert an explicit choice made here. A
+  // stamp, not a boolean: an edit during an in-flight push bumps it, so that
+  // push's completion cannot clear protection the newer edit still needs.
+  const dirty = { ...(settings.projectSyncDirty || {}) };
+  dirty[name] = (dirty[name] || 0) + 1;
+  store.setSettings({ projectSync: map, projectSyncDirty: dirty });
+  chainProjectSync(() => pushProjectSyncRule(name)).catch((e) =>
+    console.warn('[main] project-sync push failed:', e?.message || e));
   return { map };
 });
 

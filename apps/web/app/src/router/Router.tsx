@@ -19,6 +19,7 @@ const Climb = React.lazy(() => import('@pages/Climb'));
 const MyDay = React.lazy(() => import('@pages/MyDay'));
 const Work = React.lazy(() => import('@pages/Work'));
 const Chat = React.lazy(() => import('@pages/Chat'));
+const Projects = React.lazy(() => import('@pages/Projects'));
 const Twin = React.lazy(() => import('@pages/Twin'));
 const Settings = React.lazy(() => import('@pages/Settings'));
 const Analytics = React.lazy(() => import('@pages/Analytics'));
@@ -233,6 +234,16 @@ export const AppRouter: React.FC = () => (
           element={
             <ProtectedRoute>
               <Chat />
+            </ProtectedRoute>
+          }
+        />
+        {/* "Projects" — your own project→org routing. Personal, so open to
+            everyone signed in; the web twin of the desktop's Projects page. */}
+        <Route
+          path="/projects"
+          element={
+            <ProtectedRoute>
+              <Projects />
             </ProtectedRoute>
           }
         />

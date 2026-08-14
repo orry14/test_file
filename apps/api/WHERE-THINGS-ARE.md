@@ -38,6 +38,7 @@ desktop app.
 | **Recent** (status, today, latest check-ins + sessions) | Web · Analytics → a member · App, same | same as the page |
 | **Check-ins, Costliest sub-tasks, Model breakdown, Tokens by type** | Web · Analytics → a member · App, same | same as the page |
 | **Personal feed** (your own sessions in detail) | App · Feed | just you, local only |
+| **Project → org routing** (which org each project syncs to, or "don't sync") | Web · Projects · App · Projects — one stored setting, both clients edit it | just you |
 | **Check-in composer** | App · Activity | just you |
 | **The Climb** (spatial insight layer on the mountain: team ropes, impact-sized climbers, worked-together edges, pinned findings, "Needs you now" rail) | Web · The Climb · App · The Climb | admin, team manager |
 

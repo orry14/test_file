@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Radio,
   Rss,
+  FolderGit2,
   ChartColumnBig,
   KeyRound,
   Building2,
@@ -43,6 +44,7 @@ const VISIBLE_ROUTES = [
   '/teams',
   '/roles',
   '/chat',
+  '/projects',
   '/platform',
 ];
 
@@ -102,6 +104,9 @@ export const Sidebar: React.FC = () => {
     // VISIBLE_ROUTES, so a higher slot floated Chat to the head of the rail.
     // Same icon and neighbours as the desktop rail, so the two read alike.
     { icon: MessageSquare, label: 'Chat', to: '/chat' },
+    // Projects — your own project→org routing. Everyone routes their own, so it
+    // sits with the personal pages, not the staff block.
+    { icon: FolderGit2, label: 'Projects', to: '/projects' },
     // Team analytics is broader than the staff pages: anyone on a team can
     // browse their assigned teams (managers see members' analytics in teams
     // they manage; plain members see their own card — server-scoped).

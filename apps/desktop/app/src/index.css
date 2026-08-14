@@ -538,6 +538,27 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .set-field select { appearance: none; cursor: pointer; }
 .set-saved { position: fixed; bottom: 24px; right: 28px; background: var(--green); color: var(--bg); font-weight: 700; font-size: 13px; padding: 8px 16px; border-radius: 9px; }
 
+/* ---- Projects (project → org routing) ---- */
+/* The chevron is a rotated border corner drawn by the wrapper, not an SVG data
+ * URI — it follows the theme through var(--text-faint) where an embedded image
+ * could not. */
+.proj-select { position: relative; flex-shrink: 0; }
+.proj-select select {
+  appearance: none; cursor: pointer;
+  background: var(--bg-elev2); border: 1px solid var(--glass-border); border-radius: 9px;
+  color: var(--text); font-size: 12.5px; line-height: 1.2; padding: 8px 32px 8px 12px;
+  outline: none; max-width: 240px; text-overflow: ellipsis;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.proj-select select:hover { border-color: var(--glass-border-hover); background: rgba(var(--tint-rgb),0.09); }
+.proj-select select:focus { border-color: var(--accent); }
+.proj-select::after {
+  content: ''; position: absolute; right: 13px; top: 50%;
+  width: 7px; height: 7px; margin-top: -5px;
+  border-right: 1.5px solid var(--text-faint); border-bottom: 1.5px solid var(--text-faint);
+  transform: rotate(45deg); pointer-events: none;
+}
+
 /* ---------- Onboarding (mandatory device enrollment gate) ---------- */
 .onboarding {
   height: 100vh; display: grid; place-items: center; padding: 24px;

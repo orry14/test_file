@@ -1867,9 +1867,19 @@ export class RopeteamService {
             .sort();
           next.memberExcludedProjects = requested.length ? requested : undefined;
         }
+        // The member's own routing edited from the web joins the same exclusion
+        // set, so an 'off' holds the line here even while their desktop is
+        // stale: new arrivals are refused and stored rows prune on this batch,
+        // without waiting for the device to learn the rule. Read-only — ingest
+        // never writes the map, or a stale device could overwrite a fresh edit.
+        const membership = await this.memberships.findByOrgAndUser(orgId, memberId);
+        const webOff = Object.entries(membership?.memberProjectSync ?? {})
+          .filter(([, rule]) => rule === 'off')
+          .map(([key]) => key);
         const excluded = new Set([
           ...(next.excludedProjects ?? []),
           ...(next.memberExcludedProjects ?? []),
+          ...webOff,
         ]);
         const admitted = excluded.size
           ? normalized.filter(
@@ -2588,6 +2598,108 @@ export class RopeteamService {
   }
 
   /**
+   * GET /my/project-sync — the caller's own project→org routing for the org they
+   * are signed into, plus the projects the server has actually seen so the web
+   * can enumerate them. The desktop scans the member's disk; the web cannot, so
+   * the list comes from the stored snapshot's sessions.
+   *
+   * Two things this has to get right:
+   *   - A project set to `'off'` never reaches the server, so it is absent from
+   *     the snapshot — but its rule still lives in the map. Every keyed project
+   *     is therefore unioned in (sessions: 0) so the member can still undo an
+   *     `'off'` from the web instead of being stuck with it.
+   *   - `multiOrg` decides the labels the web offers: a single-org member gets
+   *     "syncs / don't sync", a multi-org member also gets "follow signed-in
+   *     org". The web can only ever express THIS org, so it never lists another
+   *     org as a pin target — that route stays the desktop's job.
+   */
+  async getMyProjectSync(userId: string): Promise<{
+    orgId: string;
+    orgName: string;
+    multiOrg: boolean;
+    map: Record<string, 'sync' | 'off'>;
+    projects: Array<{ name: string; sessions: number; lastTs: string | null }>;
+  }> {
+    const orgId = currentOrgId();
+    const membership = await this.memberships.findByOrgAndUser(orgId, userId);
+    const map: Record<string, 'sync' | 'off'> = { ...(membership?.memberProjectSync ?? {}) };
+
+    const seen = new Map<string, { name: string; sessions: number; lastTs: string | null }>();
+    const snap = await this.repo.getSnapshot(userId);
+    // The history floor holds here like every other read: a stored session
+    // below it must not resurface its project name before ingest prunes it.
+    const sessions = snap ? this.clipToHistoryFloor(snap).sessions : [];
+    for (const s of sessions) {
+      const name = (s.project ?? '').trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      const ts = s.endedAt ?? s.startedAt ?? null;
+      const cur = seen.get(key);
+      if (cur) {
+        cur.sessions += 1;
+        if (ts && (!cur.lastTs || ts > cur.lastTs)) cur.lastTs = ts;
+      } else {
+        seen.set(key, { name, sessions: 1, lastTs: ts });
+      }
+    }
+    // A project routed 'off' has no synced sessions; surface it anyway so the
+    // rule is reversible from here.
+    for (const key of Object.keys(map)) {
+      if (!seen.has(key)) seen.set(key, { name: key, sessions: 0, lastTs: null });
+    }
+    const projects = [...seen.values()].sort((a, b) =>
+      (b.lastTs ?? '').localeCompare(a.lastTs ?? ''),
+    );
+
+    const orgs = await this.orgsService.listMyOrgs(userId);
+    const orgName = orgs.find((o) => o.orgId === orgId)?.name ?? '';
+    return { orgId, orgName, multiOrg: orgs.length > 1, map, projects };
+  }
+
+  /**
+   * PATCH /my/project-sync — set one row of the caller's own routing for the org
+   * they are signed into. The membership write is owned by
+   * {@link OrgsService.updateMemberProjectSync} so the tenancy guard (never
+   * record a route to a different org) lives in one place; this returns the map
+   * back so the web can reflect the authoritative state without a re-fetch.
+   */
+  async setMyProjectSync(
+    userId: string,
+    project: string,
+    rule: 'sync' | 'off' | 'follow',
+  ): Promise<{ map: Record<string, 'sync' | 'off'> }> {
+    const orgId = currentOrgId();
+    const updated = await this.orgsService.updateMemberProjectSync(orgId, userId, project, rule);
+    return { map: updated.memberProjectSync ?? {} };
+  }
+
+  /**
+   * POST /me/project-sync — the DEVICE's counterpart of the web PATCH above. The
+   * Electron app has no JWT, only its signature, so a member's edit on the
+   * desktop rides the signed envelope. It writes the SAME setting the web does
+   * (one source of truth both clients edit), scoped to the device's own org, so
+   * the two can never disagree. The tenancy guard — never a route to another org
+   * — stays in {@link OrgsService.updateMemberProjectSync}. The desktop keeps
+   * cross-org pins local and only ever sends 'sync'/'off'/'follow' for THIS org.
+   */
+  async setMyProjectSyncForDevice(
+    ctx: RopeSyncContext,
+    body: { project?: unknown; rule?: unknown },
+  ): Promise<{ map: Record<string, 'sync' | 'off'> }> {
+    const project = typeof body?.project === 'string' ? body.project : '';
+    const rule =
+      body?.rule === 'sync' || body?.rule === 'off' || body?.rule === 'follow'
+        ? body.rule
+        : 'follow';
+    const orgId = ctx.orgId;
+    const memberId = ctx.device.memberId;
+    const updated = await runInOrg({ orgId, userId: memberId, role: 'member' }, () =>
+      this.orgsService.updateMemberProjectSync(orgId, memberId, project, rule),
+    );
+    return { map: updated.memberProjectSync ?? {} };
+  }
+
+  /**
    * POST /me/role — the calling DEVICE's manager status. The Electron app has
    * no JWT/login of its own, only its device signature, so this is how it
    * asks "does any team manage-view exist for me": platform admin OR a
@@ -3261,6 +3373,7 @@ export class RopeteamService {
       transcriptSync: boolean;
       serverAnswersMentions: boolean;
     };
+    projectSync: Record<string, 'sync' | 'off'>;
   }> {
     // Same resolution the rest of the omniagent flow uses: config.ropeteam
     // (coder.json / Azure App Configuration) with ROPETEAM_* env overrides.
@@ -3272,6 +3385,11 @@ export class RopeteamService {
     // fetch. ctx.orgId comes from the server-side device record, never the
     // payload. (This retired ROPETEAM_SHARE_FULL_DETAIL.)
     const org = await this.orgs.findById(ctx.orgId);
+    // The member's own routing FOR THIS ORG, so a web edit reaches the device
+    // that enforces it — the desktop merges these rows and stops (or resumes)
+    // syncing the named projects. Only 'sync'/'off' are ever expressed here, so
+    // this can never name a route to another org (see memberProjectSync).
+    const membership = await this.memberships.findByOrgAndUser(ctx.orgId, ctx.device.memberId);
     return {
       napster: { apiKey: n.apiKey, companionId: n.companionId, voiceId: n.voiceId },
       titling: { apiKey: (e.ROPETEAM_TITLING_API_KEY ?? '').trim() || c.titlingApiKey },
@@ -3287,6 +3405,7 @@ export class RopeteamService {
         // stand down so one question never gets two answers.
         serverAnswersMentions: this.cfg.isStoryConfigured(),
       },
+      projectSync: membership?.memberProjectSync ?? {},
     };
   }
 }

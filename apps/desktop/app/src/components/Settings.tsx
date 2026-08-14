@@ -86,23 +86,6 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
     return () => { dead = true; };
   }, []);
 
-  // Project → org assignment. Rows save immediately (like enrollment), not
-  // through the draft/save flow — each change is its own decision and the
-  // retraction it triggers should not wait behind unrelated edits.
-  const [projScope, setProjScope] = useState<any>(null);
-  useEffect(() => {
-    let dead = false;
-    window.tokenAPI.projectSyncList?.()
-      .then((r: any) => { if (!dead && r) setProjScope(r); })
-      .catch(() => {});
-    return () => { dead = true; };
-  }, []);
-  const setProjectRule = (project: string, rule: string) => {
-    window.tokenAPI.projectSetSync?.({ project, rule })
-      .then((r: any) => { if (r?.map) setProjScope((p: any) => ({ ...p, map: r.map })); })
-      .catch(() => {});
-  };
-
   const openLogs = async () => {
     try {
       const r = await window.tokenAPI.openLogs();
@@ -547,58 +530,6 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
           button. See docs/SYNC-PROTOCOL.md.
         </p>
       </div>
-
-      {/* Project → org assignment. The org-periods journal separates orgs by
-          time; this is the project-level boundary for concurrent client work. */}
-      {projScope && projScope.projects?.length > 0 && (
-        <div className="card">
-          <p className="panel-title">Projects</p>
-          <p className="panel-sub">
-            {projScope.orgs?.length > 1 ? (
-              <>
-                You're in more than one organization. A project set to an org syncs
-                <b> only</b> there; “Don't sync” keeps it on this machine entirely.
-                Unassigned projects follow whichever org this device is signed into.
-                Changing a row also removes that project's already-synced sessions
-                from any org it no longer belongs to, within a few minutes.
-              </>
-            ) : (
-              <>
-                Every project here syncs to your organization unless you set it to
-                “Don't sync” — which also removes its already-synced sessions within
-                a few minutes.
-              </>
-            )}
-          </p>
-          {(projScope.projects || []).slice(0, 60).map((p: any) => (
-            <div key={p.name} className="set-row" style={{ display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'space-between' }}>
-              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {p.name}{' '}
-                <span className="set-note">
-                  ({p.sessions} session{p.sessions === 1 ? '' : 's'}
-                  {p.lastTs ? ` · last ${new Date(p.lastTs).toLocaleDateString()}` : ''})
-                </span>
-              </span>
-              <select
-                value={projScope.map?.[p.name] || ''}
-                onChange={(e) => setProjectRule(p.name, e.target.value)}
-                style={{ flexShrink: 0 }}
-              >
-                <option value="">
-                  {projScope.orgs?.length > 1 ? 'Follows signed-in org' : 'Syncs (default)'}
-                </option>
-                {(projScope.orgs || []).map((o: any) => (
-                  <option key={o.orgId} value={o.orgId}>Only {o.name}</option>
-                ))}
-                <option value="off">Don't sync</option>
-              </select>
-            </div>
-          ))}
-          {(projScope.projects || []).length > 60 && (
-            <p className="set-note">Showing the 60 most recent projects.</p>
-          )}
-        </div>
-      )}
 
       {/* A member must be able to see what leaves this machine without reading
           the source. */}

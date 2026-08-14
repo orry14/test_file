@@ -14,6 +14,7 @@ import { useAppIcon } from './lib/brand';
 import Feed from './components/Feed';
 import SidePanel from './components/SidePanel';
 import Settings from './components/Settings';
+import ProjectsWindow from './components/ProjectsWindow';
 import Home from './components/Home';
 import EdoBot from './components/EdoBot';
 import Onboarding from './components/Onboarding';
@@ -62,7 +63,7 @@ import {
   Activity as ActivityIcon, BarChart3, Rss, Users,
   Settings as SettingsIcon, Info, LayoutDashboard,
   Mountain, Sun, Moon, LogOut, Lock, FileText, Users2, ShieldCheck, Terminal, MessageSquare,
-  MoreHorizontal, ChevronDown, Check, Loader2,
+  MoreHorizontal, ChevronDown, Check, Loader2, FolderGit2,
 } from 'lucide-react';
 
 // Accounts that own/operate the check-in companion — the floating check-in bot
@@ -1163,6 +1164,8 @@ const NAV_ITEMS = [
   { key: 'mywork', label: 'My work', Icon: FileText },
   { key: 'workbench', label: 'Workbench', Icon: Terminal },
   { key: 'chat', label: 'Chat', Icon: MessageSquare },
+  // Everyone routes their own projects — never manager-only.
+  { key: 'projects', label: 'Projects', Icon: FolderGit2 },
   { key: 'overview', label: 'Overview', Icon: LayoutDashboard },
   // The org as a wall of team ropes — Overview's data, spatial.
   { key: 'brain', label: 'The Climb', Icon: Mountain },
@@ -1179,8 +1182,8 @@ const NAV_ITEMS = [
 // Managers keep Activity and Feed too: they write code on this machine like
 // anyone else, and leaving them off meant that opening Overview stranded them —
 // the bar dropped the tab they arrived on and offered no way back.
-const MANAGER_NAV = ['overview', 'team', 'feed', 'brain', 'teams2', 'roles', 'workbench', 'chat', 'activity', 'dashboard', 'settings', 'home'];
-const MEMBER_NAV = ['activity', 'dashboard', 'feed', 'mywork', 'workbench', 'chat', 'team', 'settings', 'home'];
+const MANAGER_NAV = ['overview', 'team', 'feed', 'brain', 'teams2', 'roles', 'workbench', 'chat', 'projects', 'activity', 'dashboard', 'settings', 'home'];
+const MEMBER_NAV = ['activity', 'dashboard', 'feed', 'mywork', 'workbench', 'chat', 'projects', 'team', 'settings', 'home'];
 // Pages only a manager/admin may see at all — the render gates below refuse to
 // draw them otherwise, and no bar ever shows them to a plain member.
 //
@@ -1515,7 +1518,7 @@ function OrgSwitcher({ org }) {
 }
 
 // The web's TopBar, org switcher included — the brand doubles as the chip.
-function TopBar({ onLoggedOut, org, onOpenSettings }) {
+function TopBar({ onLoggedOut, org, onOpenSettings, onOpenProjects }) {
   const { time, date } = useClock();
   const theme = useTheme();
   const dark = theme === 'dark';
@@ -1540,7 +1543,7 @@ function TopBar({ onLoggedOut, org, onOpenSettings }) {
     <header className="app-topbar">
       <OrgSwitcher org={org} />
       <div className="tb-right">
-        <ProjectScopeNudge onOpen={onOpenSettings} />
+        <ProjectScopeNudge onOpen={onOpenProjects} />
         <ClaudeConnect />
         <div className="tb-clock">
           <div className="tb-time">{time}</div>
@@ -1861,7 +1864,7 @@ export default function App() {
       {/* Rail on the left, bar across the content beside it — the web's
           MainLayout shape, so the two shells read the same. */}
       <div className="app-main">
-      <TopBar onLoggedOut={markLoggedOut} org={org} onOpenSettings={() => goto('settings')} />
+      <TopBar onLoggedOut={markLoggedOut} org={org} onOpenSettings={() => goto('settings')} onOpenProjects={() => goto('projects')} />
       <div className="app-content">
         {nav.mode === 'activity' && (
           <ActivityWindow payload={payload} reload={reload} err={err} loading={loading} focusTick={focusTick} />
@@ -1881,6 +1884,7 @@ export default function App() {
         )}
         {nav.mode === 'feed' && <FeedWindow payload={payload} reload={reload} initialSession={nav.arg} isManager={isManager} goto={goto} />}
         {nav.mode === 'settings' && <SettingsWindow onLoggedOut={markLoggedOut} aiAvailable={!!payload?.aiAvailable} />}
+        {nav.mode === 'projects' && <ProjectsWindow />}
         {nav.mode === 'workbench' && <Workbench initialArg={nav.arg} />}
         {nav.mode === 'chat' && <Chat initialArg={nav.arg} />}
         {nav.mode === 'home' && <HomeWindow payload={payload} />}

@@ -17,6 +17,7 @@ import {
   deriveMembershipId,
   isReservedSlug,
   isValidSlug,
+  MAX_MEMBER_PROJECT_SYNC,
   normalizeSlug,
   type DigestCadence,
   type Org,
@@ -438,15 +439,19 @@ export class OrgsService {
   }
 
   /**
-   * The roster, whole rows and all.
+   * The roster, whole rows — minus the one field that is nobody else's
+   * business.
    *
-   * Deliberately unprojected: OrgMembership *is* the per-org profile (display
-   * name, avatar, manager, onboarding, status), it holds no secrets, and every
-   * roster screen wants a different subset of it. A projection here would be a
-   * second place to update each time the profile grows a field.
+   * Deliberately unprojected otherwise: OrgMembership *is* the per-org profile
+   * (display name, avatar, manager, onboarding, status), and every roster
+   * screen wants a different subset of it. `memberProjectSync` is the
+   * exception: its 'off' rows carry the lowercased project names of the
+   * member's OTHER clients, and this endpoint serves every plain member. Your
+   * own map is read through GET /ropeteam/my/project-sync instead.
    */
-  listMembers(orgId: string): Promise<OrgMembership[]> {
-    return this.memberships.listForOrg(orgId);
+  async listMembers(orgId: string): Promise<OrgMembership[]> {
+    const rows = await this.memberships.listForOrg(orgId);
+    return rows.map(({ memberProjectSync: _stripped, ...m }) => m);
   }
 
   // ── mutations ───────────────────────────────────────────────────────────
@@ -523,6 +528,41 @@ export class OrgsService {
     if (patch.stuckMatchOptOut !== undefined) fields.stuckMatchOptOut = patch.stuckMatchOptOut;
     if (Object.keys(fields).length === 0) return membership;
     const updated = await this.memberships.update(membership.id, fields);
+    if (!updated) throw new NotFoundException('Membership not found.');
+    return updated;
+  }
+
+  /**
+   * Set one row of the caller's own project→org routing, AS EXPRESSED FROM THIS
+   * ORG. `'sync'` routes the project here, `'off'` keeps it off entirely, and
+   * `'follow'` clears the row so the project follows the default again. There is
+   * deliberately no way to record a route to a *different* org from here — the
+   * web only ever expresses the org it is signed into, and the desktop keeps
+   * cross-org pins local. The map is stored under lowercased project names to
+   * match how ingest and the snapshot compare them, and capped so a hostile
+   * client cannot grow it without bound.
+   */
+  async updateMemberProjectSync(
+    orgId: string,
+    userId: string,
+    project: string,
+    rule: 'sync' | 'off' | 'follow',
+  ): Promise<OrgMembership> {
+    const membership = await this.requireMembership(orgId, userId);
+    const key = project.trim().toLowerCase().slice(0, 200);
+    if (!key) return membership;
+    const map: Record<string, 'sync' | 'off'> = { ...(membership.memberProjectSync ?? {}) };
+    if (rule === 'follow') {
+      if (!(key in map)) return membership;
+      delete map[key];
+    } else {
+      if (map[key] === rule) return membership;
+      if (!(key in map) && Object.keys(map).length >= MAX_MEMBER_PROJECT_SYNC) {
+        throw new BadRequestException('Too many project routing rules.');
+      }
+      map[key] = rule;
+    }
+    const updated = await this.memberships.update(membership.id, { memberProjectSync: map });
     if (!updated) throw new NotFoundException('Membership not found.');
     return updated;
   }

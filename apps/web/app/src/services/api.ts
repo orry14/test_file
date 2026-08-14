@@ -1218,6 +1218,25 @@ export const ropeteamApi = {
     }>('/api/ropeteam/transcript-views', { method: 'POST', body: {} }),
   member: (userId: string) =>
     request<ApiDevSnapshot>(`/api/ropeteam/members/${userId}`).then(atTheBoundary),
+  /**
+   * The caller's own project→org routing for the org they are signed into, plus
+   * the projects the server has seen so the page can list them. `map` is keyed
+   * by lowercased project name; `multiOrg` decides which labels the page offers.
+   */
+  myProjectSync: () =>
+    request<{
+      orgId: string;
+      orgName: string;
+      multiOrg: boolean;
+      map: Record<string, 'sync' | 'off'>;
+      projects: { name: string; sessions: number; lastTs: string | null }[];
+    }>('/api/ropeteam/my/project-sync'),
+  /** Set one row of my routing; returns the authoritative map to reflect back. */
+  setProjectSync: (project: string, rule: 'sync' | 'off' | 'follow') =>
+    request<{ map: Record<string, 'sync' | 'off'> }>('/api/ropeteam/my/project-sync', {
+      method: 'PATCH',
+      body: { project, rule },
+    }),
   /** Mint a one-time enrollment token to paste into the Ropeteam desktop app. Self-service by
    * default; an admin may pass `userId` to mint one on behalf of someone who never logs
    * into this site themselves — that's the enrollment page's whole reason to exist. The

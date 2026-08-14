@@ -5,6 +5,7 @@ import {
   Get,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Query,
   Res,
@@ -28,6 +29,7 @@ import { StoryRequestDto } from './dto/story-request.dto.js';
 import { AdjustItemDto, ReportRequestDto, TeamDigestRequestDto } from './dto/report-request.dto.js';
 import { TranscriptRequestDto } from './dto/transcript-request.dto.js';
 import { ProjectWorkRequestDto } from './dto/project-work.dto.js';
+import { ProjectSyncDto } from './dto/project-sync.dto.js';
 import { SyncEnvelopeDto } from './dto/sync-envelope.dto.js';
 import { JwtService } from '@nestjs/jwt';
 import { STREAM_TICKET_TTL_SECONDS, STREAM_TOKEN_TYPE } from '../chat/chat-stream.tokens.js';
@@ -173,6 +175,26 @@ export class RopeteamController {
     return this.ropeteam.getMyDigest(user.id);
   }
 
+  @Get('my/project-sync')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      "The caller's own project→org routing for the org they are signed into, " +
+      'plus the projects the server has seen so the web can list them.',
+  })
+  myProjectSync(@CurrentUser() user: AuthenticatedUser) {
+    return this.ropeteam.getMyProjectSync(user.id);
+  }
+
+  @Patch('my/project-sync')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: "Set one row of the caller's own project→org routing for this org.",
+  })
+  setMyProjectSync(@CurrentUser() user: AuthenticatedUser, @Body() dto: ProjectSyncDto) {
+    return this.ropeteam.setMyProjectSync(user.id, dto.project, dto.rule);
+  }
+
   @Post('story')
   @ApiBearerAuth()
   @ApiOperation({
@@ -204,6 +226,16 @@ export class RopeteamController {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
   myRole(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
     return this.ropeteam.getMyRole(ctx);
+  }
+
+  @Post('me/project-sync')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary: "Set one row of the calling device's own project→org routing for its org.",
+  })
+  setMyProjectSyncForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.setMyProjectSyncForDevice(ctx, dto.body);
   }
 
   @Post('team-snapshot')

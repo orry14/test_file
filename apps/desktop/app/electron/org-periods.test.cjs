@@ -161,7 +161,7 @@ test('journal appends are clamped monotonic against clock steps', () => {
 // Time-based periods say nothing about concurrent work: while bound to one org,
 // every project on the machine used to ship there. These pin the project map.
 
-const { scopeToProjects, projectForgetIds, excludedProjectNames, buildSessionSummaries } = sync;
+const { scopeToProjects, projectForgetIds, excludedProjectNames, buildSessionSummaries, mergeServerProjectSync, projectSyncMap } = sync;
 
 const projSession = (id, project, orgless = {}) => ({
   id,
@@ -233,4 +233,98 @@ test('project retraction and exclusions ride the session_summaries payload', () 
   assert.deepStrictEqual(emptied.excludeProjects, []);
   const bare = buildSessionSummaries([projSession('keep', 'mine')], new Set(), [], [], null);
   assert.ok(!('excludeProjects' in bare), 'no project scoping at all → field absent');
+});
+
+// The key space is lowercase everywhere so a rule set as 'ropeteam-api' matches
+// a session named 'Ropeteam-API' — otherwise a web edit would never bite.
+test('project rules match case-insensitively', () => {
+  const settings = { projectSync: { 'comex-api': 'off' } };
+  const lists = { sessions: [projSession('s1', 'Comex-API'), projSession('s2', 'Other')], records: [], inputs: [] };
+  assert.deepStrictEqual(scopeToProjects(lists, settings, 'org-a').sessions.map((s) => s.id), ['s2']);
+  assert.deepStrictEqual(projectForgetIds(lists.sessions, settings, 'org-a'), ['s1']);
+});
+
+test('projectSyncMap lowercases and trims keys, dropping blanks', () => {
+  assert.deepStrictEqual(
+    projectSyncMap({ projectSync: { ' Comex-API ': 'off', 'MINE': 'org-a', '  ': 'off' } }),
+    { 'comex-api': 'off', mine: 'org-a' },
+  );
+  assert.deepStrictEqual(projectSyncMap({}), {});
+  assert.deepStrictEqual(projectSyncMap(null), {});
+});
+
+// mergeServerProjectSync folds the web-edited routing (served for ONE org as
+// 'sync'/'off'/absent) into this device's local map (orgId|'off', plus pins to
+// the member's OTHER orgs). Delta is against the previously served map.
+test('merge: server sync/off land as this-org pin / off', () => {
+  const out = mergeServerProjectSync({}, {}, { a: 'sync', b: 'off' }, 'org-a');
+  assert.deepStrictEqual(out, { a: 'org-a', b: 'off' });
+});
+
+test('merge: a row the server dropped since the baseline falls back to follow', () => {
+  const local = { a: 'org-a', b: 'off' };
+  const prev = { a: 'sync', b: 'off' };
+  const next = { a: 'sync' }; // b cleared on the web → follow
+  assert.deepStrictEqual(mergeServerProjectSync(local, prev, next, 'org-a'), { a: 'org-a' });
+});
+
+test('merge: a pin to ANOTHER org is never touched by this org\'s config', () => {
+  const local = { a: 'org-b' }; // pinned elsewhere, locally
+  // Even if this org's map somehow named it, a delete only fires for a row that
+  // is this-org or off — never a cross-org pin.
+  assert.deepStrictEqual(mergeServerProjectSync(local, { a: 'sync' }, {}, 'org-a'), { a: 'org-b' });
+});
+
+test('merge: a local-only edit not yet pushed survives a refresh', () => {
+  const local = { a: 'off' }; // set offline, not in any server map yet
+  assert.deepStrictEqual(mergeServerProjectSync(local, {}, {}, 'org-a'), { a: 'off' });
+});
+
+test('merge: server wins for a row it still carries', () => {
+  const local = { a: 'off' };
+  assert.deepStrictEqual(mergeServerProjectSync(local, { a: 'off' }, { a: 'sync' }, 'org-a'), { a: 'org-a' });
+});
+
+test('merge: keys normalize to lowercase on both sides', () => {
+  const out = mergeServerProjectSync({ 'Keep-Me': 'org-b' }, {}, { 'New-One': 'off' }, 'org-a');
+  assert.deepStrictEqual(out, { 'keep-me': 'org-b', 'new-one': 'off' });
+});
+
+// A pin to org B is pushed to org A as 'off' (the org-relative truth there);
+// that 'off' echoing back must not unpin the project from B — it is this
+// device's own translation, not an instruction.
+test("merge: a server 'off' echo never destroys a cross-org pin", () => {
+  const local = { a: 'org-b' };
+  const out = mergeServerProjectSync(local, {}, { a: 'off' }, 'org-a');
+  assert.deepStrictEqual(out, { a: 'org-b' });
+  // With no pin underneath, the same 'off' lands normally.
+  assert.deepStrictEqual(mergeServerProjectSync({}, {}, { a: 'off' }, 'org-a'), { a: 'off' });
+});
+
+// The cross-tenant case: org A's map still says 'sync' from before the member
+// re-pinned the project to org B. Repointing here would route one client's
+// work into another client's org — the pin wins, and the refusal is surfaced
+// so the caller re-expresses the truth ('off') to org A.
+test("merge: a stale server 'sync' never repoints a cross-org pin, and is reported", () => {
+  const { mergeServerProjectSync: merge, projectSyncRefusals } = sync;
+  const local = { a: 'org-b' };
+  const out = merge(local, { a: 'sync' }, { a: 'sync' }, 'org-a');
+  assert.deepStrictEqual(out, { a: 'org-b' });
+  assert.deepStrictEqual(projectSyncRefusals(out, { a: 'sync' }, 'org-a'), ['a']);
+  // No pin underneath → the same 'sync' lands as a this-org pin, no refusal.
+  const clean = merge({}, {}, { a: 'sync' }, 'org-a');
+  assert.deepStrictEqual(clean, { a: 'org-a' });
+  assert.deepStrictEqual(projectSyncRefusals(clean, { a: 'sync' }, 'org-a'), []);
+});
+
+// A dirty row is a local edit the server has not acknowledged — its copy is
+// stale by definition, so it may neither win nor delete that row.
+test('merge: a dirty row is never overwritten or deleted by a stale server copy', () => {
+  const local = { a: 'off', b: 'org-a' };
+  const prev = { a: 'sync', b: 'sync' };
+  const next = { a: 'sync' }; // stale: push of a='off' and b-deletion not reflected yet
+  const out = mergeServerProjectSync(local, prev, next, 'org-a', ['a', 'B']);
+  assert.deepStrictEqual(out, { a: 'off', b: 'org-a' }, 'a keeps the local edit, b survives the delete');
+  const clean = mergeServerProjectSync(local, prev, next, 'org-a');
+  assert.deepStrictEqual(clean, { a: 'org-a' }, 'without the dirty mark the stale copy would revert both');
 });

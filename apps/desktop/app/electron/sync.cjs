@@ -979,6 +979,21 @@ async function adminOpForDevice({ endpoint, ...op }) {
   return data;
 }
 
+// Push the member's own project→org routing so the web reflects it — one
+// setting both clients edit. Scoped server-side to this device's org, so `rule`
+// is the org-relative 'sync'|'off'|'follow', never an orgId (the caller
+// translates its local pin). Best-effort: the local map enforces immediately,
+// this only keeps the web in step.
+async function setProjectSyncForDevice({ endpoint, project, rule }) {
+  if (!endpoint) throw new Error('sync endpoint not configured');
+  if (!getIdentity()) throw new Error('not enrolled');
+  const { envelope, header } = makeEnvelope('query', { project, rule });
+  const res = await postSigned(endpoint, '/me/project-sync', envelope, header);
+  const data = res && res.data ? res.data : res;
+  audit({ event: 'project-sync', seq: envelope.seq });
+  return data;
+}
+
 // The member's own recent check-ins as the SERVER sees them — how the desktop
 // confirms Edo's save_checkin tool landed after a call, before falling back to
 // parsing the spoken recap locally.
@@ -2016,17 +2031,77 @@ function scopeToBoundOrg(lists) {
 // The org-periods journal separates a member's orgs by TIME, which says nothing
 // about concurrent work: while bound to one org, every project on the machine
 // used to ship there — measured live, two other clients' repos were reported
-// inside a third client's org. The member assigns each project in Settings
+// inside a third client's org. The member assigns each project in Projects
 // (settings.projectSync: { [project]: orgId | 'off' }); an unassigned project
 // keeps today's behavior, so nothing silently vanishes from a manager's view.
+
+// Keys are stored lowercased, the same space the server compares project names
+// in (memberProjectSync, excludedProjects). Without this a rule set from the web
+// ('ropeteam-api') would never match a session named 'Ropeteam-API' here, so the
+// project would keep syncing despite the edit.
+function lowerKeys(m) {
+  const out = {};
+  if (m && typeof m === 'object' && !Array.isArray(m)) {
+    for (const k of Object.keys(m)) {
+      const key = String(k || '').trim().toLowerCase();
+      if (key) out[key] = m[k];
+    }
+  }
+  return out;
+}
+
 function projectSyncMap(settings) {
-  const m = settings && settings.projectSync;
-  return m && typeof m === 'object' && !Array.isArray(m) ? m : {};
+  return lowerKeys(settings && settings.projectSync);
 }
 
 function projectAllowed(map, project, orgId) {
-  const rule = map[project || ''];
+  const rule = map[String(project || '').trim().toLowerCase()];
   return !rule || rule === orgId;
+}
+
+// Fold the member's own routing served from /companion-config (edited on the
+// web as 'sync'/'off'/follow for ONE org) into this device's local map, which
+// stores orgId|'off' and also holds pins to the member's OTHER orgs — routes the
+// server for THIS org can never name. Delta against `prev` (the previously
+// served map, the baseline): a row the server still carries wins; a row it has
+// dropped since falls back to follow, but only where THIS org set it, never a
+// pin to another org. Local-only rows (an offline edit not yet pushed) survive.
+// `dirtyKeys` are local edits the server has not acknowledged yet — the server's
+// copy of those rows is stale by definition, so it must not win or delete them.
+function mergeServerProjectSync(localMap, prev, next, orgId, dirtyKeys = []) {
+  const out = lowerKeys(localMap);
+  const nx = lowerKeys(next);
+  const pv = lowerKeys(prev);
+  const dirty = new Set(dirtyKeys.map((k) => String(k || '').trim().toLowerCase()));
+  for (const key of Object.keys(nx)) {
+    if (dirty.has(key)) continue;
+    // A local pin to ANOTHER org is a route this org's map cannot express and
+    // may be stale about — a leftover 'sync' from before the re-pin would
+    // repoint the project HERE, one client's work routed into another client's
+    // org; an 'off' is just this device's own lossy translation echoed back.
+    // Either way the pin wins, and projectSyncRefusals below re-expresses the
+    // local truth to this org so its stale row heals rather than lingers.
+    const cur = out[key];
+    const pinnedElsewhere = cur && cur !== orgId && cur !== 'off';
+    if (pinnedElsewhere) continue;
+    if (nx[key] === 'sync') out[key] = orgId;
+    else if (nx[key] === 'off') out[key] = 'off';
+  }
+  for (const key of Object.keys(pv)) {
+    if (key in nx || dirty.has(key)) continue;
+    if (out[key] === orgId || out[key] === 'off') delete out[key];
+  }
+  return out;
+}
+
+// Keys whose server 'sync' the merge refused in favor of a cross-org pin: this
+// org's map is stale about them (written before the re-pin, from here or from
+// its own web), so the caller marks them dirty and the push loop re-expresses
+// the local truth — 'off', from this org's point of view — on the next pass.
+function projectSyncRefusals(mergedMap, next, orgId) {
+  const nx = lowerKeys(next);
+  const m = lowerKeys(mergedMap);
+  return Object.keys(nx).filter((k) => nx[k] === 'sync' && m[k] && m[k] !== orgId && m[k] !== 'off');
 }
 
 /** Keep only items whose project belongs to `orgId` (or is unassigned). */
@@ -2206,4 +2281,5 @@ module.exports = {
   buildWindows, historyFromMs, privateIdsFrom, withoutPrivate,
   boundOrgAt, scopeItems, ensureOrgPeriods, recordOrgPeriod,
   scopeToProjects, projectForgetIds, excludedProjectNames,
+  projectSyncMap, projectAllowed, mergeServerProjectSync, projectSyncRefusals, setProjectSyncForDevice,
 };

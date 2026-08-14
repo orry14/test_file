@@ -126,6 +126,19 @@ export interface OrgMembership {
    * never surfaced to someone else as the answer to a blocker.
    */
   stuckMatchOptOut?: boolean;
+  /**
+   * The member's own project→org routing, AS EXPRESSED FROM THIS ORG. The only
+   * values are `'sync'` (route this project to this org) and `'off'` (don't sync
+   * it). A project routed to a DIFFERENT org is never recorded here — that would
+   * leak another client's project name to this org's admins — so the desktop
+   * keeps those rows local and unions them itself. Keyed by lowercased project
+   * name. Absent key = follow the default (unassigned projects follow the
+   * signed-in org). This is the single source of truth both clients edit; the
+   * device pulls it via companion-config and stays authoritative only for rows
+   * only it can express. Distinct from the snapshot's derived
+   * `memberExcludedProjects` and from admin-purge `excludedProjects`.
+   */
+  memberProjectSync?: Record<string, 'sync' | 'off'>;
   deactivatedAt?: string;
   /**
    * Bumped on every event that must invalidate already-issued tokens for this
@@ -135,6 +148,13 @@ export interface OrgMembership {
    */
   tokenVersion: number;
 }
+
+/**
+ * Upper bound on rows stored in {@link OrgMembership.memberProjectSync}. A member
+ * has a handful of active projects; this only guards against an unbounded map
+ * from a buggy or hostile client. Mirrors the snapshot's excluded-projects cap.
+ */
+export const MAX_MEMBER_PROJECT_SYNC = 500;
 
 /**
  * A pending invitation.

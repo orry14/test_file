@@ -17,9 +17,12 @@ import { RopeteamRepository } from './ropeteam.repository.js';
 import { RopeteamService } from './ropeteam.service.js';
 import type { ShotStorageService } from './shot-storage.service.js';
 import { InvitesService } from '../invites/invites.service.js';
-import type { MembershipsRepository } from '../orgs/memberships.repository.js';
+import { MembershipsRepository } from '../orgs/memberships.repository.js';
 import { OrgsRepository } from '../orgs/orgs.repository.js';
-import type { OrgsService } from '../orgs/orgs.service.js';
+import { OrgsService } from '../orgs/orgs.service.js';
+import { InvitesRepository } from '../orgs/invites.repository.js';
+import type { TokenService } from '../auth/token.service.js';
+import { deriveMembershipId } from '../orgs/orgs.types.js';
 import { ToolSessionStore } from './tool-session.store.js';
 
 /** R2 unconfigured in tests — shots stay inline, exactly like local dev. */
@@ -46,7 +49,11 @@ const orgsStub = {
 
 /** Only the org-switcher paths touch these; none are under test here. */
 const orgsServiceStub = {} as unknown as OrgsService;
-const membershipsStub = {} as unknown as MembershipsRepository;
+// Ingest reads the member's own project routing off the membership; "no
+// membership" means no web-set rules, which is the neutral case here.
+const membershipsStub = {
+  findByOrgAndUser: async () => null,
+} as unknown as MembershipsRepository;
 
 /** Team assignment resolves everyone as an active member — not under test here. */
 const activeMembershipsStub = {
@@ -2404,5 +2411,206 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
       snap = await service.getMemberSnapshot('abhi', 'abhi');
       expect(snap.dailyTrail).toEqual([day2]);
     });
+  });
+});
+
+/**
+ * The member's own project→org routing, read and written from the web. Storage
+ * lives on the membership (see orgs project-sync.spec.ts); this covers the
+ * ropeteam reads that back the web Projects page — enumerating the projects the
+ * server has seen and returning the authoritative map after a write.
+ */
+describe('RopeteamService — my project sync (web self-edit)', () => {
+  const ORG = 'org-test';
+  let repo: RopeteamRepository;
+  let memberships: MembershipsRepository;
+  let service: RopeteamService;
+
+  const seedSession = (sessionId: string, project: string, endedAt: string) =>
+    service.acceptSync(ctxFor('abhi'), {
+      memberId: 'abhi',
+      deviceId: 'abhi-device',
+      seq: 1,
+      issuedAt: new Date().toISOString(),
+      payloadType: 'session_summaries',
+      body: {
+        sessions: [
+          {
+            sessionId,
+            title: 'x',
+            project,
+            startedAt: new Date(Date.now() - 3600e3).toISOString(),
+            endedAt,
+            tokens: { total: 1 },
+            costUsd: 0.01,
+          },
+        ],
+      },
+      contentHash: 'unused-in-these-tests',
+    });
+
+  const readSync = () =>
+    runInOrg({ orgId: ORG, userId: 'abhi', role: 'member' }, () =>
+      service.getMyProjectSync('abhi'),
+    );
+  const writeSync = (project: string, rule: 'sync' | 'off' | 'follow') =>
+    runInOrg({ orgId: ORG, userId: 'abhi', role: 'member' }, () =>
+      service.setMyProjectSync('abhi', project, rule),
+    );
+
+  beforeEach(async () => {
+    const usersRepo = new UsersRepository();
+    const users = new UsersService(usersRepo, {} as AppConfigService);
+    const teams = new TeamsService(new TeamsRepository(), users, activeMembershipsStub);
+    const mail = new MailService({} as AppConfigService);
+    const kbSync = { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService;
+    const napster = {
+      env: () => ({ apiKey: '', companionId: '', voiceId: '', provider: '', functionIds: [] }),
+    } as unknown as NapsterClient;
+    const cfg = {
+      ropeteam: { titlingApiKey: '', historyFrom: '' },
+      isStoryConfigured: () => false,
+    } as unknown as AppConfigService;
+    repo = new RopeteamRepository();
+    const orgsRepo = new OrgsRepository();
+    memberships = new MembershipsRepository();
+    const orgsService = new OrgsService(
+      orgsRepo,
+      memberships,
+      {} as TokenService,
+      new InvitesRepository(),
+    );
+    service = new RopeteamService(
+      repo,
+      users,
+      teams,
+      mail,
+      kbSync,
+      napster,
+      cfg,
+      new ToolSessionStore(),
+      shotStorageStub,
+      invitesStub,
+      orgsRepo,
+      orgsService,
+      memberships,
+      new EventEmitter2(),
+    );
+
+    await usersRepo.create(user('abhi', { role: 'member' }));
+    await orgsRepo.create({
+      id: ORG,
+      slug: 'test',
+      name: 'Test Org',
+      autoJoinDomains: [],
+      timezone: 'UTC',
+      plan: 'free',
+      seatLimit: 25,
+      createdBy: 'abhi',
+      createdAt: new Date().toISOString(),
+    });
+    await memberships.create({
+      id: deriveMembershipId(ORG, 'abhi'),
+      orgId: ORG,
+      userId: 'abhi',
+      email: 'abhi@example.com',
+      role: 'member',
+      status: 'active',
+      joinedAt: new Date().toISOString(),
+      tokenVersion: 1,
+    });
+  });
+
+  it('enumerates the projects the server has seen, most recent first', async () => {
+    await seedSession('s1', 'ropeteam-api', '2026-01-02T00:00:00.000Z');
+    await seedSession('s2', 'ropeteam-ui', '2026-01-03T00:00:00.000Z');
+    const r = await readSync();
+    expect(r.projects.map((p) => p.name)).toEqual(['ropeteam-ui', 'ropeteam-api']);
+    expect(r.multiOrg).toBe(false);
+    expect(r.orgName).toBe('Test Org');
+    expect(r.map).toEqual({});
+  });
+
+  it('a write is stored under the lowercased name and echoed back in the map', async () => {
+    const r = await writeSync('Ropeteam-API', 'off');
+    expect(r.map).toEqual({ 'ropeteam-api': 'off' });
+    const read = await readSync();
+    expect(read.map).toEqual({ 'ropeteam-api': 'off' });
+  });
+
+  it("surfaces an 'off' project even with no synced sessions, so it can be undone", async () => {
+    await writeSync('ghost', 'off');
+    const r = await readSync();
+    const ghost = r.projects.find((p) => p.name === 'ghost');
+    expect(ghost).toEqual({ name: 'ghost', sessions: 0, lastTs: null });
+  });
+
+  it("'follow' clears the row", async () => {
+    await writeSync('ropeteam-api', 'sync');
+    expect((await readSync()).map).toEqual({ 'ropeteam-api': 'sync' });
+    await writeSync('ropeteam-api', 'follow');
+    expect((await readSync()).map).toEqual({});
+  });
+
+  // The web edits the setting; the DEVICE is what enforces it, so companion-config
+  // has to hand the device the caller's own map for its org (the pull half of the
+  // single-source model).
+  it("companion-config carries the caller's own routing for its org", async () => {
+    await writeSync('ropeteam-api', 'off');
+    const cfg = await service.getCompanionConfig(ctxFor('abhi'));
+    expect(cfg.projectSync).toEqual({ 'ropeteam-api': 'off' });
+  });
+
+  it('companion-config returns an empty map when nothing is routed', async () => {
+    const cfg = await service.getCompanionConfig(ctxFor('abhi'));
+    expect(cfg.projectSync).toEqual({});
+  });
+
+  // The desktop has no JWT, only its signature — the device write is the same
+  // stored setting the web PATCH writes, so the two clients never disagree.
+  it('the device write is the same setting as the web edit', async () => {
+    const r = await service.setMyProjectSyncForDevice(ctxFor('abhi'), {
+      project: 'Ropeteam-API',
+      rule: 'sync',
+    });
+    expect(r.map).toEqual({ 'ropeteam-api': 'sync' });
+    expect((await readSync()).map).toEqual({ 'ropeteam-api': 'sync' });
+  });
+
+  it('a device write with a junk rule defaults to follow (a no-op on an absent row)', async () => {
+    const r = await service.setMyProjectSyncForDevice(ctxFor('abhi'), {
+      project: 'x',
+      rule: 'nonsense' as unknown as 'sync',
+    });
+    expect(r.map).toEqual({});
+  });
+
+  // The loop this closes: server serves the map to the device (companion-config),
+  // the device sends its normal sync — and if INGEST wrote the map back, a stale
+  // device could overwrite a fresh web edit. Ingest must never touch it.
+  it('ingest never writes the routing map — no server→device→server loop', async () => {
+    await writeSync('ropeteam-api', 'off');
+    await seedSession('s9', 'ropeteam-api', '2026-02-01T00:00:00.000Z');
+    const m = await memberships.findByOrgAndUser(ORG, 'abhi');
+    expect(m?.memberProjectSync).toEqual({ 'ropeteam-api': 'off' });
+  });
+
+  // A web 'off' must hold without the desktop's cooperation: a stale device
+  // that never learned the rule keeps resending the project, and the stored
+  // rows would otherwise linger until it did.
+  it("a web 'off' refuses new arrivals and prunes stored sessions at ingest", async () => {
+    await seedSession('s1', 'secret-client', '2026-02-01T00:00:00.000Z');
+    await seedSession('s2', 'ropeteam-api', '2026-02-02T00:00:00.000Z');
+    await writeSync('secret-client', 'off');
+    // Any later batch from a device that still holds the old map: the new
+    // arrival is refused and the stored row prunes in the same pass.
+    await seedSession('s3', 'secret-client', '2026-02-03T00:00:00.000Z');
+    const snap = await repo.getSnapshot('abhi');
+    expect((snap?.sessions ?? []).map((s) => s.sessionId).sort()).toEqual(['s2']);
+    // Reverting re-admits the project on the device's next batch.
+    await writeSync('secret-client', 'follow');
+    await seedSession('s4', 'secret-client', '2026-02-04T00:00:00.000Z');
+    const healed = await repo.getSnapshot('abhi');
+    expect((healed?.sessions ?? []).map((s) => s.sessionId).sort()).toEqual(['s2', 's4']);
   });
 });
