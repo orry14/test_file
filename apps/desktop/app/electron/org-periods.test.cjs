@@ -325,6 +325,34 @@ test('merge: a dirty row is never overwritten or deleted by a stale server copy'
   const next = { a: 'sync' }; // stale: push of a='off' and b-deletion not reflected yet
   const out = mergeServerProjectSync(local, prev, next, 'org-a', ['a', 'B']);
   assert.deepStrictEqual(out, { a: 'off', b: 'org-a' }, 'a keeps the local edit, b survives the delete');
+  // Even without the dirty mark, a's row is UNCHANGED since last served, so it
+  // cannot revert the local edit (three-way). The b-deletion is a real change
+  // and still applies.
   const clean = mergeServerProjectSync(local, prev, next, 'org-a');
-  assert.deepStrictEqual(clean, { a: 'org-a' }, 'without the dirty mark the stale copy would revert both');
+  assert.deepStrictEqual(clean, { a: 'off' });
+});
+
+// The desktop can only push to the BOUND org, so every other org's row goes
+// stale the moment a rule is edited while bound elsewhere. An unchanged served
+// row therefore carries no new information and must never beat a local value —
+// without this, re-binding reverts a global 'off' set from another org and
+// ships the project's sessions here.
+test("merge: an unchanged served row never beats a local value; changed rows still win", () => {
+  const stale = mergeServerProjectSync({ a: 'off' }, { a: 'sync' }, { a: 'sync' }, 'org-a');
+  assert.deepStrictEqual(stale, { a: 'off' });
+  assert.deepStrictEqual(sync.projectSyncRefusals(stale, { a: 'sync' }, 'org-a'), ['a']);
+  // A row with no local value still applies — state-loss recovery, not a conflict.
+  assert.deepStrictEqual(mergeServerProjectSync({}, { a: 'sync' }, { a: 'sync' }, 'org-a'), { a: 'org-a' });
+  // A CHANGED row is a real web edit and wins over a non-dirty local value.
+  assert.deepStrictEqual(mergeServerProjectSync({ a: 'org-a' }, { a: 'sync' }, { a: 'off' }, 'org-a'), { a: 'off' });
+});
+
+// Refusals cover the other half of healing: a rule the server never learned
+// (legacy local map, or one set while bound elsewhere) gets re-expressed.
+test('refusals: any disagreement between the merged truth and the served map is reported', () => {
+  const { projectSyncRefusals } = sync;
+  assert.deepStrictEqual(projectSyncRefusals({ a: 'org-b' }, {}, 'org-a'), ['a']); // truth 'off' vs follow
+  assert.deepStrictEqual(projectSyncRefusals({ a: 'org-a' }, {}, 'org-a'), ['a']); // truth 'sync' vs follow
+  assert.deepStrictEqual(projectSyncRefusals({ a: 'off' }, { a: 'off' }, 'org-a'), []);
+  assert.deepStrictEqual(projectSyncRefusals({}, {}, 'org-a'), []);
 });

@@ -91,18 +91,6 @@ async function refreshCompanionConfig() {
     if (!s0.sync?.endpoint || !syncClient.getStatus().enrolled) return;
     await chainProjectSync(async () => {
       const orgId = syncClient.getIdentity()?.orgId;
-      if (orgId) {
-        // First refresh bound to this org: mark every local rule dirty once, so
-        // the re-push below expresses the whole map here — rules that predate
-        // the server source (or were set while bound elsewhere) reach the web.
-        const s1 = store.getSettings();
-        const seeded = s1.projectSyncSeeded || {};
-        if (!seeded[orgId]) {
-          const dirty = { ...(s1.projectSyncDirty || {}) };
-          for (const k of Object.keys(syncClient.projectSyncMap(s1))) dirty[k] = (dirty[k] || 0) + 1;
-          store.setSettings({ projectSyncDirty: dirty, projectSyncSeeded: { ...seeded, [orgId]: true } });
-        }
-      }
       // Re-push edits an earlier push missed (offline, restart, a failed call)
       // so the fetch below already reflects them; anything still dirty after
       // this is protected from server-wins in the merge.
@@ -130,18 +118,21 @@ async function refreshCompanionConfig() {
           orgId,
           Object.keys(s.projectSyncDirty || {}),
         );
-        // A server 'sync' refused in favor of a cross-org pin means this org's
-        // map is stale — mark the key dirty so the next pass pushes the local
-        // truth ('off' here) instead of leaving the stale row to mislead the web.
+        // Wherever this org's map disagrees with the merged truth — a stale row
+        // left by an edit made while bound elsewhere, or a rule the server
+        // never learned — mark it dirty and re-express it now, so the web view
+        // heals in this same pass instead of misleading until the next one.
+        const refused = syncClient.projectSyncRefusals(merged, cfg.projectSync, orgId);
         const dirty = { ...(s.projectSyncDirty || {}) };
-        for (const k of syncClient.projectSyncRefusals(merged, cfg.projectSync, orgId)) {
-          dirty[k] = (dirty[k] || 0) + 1;
-        }
+        for (const k of refused) dirty[k] = (dirty[k] || 0) + 1;
         store.setSettings({
           projectSync: merged,
           projectSyncDirty: dirty,
           projectSyncServed: { ...served, [orgId]: cfg.projectSync },
         });
+        for (const k of refused) {
+          try { await pushProjectSyncRule(k); } catch (e) { console.warn('[main] project-sync heal failed:', e?.message || e); }
+        }
       }
       // Persist any well-formed config: the sync block (transcriptSync, workDetail,
       // historyFrom) rides here too, so gating on napster/titling would silently

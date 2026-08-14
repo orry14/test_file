@@ -2075,15 +2075,21 @@ function mergeServerProjectSync(localMap, prev, next, orgId, dirtyKeys = []) {
   const dirty = new Set(dirtyKeys.map((k) => String(k || '').trim().toLowerCase()));
   for (const key of Object.keys(nx)) {
     if (dirty.has(key)) continue;
+    const cur = out[key];
     // A local pin to ANOTHER org is a route this org's map cannot express and
     // may be stale about — a leftover 'sync' from before the re-pin would
     // repoint the project HERE, one client's work routed into another client's
     // org; an 'off' is just this device's own lossy translation echoed back.
-    // Either way the pin wins, and projectSyncRefusals below re-expresses the
-    // local truth to this org so its stale row heals rather than lingers.
-    const cur = out[key];
-    const pinnedElsewhere = cur && cur !== orgId && cur !== 'off';
-    if (pinnedElsewhere) continue;
+    // Either way the pin wins, and projectSyncRefusals re-expresses the local
+    // truth to this org so its stale row heals rather than lingers.
+    if (cur && cur !== orgId && cur !== 'off') continue;
+    // Three-way: a row UNCHANGED since this org last served it carries no new
+    // information, and this org's copy goes stale whenever the rule is edited
+    // while the device is bound elsewhere (the desktop can only push to the
+    // bound org) — so an unchanged row must never beat a local value. A row
+    // with no local value still applies: that is state-loss recovery, not a
+    // conflict.
+    if (cur && nx[key] === pv[key]) continue;
     if (nx[key] === 'sync') out[key] = orgId;
     else if (nx[key] === 'off') out[key] = 'off';
   }
@@ -2094,14 +2100,17 @@ function mergeServerProjectSync(localMap, prev, next, orgId, dirtyKeys = []) {
   return out;
 }
 
-// Keys whose server 'sync' the merge refused in favor of a cross-org pin: this
-// org's map is stale about them (written before the re-pin, from here or from
-// its own web), so the caller marks them dirty and the push loop re-expresses
-// the local truth — 'off', from this org's point of view — on the next pass.
+// Every key where this org's served map disagrees with the merged local truth,
+// translated org-relative (absent → follow, 'off'/other-org pin → 'off',
+// this-org pin → 'sync'). The caller marks them dirty and pushes, so a stale
+// row — left behind by an edit made while bound elsewhere, or a rule the
+// server never learned — heals instead of misleading this org's web view.
 function projectSyncRefusals(mergedMap, next, orgId) {
   const nx = lowerKeys(next);
   const m = lowerKeys(mergedMap);
-  return Object.keys(nx).filter((k) => nx[k] === 'sync' && m[k] && m[k] !== orgId && m[k] !== 'off');
+  const truth = (v) => (!v ? 'follow' : v === orgId ? 'sync' : 'off');
+  const keys = new Set([...Object.keys(nx), ...Object.keys(m)]);
+  return [...keys].filter((k) => truth(m[k]) !== (nx[k] || 'follow'));
 }
 
 /** Keep only items whose project belongs to `orgId` (or is unassigned). */
