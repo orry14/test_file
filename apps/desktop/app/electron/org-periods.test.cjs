@@ -156,3 +156,81 @@ test('journal appends are clamped monotonic against clock steps', () => {
   assert.equal(tail.orgId, 'napster');
   assert.ok(tail.from >= periods[periods.length - 2].from);
 });
+
+// ---- project → org assignment ----
+// Time-based periods say nothing about concurrent work: while bound to one org,
+// every project on the machine used to ship there. These pin the project map.
+
+const { scopeToProjects, projectForgetIds, excludedProjectNames, buildSessionSummaries } = sync;
+
+const projSession = (id, project, orgless = {}) => ({
+  id,
+  title: `work on ${project}`,
+  project,
+  projectName: project,
+  source: 'code',
+  firstTs: new Date(Date.now() - 3600e3).toISOString(),
+  lastTs: new Date(Date.now() - 60e3).toISOString(),
+  cost: 10,
+  tokens: 1000,
+  requests: 5,
+  subtasks: [{ label: 'a subtask', cost: 5, actions: null }],
+  models: { m: { name: 'claude-sonnet-4', cost: 10, tokens: 1000, requests: 5 } },
+  sittings: [],
+  ...orgless,
+});
+
+test('an assigned project syncs only to its org; unassigned follows the binding', () => {
+  const settings = { projectSync: { 'comex-api': 'org-b', 'mentorsite-api': 'off' } };
+  const lists = {
+    sessions: [projSession('s1', 'ropeteam-monorepo'), projSession('s2', 'comex-api'), projSession('s3', 'mentorsite-api')],
+    records: [{ project: 'comex-api', timestamp: 'x' }, { project: 'ropeteam-monorepo', timestamp: 'y' }],
+    inputs: [{ project: 'mentorsite-api', timestamp: 'z' }],
+    checkins: [{ ts: 't' }],
+  };
+  const a = scopeToProjects(lists, settings, 'org-a');
+  assert.deepStrictEqual(a.sessions.map((s) => s.id), ['s1']);
+  assert.deepStrictEqual(a.records.map((r) => r.project), ['ropeteam-monorepo']);
+  assert.deepStrictEqual(a.inputs, []);
+  assert.deepStrictEqual(a.checkins, lists.checkins, 'checkins carry no project and pass through');
+
+  const b = scopeToProjects(lists, settings, 'org-b');
+  assert.deepStrictEqual(b.sessions.map((s) => s.id).sort(), ['s1', 's2']);
+});
+
+test('no map means no filtering at all', () => {
+  const lists = { sessions: [projSession('s1', 'x')], records: [], inputs: [] };
+  assert.strictEqual(scopeToProjects(lists, {}, 'org-a').sessions.length, 1);
+  assert.strictEqual(scopeToProjects(lists, null, 'org-a').sessions.length, 1);
+});
+
+test('reassigning a project retracts its sessions from the org that held them', () => {
+  const settings = { projectSync: { 'comex-api': 'org-b', 'dead-project': 'off' } };
+  const sessions = [projSession('s1', 'ropeteam-monorepo'), projSession('s2', 'comex-api'), projSession('s3', 'dead-project')];
+  assert.deepStrictEqual(projectForgetIds(sessions, settings, 'org-a').sort(), ['s2', 's3']);
+  assert.deepStrictEqual(projectForgetIds(sessions, settings, 'org-b'), ['s3']);
+  assert.deepStrictEqual(projectForgetIds(sessions, {}, 'org-a'), []);
+});
+
+test('the exclusion list names only projects mapped away, lowercased', () => {
+  const settings = { projectSync: { 'Comex-API': 'org-b', 'mentorsite-api': 'off', 'mine': 'org-a' } };
+  assert.deepStrictEqual(excludedProjectNames(settings, 'org-a'), ['comex-api', 'mentorsite-api']);
+  assert.deepStrictEqual(excludedProjectNames(settings, 'org-b'), ['mentorsite-api', 'mine']);
+});
+
+test('project retraction and exclusions ride the session_summaries payload', () => {
+  const body = buildSessionSummaries(
+    [projSession('keep', 'mine')],
+    new Set(['private-1']),
+    [], [], null,
+    { forgetIds: ['gone-1', 'private-1'], excludeProjects: ['comex-api'] },
+  );
+  assert.deepStrictEqual(body.forgetSessionIds, ['gone-1', 'private-1']);
+  assert.deepStrictEqual(body.excludeProjects, ['comex-api']);
+  // With scoping active but nothing excluded, the field is an EMPTY LIST, not
+  // absent — the server replaces its copy, so this is what clears a revert.
+  const emptied = buildSessionSummaries([projSession('keep', 'mine')], new Set(), [], [], null, { forgetIds: [], excludeProjects: [] });
+  assert.deepStrictEqual(emptied.excludeProjects, []);
+  const bare = buildSessionSummaries([projSession('keep', 'mine')], new Set(), [], [], null);
+  assert.ok(!('excludeProjects' in bare), 'no project scoping at all → field absent');
+});

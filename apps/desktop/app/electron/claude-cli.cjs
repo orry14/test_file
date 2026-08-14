@@ -98,14 +98,74 @@ function augmentedPath() {
     .join(path.delimiter);
 }
 
-// Child env: inherit, force the SUBSCRIPTION (not an API key), and a fixed PATH.
+// Provider routing (Microsoft Foundry, Bedrock, Vertex) env vars. A member
+// runs different Claude setups side by side — Foundry in one editor, the
+// plain subscription in a terminal — and whichever terminal happened to
+// launch this app would otherwise decide, invisibly, which one the app's
+// generation bills. So ambient copies are stripped like an accidental API
+// key: the app routes through a gateway ONLY when the member says so in
+// Settings → Model access.
+const PROVIDER_VARS = [
+  'CLAUDE_CODE_USE_FOUNDRY', 'ANTHROPIC_FOUNDRY_RESOURCE', 'ANTHROPIC_FOUNDRY_API_KEY',
+  'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX',
+  'ANTHROPIC_VERTEX_PROJECT_ID', 'CLOUD_ML_REGION',
+  'ANTHROPIC_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL',
+  'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL',
+];
+
+// Model-access env from the APP's own settings — KEY=VALUE lines a member
+// pastes in Settings to point the app's background generation at their gateway
+// (Foundry, Bedrock, a direct key). Injected into the app's child CLI runs
+// ONLY: Claude Code in a terminal or editor never sees any of it. An entry
+// here is explicit intent, so it survives the accidental-key strip below.
+let modelEnvText = '';
+let modelEnvCache = null;
+
+function parseModelEnv(text) {
+  const out = {};
+  for (const line of String(text || '').split('\n')) {
+    const s = line.trim();
+    if (!s || s.startsWith('#')) continue;
+    const i = s.indexOf('=');
+    if (i <= 0) continue;
+    const k = s.slice(0, i).trim();
+    const v = s.slice(i + 1).trim();
+    if (/^[A-Z][A-Z0-9_]*$/.test(k) && v) out[k] = v;
+  }
+  return out;
+}
+
+function setModelEnv(text) {
+  const t = typeof text === 'string' ? text : '';
+  if (t === modelEnvText) return;
+  modelEnvText = t;
+  modelEnvCache = null;
+  // A different credential is a different account: stale auth or limit state
+  // must not keep gating (or greenlighting) the new one.
+  authCache = null;
+  clearLimit();
+}
+
+function appModelEnv() {
+  if (!modelEnvCache) modelEnvCache = parseModelEnv(modelEnvText);
+  return modelEnvCache;
+}
+
+// Child env: inherit, force the member's OWN access (the logged-in
+// subscription, or exactly what they typed into Model access), a fixed PATH.
 function childEnv() {
   const env = { ...process.env, PATH: augmentedPath() };
-  // Any of these would make `claude -p` bill the API / a gateway instead of the
-  // member's subscription. Removing them forces the logged-in subscription.
+  // Any of these would make `claude -p` bill the API directly instead of the
+  // member's subscription. Removing them forces the logged-in session.
   delete env.ANTHROPIC_API_KEY;
   delete env.ANTHROPIC_AUTH_TOKEN;
   delete env.CLAUDE_CODE_OAUTH_TOKEN;
+  // Ambient provider routing is stripped too — the launching terminal must
+  // not decide which account the app bills (see PROVIDER_VARS above).
+  for (const k of PROVIDER_VARS) delete env[k];
+  // Applied last: the app's own Model access setting is deliberate config,
+  // including a gateway or a direct key the member chose for the app.
+  Object.assign(env, appModelEnv());
   return env;
 }
 
@@ -193,12 +253,45 @@ function noteAuthFailure(text) {
   cacheAuth({ ok: false, loggedIn: false, method: null, email: null, reason: 'auth-failed' });
 }
 
+// A quota reply is not an auth problem: the account is signed in, the binary
+// works, and every call still fails until the subscription window resets.
+// Remember it so callers stop hammering (the live line retries every 20s all
+// day) and the UI can say why generation is paused. The backoff is generous
+// rather than parsed from the reset text — one probing call per window is the
+// cost of not parsing a human sentence; a successful run clears it early.
+const LIMIT_BACKOFF_MS = 30 * 60 * 1000;
+let limitUntil = 0;
+let limitMessage = null;
+
+function noteLimitFailure(text) {
+  const s = String(text || '');
+  if (!/hit your .{0,24}limit|usage limit reached|limit resets/i.test(s)) return;
+  if (Date.now() >= limitUntil) console.error(`[claude-cli] ${s.slice(0, 140)} — pausing local generation`);
+  limitMessage = s.slice(0, 200);
+  limitUntil = Date.now() + LIMIT_BACKOFF_MS;
+}
+
+function limited() {
+  return Date.now() < limitUntil;
+}
+
+function clearLimit() {
+  limitUntil = 0;
+  limitMessage = null;
+}
+
+// Signed-in but out of quota is still "cannot generate" — and not fixable by
+// signing in, so it carries its own reason.
+function withLimit(v) {
+  return limited() ? { ...v, ok: false, reason: 'limit', limitMessage } : v;
+}
+
 function authStatus({ force = false } = {}) {
   if (!force && authCache && Date.now() - authCache.at < AUTH_TTL_MS) {
-    return Promise.resolve(authCache.value);
+    return Promise.resolve(withLimit(authCache.value));
   }
   const bin = locateBinary();
-  if (!bin) return Promise.resolve(cacheAuth({ ok: false, loggedIn: false, reason: 'no-claude-binary' }));
+  if (!bin) return Promise.resolve(withLimit(cacheAuth({ ok: false, loggedIn: false, reason: 'no-claude-binary' })));
 
   return new Promise((resolve) => {
     let out = '';
@@ -228,7 +321,7 @@ function authStatus({ force = false } = {}) {
         reason: j.loggedIn ? null : 'signed-out',
       });
     });
-  });
+  }).then(withLimit);
 }
 
 /** Binary present AND able to authenticate — the honest gate for generation. */
@@ -327,7 +420,8 @@ function run(prompt, model, timeoutMs = DEFAULT_TIMEOUT_MS, extraArgs = []) {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      if (v && v.error) noteAuthFailure(v.error);
+      if (v && v.error) { noteAuthFailure(v.error); noteLimitFailure(v.error); }
+      else clearLimit();
       resolve(v);
     };
     const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* */ } finish({ error: 'timeout' }); }, timeoutMs);
@@ -441,6 +535,11 @@ module.exports = {
   runJson,
   extractJson,
   available,
+  limited,
+  noteLimitFailure,
+  clearLimit,
+  parseModelEnv,
+  setModelEnv,
   locateBinary,
   scratchCwd,
   childEnv,

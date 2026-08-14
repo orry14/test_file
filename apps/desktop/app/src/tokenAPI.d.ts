@@ -33,6 +33,8 @@ interface TokenAPI {
   syncMemberSnapshot(memberId: string): Promise<any>;
   syncMyTeams(): Promise<any>;
   syncMyOrgs(): Promise<any>;
+  projectSyncList(): Promise<any>;
+  projectSetSync(args: { project: string; rule: string }): Promise<any>;
   syncSwitchOrg(orgId: string): Promise<any>;
   syncMembersList(): Promise<any>;
   syncAdminOp(op: unknown): Promise<any>;

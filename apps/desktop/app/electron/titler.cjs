@@ -25,6 +25,10 @@ const { redact } = require('./redact.cjs');
 const FAST_MODEL = 'haiku';
 const MAX_BATCH = 20;
 const THROTTLE_MS = 2 * 60 * 1000;
+// A full batch measured 67s on a real backlog — the 90s CLI default left no
+// headroom, and a killed batch saves nothing, forever. Same ceiling class as
+// the digest timeout: the budget is part of the format.
+const BATCH_TIMEOUT_MS = 4 * 60 * 1000;
 
 let dataDir = null;
 let lastRun = 0;
@@ -95,6 +99,7 @@ function applyNarratives(sessions) {
 // One Haiku call; cached by content hash; usage tracked as overhead.
 async function narrateSession(session, settings) {
   if (!cli.available()) return { error: 'no-claude-cli' };
+  if (cli.limited()) return { error: 'claude-limit' };
   const cached = getNarrative(session);
   if (cached) return { narrative: cached, cached: true };
 
@@ -343,7 +348,7 @@ function candidates(sessions, entries) {
 
 // Fire-and-forget: one Haiku batch call for names + summaries.
 async function refreshTitles(sessions, settings) {
-  if (!cli.available() || inFlight || Date.now() - lastRun < THROTTLE_MS) return { skipped: true };
+  if (!cli.available() || cli.limited() || inFlight || Date.now() - lastRun < THROTTLE_MS) return { skipped: true };
 
   const cache = normalizeCache(readCache());
   // Freshest sessions first — the visible card should improve before the backlog.
@@ -362,7 +367,7 @@ async function refreshTitles(sessions, settings) {
             'No quotes inside any value. ' +
             'Respond with ONLY a JSON object mapping each id to its fields: {"<id>": {"summary": "..."}, "<id2>": {"title": "...", "summary": "..."}}\n\n' +
             JSON.stringify(pending);
-    const r = await cli.runJson(prompt, FAST_MODEL);
+    const r = await cli.runJson(prompt, FAST_MODEL, BATCH_TIMEOUT_MS);
     if (r.error) throw new Error(`titler: ${r.error}`);
     trackUsage(cache);
     const parsed = r.data || {};
@@ -462,7 +467,7 @@ function applyLiveSummaries(sessions) {
 // handed to `broadcast(channel, payload)` so open windows can paint the
 // narration word-by-word instead of waiting for the next 30s poll.
 async function refreshLiveSummaries(sessions, settings, broadcast) {
-  if (!cli.available() || liveInFlight || Date.now() - lastLiveRun < LIVE_GATE_MS) return { skipped: true };
+  if (!cli.available() || cli.limited() || liveInFlight || Date.now() - lastLiveRun < LIVE_GATE_MS) return { skipped: true };
 
   const now = Date.now();
   const cache = normalizeCache(readCache());

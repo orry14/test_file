@@ -552,7 +552,7 @@ function shotToSend(s) {
   };
 }
 
-function buildSessionSummaries(sessions, privateIds = new Set(), records = [], inputs = [], settings = null) {
+function buildSessionSummaries(sessions, privateIds = new Set(), records = [], inputs = [], settings = null, projectScope = null) {
   const now = Date.now();
   if (now - lastShotResetAt >= SHOT_RESEND_INTERVAL_MS) {
     lastShotResetAt = now;
@@ -633,7 +633,15 @@ function buildSessionSummaries(sessions, privateIds = new Set(), records = [], i
     // Every id rides out, even for sessions gone from disk or scoped to another
     // org's periods: an unmatched opaque id is a server-side no-op, but a dropped
     // one leaves the row up forever once the local file rotates away.
-    forgetSessionIds: [...privateIds].sort(),
+    // Project reassignment retracts the same way: ids of sessions whose project
+    // the member has since assigned to another org (or to no org) ride along.
+    forgetSessionIds: [...new Set([...privateIds, ...((projectScope && projectScope.forgetIds) || [])])].sort(),
+    // Names this member's ingest must keep refusing for this org, so an old
+    // build or a second device cannot resurrect a reassigned project. Sent as
+    // the full current list — empty included — whenever project scoping ran:
+    // the server REPLACES its copy, so reverting an assignment clears it there
+    // too instead of refusing the project forever.
+    ...(projectScope ? { excludeProjects: projectScope.excludeProjects || [] } : {}),
   };
 }
 
@@ -2004,6 +2012,58 @@ function scopeToBoundOrg(lists) {
   return scopeItems(lists, periods, ident.orgId);
 }
 
+// ---- project → org assignment ----
+// The org-periods journal separates a member's orgs by TIME, which says nothing
+// about concurrent work: while bound to one org, every project on the machine
+// used to ship there — measured live, two other clients' repos were reported
+// inside a third client's org. The member assigns each project in Settings
+// (settings.projectSync: { [project]: orgId | 'off' }); an unassigned project
+// keeps today's behavior, so nothing silently vanishes from a manager's view.
+function projectSyncMap(settings) {
+  const m = settings && settings.projectSync;
+  return m && typeof m === 'object' && !Array.isArray(m) ? m : {};
+}
+
+function projectAllowed(map, project, orgId) {
+  const rule = map[project || ''];
+  return !rule || rule === orgId;
+}
+
+/** Keep only items whose project belongs to `orgId` (or is unassigned). */
+function scopeToProjects(lists, settings, orgId) {
+  const map = projectSyncMap(settings);
+  if (!Object.keys(map).length) return lists;
+  const ok = (p) => projectAllowed(map, p, orgId);
+  return {
+    ...lists,
+    sessions: (lists.sessions || []).filter((s) => ok(s.projectName || s.project)),
+    records: (lists.records || []).filter((r) => ok(r.project)),
+    inputs: (lists.inputs || []).filter((i) => ok(i.project)),
+  };
+}
+
+// Retroactive cleanup: ids of sessions this org may already hold whose project
+// has since been assigned elsewhere (or to no org). They ride the forget list
+// like retroactive privacy does — an id the server never stored is a no-op.
+function projectForgetIds(sessions, settings, orgId) {
+  const map = projectSyncMap(settings);
+  if (!Object.keys(map).length) return [];
+  return (sessions || [])
+    .filter((s) => !projectAllowed(map, s.projectName || s.project, orgId))
+    .map((s) => s.id);
+}
+
+// Project names this org must refuse at ingest even when an old build or a
+// second device resends them. Only names mapped away — never the whole map,
+// which would tell one org what the member's other org is called.
+function excludedProjectNames(settings, orgId) {
+  const map = projectSyncMap(settings);
+  return Object.keys(map)
+    .filter((p) => p && map[p] && map[p] !== orgId)
+    .map((p) => p.toLowerCase())
+    .sort();
+}
+
 async function syncOnce({ settings, sessions, checkins, checkinCalls, records, inputs }) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint) return { skipped: 'sync disabled or unconfigured' };
@@ -2012,8 +2072,13 @@ async function syncOnce({ settings, sessions, checkins, checkinCalls, records, i
 
   if (settings.privateListUnreadable) return { skipped: 'private session list unreadable' };
   const privateIds = privateIdsFrom(settings);
-  const scoped = scopeToBoundOrg({ sessions, records, inputs, checkins, checkinCalls });
+  const orgId = getIdentity().orgId;
+  const scoped = scopeToProjects(scopeToBoundOrg({ sessions, records, inputs, checkins, checkinCalls }), settings, orgId);
   const open = withoutPrivate(scoped, privateIds);
+  const projectScope = {
+    forgetIds: projectForgetIds(sessions, settings, orgId),
+    excludeProjects: excludedProjectNames(settings, orgId),
+  };
 
   syncInFlight = true;
   const results = [];
@@ -2024,7 +2089,7 @@ async function syncOnce({ settings, sessions, checkins, checkinCalls, records, i
   try {
     // Gets the pre-private sessions on purpose: it owns the private aggregate
     // counts and the forget list, and does its own exclusion.
-    results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(scoped.sessions, privateIds, open.records, open.inputs, settings)));
+    results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(scoped.sessions, privateIds, open.records, open.inputs, settings, projectScope)));
     if (switching) return aborted();
     await sendTranscripts(cfg, scoped.sessions, privateIds, settings, results);
     if (switching) return aborted();
@@ -2078,8 +2143,13 @@ async function trySync({ settings, sessions, checkins, checkinCalls, records, in
   const now = Date.now();
   const results = [];
   const privateIds = privateIdsFrom(settings);
-  const scoped = scopeToBoundOrg({ sessions, records, inputs, checkins, checkinCalls });
+  const orgId = getIdentity().orgId;
+  const scoped = scopeToProjects(scopeToBoundOrg({ sessions, records, inputs, checkins, checkinCalls }), settings, orgId);
   const open = withoutPrivate(scoped, privateIds);
+  const projectScope = {
+    forgetIds: projectForgetIds(sessions, settings, orgId),
+    excludeProjects: excludedProjectNames(settings, orgId),
+  };
   // A pending org switch waits for this pass to drain; stopping between
   // payloads is what keeps that wait short — and what guarantees the tail of
   // this org's batch is never signed into the next one.
@@ -2095,7 +2165,7 @@ async function trySync({ settings, sessions, checkins, checkinCalls, records, in
     }
     if (now - lastBatchAt >= BATCH_THROTTLE_MS) {
       lastBatchAt = now;
-      results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(scoped.sessions, privateIds, open.records, open.inputs, settings)));
+      results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(scoped.sessions, privateIds, open.records, open.inputs, settings, projectScope)));
       if (switching) return aborted();
       await sendTranscripts(cfg, scoped.sessions, privateIds, settings, results);
       if (switching) return aborted();
@@ -2135,4 +2205,5 @@ module.exports = {
   audit, readAudit, contentHash, canonical,
   buildWindows, historyFromMs, privateIdsFrom, withoutPrivate,
   boundOrgAt, scopeItems, ensureOrgPeriods, recordOrgPeriod,
+  scopeToProjects, projectForgetIds, excludedProjectNames,
 };

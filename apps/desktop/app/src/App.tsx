@@ -29,6 +29,7 @@ import Workbench from './components/Workbench';
 import Chat from './components/Chat';
 import { WinHeader, KPICard, MODEL_COLORS, TOKEN_COLORS } from './components/WinChrome';
 import ClaudeConnect from './components/ClaudeConnect';
+import ProjectScopeNudge from './components/ProjectScopeNudge';
 import { setTheme } from './lib/theme';
 import useTheme from './lib/use-theme';
 import { subscribeChat, closeChatSocket } from './lib/chatSocket';
@@ -1514,7 +1515,7 @@ function OrgSwitcher({ org }) {
 }
 
 // The web's TopBar, org switcher included — the brand doubles as the chip.
-function TopBar({ onLoggedOut, org }) {
+function TopBar({ onLoggedOut, org, onOpenSettings }) {
   const { time, date } = useClock();
   const theme = useTheme();
   const dark = theme === 'dark';
@@ -1539,6 +1540,7 @@ function TopBar({ onLoggedOut, org }) {
     <header className="app-topbar">
       <OrgSwitcher org={org} />
       <div className="tb-right">
+        <ProjectScopeNudge onOpen={onOpenSettings} />
         <ClaudeConnect />
         <div className="tb-clock">
           <div className="tb-time">{time}</div>
@@ -1859,7 +1861,7 @@ export default function App() {
       {/* Rail on the left, bar across the content beside it — the web's
           MainLayout shape, so the two shells read the same. */}
       <div className="app-main">
-      <TopBar onLoggedOut={markLoggedOut} org={org} />
+      <TopBar onLoggedOut={markLoggedOut} org={org} onOpenSettings={() => goto('settings')} />
       <div className="app-content">
         {nav.mode === 'activity' && (
           <ActivityWindow payload={payload} reload={reload} err={err} loading={loading} focusTick={focusTick} />

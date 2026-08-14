@@ -143,17 +143,27 @@ function readAllAsync() {
 // Last capture outcome, so the log records transitions rather than every tick.
 let lastCaptureReason = null;
 
+// Last generator failure, same transition rule. These promises resolve {error}
+// rather than reject, so a bare .catch() never saw them — a quota-dead titler
+// ran silent for two days before anyone could tell.
+const lastGenError = { titles: null, live: null };
+function logGenResult(kind, r) {
+  const e = r && r.error ? String(r.error) : null;
+  if (e && e !== lastGenError[kind]) console.error(`[${kind}] ${e}`);
+  lastGenError[kind] = e;
+}
+
 async function buildPayload() {
   const t0 = Date.now();
   const { records, sessions, inputs } = await readAllAsync();
   titler.applyTitles(sessions);
   titler.applyNarratives(sessions);
   titler.applyLiveSummaries(sessions);
-  // Best-effort background work (throttled; needs API key): titles for the
-  // backlog, and a re-narrated "right now" summary for any live sitting —
-  // streamed to every open window as the words come back from the model.
-  titler.refreshTitles(sessions, store.getSettings()).catch(() => {});
-  titler.refreshLiveSummaries(sessions, store.getSettings(), broadcast).catch(() => {});
+  // Best-effort background work (throttled): titles for the backlog, and a
+  // re-narrated "right now" summary for any live sitting — streamed to every
+  // open window as the words come back from the model.
+  titler.refreshTitles(sessions, store.getSettings()).then((r) => logGenResult('titles', r)).catch(() => {});
+  titler.refreshLiveSummaries(sessions, store.getSettings(), broadcast).then((r) => logGenResult('live', r)).catch(() => {});
   // Screenshots attach BEFORE sync reads the sessions — they used to attach
   // after trySync, so the batch that left never carried them.
   capture.applyVisuals(sessions);
@@ -766,6 +776,7 @@ async function nameUntitledSessions(rows) {
     const pending = titler.workbenchCandidates(rows);
     if (!pending.length) return;
     const r = await titler.refreshTitles(pending, store.getSettings());
+    logGenResult('titles', r);
     if (r && r.titled) broadcast('workbench:sessions-updated', { titled: r.titled });
   } catch {
     /* a missing name is never worth surfacing — the opening words still show */
@@ -983,6 +994,7 @@ ipcMain.handle('settings:set', (_e, patch) => {
   const p = patch || {};
   if (typeof p.autostart === 'boolean') autostart.setEnabled(p.autostart);
   const merged = store.setSettings(p);
+  claudeCli.setModelEnv(merged.modelEnv || '');
   rebuildTray();
   return { ...merged, autostart: autostart.isEnabled() };
 });
@@ -1136,6 +1148,48 @@ ipcMain.handle('sync:myOrgs', async () => {
   } catch (e) {
     return { orgs: [], error: String(e.message || e) };
   }
+});
+
+// Which projects this machine knows, where each one syncs, and the org list —
+// one call so the Settings section and the top-bar nudge cannot disagree.
+ipcMain.handle('projects:syncList', async () => {
+  try {
+    const { sessions } = await readAllAsync();
+    const settings = store.getSettings();
+    const map = settings.projectSync && typeof settings.projectSync === 'object' ? settings.projectSync : {};
+    const byName = new Map();
+    for (const s of sessions || []) {
+      const name = s.projectName || s.project;
+      if (!name) continue;
+      const row = byName.get(name) || { name, sessions: 0, lastTs: '' };
+      row.sessions += 1;
+      if ((s.lastTs || '') > row.lastTs) row.lastTs = s.lastTs || '';
+      byName.set(name, row);
+    }
+    const projects = [...byName.values()].sort((a, b) => (b.lastTs || '').localeCompare(a.lastTs || ''));
+    let orgs = [];
+    try {
+      orgs = (await syncClient.fetchMyOrgs({ settings }))?.orgs || [];
+    } catch { /* offline — Settings still lists projects, the nudge just stays quiet */ }
+    return { projects, map, orgs, currentOrgId: syncClient.getIdentity()?.orgId || null };
+  } catch (e) {
+    return { projects: [], map: {}, orgs: [], error: String(e.message || e) };
+  }
+});
+
+// Read-modify-write lives here, like session privacy — the renderer never
+// round-trips a whole map it could clobber. Takes effect on the next sync
+// tick; the org losing the project also gets its retraction there.
+ipcMain.handle('projects:setSync', (_e, { project, rule } = {}) => {
+  const name = String(project || '').trim();
+  if (!name) return { error: 'no project' };
+  const settings = store.getSettings();
+  const map = { ...(settings.projectSync && typeof settings.projectSync === 'object' ? settings.projectSync : {}) };
+  const r = String(rule || '').trim();
+  if (!r) delete map[name];
+  else map[name] = r;
+  store.setSettings({ projectSync: map });
+  return { map };
 });
 
 // Re-bind this device into another of the member's orgs, then drop every
@@ -1337,6 +1391,9 @@ app.whenReady().then(() => {
   syncClient.init(app.getPath('userData'));
   storyGen.init(app.getPath('userData'));
   reportGen.init(app.getPath('userData'));
+  claudeCli.init(app.getPath('userData'));
+  // Model access from Settings applies to the app's own CLI children only.
+  claudeCli.setModelEnv(store.getSettings().modelEnv || '');
 
   // Heal devices enrolled before sign-in turned sync on — the bug that left an
   // enrolled member stuck on "not connected"/"no team data". Enrollment is the

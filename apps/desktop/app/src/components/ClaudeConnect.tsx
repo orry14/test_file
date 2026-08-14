@@ -54,6 +54,19 @@ export default function ClaudeConnect() {
 
   if (!status || status.ok) return null;
 
+  // Out of subscription quota: signed in, nothing to connect — a sign-in
+  // button would be a button that cannot work. Say why summaries paused.
+  if (status.reason === 'limit') {
+    return (
+      <span
+        className="tb-connect tb-connect-info"
+        title={`Your Claude subscription hit its usage limit, so summaries and titles pause on this machine until it resets.${status.limitMessage ? ` Claude says: ${status.limitMessage}` : ''}`}
+      >
+        Claude limit reached
+      </span>
+    );
+  }
+
   // A missing binary is a different problem with a different fix, and offering
   // "sign in" for it would be a button that cannot work.
   const missing = status.reason === 'no-claude-binary';
