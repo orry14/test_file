@@ -571,7 +571,8 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
                 conversations while this stays off — cards, titles and totals still sync.
               </p>
               <button
-                className="btn"
+                className="diag-btn"
+                type="button"
                 onClick={() => {
                   const patch = {
                     transcriptOptOut: false,
@@ -595,7 +596,8 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
                 from this device.
               </p>
               <button
-                className="btn"
+                className="diag-btn"
+                type="button"
                 onClick={() => {
                   const patch = { transcriptOptOut: true };
                   window.tokenAPI.setSettings(patch).then(() => {
