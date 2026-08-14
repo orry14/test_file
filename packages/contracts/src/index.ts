@@ -323,6 +323,14 @@ export interface DevSnapshot {
    */
   excludedProjects?: string[];
   /**
+   * The member's own project→org assignment, lowercased — projects their
+   * device says belong to another org (or to no org). REPLACED wholesale on
+   * every session_summaries batch that carries the field, so reverting an
+   * assignment clears it here too instead of refusing the project forever.
+   * Kept apart from excludedProjects, which only an admin purge writes.
+   */
+  memberExcludedProjects?: string[];
+  /**
    * Fingerprint of the `forgetSessionIds` list this snapshot has already been
    * purged against (SYNC-PROTOCOL.md §5). A hash, never the ids: every manager
    * reads this document, and a list of the sessions someone chose to hide is not

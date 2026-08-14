@@ -465,6 +465,67 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
     });
   });
 
+  describe('member project→org exclusions ride the sync', () => {
+    const send = (seq: number, sessions: Record<string, unknown>[], extra = {}) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: { sessions, ...extra },
+        contentHash: 'unused-in-these-tests',
+      });
+
+    const sess = (sessionId: string, project: string) => ({
+      sessionId,
+      title: 'x',
+      project,
+      startedAt: new Date(Date.now() - 3600e3).toISOString(),
+      endedAt: new Date().toISOString(),
+      tokens: { total: 1 },
+      costUsd: 0.01,
+    });
+
+    it('an excluded project is refused at ingest and pruned from the store', async () => {
+      await send(1, [sess('s1', 'comex-api'), sess('s2', 'ropeteam-api')]);
+      // The member assigns comex-api to another org: the exclusion arrives
+      // with the next batch and takes the already-stored session with it.
+      await send(2, [], { excludeProjects: ['comex-api'] });
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions.map((s) => s.project)).toEqual(['ropeteam-api']);
+      // A resend from an old build or a second device cannot resurrect it.
+      await send(3, [sess('s1', 'comex-api')], { excludeProjects: ['comex-api'] });
+      const again = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(again.sessions.map((s) => s.project)).toEqual(['ropeteam-api']);
+    });
+
+    it('reverting the assignment clears the exclusion — replace, not union', async () => {
+      await send(1, [], { excludeProjects: ['comex-api'] });
+      await send(2, [sess('s1', 'comex-api')], { excludeProjects: [] });
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions.map((s) => s.project)).toEqual(['comex-api']);
+    });
+
+    it('a member exclusion replace never erases an admin purge', async () => {
+      await service.getMemberSnapshot('abhi', 'abhi');
+      await runInOrg({ orgId: TEST_ORG, userId: 'edo', role: 'admin' }, () =>
+        service.purgeMemberData('edo', { memberId: 'abhi', project: 'purged-by-admin' }),
+      );
+      await send(1, [sess('s1', 'purged-by-admin')], { excludeProjects: [] });
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions).toEqual([]);
+    });
+
+    it('non-strings are dropped and names are normalized before matching', async () => {
+      await send(1, [sess('s1', 'Comex-API')], {
+        excludeProjects: [42, null, '   ', 'COMEX-API'],
+      });
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      expect(snap.sessions).toEqual([]);
+    });
+  });
+
   describe('the project entity at ingest', () => {
     const send = (seq: number, sessions: Record<string, unknown>[], extra = {}) =>
       service.acceptSync(ctxFor('abhi'), {

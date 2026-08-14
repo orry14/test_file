@@ -66,6 +66,7 @@ import {
   LEGACY_DIGEST_PAGE,
   MAX_DAILY_TRAIL_POINTS,
   MAX_FORGET_SESSION_IDS,
+  MAX_MEMBER_EXCLUDED_PROJECTS,
   MAX_LEGACY_DIGEST_REWRITES,
   MAX_SESSIONS_KEPT,
   MAX_TRAIL_POINTS,
@@ -1853,7 +1854,23 @@ export class RopeteamService {
         // purged project must never mutate the org-wide registry, or its name
         // could rename a shared project and land on every manager's screen.
         const registry = new ProjectRegistry(await this.repo.listProjects());
-        const excluded = new Set(next.excludedProjects ?? []);
+        // The member's own project→org assignment, REPLACED wholesale on every
+        // batch that carries the field: their device recomputes the list each
+        // sync, so a reverted assignment clears here too instead of refusing
+        // the project forever. Kept apart from excludedProjects, which only an
+        // admin purge writes and which replacement must never erase.
+        if (Array.isArray(body.excludeProjects)) {
+          const requested = (body.excludeProjects as unknown[])
+            .filter((p): p is string => typeof p === 'string' && p.trim() !== '')
+            .map((p) => p.trim().toLowerCase().slice(0, 200))
+            .slice(0, MAX_MEMBER_EXCLUDED_PROJECTS)
+            .sort();
+          next.memberExcludedProjects = requested.length ? requested : undefined;
+        }
+        const excluded = new Set([
+          ...(next.excludedProjects ?? []),
+          ...(next.memberExcludedProjects ?? []),
+        ]);
         const admitted = excluded.size
           ? normalized.filter(
               (s) => !registry.namesOf(s.project).some((n) => isExcludedProject(n, excluded)),
@@ -1905,8 +1922,16 @@ export class RopeteamService {
         for (const id of forget) forgotten = byId.delete(id) || forgotten;
         // The floor is applied to the merged set, not just the incoming batch, so
         // moving the date forward also drops sessions stored under the old one.
+        // The exclusion set prunes the merged set the same way: a project the
+        // member reassigned to another org disappears from this one on their
+        // next sync, without waiting for an admin purge.
         const floor = this.historyFloorMs();
         const merged = [...byId.values()]
+          .filter(
+            (s) =>
+              !excluded.size ||
+              !registry.namesOf(s.project).some((n) => isExcludedProject(n, excluded)),
+          )
           .filter((s) => {
             if (floor === null) return true;
             const t = Date.parse(s.endedAt ?? s.startedAt ?? '');

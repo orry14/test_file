@@ -332,6 +332,9 @@ export const MAX_ISSUED_AT_SKEW_MS = 5 * 60_000;
  * limit the product is expected to reach.
  */
 export const MAX_FORGET_SESSION_IDS = 2000;
+
+/** Cap on the member's own project→org exclusion list (see memberExcludedProjects). */
+export const MAX_MEMBER_EXCLUDED_PROJECTS = 500;
 /**
  * How many pre-digest envelopes one retraction pass rewrites, and the page it
  * reads them in. A member accumulates an envelope every 45 seconds, so 90 days
