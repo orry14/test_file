@@ -1147,6 +1147,10 @@ ipcMain.handle('sync:switchOrg', async (_e, { orgId } = {}) => {
   try {
     identity = await syncClient.switchOrg({ settings: store.getSettings(), orgId });
   } catch (e) {
+    // Log too, not just return: the renderer now shows this, but a member who
+    // hits it once and moves on leaves no screenshot — the reason has to survive
+    // in the file. Transient by nature (a sync pass mid-flight, a network blip).
+    console.warn('[main] switch-org failed:', e?.message || e);
     return { ok: false, error: String(e.message || e) };
   }
   // The bind is the point of no return: every signed call now acts in the new

@@ -1407,6 +1407,7 @@ function OrgSwitcher({ org }) {
   const [orgs, setOrgs] = useState([]);
   const [open, setOpen] = useState(false);
   const [switchingTo, setSwitchingTo] = useState(null);
+  const [switchError, setSwitchError] = useState(null);
   const rootRef = useRef(null);
 
   const refresh = () => {
@@ -1437,12 +1438,17 @@ function OrgSwitcher({ org }) {
   const switchTo = async (target) => {
     if (target.orgId === currentId || switchingTo) return;
     setSwitchingTo(target.orgId);
-    const res = await window.tokenAPI.syncSwitchOrg(target.orgId).catch(() => null);
+    setSwitchError(null);
+    const res = await window.tokenAPI.syncSwitchOrg(target.orgId)
+      .catch((e) => ({ ok: false, error: String(e?.message || e) }));
     if (res?.ok) {
       window.location.reload();
       return;
     }
-    // Switch refused (network / membership revoked mid-flight) — stay put.
+    // Switch refused — surface the server's own reason instead of failing
+    // silently (which read as "the row isn't clickable"). A sync pass still
+    // running, a revoked device in the target org, or no network all land here.
+    setSwitchError(res?.error || 'Could not switch — try again in a moment.');
     setSwitchingTo(null);
   };
 
@@ -1461,7 +1467,7 @@ function OrgSwitcher({ org }) {
       <button
         type="button"
         className="tb-brand tb-org-chip"
-        onClick={() => { if (!open) refresh(); setOpen(!open); }}
+        onClick={() => { if (!open) { refresh(); setSwitchError(null); } setOpen(!open); }}
         aria-haspopup="listbox"
         aria-expanded={open}
         title="Switch organization"
@@ -1500,6 +1506,7 @@ function OrgSwitcher({ org }) {
                 : o.orgId === currentId && <Check size={15} />}
             </button>
           ))}
+          {switchError && <p className="tb-org-error">{switchError}</p>}
         </div>
       )}
     </div>

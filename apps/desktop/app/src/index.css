@@ -788,6 +788,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
   display: flex; flex-direction: column; gap: 2px;
   width: 256px; padding: 6px; border-radius: 12px;
   background: var(--overlay);
+  /* Explicit no-drag: -webkit-app-region isn't inherited, and this absolute
+   * menu escapes the chip's no-drag box into the bar's drag band — without it
+   * the rows over that band swallow clicks as a window drag. */
+  -webkit-app-region: no-drag;
 }
 .tb-org-menuhead {
   margin: 0; padding: 8px 10px 4px;
@@ -813,6 +817,12 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
 .tb-org-rowname { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-org-row.active .tb-org-rowname { color: var(--accent); }
 .tb-org-role { font-size: 11px; color: var(--text-dim); text-transform: capitalize; }
+.tb-org-error {
+  margin: 4px 4px 2px; padding: 8px 10px; border-radius: 8px;
+  font-size: 12px; line-height: 1.4;
+  color: var(--coral, #b91c1c);
+  background: color-mix(in oklab, var(--coral, #b91c1c) 10%, transparent);
+}
 
 /* Shown only when this machine cannot generate — amber, because it is a
  * degraded state costing us money, not an error the member has caused. */
@@ -834,6 +844,13 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
  * Activity has no .win-header — its .sp-head title row stands in. */
 .win-header, .activity-window .sp-head { -webkit-app-region: drag; }
 .win-header button, .win-header a { -webkit-app-region: no-drag; }
+/* But inside the main shell the rail and topbar already drag the window, so a
+ * page header that is ALSO a drag region only swallows clicks from a topbar
+ * popover opening over it — this is what killed the org switcher's lower rows.
+ * -webkit-app-region isn't inherited and composites in document order, so the
+ * header (later in the DOM than the menu) re-covered the menu's own no-drag;
+ * the header itself has to yield. A standalone window keeps it as its handle. */
+.app-main .win-header, .app-main .activity-window .sp-head { -webkit-app-region: no-drag; }
 .win-dragbar { display: none; }
 
 .app-content { flex: 1 1 0; min-height: 0; min-width: 0; overflow: hidden; }
