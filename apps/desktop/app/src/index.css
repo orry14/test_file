@@ -851,6 +851,13 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-fam
  * header (later in the DOM than the menu) re-covered the menu's own no-drag;
  * the header itself has to yield. A standalone window keeps it as its handle. */
 .app-main .win-header, .app-main .activity-window .sp-head { -webkit-app-region: no-drag; }
+/* Same class of bug, generally: every floating overlay and modal backdrop sits
+ * LATER in the DOM than the rail and topbar, so unless it claims its pixels back
+ * they fall through to those drag regions and the compositor eats the click
+ * before it reaches a button or a click-outside backdrop. The popover cards
+ * carry .glass-overlay; the two full-screen backdrops and the floating check-in
+ * panel don't, so they're named explicitly. */
+.glass-overlay, .ma-modal, .tms-backdrop, .edobot-panel { -webkit-app-region: no-drag; }
 .win-dragbar { display: none; }
 
 .app-content { flex: 1 1 0; min-height: 0; min-width: 0; overflow: hidden; }
