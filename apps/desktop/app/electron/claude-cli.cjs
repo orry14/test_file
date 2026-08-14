@@ -121,6 +121,11 @@ const PROVIDER_VARS = [
 let modelEnvText = '';
 let modelEnvCache = null;
 
+// A direct Anthropic API key the member typed into its OWN Settings field,
+// kept separate from the freeform Model access box so a plain key isn't mixed
+// in with gateway routing. Explicit intent, so it survives the strip below.
+let anthropicKey = '';
+
 function parseModelEnv(text) {
   const out = {};
   for (const line of String(text || '').split('\n')) {
@@ -146,6 +151,15 @@ function setModelEnv(text) {
   clearLimit();
 }
 
+function setAnthropicKey(key) {
+  const k = typeof key === 'string' ? key.trim() : '';
+  if (k === anthropicKey) return;
+  anthropicKey = k;
+  // A different credential is a different account (same reset as setModelEnv).
+  authCache = null;
+  clearLimit();
+}
+
 function appModelEnv() {
   if (!modelEnvCache) modelEnvCache = parseModelEnv(modelEnvText);
   return modelEnvCache;
@@ -163,6 +177,10 @@ function childEnv() {
   // Ambient provider routing is stripped too — the launching terminal must
   // not decide which account the app bills (see PROVIDER_VARS above).
   for (const k of PROVIDER_VARS) delete env[k];
+  // The dedicated Anthropic key is explicit intent, so it goes back in past the
+  // strip — but BEFORE the advanced map, so a raw ANTHROPIC_API_KEY line in
+  // Model access still wins (advanced overrides simple).
+  if (anthropicKey) env.ANTHROPIC_API_KEY = anthropicKey;
   // Applied last: the app's own Model access setting is deliberate config,
   // including a gateway or a direct key the member chose for the app.
   Object.assign(env, appModelEnv());
@@ -540,6 +558,7 @@ module.exports = {
   clearLimit,
   parseModelEnv,
   setModelEnv,
+  setAnthropicKey,
   locateBinary,
   scratchCwd,
   childEnv,

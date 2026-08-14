@@ -995,6 +995,7 @@ ipcMain.handle('settings:set', (_e, patch) => {
   if (typeof p.autostart === 'boolean') autostart.setEnabled(p.autostart);
   const merged = store.setSettings(p);
   claudeCli.setModelEnv(merged.modelEnv || '');
+  claudeCli.setAnthropicKey(merged.anthropicKey || '');
   rebuildTray();
   return { ...merged, autostart: autostart.isEnabled() };
 });
@@ -1393,7 +1394,9 @@ app.whenReady().then(() => {
   reportGen.init(app.getPath('userData'));
   claudeCli.init(app.getPath('userData'));
   // Model access from Settings applies to the app's own CLI children only.
-  claudeCli.setModelEnv(store.getSettings().modelEnv || '');
+  const startupSettings = store.getSettings();
+  claudeCli.setModelEnv(startupSettings.modelEnv || '');
+  claudeCli.setAnthropicKey(startupSettings.anthropicKey || '');
 
   // Heal devices enrolled before sign-in turned sync on — the bug that left an
   // enrolled member stuck on "not connected"/"no team data". Enrollment is the

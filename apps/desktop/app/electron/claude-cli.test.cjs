@@ -118,3 +118,29 @@ test('explicit model env survives the accidental-key strip', () => {
   const env2 = cli.childEnv();
   assert.notStrictEqual(env2.ANTHROPIC_API_KEY, 'deliberate');
 });
+
+test('the dedicated Anthropic key lands as ANTHROPIC_API_KEY past the strip', () => {
+  const cli = require('./claude-cli.cjs');
+  process.env.ANTHROPIC_API_KEY = 'inherited-by-accident';
+  try {
+    cli.setModelEnv('');
+    cli.setAnthropicKey('  sk-mine  '); // trimmed
+    assert.strictEqual(cli.childEnv().ANTHROPIC_API_KEY, 'sk-mine');
+    // Clearing it falls back to the subscription, not the ambient key.
+    cli.setAnthropicKey('');
+    assert.notStrictEqual(cli.childEnv().ANTHROPIC_API_KEY, 'inherited-by-accident');
+  } finally {
+    delete process.env.ANTHROPIC_API_KEY;
+    cli.setAnthropicKey('');
+  }
+});
+
+test('an ANTHROPIC_API_KEY line in Model access overrides the dedicated field', () => {
+  const cli = require('./claude-cli.cjs');
+  cli.setAnthropicKey('sk-dedicated');
+  cli.setModelEnv('ANTHROPIC_API_KEY=sk-advanced');
+  assert.strictEqual(cli.childEnv().ANTHROPIC_API_KEY, 'sk-advanced');
+  cli.setModelEnv('');
+  assert.strictEqual(cli.childEnv().ANTHROPIC_API_KEY, 'sk-dedicated');
+  cli.setAnthropicKey('');
+});

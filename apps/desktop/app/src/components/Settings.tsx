@@ -130,6 +130,7 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
     avatarDataUrl: s.avatarDataUrl || '',
     digestCadence: s.digestCadence || 'weekly',
     stuckMatchOptOut: !!s.stuckMatchOptOut,
+    anthropicKey: s.anthropicKey || '',
     modelEnv: s.modelEnv || '',
   });
 
@@ -236,6 +237,7 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
       },
       developerName: draft.developerName.trim(),
       avatarDataUrl: draft.avatarDataUrl,
+      anthropicKey: draft.anthropicKey.trim(),
       modelEnv: draft.modelEnv,
     });
     // Push the (now-persisted) photo and display name to the backend so the
@@ -712,12 +714,34 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
           Without the CLI, sessions fall back to a readable first-prompt excerpt.
         </p>
         <div className="set-field" style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+          <label>Anthropic API key</label>
+          <p className="set-note">
+            Bills your Anthropic API account directly for <b>this app's background generation
+            only</b> — titles, summaries, stories. Claude Code in your terminal or editor is never
+            affected. Leave empty to use the Claude account this machine is signed into.
+          </p>
+          <input
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            style={{ width: '100%', marginTop: 6, fontFamily: 'ui-monospace, monospace', fontSize: 12 }}
+            placeholder="sk-ant-…"
+            value={draft.anthropicKey}
+            onChange={(e) => edit({ anthropicKey: e.target.value })}
+          />
+          {/(^|\n)\s*CLAUDE_CODE_USE_(FOUNDRY|BEDROCK|VERTEX)\s*=/.test(draft.modelEnv || '') && draft.anthropicKey.trim() ? (
+            <p className="set-note" style={{ marginTop: 4, color: 'var(--amber)' }}>
+              A gateway is configured under Model access below, so this key is ignored while the
+              gateway is active.
+            </p>
+          ) : null}
+        </div>
+        <div className="set-field" style={{ marginTop: 14 }}>
           <label>Model access (advanced)</label>
           <p className="set-note">
-            Env vars for <b>this app's background generation only</b> — titles, summaries,
-            stories. Claude Code in your terminal or editor is never affected. Leave empty to
-            use the Claude account this machine is signed into. One KEY=VALUE per line, e.g.
-            a Microsoft Foundry route:
+            Env vars for a <b>gateway route</b> (Microsoft Foundry, Bedrock, Vertex), applied to
+            this app's background generation only. Claude Code in your terminal or editor is never
+            affected. One KEY=VALUE per line, e.g. a Foundry route:
           </p>
           <textarea
             rows={5}

@@ -76,6 +76,11 @@ const DEFAULT_SETTINGS = {
   // them in a payload, and their ids ride along as a forget list so anything
   // already on the server is deleted.
   privateSessionIds: [],
+  // A direct Anthropic API key for the app's own background generation, kept
+  // separate from the freeform Model access gateway config. Local only — a
+  // top-level passthrough, never run through the central-config overlay and
+  // never synced.
+  anthropicKey: '',
   sync: {
     enabled: false,          // sync is OFF by default — opt-in (trust rule #1)
     environment: '',         // '' = follow the team config; else a SYNC_ENVIRONMENTS key
