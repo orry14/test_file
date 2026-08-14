@@ -144,3 +144,55 @@ test('an ANTHROPIC_API_KEY line in Model access overrides the dedicated field', 
   assert.strictEqual(cli.childEnv().ANTHROPIC_API_KEY, 'sk-dedicated');
   cli.setAnthropicKey('');
 });
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { versionedBinDirs, claudeDirs, shouldReprobe, reprobeIfMissing, locateBinary } = require('./claude-cli.cjs');
+
+test('versionedBinDirs sorts numerically newest-first and applies the tail', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rope-nvm-'));
+  try {
+    // v9 must sort below v18/v22 — a lexicographic sort would put it first.
+    for (const v of ['v18.20.3', 'v22.13.1', 'v9.1.0']) fs.mkdirSync(path.join(root, v));
+    fs.writeFileSync(path.join(root, 'alias'), '');
+    assert.deepStrictEqual(versionedBinDirs(root, ['bin']), [
+      path.join(root, 'v22.13.1', 'bin'),
+      path.join(root, 'v18.20.3', 'bin'),
+      path.join(root, 'v9.1.0', 'bin'),
+    ]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('versionedBinDirs is empty when the manager is not installed', () => {
+  assert.deepStrictEqual(versionedBinDirs('/nonexistent/rope-test-root', ['bin']), []);
+});
+
+test('claudeDirs covers the npm-prefix, yarn and nodenv installs', () => {
+  const dirs = claudeDirs();
+  const home = os.homedir();
+  for (const d of [
+    path.join(home, '.npm-global', 'bin'),
+    path.join(home, '.yarn', 'bin'),
+    path.join(home, '.nodenv', 'shims'),
+  ]) {
+    assert.ok(dirs.includes(d), `missing ${d}`);
+  }
+});
+
+test('a fresh probe verdict is never re-probed immediately', () => {
+  // Both legs of the contract land on false: a found path stays cached, and a
+  // just-missed probe is inside the throttle window.
+  locateBinary();
+  assert.strictEqual(reprobeIfMissing(), false);
+});
+
+test('shouldReprobe: only a stale miss retries', () => {
+  const now = 10 * 60 * 1000;
+  assert.strictEqual(shouldReprobe('/x/claude', 0, now, 60000), false); // found stays cached
+  assert.strictEqual(shouldReprobe(undefined, 0, now, 60000), false); // not yet probed
+  assert.strictEqual(shouldReprobe(null, now - 59000, now, 60000), false); // miss inside throttle
+  assert.strictEqual(shouldReprobe(null, now - 60000, now, 60000), true); // stale miss re-probes
+});

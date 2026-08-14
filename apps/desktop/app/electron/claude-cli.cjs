@@ -26,6 +26,7 @@ const DEFAULT_TIMEOUT_MS = 90 * 1000;
 
 let dataDir = null;
 let binaryPath; // undefined = not yet probed; null = probed, not found; string = found
+let lastMissAt = 0;
 
 function init(userDataPath) {
   dataDir = userDataPath;
@@ -44,6 +45,27 @@ function scratchCwd() {
   return dir;
 }
 
+// nvm and fnm keep one bin dir per installed Node version; list them newest
+// first so the claude found tracks the version the member actually uses.
+function versionedBinDirs(root, tail) {
+  let entries = [];
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const num = (name) => name.replace(/^v/, '').split('.').map((p) => Number(p) || 0);
+  return entries
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name)
+    .sort((a, b) => {
+      const pa = num(a);
+      const pb = num(b);
+      return pb[0] - pa[0] || pb[1] - pa[1] || pb[2] - pa[2];
+    })
+    .map((name) => path.join(root, name, ...tail));
+}
+
 // Bin dirs where `claude` commonly lands, across the version managers and
 // package managers people actually use. One list so augmentedPath() (env) and
 // locateBinary() (direct file probe) can never drift out of agreement.
@@ -54,6 +76,12 @@ function claudeDirs() {
     '/opt/homebrew/bin',
     '/usr/local/bin',
     path.join(home, '.local', 'bin'),
+    ...versionedBinDirs(path.join(home, '.nvm', 'versions', 'node'), ['bin']),
+    ...versionedBinDirs(path.join(home, 'Library', 'Application Support', 'fnm', 'node-versions'), ['installation', 'bin']),
+    ...versionedBinDirs(path.join(home, '.local', 'share', 'fnm', 'node-versions'), ['installation', 'bin']),
+    path.join(home, '.npm-global', 'bin'),
+    path.join(home, '.yarn', 'bin'),
+    path.join(home, '.nodenv', 'shims'),
     path.join(home, '.bun', 'bin'),
     path.join(home, '.deno', 'bin'),
     path.join(home, '.volta', 'bin'),
@@ -232,11 +260,43 @@ function locateBinary() {
     if (found) { binaryPath = found; return binaryPath; }
   } catch { /* not on PATH either */ }
 
+  lastMissAt = Date.now();
   return binaryPath; // null
+}
+
+// A cached miss is retryable — a found path is not. The single probe often
+// fires seconds after login (the renderer's first poll), exactly when a slow
+// shell rc can blow loginShellPath's 4s budget; cached forever, that race read
+// as "not installed" for the whole app lifetime on a machine that has claude.
+// Two throttles: window focus is a member looking at the verdict, background
+// ticks ride through available() forever — the app lives in the tray, so the
+// heal cannot depend on the window ever being raised.
+const REPROBE_MIN_MS = 60 * 1000;
+const BG_REPROBE_MIN_MS = 10 * 60 * 1000;
+
+function shouldReprobe(cached, missedAt, now, minAgeMs) {
+  return cached === null && now - missedAt >= minAgeMs;
+}
+
+function reprobeIfMissing(minAgeMs = REPROBE_MIN_MS) {
+  if (!shouldReprobe(binaryPath, lastMissAt, Date.now(), minAgeMs)) return false;
+  binaryPath = undefined;
+  // Only a FAILED shell probe is worth retrying: a good PATH already covers
+  // any dir a later install lands in, and re-running the probe is the one
+  // recurring cost a claude-less machine would otherwise keep paying.
+  if (shellPath === null) shellPath = undefined;
+  return true;
+}
+
+function reprobe(minAgeMs) {
+  if (!reprobeIfMissing(minAgeMs)) return;
+  const found = locateBinary();
+  if (found) console.log(`[claude-cli] claude found at ${found} on re-probe`);
 }
 
 /** True when the binary exists. Says NOTHING about whether it can authenticate. */
 function available() {
+  reprobe(BG_REPROBE_MIN_MS);
   return !!locateBinary();
 }
 
@@ -305,6 +365,8 @@ function withLimit(v) {
 }
 
 function authStatus({ force = false } = {}) {
+  // Window focus arrives as force:true — the moment a boot-time miss can heal.
+  if (force) reprobe(REPROBE_MIN_MS);
   if (!force && authCache && Date.now() - authCache.at < AUTH_TTL_MS) {
     return Promise.resolve(withLimit(authCache.value));
   }
@@ -560,6 +622,10 @@ module.exports = {
   setModelEnv,
   setAnthropicKey,
   locateBinary,
+  shouldReprobe,
+  reprobeIfMissing,
+  versionedBinDirs,
+  claudeDirs,
   scratchCwd,
   childEnv,
   cleanupScratchTranscripts,
