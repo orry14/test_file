@@ -1,5 +1,36 @@
 # Ropeteam desktop — release notes
 
+## 1.10.6
+
+The theme: **your projects write their own docs.** Every project now keeps two
+living documents — a **PRD** (what this is, where it stands, what's in and out
+of scope) and a **decision log** (the choices made and why) — maintained by the
+team's own work, not by anyone sitting down to write documentation.
+
+### Project docs
+
+- **Where to read them:** open any project's chat room and there is a new
+  **Docs** tab next to All · Chat · Work. The Projects page has a Docs button
+  on every row, and in Workbench the project menu has "Project docs".
+- **How they stay current:** a few minutes after you stop working, your own
+  machine (your own Claude subscription — nothing changes about billing)
+  quietly revises the project's docs from the team's recent work. The room
+  gets a one-line note when a doc gains a revision. "Refresh docs now" in
+  Workbench does it on demand.
+- **The decision log never rewrites its past.** New decisions append; recorded
+  ones are kept verbatim, whatever a regeneration produces.
+- **Reviewed vs draft:** every revision starts as an AI draft. Anyone on the
+  project can mark it reviewed; the next revision honestly goes back to draft.
+- **Managers:** the Docs button also appears on the projects list in Overview's
+  team digest and in the Top projects table on a member's page — the places you
+  already look.
+- **Privacy, same rules as everything else:** private sessions never feed a
+  doc, and retracting a session prunes it from the docs it informed. Docs are
+  readable by exactly the people who can already see the project's room.
+
+Docs for a project appear once someone on it runs this version (or the org's
+server fallback writes the first draft).
+
 ## 1.8.0
 
 The two big additions are **Workbench** and **Chat**. Everything below runs on

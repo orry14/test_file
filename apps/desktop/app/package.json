@@ -1,6 +1,6 @@
 {
   "name": "ropeteam",
-  "version": "1.10.5",
+  "version": "1.10.6",
   "description": "Audits Claude Code token consumption on this machine with live cost dashboards.",
   "author": "edo",
   "main": "electron/main.cjs",
@@ -26,6 +26,7 @@
     "test:orgscope": "node --test electron/org-periods.test.cjs",
     "test:workbench": "node --test electron/workbench.test.cjs electron/workbench-history.test.cjs",
     "test:chatagent": "node --test electron/chat-agent.test.cjs",
+    "test:docgen": "node --test electron/doc-gen.test.cjs",
     "check:undef": "eslint --no-inline-config electron",
     "test:gitstat": "node --test electron/git-stat.test.cjs",
     "test:titler": "node --test electron/titler.test.cjs",
