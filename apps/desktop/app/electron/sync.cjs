@@ -1095,7 +1095,14 @@ function getStatus() {
       message: 'This device was enrolled before organization support — sign in again to re-link it.',
     };
   }
-  return { enrolled: !!ident, memberId: ident && ident.memberId, deviceId: ident && ident.deviceId };
+  return {
+    enrolled: !!ident,
+    memberId: ident && ident.memberId,
+    deviceId: ident && ident.deviceId,
+    // The renderer needs the org to build project thread keys (chat rooms,
+    // project docs) — additive, nothing existing reads it.
+    orgId: ident && ident.orgId,
+  };
 }
 
 // Un-enroll THIS device locally. The device keeps its signing keypair (a
@@ -1238,12 +1245,13 @@ const FULL_TRAIL_INTERVAL_MS = 6 * 3600e3;
 const INCREMENTAL_TRAIL_MS = 48 * 3600e3;
 let lastFullTrailAt = 0;
 
-function heartbeatWithTrail(sessions, records, inputs, settings, { forceFull = false, storyGen = null, reportGen = null } = {}) {
+function heartbeatWithTrail(sessions, records, inputs, settings, { forceFull = false, storyGen = null, reportGen = null, docGen = null } = {}) {
   const now = Date.now();
   const body = { ...buildHeartbeat(sessions, privateIdsFrom(settings)) };
   // Generator health (binary found? last outcome?) — tiny, for manager diagnostics.
   if (storyGen) body.storyGen = storyGen;
   if (reportGen) body.reportGen = reportGen;
+  if (docGen) body.docGen = docGen;
   // The zone this machine's days are measured in — the server keys the
   // member's report windows to it (adopted with a sticky rule server-side,
   // so a laptop passing through an airport changes nothing).
@@ -1475,6 +1483,58 @@ async function pushStory({ settings, from, to, window, narrative, counts, model 
   const { envelope, header } = makeEnvelope('query', body);
   const res = await postSigned(cfg.endpoint, '/story-push', envelope, header);
   audit({ event: 'story-push', seq: envelope.seq, window: window || '', chars: (narrative || '').length });
+  return res && res.data !== undefined ? res.data : res;
+}
+
+// ---- project docs (PRD + decision log, generated on-device) ----
+// Same two-step shape as stories. The server picks WHICH (project, kind) needs
+// work on a bare call; an explicit projectKey/kind/force is the manual Refresh.
+async function fetchDocEvidence({ settings, projectKey, kind, force } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { status: 'skipped', reason: 'sync disabled or not enrolled' };
+  }
+  const body = {};
+  if (projectKey) body.projectKey = projectKey;
+  if (kind) body.kind = kind;
+  if (force) body.force = true;
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/doc-evidence', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function pushDoc({ settings, projectKey, kind, doc, model } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { skipped: 'sync disabled or not enrolled' };
+  }
+  const body = { projectKey: projectKey || '', kind: kind || 'prd', doc: doc || {} };
+  if (model) body.model = model;
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/doc-push', envelope, header);
+  audit({ event: 'doc-push', seq: envelope.seq, project: projectKey || '', kind: kind || '' });
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function fetchProjectDocs({ settings, projectKey } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const body = { projectKey: projectKey || '' };
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/doc-cached', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function pushDocReview({ settings, projectKey, kind, reviewed } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const body = { projectKey: projectKey || '', kind: kind || 'prd', reviewed: reviewed !== false };
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/doc-review', envelope, header);
   return res && res.data !== undefined ? res.data : res;
 }
 
@@ -2216,7 +2276,7 @@ let syncInFlight = false;
 // something. Process-scoped, so a restart always re-asserts.
 let lastSignalsJson = null;
 
-async function trySync({ settings, sessions, checkins, checkinCalls, records, inputs, storyGen, reportGen }) {
+async function trySync({ settings, sessions, checkins, checkinCalls, records, inputs, storyGen, reportGen, docGen }) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity() || syncInFlight || switching) return { skipped: true };
   // Fails closed: a settings file we could not parse tells us nothing about what
@@ -2244,7 +2304,7 @@ async function trySync({ settings, sessions, checkins, checkinCalls, records, in
       // Full series on the first heartbeat of a run (backfills a fresh
       // enrollee from the team-wide historyFrom date), incremental after.
       // storyGen rides along so managers can see each member's generator health.
-      results.push(await sendPayload(cfg.endpoint, 'heartbeat', heartbeatWithTrail(open.sessions, open.records, open.inputs, settings, { storyGen, reportGen })));
+      results.push(await sendPayload(cfg.endpoint, 'heartbeat', heartbeatWithTrail(open.sessions, open.records, open.inputs, settings, { storyGen, reportGen, docGen })));
       if (switching) return aborted();
     }
     if (now - lastBatchAt >= BATCH_THROTTLE_MS) {
@@ -2283,6 +2343,7 @@ module.exports = {
   fetchMembersList, fetchMyOrgs, switchOrg,
   adminOpForDevice, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
+  fetchDocEvidence, pushDoc, fetchProjectDocs, pushDocReview,
   fetchTeamDigest, fetchWorkReport, fetchTranscript, fetchTranscriptViews, fetchProjectWork, fetchMentionContext, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
   chatInbox, chatDirectory, chatThread, chatMembers, chatPost, chatMarkRead, chatStreamTicket, chatAgentReply, searchDevice,
   chatReact, chatReplies, chatEdit, chatDelete,

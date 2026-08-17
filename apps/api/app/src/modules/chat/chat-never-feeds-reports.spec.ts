@@ -29,6 +29,8 @@ const INPUT_ASSEMBLY = [
   'day-spine.ts',
   'report-llm.client.ts',
   'story-llm.client.ts',
+  'doc.service.ts',
+  'doc-llm.client.ts',
 ];
 
 const FORBIDDEN = [

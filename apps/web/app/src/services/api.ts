@@ -23,6 +23,7 @@ import type {
   ModelUsage,
   OneOnOnePrep,
   ProgressStory,
+  ProjectDoc,
   ProjectUsage,
   Rollup,
   RubricScore,
@@ -1199,6 +1200,25 @@ export const ropeteamApi = {
       '/api/ropeteam/project-work',
       { method: 'POST', body: { projectKey } },
     ),
+  /** A project room's Docs tab — the living PRD and decision log. */
+  projectDocs: (projectKey: string) =>
+    request<{ prd: ProjectDoc | null; decisions: ProjectDoc | null }>(
+      '/api/ropeteam/project-docs',
+      { method: 'POST', body: { projectKey } },
+    ),
+  /** Ask for a doc regeneration — `kicked: false` means only a member's own
+   *  device can produce one (no server key configured). */
+  refreshProjectDoc: (projectKey: string, kind: 'prd' | 'decisions') =>
+    request<{ kicked: boolean }>('/api/ropeteam/project-doc-refresh', {
+      method: 'POST',
+      body: { projectKey, kind },
+    }),
+  /** Mark a doc revision reviewed (or back to draft). */
+  reviewProjectDoc: (projectKey: string, kind: 'prd' | 'decisions', reviewed: boolean) =>
+    request<ProjectDoc>('/api/ropeteam/project-doc-review', {
+      method: 'POST',
+      body: { projectKey, kind, reviewed },
+    }),
   /** One session's stored conversation — null when nothing is stored. */
   transcript: (memberId: string, sessionId: string) =>
     request<{ sessionId: string; turns: { uuid: string; ts: string; role: 'user' | 'assistant'; text: string }[]; omittedTurns: number }>(
@@ -1229,7 +1249,13 @@ export const ropeteamApi = {
       orgName: string;
       multiOrg: boolean;
       map: Record<string, 'sync' | 'off'>;
-      projects: { name: string; sessions: number; lastTs: string | null }[];
+      projects: {
+        name: string;
+        sessions: number;
+        lastTs: string | null;
+        /** The canonical registry key — what a project room/doc link must use. */
+        canonicalKey?: string;
+      }[];
     }>('/api/ropeteam/my/project-sync'),
   /** Set one row of my routing; returns the authoritative map to reflect back. */
   setProjectSync: (project: string, rule: 'sync' | 'off' | 'follow') =>

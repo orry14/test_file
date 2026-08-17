@@ -16,6 +16,7 @@ const teamhub = require('./teamhub.cjs');
 const syncClient = require('./sync.cjs');
 const storyGen = require('./story-gen.cjs');
 const reportGen = require('./report-gen.cjs');
+const docGen = require('./doc-gen.cjs');
 const claudeCli = require('./claude-cli.cjs');
 const workbench = require('./workbench.cjs');
 const workbenchHistory = require('./workbench-history.cjs');
@@ -251,7 +252,7 @@ async function buildPayload() {
   capture.attachSyncShots(sessions);
   // Team sync: throttled internally (heartbeat ~45s, full batch ~3min) — safe
   // to call on every refresh tick. No-op unless sync is enabled + enrolled.
-  syncClient.trySync({ settings: store.getSettings(), sessions, checkins: store.listCheckins(), checkinCalls: store.listCheckinCalls(), records, inputs, storyGen: storyGen.getStatus(), reportGen: reportGen.getStatus() }).catch(() => {});
+  syncClient.trySync({ settings: store.getSettings(), sessions, checkins: store.listCheckins(), checkinCalls: store.listCheckinCalls(), records, inputs, storyGen: storyGen.getStatus(), reportGen: reportGen.getStatus(), docGen: docGen.getStatus() }).catch(() => {});
   // Progress story on the member's OWN Claude (their subscription, no shared
   // key). Proactive but heavily gated inside: throttled, only when idle + only
   // when the server says the story is stale. lastActivityMs (newest session
@@ -263,6 +264,7 @@ async function buildPayload() {
     }, 0);
     storyGen.refreshStories({ settings: store.getSettings(), lastActivityMs }).catch(() => {});
     reportGen.refreshReports({ settings: store.getSettings(), lastActivityMs }).catch(() => {});
+    docGen.refreshDocs({ settings: store.getSettings(), lastActivityMs }).catch(() => {});
   }
   // Build-event screenshots: visuals attached above; just look for new ones.
   // Log why a shot did NOT happen. maybeCapture returns a precise reason —
@@ -634,6 +636,23 @@ ipcMain.handle('checkin:finalizeCall', async (_e, data) => {
 ipcMain.handle('chat:projectWork', async (_e, args) => {
   try {
     return await syncClient.fetchProjectWork({ settings: store.getSettings(), ...(args || {}) });
+  } catch (e) { return { error: String((e && e.message) || e) }; }
+});
+ipcMain.handle('chat:projectDocs', async (_e, args) => {
+  try {
+    return await syncClient.fetchProjectDocs({ settings: store.getSettings(), ...(args || {}) });
+  } catch (e) { return { error: String((e && e.message) || e) }; }
+});
+ipcMain.handle('chat:docReview', async (_e, args) => {
+  try {
+    return await syncClient.pushDocReview({ settings: store.getSettings(), ...(args || {}) });
+  } catch (e) { return { error: String((e && e.message) || e) }; }
+});
+// The manual "Refresh docs" — runs on THIS member's own CLI, force asks the
+// server to skip only the age cooldown.
+ipcMain.handle('docs:generateNow', async (_e, args) => {
+  try {
+    return await docGen.generateNow({ settings: store.getSettings(), ...(args || {}) });
   } catch (e) { return { error: String((e && e.message) || e) }; }
 });
 ipcMain.handle('chat:search', async (_e, args) => {
@@ -1328,6 +1347,7 @@ ipcMain.handle('sync:switchOrg', async (_e, { orgId } = {}) => {
     store.setRemoteConfig({}); // old org's companion keys must not overlay the new org's
     reportGen.reset();
     storyGen.reset();
+    docGen.reset();
   } catch { /* cache purge is best-effort */ }
   refreshCompanionConfig(); // self-catching; the fresh renderer picks it up when it lands
   Promise.resolve(rebuildTray()).catch(() => {});
@@ -1505,6 +1525,7 @@ app.whenReady().then(() => {
   syncClient.init(app.getPath('userData'));
   storyGen.init(app.getPath('userData'));
   reportGen.init(app.getPath('userData'));
+  docGen.init(app.getPath('userData'));
   claudeCli.init(app.getPath('userData'));
   // Model access from Settings applies to the app's own CLI children only.
   const startupSettings = store.getSettings();

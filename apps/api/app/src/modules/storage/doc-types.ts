@@ -66,6 +66,8 @@ export const DOC_TYPE = {
   ROPE_PREP: 'rope_prep',
   /** A canonical project — name, aliases absorbing observed drift, rolling member roster. */
   ROPE_PROJECT: 'rope_project',
+  /** An AI-maintained living document for one project — PRD or decision log, revised in place. */
+  ROPE_PROJECT_DOC: 'rope_project_doc',
   /** One encrypted chunk of a session's conversation turns (Tier 2). */
   ROPE_TRANSCRIPT: 'rope_transcript',
   /** Per-session transcript bookkeeping — turn uuids seen, chunk count, omissions. */

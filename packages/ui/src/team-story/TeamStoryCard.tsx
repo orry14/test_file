@@ -187,6 +187,9 @@ export interface TeamStoryCardProps {
   windowLabel?: string;
   from?: string;
   showCost?: boolean;
+  /** Open a project's living docs (PRD + decision log). Present = each project
+   *  row gets a Docs affordance; the host owns the navigation. */
+  onOpenProjectDocs?: (project: string) => void;
 }
 
 export const TeamStoryCard: React.FC<TeamStoryCardProps> = ({
@@ -194,6 +197,7 @@ export const TeamStoryCard: React.FC<TeamStoryCardProps> = ({
   windowLabel = 'This Week',
   from,
   showCost = false,
+  onOpenProjectDocs,
 }) => {
   const [state, setState] = useState<DigestState>('loading');
   const [digest, setDigest] = useState<TeamStoryDigest | null>(null);
@@ -482,6 +486,16 @@ export const TeamStoryCard: React.FC<TeamStoryCardProps> = ({
                       <span className="w-28 shrink-0 truncate font-mono text-text-primary" title={p.name}>
                         {p.name}
                       </span>
+                      {onOpenProjectDocs ? (
+                        <button
+                          type="button"
+                          title="The project's living PRD and decision log"
+                          onClick={() => onOpenProjectDocs(p.name)}
+                          className="shrink-0 rounded-full border border-white/10 px-1.5 py-px text-[10px] font-semibold text-text-muted hover:text-text-primary"
+                        >
+                          Docs
+                        </button>
+                      ) : null}
                       <span className="flex-1 text-text-dim">
                         {showCost && <>{fmtUsd(p.costUsd)} · </>}
                         {p.shipped} shipped · {p.memberIds.length} on it

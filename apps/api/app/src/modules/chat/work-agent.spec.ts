@@ -204,6 +204,26 @@ describe('the project-room agents', () => {
     expect(await repo.listThread(ROOM)).toHaveLength(1);
   });
 
+  itInOrg('a doc revision announces once per (project, kind, rev), naming no one', async () => {
+    const evt = {
+      orgId: TEST_ORG,
+      projectKey: 'atlas-api',
+      projectName: 'atlas-api',
+      kind: 'prd' as const,
+      rev: 3,
+      note: 'Scoped the retry queue out of v1',
+    };
+    expect(await listener.announceDoc(evt)).toBe(true);
+    expect(await listener.announceDoc(evt)).toBe(false);
+    const rows = await repo.listThread(ROOM);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].fromId).toBe(ROPETEAM_AGENT);
+    expect(rows[0].text).toContain('PRD updated');
+    expect(rows[0].text).toContain('rev 3');
+    // The next revision is its own announcement.
+    expect(await listener.announceDoc({ ...evt, rev: 4 })).toBe(true);
+  });
+
   itInOrg('a failed post releases its claim so the next event retries', async () => {
     const boom = jest.spyOn(chat, 'postAsAgent').mockRejectedValueOnce(new Error('socket hiccup'));
     const evt = {

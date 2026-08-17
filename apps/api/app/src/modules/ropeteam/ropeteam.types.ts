@@ -396,6 +396,7 @@ const DIGEST_FIELDS = [
   'signals',
   'storyGen',
   'reportGen',
+  'docGen',
   'forgetSessionIds',
   'narrative',
   'evidence',

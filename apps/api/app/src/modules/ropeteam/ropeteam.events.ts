@@ -22,6 +22,8 @@ export const ROPETEAM_EVENTS = {
   AGENT_ASKED: 'ropeteam.agent-asked',
   /** The server-side agent wrote its answer. */
   AGENT_ANSWERED: 'ropeteam.agent-answered',
+  /** A project doc (PRD or decision log) gained a revision. */
+  PROJECT_DOC_SAVED: 'ropeteam.project-doc-saved',
 } as const;
 
 export interface SessionsDroppedEvent {
@@ -93,4 +95,15 @@ export interface AgentAnsweredEvent {
   orgId: string;
   threadKey: string;
   text: string;
+}
+
+export interface ProjectDocSavedEvent {
+  orgId: string;
+  projectKey: string;
+  projectName: string;
+  kind: 'prd' | 'decisions';
+  /** The revision just written — the announce dedupe key with project and kind. */
+  rev: number;
+  /** The revision's change note, already clamped — safe to post as-is. */
+  note: string;
 }

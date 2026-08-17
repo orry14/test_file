@@ -1,6 +1,12 @@
 import React, { useMemo } from 'react';
-import { TeamStoryCard as UiTeamStoryCard, type TeamStoryDataSource } from '@ropeteam/ui';
+import { useNavigate } from 'react-router-dom';
+import {
+  projectChannelKeyFor,
+  TeamStoryCard as UiTeamStoryCard,
+  type TeamStoryDataSource,
+} from '@ropeteam/ui';
 import { ropeteamApi } from '@services/api';
+import { loadActiveOrg } from '@services/authStorage';
 import { useShowCost } from '@data/showCost';
 
 /**
@@ -13,6 +19,7 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
   from,
 }) => {
   const showCost = useShowCost();
+  const navigate = useNavigate();
 
   const dataSource = useMemo<TeamStoryDataSource>(
     () => ({
@@ -37,7 +44,19 @@ export const TeamStoryCard: React.FC<{ windowLabel?: string; from?: string }> = 
   );
 
   return (
-    <UiTeamStoryCard dataSource={dataSource} windowLabel={windowLabel} from={from} showCost={showCost} />
+    <UiTeamStoryCard
+      dataSource={dataSource}
+      windowLabel={windowLabel}
+      from={from}
+      showCost={showCost}
+      onOpenProjectDocs={(project) => {
+        const orgId = loadActiveOrg()?.orgId;
+        if (!orgId) return;
+        // Digest project names are canonical, so the lowercased name is the key.
+        const key = projectChannelKeyFor(orgId, project.trim().toLowerCase());
+        navigate(`/chat/${encodeURIComponent(key)}?tab=docs`);
+      }}
+    />
   );
 };
 

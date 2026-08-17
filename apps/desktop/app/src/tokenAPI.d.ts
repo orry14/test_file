@@ -50,6 +50,9 @@ interface TokenAPI {
   onLiveDelta(cb: (data: any) => void): () => void;
   onLiveDone(cb: (data: any) => void): () => void;
   chatProjectWork(args: { projectKey: string }): Promise<any>;
+  chatProjectDocs(args: { projectKey: string }): Promise<any>;
+  chatDocReview(args: { projectKey: string; kind: 'prd' | 'decisions'; reviewed: boolean }): Promise<any>;
+  docsGenerateNow(args: { projectKey?: string; kind?: 'prd' | 'decisions' }): Promise<any>;
   chatSearch(args: { q: string }): Promise<any>;
   chatTranscript(args: { memberId: string; sessionId: string }): Promise<any>;
   chatTranscriptViews(): Promise<any>;

@@ -264,6 +264,9 @@ export interface MemberAnalyticsPageProps {
   emptySubtitle?: string;
   loadingLabel?: string;
   onMeta?: (meta: MemberAnalyticsPageMeta) => void;
+  /** Open a project's living docs (PRD + decision log). Present = each Top
+   *  projects row gets a Docs affordance; the host owns the navigation. */
+  onOpenProjectDocs?: (project: string) => void;
 }
 
 export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
@@ -282,6 +285,7 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
   emptySubtitle,
   loadingLabel,
   onMeta,
+  onOpenProjectDocs,
 }) => {
   const [member, setMember] = useState<DevSnapshot | null>(null);
   /**
@@ -908,8 +912,20 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
                   <tbody>
                     {richProjects.slice(0, 12).map((p) => (
                       <tr key={p.name} className="border-b border-white/[0.05] last:border-0">
-                        <td className="max-w-[160px] truncate py-2 pr-3 n-p3 text-text-secondary" title={p.name}>
-                          {p.name}
+                        <td className="max-w-[200px] py-2 pr-3 n-p3 text-text-secondary" title={p.name}>
+                          <span className="flex items-center gap-1.5">
+                            <span className="min-w-0 truncate">{p.name}</span>
+                            {onOpenProjectDocs && p.name && p.name !== 'Unknown' ? (
+                              <button
+                                type="button"
+                                title="The project's living PRD and decision log"
+                                onClick={() => onOpenProjectDocs(p.name)}
+                                className="shrink-0 rounded-full border border-white/10 px-1.5 py-px text-[10px] font-semibold text-text-muted hover:text-text-primary"
+                              >
+                                Docs
+                              </button>
+                            ) : null}
+                          </span>
                         </td>
                         <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
                           {fmtInt(p.requests)}
@@ -959,8 +975,20 @@ export const MemberAnalyticsPage: React.FC<MemberAnalyticsPageProps> = ({
                   <tbody>
                     {fallbackProjects.map((p) => (
                       <tr key={p.name} className="border-b border-white/[0.05] last:border-0">
-                        <td className="max-w-[160px] truncate py-2 pr-3 n-p3 text-text-secondary" title={p.name}>
-                          {p.name}
+                        <td className="max-w-[200px] py-2 pr-3 n-p3 text-text-secondary" title={p.name}>
+                          <span className="flex items-center gap-1.5">
+                            <span className="min-w-0 truncate">{p.name}</span>
+                            {onOpenProjectDocs && p.name && p.name !== 'Unknown' ? (
+                              <button
+                                type="button"
+                                title="The project's living PRD and decision log"
+                                onClick={() => onOpenProjectDocs(p.name)}
+                                className="shrink-0 rounded-full border border-white/10 px-1.5 py-px text-[10px] font-semibold text-text-muted hover:text-text-primary"
+                              >
+                                Docs
+                              </button>
+                            ) : null}
+                          </span>
                         </td>
                         <td className="py-2 pr-3 text-right n-p3 text-text-secondary">
                           {fmtInt(p.sessions)}

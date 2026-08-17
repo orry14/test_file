@@ -1,6 +1,6 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ListChecks } from 'lucide-react';
-import { MemberAnalyticsPage } from '@ropeteam/ui';
+import { MemberAnalyticsPage, projectChannelKeyFor } from '@ropeteam/ui';
 import '@ropeteam/ui/styles/analytics.css';
 import { useShowCost } from '../lib/cost';
 import { displayIdentity, toDevCardShape } from '../lib/devshape';
@@ -46,6 +46,19 @@ export default function MemberAnalytics({ memberId, goto, backTo, isAdmin, myId,
     !memberId || memberId === myId || (fallbackSnapshot && memberId === fallbackSnapshot.id);
   const [meta, setMeta] = useState<any>(null);
   const [activitiesOpen, setActivitiesOpen] = useState(false);
+  // The signed-in org keys the project rooms the Top-projects Docs buttons open.
+  const [orgId, setOrgId] = useState('');
+  useEffect(() => {
+    let alive = true;
+    window.tokenAPI?.syncStatus?.()
+      .then((s: any) => {
+        if (alive && s?.orgId) setOrgId(s.orgId);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // The adapter reads through this ref so the stable dataSource always sees
   // the latest poll; refreshKey (below) is what tells the page to re-read.
@@ -201,6 +214,15 @@ export default function MemberAnalytics({ memberId, goto, backTo, isAdmin, myId,
               : 'Their analytics appear here once they start working. Nothing is estimated in the meantime.')
           }
           onMeta={setMeta}
+          onOpenProjectDocs={
+            orgId
+              ? (project) =>
+                  goto('chat', {
+                    threadKey: projectChannelKeyFor(orgId, project.trim().toLowerCase()),
+                    tab: 'docs',
+                  })
+              : undefined
+          }
         />
       </main>
     </div>

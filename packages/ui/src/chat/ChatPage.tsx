@@ -50,6 +50,7 @@ import {
   type ChatTranscript,
   type TimelineFilter,
 } from './timeline.js';
+import { DocsPanel } from './docs.js';
 import type { DevSnapshot, SessionSummary } from '@ropeteam/contracts';
 
 /** Safety net only — the stream is the delivery path. */
@@ -158,6 +159,9 @@ export interface ChatPageProps {
   roster?: { id: string; name: string }[];
   /** Right inset on both composers, for a shell that floats something in that corner. */
   composerInsetRight?: number;
+  /** Open a project room on a specific tab (a "Docs" deep link). Applied when
+   *  the thread it targets becomes active; manual tab clicks still win after. */
+  initialTab?: TimelineFilter;
 }
 
 export function ChatPage({
@@ -167,6 +171,7 @@ export function ChatPage({
   meId,
   roster,
   composerInsetRight,
+  initialTab,
 }: ChatPageProps): React.ReactElement {
   const ds = dataSource;
   const [dir, setDir] = useState<ChatDirectory>(EMPTY_DIRECTORY);
@@ -680,6 +685,14 @@ export function ChatPage({
   // thread and never chime, whatever the server's row flags say.
   const activeProject = useMemo(() => projectChannelOf(active), [active]);
 
+  // A deep link lands on its tab; every other thread change resets to 'all'
+  // (the DM effect above only covers person threads). Manual clicks after
+  // arrival still win — this only runs when the thread or the link changes.
+  useEffect(() => {
+    if (initialTab && projectChannelOf(active)) setTimelineFilter(initialTab);
+    else if (!projectChannelOf(active)) setTimelineFilter('all');
+  }, [active, initialTab]);
+
   // A channel is any row in the directory's channels — reserved (org/managers),
   // team, or project. This is how the header knows to offer the members button.
   const activeChannel = useMemo(
@@ -1030,7 +1043,13 @@ export function ChatPage({
         </header>
         {(activePerson && ds.getMember) || (activeProject && ds.getProjectWork) ? (
           <div className="flex items-center gap-1 border-b border-white/10 px-5 py-1.5">
-            {(['all', 'chat', 'work'] as const).map((f) => (
+            {([
+              'all',
+              'chat',
+              'work',
+              // Docs are a project artifact — a DM timeline has none.
+              ...(activeProject && ds.getProjectDocs ? (['docs'] as const) : []),
+            ] as const).map((f) => (
               <button
                 key={f}
                 type="button"
@@ -1078,6 +1097,10 @@ export function ChatPage({
               <p className="max-w-[46ch] text-[13px] text-text-primary opacity-60">{off.sub}</p>
             </div>
           ) : null}
+          {timelineFilter === 'docs' && activeProject && ds.getProjectDocs ? (
+            <DocsPanel projectKey={activeProject.projectKey} ds={ds} />
+          ) : (
+            <>
           {threadLoading && messages.length === 0 ? (
             <p className="n-p2 text-text-secondary">Loading…</p>
           ) : null}
@@ -1200,6 +1223,8 @@ export function ChatPage({
             );
             });
           })()}
+            </>
+          )}
         </div>
 
         {threadParent ? (

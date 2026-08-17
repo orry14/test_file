@@ -29,6 +29,11 @@ import { StoryRequestDto } from './dto/story-request.dto.js';
 import { AdjustItemDto, ReportRequestDto, TeamDigestRequestDto } from './dto/report-request.dto.js';
 import { TranscriptRequestDto } from './dto/transcript-request.dto.js';
 import { ProjectWorkRequestDto } from './dto/project-work.dto.js';
+import {
+  ProjectDocRefreshDto,
+  ProjectDocReviewDto,
+  ProjectDocsRequestDto,
+} from './dto/project-doc.dto.js';
 import { ProjectSyncDto } from './dto/project-sync.dto.js';
 import { SyncEnvelopeDto } from './dto/sync-envelope.dto.js';
 import { JwtService } from '@nestjs/jwt';
@@ -40,6 +45,8 @@ import { NapsterProvisioningService } from './napster-provisioning.service.js';
 import { RopeteamService } from './ropeteam.service.js';
 import { StoryService } from './story.service.js';
 import { ReportService } from './report.service.js';
+import { DocService } from './doc.service.js';
+import { DocLlmClient } from './doc-llm.client.js';
 import { DigestMailService } from './digest-mail.service.js';
 import { KB_DOC_TYPES, type KbDocType } from './ropeteam.types.js';
 import { ToolKeyGuard } from './tool-key.guard.js';
@@ -58,6 +65,8 @@ export class RopeteamController {
     private readonly kbSync: NapsterKbSyncService,
     private readonly story: StoryService,
     private readonly report: ReportService,
+    private readonly doc: DocService,
+    private readonly docLlm: DocLlmClient,
     private readonly digestMail: DigestMailService,
     private readonly chat: ChatService,
     private readonly jwt: JwtService,
@@ -287,6 +296,46 @@ export class RopeteamController {
     const b = dto.body ?? {};
     const projectKey = typeof b.projectKey === 'string' ? b.projectKey : '';
     return this.ropeteam.getProjectWork(ctx.device.memberId, projectKey, ctx.role);
+  }
+
+  @Post('project-docs')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: "A project's living documents — the PRD and the decision log.",
+    description:
+      'Same read door as project-work: org staff, the project roster, or a teammate of ' +
+      'someone on it. Reads never generate; a missing doc means no device has written one yet.',
+  })
+  projectDocs(@CurrentUser() user: AuthenticatedUser, @Body() dto: ProjectDocsRequestDto) {
+    return this.doc.getDocs(user.id, dto.projectKey);
+  }
+
+  @Post('project-doc-refresh')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Ask for a doc regeneration. Fire-and-forget onto the server key when one is configured; ' +
+      'otherwise `kicked: false` — the doc updates from a project member’s own device.',
+  })
+  async projectDocRefresh(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ProjectDocRefreshDto,
+  ) {
+    // The read door first, so an outsider cannot spend the org's key or probe
+    // which project keys exist.
+    await this.doc.getDocs(user.id, dto.projectKey);
+    if (!this.docLlm.isConfigured()) return { kicked: false };
+    void this.doc.refreshDocInBackground(dto.projectKey, dto.kind);
+    return { kicked: true };
+  }
+
+  @Post('project-doc-review')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Mark a doc revision reviewed (or back to draft). Project members and org staff.',
+  })
+  projectDocReview(@CurrentUser() user: AuthenticatedUser, @Body() dto: ProjectDocReviewDto) {
+    return this.doc.setReviewed(user.id, dto.projectKey, dto.kind, dto.reviewed !== false);
   }
 
   @Post('mention-context-device')
@@ -942,6 +991,77 @@ export class RopeteamController {
       },
       b.prep,
       typeof b.model === 'string' ? b.model : undefined,
+      ctx.role,
+    );
+  }
+
+  @Post('doc-evidence')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Prepare ONE project doc (PRD or decision log) for on-device generation — the server picks ' +
+      'the stalest (project, kind) among the calling member’s own projects, or honours an ' +
+      'explicit projectKey/kind/force from the signed envelope body (the manual Refresh).',
+  })
+  docEvidenceForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.doc.prepareDoc(
+      ctx.device.memberId,
+      {
+        projectKey: typeof b.projectKey === 'string' ? b.projectKey : undefined,
+        kind: b.kind === 'prd' || b.kind === 'decisions' ? b.kind : undefined,
+        force: b.force === true,
+      },
+      ctx.role,
+    );
+  }
+
+  @Post('doc-push')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      'Store a project doc the calling member’s device generated (see doc-evidence). The doc ' +
+      "JSON rides in the signed envelope's body under `doc`. Project members only.",
+  })
+  async docPushForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const saved = await this.doc.saveDoc(
+      ctx.device.memberId,
+      typeof b.projectKey === 'string' ? b.projectKey : '',
+      b.kind === 'decisions' ? 'decisions' : 'prd',
+      b.doc,
+      typeof b.model === 'string' ? b.model : undefined,
+      'device',
+      ctx.role,
+    );
+    // Null = the payload changed nothing (e.g. no new decisions) — a quiet
+    // no-op the device treats as covered, not an error to retry.
+    return { stored: saved !== null, rev: saved?.rev ?? null };
+  }
+
+  @Post('doc-cached')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of project-docs — same door, same fields.' })
+  docCachedForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const projectKey = typeof b.projectKey === 'string' ? b.projectKey : '';
+    return this.doc.getDocs(ctx.device.memberId, projectKey, ctx.role);
+  }
+
+  @Post('doc-review')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of project-doc-review.' })
+  docReviewForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.doc.setReviewed(
+      ctx.device.memberId,
+      typeof b.projectKey === 'string' ? b.projectKey : '',
+      b.kind === 'decisions' ? 'decisions' : 'prd',
+      b.reviewed !== false,
       ctx.role,
     );
   }

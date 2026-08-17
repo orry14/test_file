@@ -14,6 +14,8 @@ import type {
   RopeSeqCounter,
   ManagerAdjustment,
   OneOnOnePrep,
+  ProjectDoc,
+  ProjectDocKind,
   RopeProject,
   RopeTranscriptAccess,
   RopeTranscriptChunk,
@@ -439,6 +441,93 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
 
   override async deleteProject(projectKey: string): Promise<void> {
     await this.base.pointDelete(DOC_TYPE.ROPE_PROJECT, `project:${projectKey}`, currentOrgId());
+  }
+
+  // ── project docs ──────────────────────────────────────────────────────────
+  // pk = org, like the project itself: the doc describes the work, not any one
+  // member. The `projdoc:` prefix keeps (pk, id) unique among pk=orgId rows.
+  private projectDocId(projectKey: string, kind: ProjectDocKind, prev = false): string {
+    return `projdoc:${projectKey}:${kind}${prev ? ':prev' : ''}`;
+  }
+
+  override async getProjectDoc(
+    projectKey: string,
+    kind: ProjectDocKind,
+  ): Promise<ProjectDoc | null> {
+    const doc = await this.base.pointRead<ProjectDoc>(
+      DOC_TYPE.ROPE_PROJECT_DOC,
+      this.projectDocId(projectKey, kind),
+      currentOrgId(),
+    );
+    return doc ? { ...doc, id: `${projectKey}:${kind}` } : null;
+  }
+
+  override async getPrevProjectDoc(
+    projectKey: string,
+    kind: ProjectDocKind,
+  ): Promise<ProjectDoc | null> {
+    const doc = await this.base.pointRead<ProjectDoc>(
+      DOC_TYPE.ROPE_PROJECT_DOC,
+      this.projectDocId(projectKey, kind, true),
+      currentOrgId(),
+    );
+    return doc ? { ...doc, id: `${projectKey}:${kind}` } : null;
+  }
+
+  override async saveProjectDoc(doc: ProjectDoc): Promise<ProjectDoc> {
+    const stored = await this.base.upsert(DOC_TYPE.ROPE_PROJECT_DOC, currentOrgId(), {
+      ...doc,
+      id: this.projectDocId(doc.projectKey, doc.kind),
+    });
+    return { ...stored, id: doc.id };
+  }
+
+  override async savePrevProjectDoc(doc: ProjectDoc): Promise<void> {
+    await this.base.upsert(DOC_TYPE.ROPE_PROJECT_DOC, currentOrgId(), {
+      ...doc,
+      id: this.projectDocId(doc.projectKey, doc.kind, true),
+    });
+  }
+
+  override async listProjectDocs(): Promise<ProjectDoc[]> {
+    // Paged like listProjects; prev revisions filtered out by id suffix.
+    const docs: ProjectDoc[] = [];
+    for (let offset = 0; ; offset += 1000) {
+      const page = await this.base.queryDocs<ProjectDoc>(`type = $1`, [DOC_TYPE.ROPE_PROJECT_DOC], {
+        orderBy: 'id',
+        offset,
+        limit: 1000,
+      });
+      docs.push(...page);
+      if (page.length < 1000) break;
+    }
+    return docs
+      .filter((d) => !d.id.endsWith(':prev'))
+      .map((d) => ({ ...d, id: `${d.projectKey}:${d.kind}` }));
+  }
+
+  override async deletePrevProjectDoc(projectKey: string, kind: ProjectDocKind): Promise<void> {
+    await this.base.pointDelete(
+      DOC_TYPE.ROPE_PROJECT_DOC,
+      this.projectDocId(projectKey, kind, true),
+      currentOrgId(),
+    );
+  }
+
+  override async deleteProjectDocs(projectKey: string): Promise<void> {
+    const orgId = currentOrgId();
+    for (const kind of ['prd', 'decisions'] as const) {
+      await this.base.pointDelete(
+        DOC_TYPE.ROPE_PROJECT_DOC,
+        this.projectDocId(projectKey, kind),
+        orgId,
+      );
+      await this.base.pointDelete(
+        DOC_TYPE.ROPE_PROJECT_DOC,
+        this.projectDocId(projectKey, kind, true),
+        orgId,
+      );
+    }
   }
 
   // ── transcripts ───────────────────────────────────────────────────────────

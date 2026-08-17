@@ -10,6 +10,8 @@ import type {
   RopeSeqCounter,
   ManagerAdjustment,
   OneOnOnePrep,
+  ProjectDoc,
+  ProjectDocKind,
   RopeProject,
   RopeTranscriptAccess,
   RopeTranscriptChunk,
@@ -37,6 +39,7 @@ export class RopeteamRepository {
   private readonly adjustments = new Map<string, ManagerAdjustment>(); // by itemKey
   private readonly preps = new Map<string, OneOnOnePrep>(); // `${memberId}:${windowFrom}`
   private readonly projects = new Map<string, RopeProject>(); // by stable id
+  private readonly projectDocs = new Map<string, ProjectDoc>(); // `${projectKey}:${kind}[:prev]`
   private readonly transcriptChunks = new Map<string, RopeTranscriptChunk>(); // by id
   private readonly transcriptIndexes = new Map<string, RopeTranscriptIndex>(); // by sessionId
   private readonly transcriptAccess: RopeTranscriptAccess[] = [];
@@ -298,6 +301,42 @@ export class RopeteamRepository {
 
   async deleteProject(projectKey: string): Promise<void> {
     this.projects.delete(projectKey);
+  }
+
+  // ── project docs (PRD + decision log, one current + one prev per kind) ────
+  async getProjectDoc(projectKey: string, kind: ProjectDocKind): Promise<ProjectDoc | null> {
+    return this.projectDocs.get(`${projectKey}:${kind}`) ?? null;
+  }
+
+  async getPrevProjectDoc(projectKey: string, kind: ProjectDocKind): Promise<ProjectDoc | null> {
+    return this.projectDocs.get(`${projectKey}:${kind}:prev`) ?? null;
+  }
+
+  async saveProjectDoc(doc: ProjectDoc): Promise<ProjectDoc> {
+    this.projectDocs.set(`${doc.projectKey}:${doc.kind}`, doc);
+    return doc;
+  }
+
+  /** The displaced revision — the service copies current here before writing the new one. */
+  async savePrevProjectDoc(doc: ProjectDoc): Promise<void> {
+    this.projectDocs.set(`${doc.projectKey}:${doc.kind}:prev`, doc);
+  }
+
+  /** Every current doc in the org (prev revisions excluded) — the retraction sweep's read. */
+  async listProjectDocs(): Promise<ProjectDoc[]> {
+    return [...this.projectDocs.entries()].filter(([k]) => !k.endsWith(':prev')).map(([, d]) => d);
+  }
+
+  /** Retraction reaches the displaced revision too — it cites the same sessions. */
+  async deletePrevProjectDoc(projectKey: string, kind: ProjectDocKind): Promise<void> {
+    this.projectDocs.delete(`${projectKey}:${kind}:prev`);
+  }
+
+  async deleteProjectDocs(projectKey: string): Promise<void> {
+    for (const kind of ['prd', 'decisions'] as const) {
+      this.projectDocs.delete(`${projectKey}:${kind}`);
+      this.projectDocs.delete(`${projectKey}:${kind}:prev`);
+    }
   }
 
   // ── transcripts (Tier 2 — encrypted chunks + per-session index) ───────────

@@ -3,12 +3,25 @@
 // cached read (window.tokenAPI.teamDigest), the mark-handled write, and the
 // one-pager copy source. A preload with no channel resolves null, which the
 // card treats the same as "no digest" — older main processes stay honest.
-import React, { useMemo } from 'react';
-import { TeamStoryCard, type TeamStoryDataSource } from '@ropeteam/ui';
+import React, { useEffect, useMemo, useState } from 'react';
+import { projectChannelKeyFor, TeamStoryCard, type TeamStoryDataSource } from '@ropeteam/ui';
 import { useShowCost } from '../lib/cost';
 
 export default function TeamStory({ windowLabel, from }: { windowLabel?: string; from?: string }) {
   const showCost = useShowCost();
+  // The signed-in org keys the project rooms the Docs buttons open.
+  const [orgId, setOrgId] = useState('');
+  useEffect(() => {
+    let alive = true;
+    window.tokenAPI?.syncStatus?.()
+      .then((s: any) => {
+        if (alive && s?.orgId) setOrgId(s.orgId);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const dataSource = useMemo<TeamStoryDataSource>(
     () => ({
@@ -35,6 +48,15 @@ export default function TeamStory({ windowLabel, from }: { windowLabel?: string;
       windowLabel={windowLabel}
       from={from}
       showCost={showCost}
+      onOpenProjectDocs={
+        orgId
+          ? (project) =>
+              window.tokenAPI.openWindow('chat', {
+                threadKey: projectChannelKeyFor(orgId, project.trim().toLowerCase()),
+                tab: 'docs',
+              })
+          : undefined
+      }
     />
   );
 }

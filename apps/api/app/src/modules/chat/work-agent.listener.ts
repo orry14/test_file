@@ -7,6 +7,7 @@ import {
   type AgentAnsweredEvent,
   type BlockerRaisedEvent,
   type CollisionDetectedEvent,
+  type ProjectDocSavedEvent,
   type RecapReadyEvent,
 } from '../ropeteam/ropeteam.events.js';
 import { TeamsService } from '../teams/teams.service.js';
@@ -53,6 +54,11 @@ export class WorkAgentListener {
   @OnEvent(ROPETEAM_EVENTS.RECAP_READY)
   onRecap(evt: RecapReadyEvent): void {
     void this.postRecap(evt).catch(() => {});
+  }
+
+  @OnEvent(ROPETEAM_EVENTS.PROJECT_DOC_SAVED)
+  onProjectDoc(evt: ProjectDocSavedEvent): void {
+    void this.announceDoc(evt).catch(() => {});
   }
 
   @OnEvent(ROPETEAM_EVENTS.AGENT_ANSWERED)
@@ -133,6 +139,17 @@ export class WorkAgentListener {
     const key = `recap:${evt.projectKey}:${evt.day}`;
     if (!(await this.claim(evt.orgId, key))) return false;
     return this.post(evt.orgId, evt.projectKey, key, evt.text);
+  }
+
+  /** Once per revision: the doc changed, in the room of the project it
+   *  describes. Names no one, so it needs no mayName pass. */
+  async announceDoc(evt: ProjectDocSavedEvent): Promise<boolean> {
+    const key = `projdoc:${evt.projectKey}:${evt.kind}:${evt.rev}`;
+    if (!(await this.claim(evt.orgId, key))) return false;
+    const label = evt.kind === 'prd' ? 'PRD' : 'Decision log';
+    const note = evt.note ? ` — ${evt.note}` : '';
+    const text = `**${label} updated** (rev ${evt.rev})${note}`;
+    return this.post(evt.orgId, evt.projectKey, key, text);
   }
 
   /** Write-first idempotence — the digest announcer's exact shape. */

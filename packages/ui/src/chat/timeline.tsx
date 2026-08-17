@@ -15,7 +15,7 @@ export interface ChatTranscript {
   omittedTurns: number;
 }
 
-export type TimelineFilter = 'all' | 'chat' | 'work';
+export type TimelineFilter = 'all' | 'chat' | 'work' | 'docs';
 
 export interface SessionDayGroup {
   /** Local calendar day, e.g. 2026-08-12 — from each session's LAST activity. */

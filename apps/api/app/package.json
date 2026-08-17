@@ -47,7 +47,8 @@
     "rope:digest-events": "nest build && node build/tools/digest-event-bodies.js",
     "digest:probe": "nest build && node build/tools/digest-probe.js",
     "report:probe": "nest build && node build/tools/report-probe.js",
-    "story:probe": "nest build && node build/tools/story-probe.js"
+    "story:probe": "nest build && node build/tools/story-probe.js",
+    "doc:probe": "nest build && node build/tools/doc-probe.js"
   },
   "dependencies": {
     "@ropeteam/contracts": "workspace:*",

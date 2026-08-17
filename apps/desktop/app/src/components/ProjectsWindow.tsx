@@ -8,6 +8,7 @@ import React, { useEffect, useState } from 'react';
 export default function ProjectsWindow() {
   const [projScope, setProjScope] = useState<any>(null);
   const [failed, setFailed] = useState(false);
+  const [orgId, setOrgId] = useState('');
   useEffect(() => {
     let dead = false;
     window.tokenAPI.projectSyncList?.()
@@ -19,8 +20,19 @@ export default function ProjectsWindow() {
         else setProjScope(r);
       })
       .catch(() => { if (!dead) setFailed(true); });
+    // The signed-in org keys the project rooms the Docs buttons open.
+    window.tokenAPI.syncStatus?.()
+      .then((s: any) => { if (!dead && s?.orgId) setOrgId(s.orgId); })
+      .catch(() => {});
     return () => { dead = true; };
   }, []);
+
+  const openDocs = (project: string) => {
+    // Project names are manifest-derived, so the lowercased name is the
+    // canonical room key for anything synced under it.
+    const key = `channel:project:${orgId}:${project.trim().toLowerCase()}`;
+    window.tokenAPI.openWindow('chat', { threadKey: key, tab: 'docs' });
+  };
 
   const setProjectRule = (project: string, rule: string) => {
     window.tokenAPI.projectSetSync?.({ project, rule })
@@ -80,7 +92,18 @@ export default function ProjectsWindow() {
                         {p.lastTs ? ` · last ${new Date(p.lastTs).toLocaleDateString()}` : ''})
                       </span>
                     </span>
-                    <span className="proj-select">
+                    <span className="proj-select" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      {orgId && p.sessions > 0 ? (
+                        <button
+                          type="button"
+                          className="diag-btn"
+                          style={{ padding: '5px 12px', fontSize: 12 }}
+                          title="The project's living PRD and decision log"
+                          onClick={() => openDocs(p.name)}
+                        >
+                          Docs
+                        </button>
+                      ) : null}
                       <select
                         value={projScope.map?.[p.name.toLowerCase()] || ''}
                         onChange={(e) => setProjectRule(p.name, e.target.value)}

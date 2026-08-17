@@ -16,3 +16,5 @@ export {
   type ChatThreadKind,
   type ChatUnavailableKind,
 } from './types.js';
+export { projectChannelKeyFor } from './types.js';
+export { type TimelineFilter } from './timeline.js';

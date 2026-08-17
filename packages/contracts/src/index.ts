@@ -296,6 +296,17 @@ export interface DevSnapshot {
     /** Its outcome: 'ok' | a skip reason | 'err:<reason>'. */
     lastOutcome: string;
   };
+  /** Project-doc generator health, same shape — reported on the heartbeat. */
+  docGen?: {
+    /** Whether a Claude binary was located on the member's machine. */
+    binary: 'found' | 'missing';
+    /** Epoch ms of the last proactive step (0 = never run). */
+    lastAt: number;
+    /** The (projectKey:kind) that step targeted. */
+    lastTarget: string;
+    /** Its outcome: 'ok' | 'covered' | a skip reason | 'err:<reason>'. */
+    lastOutcome: string;
+  };
   /**
    * The zone this member's report days are measured in, reported by their
    * device on its heartbeat and adopted with the sticky rule in
@@ -628,6 +639,89 @@ export interface TeamDigest {
   /** The device/user that produced it, for auditability. */
   generatedByUserId: string;
   createdAt: string;
+}
+
+/** Which of a project's two living documents this is. */
+export type ProjectDocKind = 'prd' | 'decisions';
+
+/**
+ * The PRD's section skeleton is server-owned: the server hands the model these
+ * sections and the model fills prose into them, the same division of labour as
+ * the day spine. Keys are persisted inside stored docs — add freely, never
+ * rename.
+ */
+export type PrdSectionKey =
+  | 'overview'
+  | 'problem_goal'
+  | 'current_state'
+  | 'requirements_scope'
+  | 'out_of_scope'
+  | 'open_questions';
+
+/** The fixed skeleton, in render order. Titles are the on-screen headings. */
+export const PRD_SECTIONS: readonly { key: PrdSectionKey; title: string }[] = [
+  { key: 'overview', title: 'Overview' },
+  { key: 'problem_goal', title: 'Problem & goal' },
+  { key: 'current_state', title: 'Current state' },
+  { key: 'requirements_scope', title: 'Requirements & scope' },
+  { key: 'out_of_scope', title: 'Out of scope' },
+  { key: 'open_questions', title: 'Open questions' },
+] as const;
+
+export interface PrdSection {
+  key: PrdSectionKey;
+  title: string;
+  body: string;
+}
+
+/**
+ * One decision in a project's decision log. Entries are append-only: a
+ * regeneration may add entries but the server never lets it rewrite or delete
+ * a stored one — a decision log that can quietly rewrite its past is worthless.
+ */
+export interface DecisionEntry {
+  /** Local date (YYYY-MM-DD) the decision was made, best known. */
+  date: string;
+  title: string;
+  detail: string;
+  /** Sessions the decision came out of. Retraction prunes these. */
+  sessionIds: string[];
+}
+
+/**
+ * An AI-maintained living document for one project — a PRD or a decision log.
+ * An org artifact like the digest (pk = orgId), revised in place as work lands:
+ * generated on a project member's own machine when one is running, by the
+ * server otherwise. Every regeneration resets `status` to draft — a human
+ * sign-off applies to the revision that was read, not to whatever the model
+ * writes next.
+ */
+export interface ProjectDoc {
+  id: string;
+  projectKey: string;
+  projectName: string;
+  kind: ProjectDocKind;
+  /** Bumped on every accepted regeneration. */
+  rev: number;
+  /** kind 'prd' only — the filled skeleton, in PRD_SECTIONS order. */
+  sections?: PrdSection[];
+  /** kind 'decisions' only — append-only, oldest first. */
+  entries?: DecisionEntry[];
+  /** One model-written line per revision, newest last. Capped. */
+  changeNotes: string[];
+  /** Sessions whose evidence fed the current revision — what retraction prunes. */
+  citedSessionIds?: string[];
+  model: string;
+  /** Which machine produced it — a member device, or the server fallback. */
+  source: 'device' | 'server';
+  /** Draft until a human marks it reviewed; any regeneration resets to draft. */
+  status: 'draft' | 'reviewed';
+  reviewedBy?: string;
+  reviewedAt?: string;
+  /** Set by retraction when cited work was forgotten — regenerate at the next chance. */
+  stale?: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /**

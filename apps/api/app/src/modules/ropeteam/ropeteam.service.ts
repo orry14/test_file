@@ -2112,6 +2112,7 @@ export class RopeteamService {
           const retracted = await this.forgetFromReports(memberId, forget);
           for (const title of await this.forgetFromDigests(forget)) retracted.add(title);
           await this.forgetAdjustments(memberId, retracted);
+          await this.forgetFromProjectDocs(forget);
 
           // Everything below is either model prose that cites nothing or an
           // aggregate the server cannot recompute, so retraction means dropping
@@ -2292,6 +2293,17 @@ export class RopeteamService {
             lastOutcome: typeof rg.lastOutcome === 'string' ? rg.lastOutcome.slice(0, 60) : '',
           };
         }
+        // Project-doc generator health — same shape, so a stalled doc loop is
+        // visible instead of silent (the quota-dead titler lesson).
+        if (body.docGen && typeof body.docGen === 'object') {
+          const dg = body.docGen as Record<string, unknown>;
+          next.docGen = {
+            binary: dg.binary === 'found' ? 'found' : 'missing',
+            lastAt: typeof dg.lastAt === 'number' ? dg.lastAt : 0,
+            lastTarget: typeof dg.lastTarget === 'string' ? dg.lastTarget.slice(0, 160) : '',
+            lastOutcome: typeof dg.lastOutcome === 'string' ? dg.lastOutcome.slice(0, 60) : '',
+          };
+        }
         // The zone this member's report days are measured in — adopted with
         // the sticky rule so a layover doesn't reshuffle their buckets.
         if (typeof body.timezone === 'string') {
@@ -2381,6 +2393,39 @@ export class RopeteamService {
       );
     }
     return titles;
+  }
+
+  /**
+   * Same, for the project docs. A decision entry citing ONLY forgotten sessions
+   * is dropped whole; an entry with surviving citations just loses the pruned
+   * ids. The doc itself is marked stale rather than deleted — a PRD's prose
+   * cannot be excised sentence-by-sentence, so the next generation pass rewrites
+   * it from the cleaned evidence, and `stale` bypasses the age cooldown so that
+   * happens at the first opportunity.
+   */
+  private async forgetFromProjectDocs(forget: Set<string>): Promise<void> {
+    for (const doc of await this.repo.listProjectDocs()) {
+      const citedHit = (doc.citedSessionIds ?? []).some((id) => forget.has(id));
+      const entryHit = (doc.entries ?? []).some((e) => e.sessionIds.some((id) => forget.has(id)));
+      if (!citedHit && !entryHit) continue;
+      const entries = (doc.entries ?? [])
+        .map((e) => ({ ...e, sessionIds: e.sessionIds.filter((id) => !forget.has(id)) }))
+        .filter(
+          (e, i) => e.sessionIds.length > 0 || (doc.entries?.[i]?.sessionIds.length ?? 0) === 0,
+        );
+      await this.repo.saveProjectDoc({
+        ...doc,
+        entries: doc.kind === 'decisions' ? entries : doc.entries,
+        citedSessionIds: (doc.citedSessionIds ?? []).filter((id) => !forget.has(id)),
+        stale: true,
+      });
+      // The displaced revision cites the same sessions and cannot be pruned —
+      // it exists only for a diff view, so it goes rather than lingering.
+      await this.repo.deletePrevProjectDoc(doc.projectKey, doc.kind);
+      this.logger.log(
+        `Marked ${doc.projectKey}'s ${doc.kind} stale — it cited a session now marked private`,
+      );
+    }
   }
 
   /**
@@ -2618,7 +2663,14 @@ export class RopeteamService {
     orgName: string;
     multiOrg: boolean;
     map: Record<string, 'sync' | 'off'>;
-    projects: Array<{ name: string; sessions: number; lastTs: string | null }>;
+    projects: Array<{
+      name: string;
+      sessions: number;
+      lastTs: string | null;
+      /** The canonical registry key — what a project room/doc link must use.
+       *  A row may be stored under an alias; absent when no project exists. */
+      canonicalKey?: string;
+    }>;
   }> {
     const orgId = currentOrgId();
     const membership = await this.memberships.findByOrgAndUser(orgId, userId);
@@ -2647,9 +2699,13 @@ export class RopeteamService {
     for (const key of Object.keys(map)) {
       if (!seen.has(key)) seen.set(key, { name: key, sessions: 0, lastTs: null });
     }
-    const projects = [...seen.values()].sort((a, b) =>
-      (b.lastTs ?? '').localeCompare(a.lastTs ?? ''),
-    );
+    const registry = new ProjectRegistry(await this.repo.listProjects());
+    const projects = [...seen.values()]
+      .sort((a, b) => (b.lastTs ?? '').localeCompare(a.lastTs ?? ''))
+      .map((p) => {
+        const canonical = registry.resolve(p.name);
+        return canonical ? { ...p, canonicalKey: canonical.key } : p;
+      });
 
     const orgs = await this.orgsService.listMyOrgs(userId);
     const orgName = orgs.find((o) => o.orgId === orgId)?.name ?? '';

@@ -235,6 +235,8 @@ export default function Workbench({ initialArg }: { initialArg?: string }) {
   const [q, setQ] = useState('');
   const [renaming, setRenaming] = useState(false);
   const [renameVal, setRenameVal] = useState('');
+  const [orgId, setOrgId] = useState('');
+  const [docsBusy, setDocsBusy] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const runIdRef = useRef<any>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -634,6 +636,42 @@ export default function Workbench({ initialArg }: { initialArg?: string }) {
     [sessions, sessionId],
   );
 
+  // The signed-in org keys this project's chat room, where the docs live.
+  useEffect(() => {
+    let alive = true;
+    window.tokenAPI?.syncStatus?.()
+      .then((s: any) => {
+        if (alive && s?.orgId) setOrgId(s.orgId);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Project names are manifest-derived, so the lowercased name is the
+  // canonical key for anything this machine synced under it.
+  const projectKey = ((projectName || cwd.split('/').pop() || '') as string).trim().toLowerCase();
+
+  const openProjectDocs = useCallback(() => {
+    if (!orgId || !projectKey) return;
+    window.tokenAPI.openWindow('chat', {
+      threadKey: `channel:project:${orgId}:${projectKey}`,
+      tab: 'docs',
+    });
+  }, [orgId, projectKey]);
+
+  // Runs on THIS member's own CLI; the server still holds the staleness and
+  // membership gates, force only skips the age cooldown.
+  const refreshProjectDocs = useCallback(() => {
+    if (!projectKey || docsBusy || !window.tokenAPI?.docsGenerateNow) return;
+    setDocsBusy(true);
+    window.tokenAPI
+      .docsGenerateNow({ projectKey })
+      .catch(() => {})
+      .then(() => setDocsBusy(false));
+  }, [projectKey, docsBusy]);
+
   // Projects with their sessions nested — the sidebar's whole data model. A
   // search matches project names and session titles; a project stays visible
   // when either side hits, showing only the sessions that matched.
@@ -957,6 +995,28 @@ export default function Workbench({ initialArg }: { initialArg?: string }) {
                         >
                           Open in terminal
                         </button>
+                        {window.tokenAPI?.chatProjectDocs ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProjMenu(false);
+                              openProjectDocs();
+                            }}
+                          >
+                            Project docs
+                          </button>
+                        ) : null}
+                        {window.tokenAPI?.docsGenerateNow ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProjMenu(false);
+                              refreshProjectDocs();
+                            }}
+                          >
+                            {docsBusy ? 'Writing docs…' : 'Refresh docs now'}
+                          </button>
+                        ) : null}
                       </div>
                     </>
                   ) : null}

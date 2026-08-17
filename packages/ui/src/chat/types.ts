@@ -1,4 +1,10 @@
-import type { DevSnapshot, SessionSummary, TranscriptTurn } from '@ropeteam/contracts';
+import type {
+  DevSnapshot,
+  ProjectDoc,
+  ProjectDocKind,
+  SessionSummary,
+  TranscriptTurn,
+} from '@ropeteam/contracts';
 /**
  * Chat wire types — shaped to the payloads both apps already receive (web
  * `chatApi`, desktop `window.tokenAPI.chat*`). Chat is not in
@@ -179,6 +185,23 @@ export interface ChatDataSource {
   ): Promise<{ turns: TranscriptTurn[]; omittedTurns: number } | null>;
   /** A project room's Work tab: every visible member's cards for it. */
   getProjectWork?(projectKey: string): Promise<ChatWorkItem[]>;
+  /** A project room's Docs tab: the living PRD + decision log. Absent = no
+   *  Docs tab (older adapter), so the tab simply hides. */
+  getProjectDocs?(
+    projectKey: string,
+  ): Promise<{ prd: ProjectDoc | null; decisions: ProjectDoc | null }>;
+  /** Ask for a regeneration. Resolves `kicked: false` when only a member's own
+   *  device can produce one (no server key) — the panel says so honestly. */
+  refreshProjectDoc?(
+    projectKey: string,
+    kind: ProjectDocKind,
+  ): Promise<{ kicked: boolean } | void>;
+  /** Mark a doc revision reviewed (or back to draft). */
+  setDocReviewed?(
+    projectKey: string,
+    kind: ProjectDocKind,
+    reviewed: boolean,
+  ): Promise<ProjectDoc | null>;
   /** A channel's members, scoped to what the reader may see. Absent = no
    *  members panel (older adapter), so the header control simply hides. */
   getChannelMembers?(threadKey: string): Promise<ChatMember[]>;
@@ -201,6 +224,11 @@ export interface ChatWorkItem {
  */
 export const sessionThreadKeyFor = (ownerId: string, sessionId: string): string =>
   `session:${ownerId}:${sessionId}`;
+
+/** parts → `channel:project:<orgId>:<projectKey>` — the builder for deep links
+ *  (Projects rows, Workbench) into a project room; mirrors the server. */
+export const projectChannelKeyFor = (orgId: string, projectKey: string): string =>
+  `channel:project:${orgId}:${projectKey}`;
 
 /** `channel:project:<orgId>:<projectKey>` → parts (mirrors the server). */
 export const projectChannelOf = (

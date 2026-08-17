@@ -51,12 +51,20 @@ describe('own-transcript excerpts stay own-only (S13, extended)', () => {
     });
   }
 
-  it('only the report and story services reach the own excerpt door', () => {
+  it('only the report, story and doc services reach the own excerpt door', () => {
     const callers = readdirSync(LAYER)
       .filter((f) => f.endsWith('.ts') && !f.endsWith('.spec.ts') && f !== 'ropeteam.service.ts')
       .filter((f) => read(f).includes('getOwnTranscriptExcerpts'))
       .sort();
-    expect(callers).toEqual(['report.service.ts', 'story.service.ts']);
+    expect(callers).toEqual(['doc.service.ts', 'report.service.ts', 'story.service.ts']);
+  });
+
+  it('doc.service asks for excerpts only as the acting member', () => {
+    // Report and story gate on actorId === memberId; the doc service has no
+    // separate target member — own-only means the ACTOR is the subject of
+    // every excerpt request it makes.
+    const src = read('doc.service.ts');
+    expect(/getOwnTranscriptExcerpts\(\s*actorId,/.test(src)).toBe(true);
   });
 
   it('the peer excerpt door adds an admin-or-teammate visibility gate', () => {

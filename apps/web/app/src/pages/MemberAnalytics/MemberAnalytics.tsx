@@ -17,10 +17,12 @@ import {
 } from '@services/api';
 import {
   MemberAnalyticsPage,
+  projectChannelKeyFor,
   type AnalyticsDataSource,
   type AnalyticsStoryResult,
   type MemberAnalyticsPageMeta,
 } from '@ropeteam/ui';
+import { loadActiveOrg } from '@services/authStorage';
 import '@ropeteam/ui/styles/analytics.css';
 
 /**
@@ -459,6 +461,14 @@ export const MemberAnalytics: React.FC = () => {
           activitiesOpen={activitiesOpen}
           onActivitiesOpenChange={setActivitiesOpen}
           onMeta={setMeta}
+          onOpenProjectDocs={(project) => {
+            const orgId = loadActiveOrg()?.orgId;
+            if (!orgId || isSample) return;
+            // Project names are manifest-derived, so the lowercased name is the
+            // canonical room key for anything synced under it.
+            const key = projectChannelKeyFor(orgId, project.trim().toLowerCase());
+            navigate(`/chat/${encodeURIComponent(key)}?tab=docs`);
+          }}
         />
       </div>
     </div>

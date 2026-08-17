@@ -22,6 +22,9 @@ import { ReportLlmClient } from './report-llm.client.js';
 import { ReportService } from './report.service.js';
 import { ReportSweepService } from './report-sweep.service.js';
 import { StorySweepService } from './story-sweep.service.js';
+import { DocLlmClient } from './doc-llm.client.js';
+import { DocService } from './doc.service.js';
+import { DocSweepService } from './doc-sweep.service.js';
 import { RecapService } from './recap.service.js';
 import { MentionAgentService } from './mention-agent.service.js';
 import { DigestMailService } from './digest-mail.service.js';
@@ -44,6 +47,9 @@ import { ToolSessionStore } from './tool-session.store.js';
     ReportLlmClient,
     ReportSweepService,
     StorySweepService,
+    DocService,
+    DocLlmClient,
+    DocSweepService,
     RecapService,
     MentionAgentService,
     DigestMailService,

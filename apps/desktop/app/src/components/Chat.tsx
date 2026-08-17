@@ -13,7 +13,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { ChatPage, type ChatDataSource } from '@ropeteam/ui';
+import { ChatPage, type ChatDataSource, type TimelineFilter } from '@ropeteam/ui';
 import '@ropeteam/ui/styles/chat.css';
 import { subscribeChat, chatTyping } from '../lib/chatSocket';
 
@@ -54,6 +54,38 @@ const dataSource: ChatDataSource = {
     const res = await window.tokenAPI.chatProjectWork({ projectKey }).catch(() => null);
     return res && Array.isArray(res.items) ? res.items : [];
   },
+  // Docs are conditional-capability like members/search: absent on an older
+  // bridge, so the tab simply never renders there.
+  ...(window.tokenAPI?.chatProjectDocs
+    ? {
+        getProjectDocs: async (projectKey: string) => {
+          const res = await window.tokenAPI.chatProjectDocs({ projectKey }).catch(() => null);
+          return res && !res.error
+            ? { prd: res.prd ?? null, decisions: res.decisions ?? null }
+            : { prd: null, decisions: null };
+        },
+      }
+    : {}),
+  ...(window.tokenAPI?.docsGenerateNow
+    ? {
+        // Refresh here runs on THIS member's own CLI and resolves when the
+        // write lands — the panel's "Writing…" is honest progress, not a spinner.
+        refreshProjectDoc: async (projectKey: string, kind: 'prd' | 'decisions') => {
+          const res = await window.tokenAPI.docsGenerateNow({ projectKey, kind }).catch(() => null);
+          if (res && res.error) throw new Error(res.error);
+        },
+      }
+    : {}),
+  ...(window.tokenAPI?.chatDocReview
+    ? {
+        setDocReviewed: async (projectKey: string, kind: 'prd' | 'decisions', reviewed: boolean) => {
+          const res = await window.tokenAPI
+            .chatDocReview({ projectKey, kind, reviewed })
+            .catch(() => null);
+          return res && !res.error ? res : null;
+        },
+      }
+    : {}),
   // An older bridge has no search door — the member absent entirely is what
   // keeps ChatPage from rendering an "In conversations" section that can
   // only ever say "No matches". Preload runs before any renderer script.
@@ -137,9 +169,27 @@ const dataSource: ChatDataSource = {
     }),
 };
 
-export default function Chat({ initialArg }: { initialArg?: string }) {
-  const [active, setActive] = useState(initialArg || '');
+/** A deep link is a bare thread key, or `{ threadKey, tab }` for a room tab
+ *  (the Workbench/Projects "Docs" buttons). */
+type ChatArg = string | { threadKey?: string; tab?: string } | null | undefined;
+
+const threadOf = (arg: ChatArg): string => (typeof arg === 'string' ? arg : arg?.threadKey || '');
+const tabOf = (arg: ChatArg): TimelineFilter | undefined => {
+  const t = typeof arg === 'object' && arg ? arg.tab : undefined;
+  return t === 'docs' || t === 'work' || t === 'chat' || t === 'all' ? t : undefined;
+};
+
+export default function Chat({ initialArg }: { initialArg?: ChatArg }) {
+  const [active, setActive] = useState(threadOf(initialArg));
   const [meId, setMeId] = useState('');
+
+  // A goto that lands while chat is already open retargets it — nav re-renders
+  // this component with a new arg but never remounts it.
+  useEffect(() => {
+    const key = threadOf(initialArg);
+    if (key) setActive(key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialArg]);
 
   // Who am I — so my own messages can read as mine.
   useEffect(() => {
@@ -163,6 +213,7 @@ export default function Chat({ initialArg }: { initialArg?: string }) {
       onThreadChange={setActive}
       meId={meId || undefined}
       composerInsetRight={92}
+      initialTab={tabOf(initialArg)}
     />
   );
 }

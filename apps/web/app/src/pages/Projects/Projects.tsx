@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { BookOpen, Loader2 } from 'lucide-react';
+import { projectChannelKeyFor } from '@ropeteam/ui';
 import { ropeteamApi } from '@services/api';
 import { useToast } from '@components/Feedback/ToastProvider';
 
@@ -27,6 +29,9 @@ interface ProjectRow {
   name: string;
   sessions: number;
   lastTs: string | null;
+  /** The canonical registry key — what the room/docs link must use. A row may
+   *  be stored under an alias; absent when the server holds no project yet. */
+  canonicalKey?: string;
 }
 
 interface ProjectSync {
@@ -39,6 +44,7 @@ interface ProjectSync {
 
 export const Projects: React.FC = () => {
   const toast = useToast();
+  const navigate = useNavigate();
   const [data, setData] = useState<ProjectSync | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<Set<string>>(new Set());
@@ -144,6 +150,23 @@ export const Projects: React.FC = () => {
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
+                  {p.canonicalKey ? (
+                    <button
+                      type="button"
+                      title="The project's living PRD and decision log"
+                      onClick={() =>
+                        navigate(
+                          `/chat/${encodeURIComponent(
+                            projectChannelKeyFor(data.orgId, p.canonicalKey!),
+                          )}?tab=docs`,
+                        )
+                      }
+                      className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-text-secondary hover:text-text-primary"
+                    >
+                      <BookOpen size={14} />
+                      Docs
+                    </button>
+                  ) : null}
                   {busy.has(key) && <Loader2 size={14} className="animate-spin text-text-muted" />}
                   <select
                     value={value}
