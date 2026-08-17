@@ -134,6 +134,7 @@ export const Projects: React.FC = () => {
         <div className="glass flex flex-col divide-y divide-white/[0.06] rounded-2xl">
           {data.projects.map((p) => {
             const key = p.name.toLowerCase();
+            const docsKey = p.canonicalKey;
             const raw = data.map[key];
             // A single-org member has no "follow vs pin" distinction, so a stored
             // 'sync' reads as the default there rather than a missing option.
@@ -150,14 +151,14 @@ export const Projects: React.FC = () => {
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  {p.canonicalKey ? (
+                  {docsKey ? (
                     <button
                       type="button"
                       title="The project's living PRD and decision log"
                       onClick={() =>
                         navigate(
                           `/chat/${encodeURIComponent(
-                            projectChannelKeyFor(data.orgId, p.canonicalKey!),
+                            projectChannelKeyFor(data.orgId, docsKey),
                           )}?tab=docs`,
                         )
                       }
