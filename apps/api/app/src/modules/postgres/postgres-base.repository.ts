@@ -381,6 +381,39 @@ export class PostgresBaseRepository {
   }
 
   /**
+   * Every matching row, paged to completion.
+   *
+   * `queryDocs` applies {@link DEFAULT_PAGE_SIZE} whether or not a caller asks
+   * for a limit, so a reader that means "all of X" and calls it directly gets
+   * the first 1000 rows and NO indication that more exist. That failure is
+   * silent and it is worse than slow: the caller computes a confident answer
+   * over a partial set. Every "list everything" reader belongs here instead.
+   *
+   * Deliberately not the default for queryDocs: an unbounded query is exactly
+   * what the row ceiling exists to prevent, and the choice to walk a whole type
+   * should be visible at the call site.
+   */
+  async queryAllDocs<T>(
+    whereSql: string,
+    params: unknown[],
+    opts: Omit<QueryOptions, 'offset' | 'limit'> = {},
+  ): Promise<T[]> {
+    const out: T[] = [];
+    for (let offset = 0; ; offset += DEFAULT_PAGE_SIZE) {
+      const page = await this.queryDocs<T>(whereSql, params, {
+        // A stable order is required for paging to be correct at all — without
+        // it Postgres may return overlapping or missing rows across pages.
+        orderBy: opts.orderBy ?? 'id',
+        offset,
+        limit: DEFAULT_PAGE_SIZE,
+      });
+      out.push(...page);
+      if (page.length < DEFAULT_PAGE_SIZE) break;
+    }
+    return out;
+  }
+
+  /**
    * The one deliberate hole in the boundary: a read that spans every tenant.
    *
    * Two lookups genuinely need it — "which orgs does this person belong to?" and

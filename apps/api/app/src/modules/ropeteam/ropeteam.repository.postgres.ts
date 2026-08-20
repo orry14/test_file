@@ -15,6 +15,7 @@ import type {
   ManagerAdjustment,
   OneOnOnePrep,
   ProjectDoc,
+  ProjectAccess,
   ProjectDocKind,
   RopeProject,
   RopeTranscriptAccess,
@@ -65,7 +66,7 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
   }
 
   override async listAllDevices(): Promise<RopeDevice[]> {
-    return this.base.queryDocs<RopeDevice>(`type = $1`, [DOC_TYPE.ROPE_DEVICE]);
+    return this.base.queryAllDocs<RopeDevice>(`type = $1`, [DOC_TYPE.ROPE_DEVICE]);
   }
 
   // ── enroll tokens ─────────────────────────────────────────────────────
@@ -189,8 +190,30 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
   }
 
   override async listAllSnapshots(): Promise<DevSnapshot[]> {
-    const rows = await this.base.queryDocs<DevSnapshot>(`type = $1`, [DOC_TYPE.ROPE_SNAPSHOT]);
-    return rows.map((r) => ({ ...r, id: r.id.replace(/^snapshot:/, '') }));
+    // PAGED, deliberately. queryDocs applies DEFAULT_PAGE_SIZE whether or not a
+    // caller asks for a limit, so the unpaged version of this silently returned
+    // the first 1000 snapshots and no more — every consumer (the digest, doc
+    // evidence, overlap) would have gone quietly WRONG rather than slow once an
+    // org passed a thousand members. Same loop listProjectDocs already uses.
+    const out = await this.base.queryAllDocs<DevSnapshot>(`type = $1`, [DOC_TYPE.ROPE_SNAPSHOT]);
+    return out.map((r) => ({ ...r, id: r.id.replace(/^snapshot:/, '') }));
+  }
+
+  /**
+   * Snapshots for a NAMED set of members — point reads, not a scan.
+   *
+   * A project roster is a handful of people inside an org that may hold
+   * thousands, so the readers that only care about one project ask for exactly
+   * those rows. Correct at any org size, and it never pays for the roster it
+   * does not want.
+   */
+  override async listSnapshotsForMembers(memberIds: string[]): Promise<DevSnapshot[]> {
+    const out: DevSnapshot[] = [];
+    for (const memberId of new Set(memberIds)) {
+      const snap = await this.getSnapshot(memberId);
+      if (snap) out.push(snap);
+    }
+    return out;
   }
 
   // ── napster profiles (per-member omniagent + knowledge base) ──────────
@@ -216,7 +239,7 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
   }
 
   override async listAllNapsterProfiles(): Promise<RopeNapsterProfile[]> {
-    const rows = await this.base.queryDocs<RopeNapsterProfile>(`type = $1`, [
+    const rows = await this.base.queryAllDocs<RopeNapsterProfile>(`type = $1`, [
       DOC_TYPE.ROPE_NAPSTER_PROFILE,
     ]);
     return rows.map((r) => ({ ...r, id: r.id.replace(/^napster:/, '') }));
@@ -372,7 +395,7 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
   }
 
   override async listAllReports(): Promise<WorkReport[]> {
-    const docs = await this.base.queryDocs<WorkReport>(`type = $1`, [DOC_TYPE.ROPE_REPORT]);
+    const docs = await this.base.queryAllDocs<WorkReport>(`type = $1`, [DOC_TYPE.ROPE_REPORT]);
     return docs.map((d) => ({ ...d, id: `${d.memberId}:${d.windowFrom}` }));
   }
 
@@ -403,7 +426,7 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
   }
 
   override async listAllDigests(): Promise<TeamDigest[]> {
-    const docs = await this.base.queryDocs<TeamDigest>(`type = $1`, [DOC_TYPE.ROPE_DIGEST]);
+    const docs = await this.base.queryAllDocs<TeamDigest>(`type = $1`, [DOC_TYPE.ROPE_DIGEST]);
     return docs.map((d) => ({ ...d, id: d.windowFrom }));
   }
 
@@ -514,6 +537,63 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
     );
   }
 
+  // ── project access (collaboration grants) ─────────────────────────────────
+  // Stored under the org partition like project docs: a grant is an org-level
+  // fact about one of its projects, and every read is already org-scoped by the
+  // ambient tenant. The id carries both halves so a point read needs no query.
+  private projectAccessId(projectKey: string, memberId: string): string {
+    return `projaccess:${projectKey}:${memberId}`;
+  }
+
+  override async getProjectAccess(
+    projectKey: string,
+    memberId: string,
+  ): Promise<ProjectAccess | null> {
+    const doc = await this.base.pointRead<ProjectAccess>(
+      DOC_TYPE.ROPE_PROJECT_ACCESS,
+      this.projectAccessId(projectKey, memberId),
+      currentOrgId(),
+    );
+    return doc ? { ...doc, id: `${projectKey}:${memberId}` } : null;
+  }
+
+  override async saveProjectAccess(grant: ProjectAccess): Promise<ProjectAccess> {
+    const stored = await this.base.upsert(DOC_TYPE.ROPE_PROJECT_ACCESS, currentOrgId(), {
+      ...grant,
+      id: this.projectAccessId(grant.projectKey, grant.memberId),
+    });
+    return { ...stored, id: grant.id };
+  }
+
+  override async listProjectAccessForProject(projectKey: string): Promise<ProjectAccess[]> {
+    const rows = await this.base.queryAllDocs<ProjectAccess>(
+      `type = $1 AND doc->>'projectKey' = $2`,
+      [DOC_TYPE.ROPE_PROJECT_ACCESS, projectKey],
+      { orderBy: `doc->>'invitedAt' DESC` },
+    );
+    return rows.map((g) => ({ ...g, id: `${g.projectKey}:${g.memberId}` }));
+  }
+
+  override async listProjectAccessForMember(memberId: string): Promise<ProjectAccess[]> {
+    const rows = await this.base.queryAllDocs<ProjectAccess>(
+      `type = $1 AND doc->>'memberId' = $2`,
+      [DOC_TYPE.ROPE_PROJECT_ACCESS, memberId],
+      { orderBy: `doc->>'invitedAt' DESC` },
+    );
+    return rows.map((g) => ({ ...g, id: `${g.projectKey}:${g.memberId}` }));
+  }
+
+  override async deleteProjectAccessForProject(projectKey: string): Promise<void> {
+    const orgId = currentOrgId();
+    for (const g of await this.listProjectAccessForProject(projectKey)) {
+      await this.base.pointDelete(
+        DOC_TYPE.ROPE_PROJECT_ACCESS,
+        this.projectAccessId(projectKey, g.memberId),
+        orgId,
+      );
+    }
+  }
+
   override async deleteProjectDocs(projectKey: string): Promise<void> {
     const orgId = currentOrgId();
     for (const kind of ['prd', 'decisions'] as const) {
@@ -608,7 +688,7 @@ export class PostgresRopeteamRepository extends RopeteamRepository {
   // pk = org, like the digest: a correction is a management fact about the work,
   // not a fact about the member it happens to concern.
   override async listAdjustments(): Promise<ManagerAdjustment[]> {
-    return this.base.queryDocs<ManagerAdjustment>(`type = $1`, [DOC_TYPE.ROPE_ADJUSTMENT]);
+    return this.base.queryAllDocs<ManagerAdjustment>(`type = $1`, [DOC_TYPE.ROPE_ADJUSTMENT]);
   }
 
   override async saveAdjustment(adj: ManagerAdjustment): Promise<ManagerAdjustment> {

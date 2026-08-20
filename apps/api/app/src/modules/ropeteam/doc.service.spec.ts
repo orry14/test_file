@@ -25,6 +25,9 @@ import type { NapsterKbSyncService } from './napster-kb-sync.service.js';
 import { ReportLlmClient } from './report-llm.client.js';
 import { DocLlmClient } from './doc-llm.client.js';
 import { DocService } from './doc.service.js';
+import { ProjectAccessService } from './project-access.service.js';
+import { PathKnowledgeService } from './path-knowledge.service.js';
+import { ProjectFileContextService } from './project-file-context.service.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
 import { RopeteamService } from './ropeteam.service.js';
 import type { ShotStorageService } from './shot-storage.service.js';
@@ -147,11 +150,17 @@ describe('DocService — living project docs', () => {
   let ropeteam: RopeteamService;
   let service: DocService;
   let events: EventEmitter2;
+  let projectAccess: ProjectAccessService;
+  let teamsSvc: TeamsService;
+  let usersSvc: UsersService;
+  let cfgStub: AppConfigService;
 
   beforeEach(async () => {
     usersRepo = new UsersRepository();
     const users = new UsersService(usersRepo, {} as AppConfigService);
+    usersSvc = users;
     const teams = new TeamsService(new TeamsRepository(), users, activeMembershipsStub);
+    teamsSvc = teams;
     const mail = new MailService({} as AppConfigService);
     const kbSync = { scheduleMemberSync: () => undefined } as unknown as NapsterKbSyncService;
     const napster = {
@@ -161,6 +170,7 @@ describe('DocService — living project docs', () => {
       ropeteam: { titlingApiKey: '', historyFrom: '', storyApiKey: '' },
       isStoryConfigured: () => false,
     } as unknown as AppConfigService;
+    cfgStub = cfg;
     repo = new RopeteamRepository();
     ropeteam = new RopeteamService(
       repo,
@@ -178,10 +188,12 @@ describe('DocService — living project docs', () => {
       membershipsStub,
     );
     events = new EventEmitter2();
+    projectAccess = new ProjectAccessService(repo, users, events);
     service = new DocService(
       repo,
       ropeteam,
       teams,
+      projectAccess,
       new DocLlmClient(cfg, new ReportLlmClient(cfg)),
       cfg,
       events,
@@ -402,6 +414,91 @@ describe('DocService — living project docs', () => {
       ).rejects.toThrow(/not visible/);
     });
 
+    // ── collaboration grants — the Step 4 vertical slice ──────────────────
+    // These are the assertions the whole feature exists to make true. The door
+    // exercised here is the SAME one the MCP `project_decisions` tool reads
+    // through, so a pass means B's own Claude can read A's project context.
+
+    it('a granted collaborator reads the project docs the door would otherwise refuse', async () => {
+      // Baseline: outsider is refused.
+      await expect(
+        inOrg('outsider', 'member', () => service.getDocs('outsider', 'alpha')),
+      ).rejects.toThrow(/not visible/);
+
+      await inOrg('abhi', 'member', async () => {
+        await projectAccess.invite('abhi', 'alpha', 'outsider');
+        await projectAccess.respond('outsider', 'alpha', true);
+      });
+
+      const granted = await inOrg('outsider', 'member', () => service.getDocs('outsider', 'alpha'));
+      expect(granted.prd?.rev).toBe(1);
+    });
+
+    it('a pending invitation opens nothing — only acceptance does', async () => {
+      await inOrg('abhi', 'member', () => projectAccess.invite('abhi', 'alpha', 'outsider'));
+      await expect(
+        inOrg('outsider', 'member', () => service.getDocs('outsider', 'alpha')),
+      ).rejects.toThrow(/not visible/);
+    });
+
+    it('revoking closes the door on the very next read', async () => {
+      await inOrg('abhi', 'member', async () => {
+        await projectAccess.invite('abhi', 'alpha', 'outsider');
+        await projectAccess.respond('outsider', 'alpha', true);
+      });
+      await inOrg('outsider', 'member', () => service.getDocs('outsider', 'alpha'));
+
+      await inOrg('abhi', 'member', () => projectAccess.revoke('abhi', 'alpha', 'outsider'));
+      // The denial is unchanged; the MESSAGE is deliberately more specific than
+      // the generic "not visible to you". A revoked collaborator already knows
+      // the project exists — they were working on it — so naming the reason
+      // discloses nothing to them and tells them the actionable thing: ask for
+      // access again rather than hunt for a broken path. Everyone who never had
+      // a grant still gets the indistinguishable generic message below.
+      await expect(
+        inOrg('outsider', 'member', () => service.getDocs('outsider', 'alpha')),
+      ).rejects.toThrow(/revoked/);
+    });
+
+    it('a stranger who never had a grant still gets the indistinguishable message', async () => {
+      // The prober's view must not improve just because revocation now names
+      // itself: someone with no grant row learns nothing about whether the
+      // project exists.
+      await expect(
+        inOrg('outsider', 'member', () => service.getDocs('outsider', 'alpha')),
+      ).rejects.toThrow(/not visible/);
+    });
+
+    it('a grant on one project does not open another', async () => {
+      await inOrg('abhi', 'member', async () => {
+        // A second project abhi also works on, so the ONLY thing separating the
+        // two for `outsider` is which one the grant names.
+        await repo.saveProject(project('beta', ['abhi']));
+        await service.saveDoc('abhi', 'beta', 'prd', PRD_PAYLOAD);
+        await projectAccess.invite('abhi', 'alpha', 'outsider');
+        await projectAccess.respond('outsider', 'alpha', true);
+      });
+      await inOrg('outsider', 'member', () => service.getDocs('outsider', 'alpha'));
+      await expect(
+        inOrg('outsider', 'member', () => service.getDocs('outsider', 'beta')),
+      ).rejects.toThrow(/not visible|Unknown project/);
+    });
+
+    it('a grant does not confer WRITE — a collaborator cannot sign off or push', async () => {
+      await inOrg('abhi', 'member', async () => {
+        await projectAccess.invite('abhi', 'alpha', 'outsider');
+        await projectAccess.respond('outsider', 'alpha', true);
+      });
+      // Reading is granted; reviewing and pushing are still roster-or-staff.
+      await inOrg('outsider', 'member', () => service.getDocs('outsider', 'alpha'));
+      await expect(
+        inOrg('outsider', 'member', () => service.setReviewed('outsider', 'alpha', 'prd', true)),
+      ).rejects.toThrow(/own members/);
+      await expect(
+        inOrg('outsider', 'member', () => service.saveDoc('outsider', 'alpha', 'prd', PRD_PAYLOAD)),
+      ).rejects.toThrow(/Not your project/);
+    });
+
     it('review sign-off is roster-or-staff, not the wider read door', async () => {
       const reviewed = await inOrg('rajeesh', 'member', () =>
         service.setReviewed('rajeesh', 'alpha', 'prd', true),
@@ -411,6 +508,135 @@ describe('DocService — living project docs', () => {
       await expect(
         inOrg('outsider', 'member', () => service.setReviewed('outsider', 'alpha', 'prd', true)),
       ).rejects.toThrow(/own members/);
+    });
+  });
+
+  describe('who_knows_path — the authorization door', () => {
+    // Tier 1½ must be ON for file sets to exist at all.
+    const workDetailOrgs = {
+      findById: async () => ({ name: 'Test Org', workDetail: true }),
+      findBranding: async () => null,
+    } as unknown as OrgsRepository;
+
+    let paths: PathKnowledgeService;
+
+    beforeEach(async () => {
+      paths = new PathKnowledgeService(
+        new ProjectFileContextService(
+          repo,
+          service,
+          projectAccess,
+          teamsSvc,
+          usersSvc,
+          workDetailOrgs,
+          cfgStub,
+        ),
+      );
+      // abhi and rajeesh are on `alpha`; give them edits to find.
+      await inOrg('abhi', 'member', async () => {
+        await repo.saveSnapshot(
+          snapshot('abhi', [
+            session('p1', { files: { edited: ['src/auth/oauth.ts'], read: [] } }),
+            session('p2', { files: { edited: ['src/auth/oauth.ts'], read: [] } }),
+          ]),
+        );
+        await repo.saveSnapshot(
+          snapshot('rajeesh', [session('p3', { files: { edited: ['src/db/pool.ts'], read: [] } })]),
+        );
+      });
+    });
+
+    it('a project member gets the contributors to a path', async () => {
+      const r = await inOrg('rajeesh', 'member', () =>
+        paths.whoKnows('rajeesh', 'alpha', 'src/auth/oauth.ts'),
+      );
+      expect(r.available).toBe(true);
+      expect(r.people.map((p) => p.memberId)).toEqual(['abhi']);
+      expect(r.people[0].sessionCount).toBe(2);
+    });
+
+    it('an unrelated member is refused — the project door, unchanged', async () => {
+      await expect(
+        inOrg('outsider', 'member', () => paths.whoKnows('outsider', 'alpha', 'src/auth/oauth.ts')),
+      ).rejects.toThrow(/not visible/);
+    });
+
+    it('an ACTIVE collaborator gets the answer, and can name the project’s people', async () => {
+      await inOrg('abhi', 'member', async () => {
+        await projectAccess.invite('abhi', 'alpha', 'outsider');
+        await projectAccess.respond('outsider', 'alpha', true);
+      });
+      const r = await inOrg('outsider', 'member', () =>
+        paths.whoKnows('outsider', 'alpha', 'src/auth/oauth.ts'),
+      );
+      // The point of the tool: a collaborator is deliberately NOT a teammate of
+      // anyone on the project, so filtering by teammate alone would answer
+      // "nobody" for the one persona this exists to serve.
+      expect(r.people.map((p) => p.memberId)).toEqual(['abhi']);
+    });
+
+    it('a PENDING invitation opens nothing', async () => {
+      await inOrg('abhi', 'member', () => projectAccess.invite('abhi', 'alpha', 'outsider'));
+      await expect(
+        inOrg('outsider', 'member', () => paths.whoKnows('outsider', 'alpha', 'src/auth/oauth.ts')),
+      ).rejects.toThrow(/not visible/);
+    });
+
+    it('a REVOKED collaborator is denied on the next call', async () => {
+      await inOrg('abhi', 'member', async () => {
+        await projectAccess.invite('abhi', 'alpha', 'outsider');
+        await projectAccess.respond('outsider', 'alpha', true);
+      });
+      await inOrg('outsider', 'member', () =>
+        paths.whoKnows('outsider', 'alpha', 'src/auth/oauth.ts'),
+      );
+
+      await inOrg('abhi', 'member', () => projectAccess.revoke('abhi', 'alpha', 'outsider'));
+      await expect(
+        inOrg('outsider', 'member', () => paths.whoKnows('outsider', 'alpha', 'src/auth/oauth.ts')),
+      ).rejects.toThrow(/not visible/);
+    });
+
+    it('a grant on one project does not answer for another', async () => {
+      await inOrg('abhi', 'member', async () => {
+        await repo.saveProject(project('beta', ['abhi']));
+        await projectAccess.invite('abhi', 'alpha', 'outsider');
+        await projectAccess.respond('outsider', 'alpha', true);
+      });
+      await expect(
+        inOrg('outsider', 'member', () => paths.whoKnows('outsider', 'beta', 'src/auth/oauth.ts')),
+      ).rejects.toThrow(/not visible/);
+    });
+
+    it('an unknown path is an empty answer, not an error', async () => {
+      const r = await inOrg('rajeesh', 'member', () =>
+        paths.whoKnows('rajeesh', 'alpha', 'src/nope.ts'),
+      );
+      expect(r.available).toBe(true);
+      expect(r.people).toHaveLength(0);
+    });
+
+    it('work detail off reports "no data", never "no access"', async () => {
+      const offOrgs = {
+        findById: async () => ({ name: 'Test Org', workDetail: false }),
+        findBranding: async () => null,
+      } as unknown as OrgsRepository;
+      const off = new PathKnowledgeService(
+        new ProjectFileContextService(
+          repo,
+          service,
+          projectAccess,
+          teamsSvc,
+          usersSvc,
+          offOrgs,
+          cfgStub,
+        ),
+      );
+      const r = await inOrg('rajeesh', 'member', () =>
+        off.whoKnows('rajeesh', 'alpha', 'src/auth/oauth.ts'),
+      );
+      expect(r.available).toBe(false);
+      expect(r.people).toHaveLength(0);
     });
   });
 
@@ -437,6 +663,79 @@ describe('DocService — living project docs', () => {
         expect(decisions!.entries).toHaveLength(0);
         // The displaced revision cited the same sessions; it goes too.
         expect(await repo.getPrevProjectDoc('alpha', 'prd')).toBeNull();
+      });
+    });
+  });
+
+  /**
+   * THE HALLUCINATION GATE — end to end through the real save path.
+   *
+   * doc-claims.spec.ts pins the detector; these pin that saveDoc actually
+   * REFUSES the document, so a false claim never reaches storage and the
+   * previous revision stands instead.
+   */
+  describe('unsupported implementation claims', () => {
+    const claimPayload = (confidence: string) => ({
+      sections: [
+        { key: 'overview', body: 'A sync client for team work.', confidence: 'inferred' },
+        {
+          key: 'current_state',
+          body:
+            'Session-patch capabilities, including diff viewing and telemetry, have been ' +
+            'implemented and verified.',
+          confidence,
+        },
+      ],
+      changeNote: 'Claims completion',
+    });
+
+    it('refuses a PRD claiming work is done when no evidence session committed', async () => {
+      await inOrg('abhi', 'member', async () => {
+        await expect(
+          service.saveDoc('abhi', 'alpha', 'prd', claimPayload('observed')),
+        ).rejects.toThrow(/claimed work was complete without evidence/);
+      });
+    });
+
+    it('leaves no document behind when it refuses', async () => {
+      await inOrg('abhi', 'member', async () => {
+        await service.saveDoc('abhi', 'alpha', 'prd', PRD_PAYLOAD);
+        const before = await repo.getProjectDoc('alpha', 'prd');
+        await expect(
+          service.saveDoc('abhi', 'alpha', 'prd', claimPayload('observed')),
+        ).rejects.toThrow();
+        const after = await repo.getProjectDoc('alpha', 'prd');
+        // Same revision, same body: the rejected draft did not land.
+        expect(after!.rev).toBe(before!.rev);
+        expect(JSON.stringify(after!.sections)).toBe(JSON.stringify(before!.sections));
+      });
+    });
+
+    it('accepts the same work described as planned rather than done', async () => {
+      await inOrg('abhi', 'member', async () => {
+        const saved = await service.saveDoc('abhi', 'alpha', 'prd', {
+          sections: [
+            { key: 'overview', body: 'A sync client for team work.', confidence: 'inferred' },
+            {
+              key: 'current_state',
+              body: 'Session-patch capabilities are planned and not verified.',
+              confidence: 'inferred',
+            },
+          ],
+          changeNote: 'Honest about status',
+        });
+        expect(saved!.sections!.find((x) => x.key === 'current_state')!.body).toMatch(/planned/);
+      });
+    });
+
+    it('stores the confidence grade, defaulting an ungraded section to inferred', async () => {
+      await inOrg('abhi', 'member', async () => {
+        const saved = await service.saveDoc('abhi', 'alpha', 'prd', PRD_PAYLOAD);
+        for (const sec of saved!.sections!) {
+          expect(['observed', 'inferred', 'unknown']).toContain(sec.confidence);
+        }
+        // PRD_PAYLOAD grades nothing, so every section must be `inferred`.
+        expect(saved!.sections!.every((x) => x.confidence === 'inferred')).toBe(true);
       });
     });
   });

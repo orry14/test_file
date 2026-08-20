@@ -539,16 +539,19 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
           {full && full.sync && full.sync.transcriptSync ? (
             <>
               Your organization has turned on <b>transcript sync</b>. Alongside session titles,
-              spend and the files and commands you touched, the conversation itself — code
-              included — syncs and is stored encrypted on your org's server, readable by your
-              team and project co-members. Anything that looks like a password, key or token is
+              spend, the files and commands you touched and <b>how many lines you changed in
+              them</b>, the conversation itself — code included — syncs and is stored encrypted
+              on your org's server, readable by your team and project co-members. Anything that looks like a password, key or token is
               stripped before it leaves. Sessions you mark private are shared only as a cost in
               your totals — never their name, conversation or files — and nothing older than
               your org's history start date ever uploads.
             </>
           ) : (
             <>
-              Session titles, spend, and the names of files and commands you touched. The
+              Session titles, spend, the names of files and commands you touched, and{' '}
+              <b>how many lines you added and removed in them</b> — including work you have not
+              committed yet. That is a line count, never the lines: your code is not uploaded or
+              stored, and neither are your uncommitted changes themselves. The
               conversation itself stays here — it only syncs if your organization turns on
               transcript sync, encrypted and with secrets stripped first, and this panel will
               say so. Sessions you mark private are shared only as a cost in your totals —
@@ -556,6 +559,21 @@ export default function Settings({ onLoggedOut, aiAvailable }: { onLoggedOut?: (
             </>
           )}
         </p>
+        {/* Collab changes WHO can read the project documents built from synced
+            work — not what leaves this machine. Stated only when the org has
+            turned it on, so a member is never warned about a feature they do
+            not have. */}
+        {full && full.sync && full.sync.collabMcp && (
+          <p className="panel-sub">
+            Your organization has turned on <b>Collab</b>. Someone your project invites — and
+            who accepts — can read that project's spec and decision log, the documents
+            Ropeteam writes from the team's synced work, including through their own Claude.
+            It opens that one project's documents: never your conversations, its chat room,
+            your screenshots, or any other project. Anyone on the project can revoke it at any time: their access
+            ends on their very next request — including for someone who has since done work
+            on the project themselves — and it can be granted again later.
+          </p>
+        )}
       </div>
 
       {/* Consent is ON BY DEFAULT under the org knob — this card is the

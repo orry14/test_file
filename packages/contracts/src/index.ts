@@ -177,6 +177,50 @@ export interface TranscriptTurn {
   text: string;
 }
 
+/**
+ * One commit a session landed — METADATA ONLY.
+ *
+ * Deliberately no message, no diff, no file list and no stats. Ropeteam records
+ * that a commit exists and where to find it; a collaborator inspects it by
+ * running `git show <sha>` against THEIR OWN clone, so source code never travels
+ * through Ropeteam for this feature. The commit message is excluded for the same
+ * reason patch bodies are: it is free text a member never reviewed for sharing.
+ */
+export interface CommitRef {
+  /** Full 40-char SHA. The only thing a collaborator needs to look it up. */
+  sha: string;
+  /** Branch the commit was made on, when it could be read. */
+  branch?: string;
+  /** Origin URL, credentials stripped — lets a reader tell "same repo" from "a fork". */
+  remote?: string;
+  /** Commit timestamp, ISO. */
+  at: string;
+}
+
+/**
+ * The SHAPE of a session's uncommitted work — counts, never content.
+ *
+ * The deliberate alternative to session patches. Live overlap already tells a
+ * collaborator that a collision exists; this tells them how big it is, so they
+ * can distinguish a typo fix from a rewrite without any source code being
+ * uploaded, stored or transmitted. `--numstat` produces counts and paths only,
+ * so there is no diff text anywhere in this path.
+ *
+ * Ships only under the org's `workDetail` knob — the same gate as the file sets
+ * it describes, and the same category of data. Untracked files are COUNTED and
+ * never named: that is where `.env` and key material live.
+ */
+export interface UncommittedShape {
+  /** Per file, narrowed to files the session itself reports as edited. */
+  files: { path: string; added: number; removed: number; binary?: boolean }[];
+  added: number;
+  removed: number;
+  /** How many untracked files exist. Never which. */
+  untracked: number;
+  /** When the working tree was measured, ISO. */
+  at: string;
+}
+
 export interface SessionSummary {
   sessionId: string;
   title?: string;
@@ -194,6 +238,10 @@ export interface SessionSummary {
   files?: SessionFiles;
   /** The session ran `git commit` — the evidence behind "landed". */
   committed?: boolean;
+  /** Commits this session landed — metadata only, see {@link CommitRef}. */
+  commits?: CommitRef[];
+  /** Uncommitted work, as counts only — see {@link UncommittedShape}. */
+  uncommitted?: UncommittedShape;
 }
 
 export interface PromptMix {
@@ -668,10 +716,29 @@ export const PRD_SECTIONS: readonly { key: PrdSectionKey; title: string }[] = [
   { key: 'open_questions', title: 'Open questions' },
 ] as const;
 
+/**
+ * How well the evidence supports what a section says.
+ *
+ * Exists because a generated document reads with exactly the same confidence
+ * whether it is describing something that happened or something the model
+ * inferred. The acceptance audit caught a PRD stating that session patches were
+ * "implemented and verified" when no such code existed anywhere in the
+ * repository — written in the same flat, authoritative register as the sections
+ * that were true.
+ *
+ *  · `observed` — the evidence contains sessions that landed commits for this.
+ *                 Only this grade may assert that something is done.
+ *  · `inferred` — a reasonable reading of the evidence, but not witnessed.
+ *  · `unknown`  — the evidence does not cover this. Better empty than padded.
+ */
+export type PrdConfidence = 'observed' | 'inferred' | 'unknown';
+
 export interface PrdSection {
   key: PrdSectionKey;
   title: string;
   body: string;
+  /** Absent on revisions written before grading existed; treat as `inferred`. */
+  confidence?: PrdConfidence;
 }
 
 /**
@@ -722,6 +789,103 @@ export interface ProjectDoc {
   stale?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * Project-scoped collaboration access — one row per (project, member).
+ *
+ * Deliberately SEPARATE from `RopeProject.members`, which is a record of touch
+ * recomputed from synced sessions and pruned when someone stops working: a
+ * grant written there would be deleted on the grantee's next sync. This is the
+ * grant, and it is the only thing that widens project visibility.
+ */
+export type ProjectAccessStatus =
+  /** The project invited the member; awaiting THEIR answer. */
+  | 'pending'
+  /**
+   * The member asked the project; awaiting an APPROVER's answer.
+   *
+   * Deliberately a separate status rather than a reuse of `pending`. The two
+   * are waiting on opposite people, and every door that reads a grant has to
+   * know which — `respond()` is the invitee answering an invitation and must
+   * never let a requester approve their own request. A `requested` row opens
+   * nothing: `assertReadable` accepts `active` and nothing else.
+   */
+  | 'requested'
+  | 'active'
+  | 'revoked'
+  | 'declined';
+
+/**
+ * What a grant opens. Additive on purpose: a grant issued before a scope
+ * existed must never start opening it retroactively. Today `docs` is the only
+ * member — transcripts, screenshots, patches and DMs are NOT reachable through
+ * a project grant, and adding one here is a deliberate product decision.
+ */
+export type ProjectAccessScope = 'docs';
+
+export interface ProjectAccess {
+  /** `${projectKey}:${memberId}` — one row per pair, upserted. */
+  id: string;
+  /** The CANONICAL registry key, never a raw observed name. */
+  projectKey: string;
+  projectName?: string;
+  /** The collaborator being granted access. */
+  memberId: string;
+  status: ProjectAccessStatus;
+  scopes: ProjectAccessScope[];
+  /** Who issued the invitation — a project member or org staff. */
+  invitedBy: string;
+  invitedAt: string;
+  /** When the invitee accepted or declined. */
+  respondedAt?: string;
+  revokedBy?: string;
+  revokedAt?: string;
+  /** Optional note from the inviter, shown to the invitee. */
+  note?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * One project as it appears in a discovery listing.
+ *
+ * Two tiers, and the difference is the whole point. `mine` describes a project
+ * the caller may actually read; `discoverable` describes one they may only ask
+ * about. The shape is identical so a client cannot accidentally render one as
+ * the other, and it carries nothing beyond identity and size — no docs, no
+ * decisions, no file history, no member names.
+ */
+export interface ProjectListing {
+  key: string;
+  name: string;
+  /** How many people are on the derived roster. A size, never a list. */
+  memberCount: number;
+  /**
+   * Why this project is listed:
+   *  · `member`       — on the roster in their own right
+   *  · `collaborator` — holds an active grant
+   *  · `staff`        — org owner/admin, sees everything
+   *  · `discoverable` — NO access; listed only so it can be requested
+   */
+  via: 'member' | 'collaborator' | 'staff' | 'discoverable';
+  /** True only for `via: 'discoverable'` — nothing here is readable yet. */
+  requestable: boolean;
+  /** Set when the caller already has a grant row, so a client can say so. */
+  accessStatus?: ProjectAccessStatus;
+  lastActiveAt?: string;
+}
+
+/** One row of the collaborators panel — a grant plus the person it names. */
+export interface ProjectCollaborator {
+  memberId: string;
+  name: string;
+  email: string;
+  status: ProjectAccessStatus;
+  scopes: ProjectAccessScope[];
+  invitedBy: string;
+  invitedAt: string;
+  respondedAt?: string;
 }
 
 /**

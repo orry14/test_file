@@ -38,6 +38,7 @@ import {
   X,
   ShieldQuestion,
 } from 'lucide-react';
+import { ContextRail } from '@ropeteam/ui';
 import Md from '../lib/md';
 
 /** Sessions shown per project group; the search filters BEFORE this cap. */
@@ -228,6 +229,157 @@ export default function Workbench({ initialArg }: { initialArg?: string }) {
   // The project scan walks every transcript on the machine — on a big tree that
   // is seconds, and an empty rail in the meantime reads as "no projects".
   const [projectsState, setProjectsState] = useState('loading');
+
+  /**
+   * Live collision heads-up: who else is editing the files this project is in.
+   *
+   * Dismissal is keyed on the exact set of shared paths, so dismissing a warning
+   * silences THAT collision and a genuinely new one still speaks up. Nothing is
+   * persisted — a warning you dismissed is gone for this sitting, which is the
+   * behaviour a dismissible banner should have.
+   */
+  const [overlaps, setOverlaps] = useState<any[]>([]);
+  const [dismissedOverlaps, setDismissedOverlaps] = useState<Set<string>>(new Set());
+  const overlapKey = (o: any) => `${o.peerId}:${(o.sharedFiles || []).join('|')}`;
+
+  useEffect(() => {
+    if (!cwd) {
+      setOverlaps([]);
+      return;
+    }
+    let cancelled = false;
+    const load = () => {
+      // Failure is silence, never an error surface: a heads-up that cannot be
+      // computed must not cost anyone their composer.
+      void (window as any).tokenAPI
+        ?.workbenchOverlaps?.({ cwd })
+        .then((r: any) => {
+          if (!cancelled) setOverlaps(r && r.ok && r.available ? r.overlaps || [] : []);
+        })
+        .catch(() => {
+          if (!cancelled) setOverlaps([]);
+        });
+    };
+    load();
+    // Slow poll — a collision is a nudge, not a live cursor.
+    const t = setInterval(load, 120000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [cwd]);
+
+  const liveOverlaps = overlaps.filter((o) => !dismissedOverlaps.has(overlapKey(o)));
+
+  // ── Collab context rail ──────────────────────────────────────────────────
+  // The rail is presentational and lives in @ropeteam/ui; everything it shows
+  // comes through the authorized reads this app already makes. Overlaps are
+  // passed IN from the poller above rather than fetched again.
+  const [railCollapsed, setRailCollapsed] = useState(true);
+  const [currentPath, setCurrentPath] = useState<string | null>(null);
+
+  // Switching project drops the file the previous one was in.
+  useEffect(() => setCurrentPath(null), [cwd]);
+
+  const api = () => (window as any).tokenAPI;
+  // One in-flight overview per project, shared by the two sections that need it.
+  const overviewCache = React.useRef<{ cwd: string; p: Promise<any> } | null>(null);
+  const railSource = React.useMemo(() => {
+    const overview = () => {
+      if (overviewCache.current?.cwd !== cwd) {
+        overviewCache.current = { cwd, p: Promise.resolve(api()?.collabOverview?.({ cwd })) };
+      }
+      return overviewCache.current.p;
+    };
+    return ({
+      // One call serves both: /doc-cached returns the PRD and the decision log
+      // together, and the rail used to pay two serialized round trips for it.
+      // Cached per open so the two consumers share the single request.
+      projectContext: async () => {
+        const r = await overview();
+        return r?.context?.ok ? r.context : null;
+      },
+      decisions: async () => (await overview())?.decisions?.entries ?? [],
+      collaborators: async () => (await api()?.collabCollaborators?.({ cwd }))?.collaborators ?? [],
+      commits: async () => (await api()?.workbenchCommits?.({ cwd }))?.commits ?? [],
+      whoKnows: async (path: string) =>
+        (await api()?.collabWhoKnows?.({ cwd, path }))?.people ?? [],
+      // `latest` is the newest commit the rail already holds. It travels only to
+      // this app's main process, which answers freshness from LOCAL git — no
+      // request is made to Ropeteam, and nothing about this checkout is sent.
+      showCommit: async (sha: string, latest?: { sha: string; remote?: string }) => {
+        const r = await api()?.workbenchShowCommit?.({ cwd, sha, latest });
+        return r || { ok: false, reason: 'show-failed' };
+      },
+      // Two refs, diffed by THIS machine's git. Nothing is sent to Ropeteam to
+      // produce it and no diff text is ever returned to Ropeteam.
+      compareRefs: async (base: string, head: string) => {
+        const r = await api()?.workbenchCompareRefs?.({ cwd, base, head });
+        return r || { ok: false, reason: 'diff-failed' };
+      },
+    });
+  }, [cwd]);
+
+  const railProjectName = React.useMemo(
+    () => projects.find((p: any) => p.path === cwd)?.name || cwd.split('/').pop() || 'Project',
+    [projects, cwd],
+  );
+
+  /**
+   * Recent committed changes on this project.
+   *
+   * Ropeteam supplies METADATA — sha, branch, who, when. Opening one runs
+   * `git show` against THIS machine's clone, so the diff is read locally and no
+   * source code ever travels through Ropeteam for this feature.
+   */
+  const [commits, setCommits] = useState<any[]>([]);
+  const [openCommit, setOpenCommit] = useState<string | null>(null);
+  const [commitBody, setCommitBody] = useState<any>(null);
+
+  useEffect(() => {
+    if (!cwd) {
+      setCommits([]);
+      return;
+    }
+    let cancelled = false;
+    void (window as any).tokenAPI
+      ?.workbenchCommits?.({ cwd })
+      .then((r: any) => {
+        if (!cancelled) setCommits(r && r.ok ? r.commits || [] : []);
+      })
+      .catch(() => {
+        if (!cancelled) setCommits([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cwd]);
+
+  const inspectCommit = async (sha: string) => {
+    if (openCommit === sha) {
+      setOpenCommit(null);
+      setCommitBody(null);
+      return;
+    }
+    setOpenCommit(sha);
+    setCommitBody({ loading: true });
+    try {
+      const r = await (window as any).tokenAPI?.workbenchShowCommit?.({ cwd, sha });
+      setCommitBody(r || { ok: false, reason: 'show-failed' });
+    } catch {
+      setCommitBody({ ok: false, reason: 'show-failed' });
+    }
+  };
+
+  /** Why a local lookup failed, in words a reader can act on. */
+  const commitProblem = (reason: string) =>
+    ({
+      'unknown-sha':
+        'Not in your clone yet — pull, or ask them to push. Ropeteam only stores the commit id, never the change itself.',
+      'no-repo': 'No git repository at this project path on this machine.',
+      'bad-sha': 'That commit id is not valid.',
+      'show-failed': 'Git could not read that commit here.',
+    })[reason] || 'Git could not read that commit here.';
   const [runId, setRunId] = useState<string | null>(null);
   const [status, setStatus] = useState('idle'); // idle | loading | running | error
   const [error, setError] = useState('');
@@ -447,6 +599,10 @@ export default function Workbench({ initialArg }: { initialArg?: string }) {
           return [...prev, { role: 'assistant', text: '', thinking: '', tools: [], [field]: evt.text }];
         }
         if (evt.type === 'tool') {
+          // The file the session is touching right now — read off the tool
+          // stream rather than collected separately, so the rail follows the
+          // work without any new plumbing or storage.
+          if (evt.input?.file_path) setCurrentPath(String(evt.input.file_path));
           const tool = {
             id: evt.id || null,
             name: evt.name,
@@ -877,6 +1033,81 @@ export default function Workbench({ initialArg }: { initialArg?: string }) {
           </div>
         ) : null}
 
+        {commits.length ? (
+          <div className="wb-commits">
+            <p className="wb-commits-title">Recent committed changes</p>
+            {commits.slice(0, 8).map((c) => (
+              <div key={c.sha} className="wb-commit">
+                <button
+                  type="button"
+                  className="wb-commit-row"
+                  onClick={() => inspectCommit(c.sha)}
+                  aria-expanded={openCommit === c.sha}
+                  title="Show this commit from your own clone"
+                >
+                  <code className="wb-commit-sha">{c.sha.slice(0, 8)}</code>
+                  <span className="wb-commit-who">{c.memberName}</span>
+                  {c.branch ? <span className="wb-commit-branch">{c.branch}</span> : null}
+                  <span className="wb-commit-when">
+                    {c.at ? new Date(c.at).toLocaleDateString() : ''}
+                  </span>
+                </button>
+                {openCommit === c.sha ? (
+                  <div className="wb-commit-body">
+                    {commitBody?.loading ? (
+                      <span className="wb-commit-note">Reading from your local clone…</span>
+                    ) : commitBody?.ok ? (
+                      <pre className="wb-commit-diff">
+                        {commitBody.text}
+                        {commitBody.truncated ? '\n… truncated' : ''}
+                      </pre>
+                    ) : (
+                      <span className="wb-commit-note">
+                        {commitProblem(commitBody?.reason)}
+                      </span>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        {liveOverlaps.length ? (
+          <div className="wb-overlaps" role="status" aria-live="polite">
+            {liveOverlaps.map((o) => (
+              <div key={overlapKey(o)} className="wb-overlap">
+                <span className="wb-overlap-dot" aria-hidden="true" />
+                <span className="wb-overlap-text">
+                  <b>{o.peerName}</b> is also working on{' '}
+                  {(o.sharedFiles || []).slice(0, 3).map((f: string, i: number) => (
+                    <span key={f}>
+                      {i > 0 ? ', ' : ''}
+                      <code>{f}</code>
+                    </span>
+                  ))}
+                  {o.sharedFiles && o.sharedFiles.length > 3
+                    ? ` and ${o.sharedFiles.length - 3} more`
+                    : ''}
+                  {o.moreSharedFiles ? ` (+${o.moreSharedFiles})` : ''}
+                  .
+                </span>
+                <button
+                  type="button"
+                  className="wb-overlap-x"
+                  aria-label={`Dismiss overlap with ${o.peerName}`}
+                  title="Dismiss"
+                  onClick={() =>
+                    setDismissedOverlaps((prev) => new Set([...prev, overlapKey(o)]))
+                  }
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
         <div className="wb-composer">
           {attachments.length ? (
             <div className="wb-attachments">
@@ -1085,6 +1316,20 @@ export default function Workbench({ initialArg }: { initialArg?: string }) {
           </div>
         </div>
       </div>
+
+      {/* Collab context rail — read-only, collapsible, and non-blocking: it
+          sits beside the conversation and never gates a run. Overlaps come from
+          the poller above rather than a second one. */}
+      {cwd ? (
+        <ContextRail
+          projectName={railProjectName}
+          source={railSource}
+          overlaps={liveOverlaps}
+          currentPath={currentPath}
+          collapsed={railCollapsed}
+          onToggleCollapsed={() => setRailCollapsed((v) => !v)}
+        />
+      ) : null}
     </section>
   );
 }

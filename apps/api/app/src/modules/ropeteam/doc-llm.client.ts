@@ -90,7 +90,7 @@ export class DocLlmClient {
       '',
       DOC_GROUNDING_RULES,
       '',
-      'SECTIONS — fill exactly these keys, nothing else:',
+      'SECTIONS — use exactly these keys, nothing else:',
       sectionSpec,
       '',
       'Write plain prose. Paragraphs are separated by blank lines; a line starting with "- " is a',
@@ -98,8 +98,37 @@ export class DocLlmClient {
       'overview: 2-4 sentences a newcomer reads first. problem_goal: what problem this solves and',
       'what done looks like. current_state: where the work actually stands today, from the recent',
       'work below. requirements_scope: what the project must do, as it is currently understood.',
-      'out_of_scope: only what the evidence shows was deliberately excluded — leave empty otherwise.',
-      'open_questions: genuinely unresolved things the recent work surfaced — leave empty otherwise.',
+      'out_of_scope: only what the evidence shows was deliberately excluded.',
+      'open_questions: genuinely unresolved things the recent work surfaced.',
+      '',
+      // EVERY section may be empty, not just two. Previously only out_of_scope
+      // and open_questions carried the permission, so the other four had to
+      // produce prose whether or not the evidence contained any — and the
+      // measured result was "Requirements & scope: provide git helpers within
+      // the desktop application's git layer", a sentence that restates the
+      // project's name back at the reader. An empty section is a true statement
+      // that nothing is known; a padded one is a false statement that something
+      // is.
+      'LEAVE A SECTION EMPTY rather than padding it. This applies to EVERY section, including',
+      'overview and requirements_scope. A section that only restates the project name, or',
+      'paraphrases the section title back, is worse than an empty one — it looks like knowledge',
+      'and carries none. If the evidence does not tell you what this project must do, say so in',
+      'open_questions and leave requirements_scope empty.',
+      '',
+      // The anti-hallucination rule. Mirrors the server-side validator in
+      // doc-claims.ts, which rejects the document if this is ignored.
+      'IMPLEMENTATION STATUS — the strictest rule here. Session titles and summaries describe what',
+      'someone SET OUT TO DO. They are not evidence that it exists. Never write that something has',
+      'been implemented, verified, shipped, completed or is working unless a session in the evidence',
+      'below is marked "committed: yes". Where you are describing intent or work in flight, say',
+      'planned, in progress, or not verified. A wrong "already built" sends a new teammate looking',
+      'for code that is not there.',
+      '',
+      'GRADE EVERY SECTION with a "confidence" field:',
+      '  "observed" — the evidence shows this happened, including a committed session where the',
+      '               claim is that something is built. Only this grade may state completion.',
+      '  "inferred" — a reasonable reading of the evidence, but not directly witnessed.',
+      '  "unknown"  — the evidence does not cover this. Use it with an empty or brief body.',
       '',
       input.previousSections
         ? 'CURRENT REVISION — revise this document rather than starting over. Keep what is still' +
@@ -111,7 +140,7 @@ export class DocLlmClient {
       input.evidence,
       '',
       'Respond with ONLY a JSON object, no prose around it:',
-      '{"sections": [{"key": "<section key>", "body": "<text>"}, ...],',
+      '{"sections": [{"key": "<section key>", "body": "<text>", "confidence": "observed|inferred|unknown"}, ...],',
       ' "changeNote": "<ONE line, under 25 words: what changed in this revision, or \'Initial draft\'>"}',
     ].join('\n');
   }

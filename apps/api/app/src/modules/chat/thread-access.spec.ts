@@ -188,6 +188,9 @@ describe('ThreadAccess — the one door', () => {
           members: [{ memberId: 'owner-1', lastActiveAt: '2026-08-12T10:00:00.000Z' }],
         })),
         findMembership: jest.fn(async () => null),
+        // No Collab grant: every roster member here is native, which is
+        // what this suite has always been asserting about.
+        findProjectAccessStatus: jest.fn(async () => null),
         listChannelProjects: jest.fn(async () => []),
       };
       const withRepo = new ThreadAccess(
@@ -234,6 +237,9 @@ describe('ThreadAccess — the one door', () => {
       const repo = {
         findChannelProject: jest.fn(async () => null),
         findMembership: jest.fn(async () => null),
+        // No Collab grant: every roster member here is native, which is
+        // what this suite has always been asserting about.
+        findProjectAccessStatus: jest.fn(async () => null),
         listChannelProjects: jest.fn(async () => [
           {
             key: 'atlas-api',
@@ -274,6 +280,9 @@ describe('ThreadAccess — the one door', () => {
       const repo = {
         findChannelProject: jest.fn(async () => null),
         findMembership: jest.fn(async () => null),
+        // No Collab grant: every roster member here is native, which is
+        // what this suite has always been asserting about.
+        findProjectAccessStatus: jest.fn(async () => null),
         listChannelProjects: jest.fn(async () => [
           {
             key: 'atlas-api',
@@ -345,6 +354,9 @@ describe('ThreadAccess — the one door', () => {
           ],
         })),
         findMembership: jest.fn(async () => null),
+        // No Collab grant: every roster member here is native, which is
+        // what this suite has always been asserting about.
+        findProjectAccessStatus: jest.fn(async () => null),
         listChannelProjects: jest.fn(async () => []),
       };
       const withRepo = new ThreadAccess(

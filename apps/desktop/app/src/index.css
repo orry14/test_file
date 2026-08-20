@@ -2421,7 +2421,10 @@ img.tms-avatar { object-fit: cover; }
 /* ── Workbench ────────────────────────────────────────────────────────── */
 /* Same full-column fill as Chat — no floating bordered card. */
 .wb {
-  display: grid; grid-template-columns: 244px 1fr;
+  /* sidebar | conversation | context rail. The third column is `auto` so it
+     takes the rail's own width — 280px open, a 32px spine collapsed — and
+     collapses to nothing when no project is open and no rail renders. */
+  display: grid; grid-template-columns: 244px 1fr auto;
   height: 100%; min-height: 0;
   overflow: hidden;
 }
@@ -2631,6 +2634,72 @@ img.tms-avatar { object-fit: cover; }
 .wb-working { font-size: 12.5px; opacity: 0.55; }
 .wb-result { display: flex; gap: 14px; font-size: 11.5px; opacity: 0.55; padding: 0 18px 6px; }
 .wb-error { margin: 0 18px 6px; }
+/* Recent committed changes — metadata from Ropeteam, diff read locally. */
+.wb-commits {
+  display: flex; flex-direction: column; gap: 2px;
+  margin: 0 14px 8px; padding: 9px 11px;
+  border: 1px solid var(--border); border-radius: 11px;
+  background: color-mix(in oklab, currentColor 2.5%, transparent);
+}
+.wb-commits-title {
+  margin: 0 0 5px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em;
+  text-transform: uppercase; opacity: 0.55;
+}
+.wb-commit { display: flex; flex-direction: column; }
+.wb-commit-row {
+  display: flex; align-items: baseline; gap: 9px; width: 100%;
+  border: 0; background: transparent; color: inherit; cursor: pointer;
+  padding: 5px 6px; border-radius: 7px; text-align: left; font: inherit; font-size: 12.5px;
+}
+.wb-commit-row:hover { background: color-mix(in oklab, currentColor 7%, transparent); }
+.wb-commit-row:focus-visible { outline: 2px solid var(--accent, #4E6BFF); outline-offset: -1px; }
+.wb-commit-sha { font-size: 11.5px; opacity: 0.85; }
+.wb-commit-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-commit-branch {
+  font-size: 11px; padding: 1px 6px; border-radius: 5px; opacity: 0.75;
+  background: color-mix(in oklab, currentColor 9%, transparent);
+}
+.wb-commit-when { font-size: 11.5px; opacity: 0.5; flex: none; }
+.wb-commit-body { padding: 2px 6px 8px; }
+.wb-commit-note { font-size: 12px; opacity: 0.7; line-height: 1.5; display: block; }
+.wb-commit-diff {
+  margin: 0; max-height: 340px; overflow: auto; font-size: 11.5px; line-height: 1.5;
+  padding: 9px 11px; border-radius: 8px; white-space: pre;
+  background: color-mix(in oklab, currentColor 5%, transparent);
+}
+
+/* Live collision heads-up — sits directly above the composer, where the work
+   is about to happen. Amber rather than red: this is a nudge to say something
+   to a teammate, not an error. */
+.wb-overlaps {
+  display: flex; flex-direction: column; gap: 6px;
+  margin: 0 14px 8px;
+}
+.wb-overlap {
+  display: flex; align-items: flex-start; gap: 9px;
+  padding: 9px 11px; border-radius: 11px;
+  border: 1px solid color-mix(in oklab, #E0A33A 34%, var(--border));
+  background: color-mix(in oklab, #E0A33A 9%, transparent);
+  font-size: 12.5px; line-height: 1.5;
+}
+.wb-overlap-dot {
+  flex: none; width: 7px; height: 7px; margin-top: 6px; border-radius: 50%;
+  background: #E0A33A;
+}
+.wb-overlap-text { flex: 1; min-width: 0; }
+.wb-overlap-text code {
+  font-size: 11.5px; padding: 1px 4px; border-radius: 4px;
+  background: color-mix(in oklab, currentColor 9%, transparent);
+  word-break: break-all;
+}
+.wb-overlap-x {
+  flex: none; border: 0; background: transparent; cursor: pointer;
+  color: inherit; opacity: 0.5; font-size: 15px; line-height: 1;
+  padding: 2px 4px; border-radius: 5px;
+}
+.wb-overlap-x:hover { opacity: 1; background: color-mix(in oklab, currentColor 10%, transparent); }
+.wb-overlap-x:focus-visible { outline: 2px solid #E0A33A; outline-offset: 1px; opacity: 1; }
+
 .wb-composer {
   display: flex; flex-direction: column; flex: none;
   margin: 8px 14px 14px; border: 1px solid var(--border); border-radius: 13px;

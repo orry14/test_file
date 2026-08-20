@@ -87,6 +87,63 @@ export function areaFingerprints(
     }));
 }
 
+/** Uncommitted size for one file — counts only, never content. */
+export interface FileShape {
+  path: string;
+  added: number;
+  removed: number;
+}
+
+/**
+ * Per member, per project: how big their uncommitted work is, by file.
+ *
+ * The deliberate alternative to session patches. Overlap already says a
+ * collision exists; this says how big it is, so a reader can tell a typo fix
+ * from a rewrite — with no diff, no hunks and no file contents anywhere in the
+ * path. Every value here is a line count the member's own git produced.
+ *
+ * Keyed by member AND project on purpose. `src/index.ts` exists in most
+ * repositories, so a member's uncommitted work on that path in project A must
+ * never be reported as their work on the same path in project B. Same reason
+ * `areaFingerprints` keys the way it does.
+ *
+ * Later sessions win for a given path: the working tree has one current state,
+ * and the most recently measured session is the closest reading of it.
+ */
+export function uncommittedShapes(
+  snapshots: Pick<DevSnapshot, 'id' | 'sessions'>[],
+  windowFromMs: number,
+  windowToMs?: number,
+): { memberId: string; project: string; files: Map<string, FileShape> }[] {
+  const acc = new Map<string, { memberId: string; project: string; files: Map<string, FileShape>; at: Map<string, number> }>();
+  for (const snap of snapshots) {
+    for (const s of snap.sessions ?? []) {
+      if (!s.project || !s.uncommitted?.files?.length) continue;
+      const at = Date.parse(s.endedAt ?? s.startedAt ?? '');
+      if (Number.isNaN(at) || at < windowFromMs) continue;
+      if (windowToMs !== undefined && at >= windowToMs) continue;
+      const key = `${snap.id}\u0000${s.project}`;
+      let cur = acc.get(key);
+      if (!cur) {
+        cur = { memberId: snap.id, project: s.project, files: new Map(), at: new Map() };
+        acc.set(key, cur);
+      }
+      for (const f of s.uncommitted.files) {
+        if (!f || typeof f.path !== 'string' || stoplisted(f.path)) continue;
+        const prev = cur.at.get(f.path);
+        if (prev !== undefined && prev >= at) continue;
+        cur.at.set(f.path, at);
+        cur.files.set(f.path, {
+          path: f.path,
+          added: Number.isFinite(f.added) ? f.added : 0,
+          removed: Number.isFinite(f.removed) ? f.removed : 0,
+        });
+      }
+    }
+  }
+  return [...acc.values()].map(({ memberId, project, files }) => ({ memberId, project, files }));
+}
+
 export interface AreaOverlap {
   project: string;
   /** Member ids, sorted, so a pair has one identity per window. */
@@ -138,4 +195,26 @@ export function collisionPairs(overlaps: AreaOverlap[]): AreaOverlap[] {
   return overlaps.filter(
     (o) => o.sharedFiles.length >= 2 || (o.sharedFiles.length === 1 && o.sharedDirs.length >= 2),
   );
+}
+
+/**
+ * The LIVE threshold — one shared edited file is enough.
+ *
+ * Deliberately separate from collisionPairs() above, which stays exactly as it
+ * was. The two answer different questions and are tuned oppositely on purpose:
+ *
+ *   · The weekly digest is retrospective and unsolicited. It must not cry wolf,
+ *     so one shared barrel file with otherwise disjoint work does not qualify —
+ *     that is the ordinary shape of parallel work over a week.
+ *
+ *   · The desk signal is about RIGHT NOW, over a window of hours, and it is
+ *     dismissible. Two people in the same file today is exactly the thing worth
+ *     saying, and saying it once costs a glance.
+ *
+ * Merging them would break one or the other. The window does most of the work:
+ * a single shared file in a 24-hour window is a far stronger signal than the
+ * same file shared somewhere across a week.
+ */
+export function liveCollisionPairs(overlaps: AreaOverlap[]): AreaOverlap[] {
+  return overlaps.filter((o) => o.sharedFiles.length >= 1);
 }

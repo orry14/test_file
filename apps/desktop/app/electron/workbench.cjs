@@ -25,6 +25,8 @@
 const fs = require('fs');
 const claudeCli = require('./claude-cli.cjs');
 const sdk = require('@anthropic-ai/claude-agent-sdk');
+// Ropeteam project context over MCP. Gated on the org's own Collab knob.
+const mcpContext = require('./mcp-context.cjs');
 
 /**
  * What `claude --permission-mode` accepts, verbatim. The renderer names one but
@@ -58,6 +60,14 @@ function normalize(obj) {
         cwd: obj.cwd || null,
         model: obj.model || null,
         tools: Array.isArray(obj.tools) ? obj.tools.length : 0,
+        // MCP connection status, straight from the SDK. A server that fails to
+        // connect does NOT fail the run — the session just quietly lacks its
+        // tools (measured in the Step 2 probe), which is invisible and
+        // undebuggable unless this is carried through. `[]` when none are
+        // registered, so a reader can tell "none configured" from "failed".
+        mcpServers: Array.isArray(obj.mcp_servers)
+          ? obj.mcp_servers.map((m) => ({ name: m && m.name, status: m && m.status }))
+          : [],
       };
     }
     // Hook chatter fires on every session because the member's own .claude
@@ -160,6 +170,19 @@ function textOf(message) {
 // with "that project folder is missing", which reads as though the PROJECT were
 // gone rather than one throwaway checkout of it. Fall back to the repo the
 // worktree belonged to: the same code, and still on disk.
+/**
+ * The `mcpServers` option for a run.
+ *
+ * Always a server: with Collab enabled it carries the context tools, and with it
+ * disabled it carries a single marker that says so. Registering nothing was
+ * measurably worse — a session that does not know the surface exists goes
+ * looking for it in the member's own configuration.
+ */
+function mcpServersFor() {
+  const servers = mcpContext.contextServer();
+  return servers && Object.keys(servers).length ? { mcpServers: servers } : null;
+}
+
 function runnableCwd(cwd, rootOf, exists = fs.existsSync) {
   if (!cwd) return null;
   if (exists(cwd)) return cwd;
@@ -321,6 +344,8 @@ function start({ prompt, cwd, model, resume, permissionMode, effort, addDirs } =
         // only ever reach a directory the member picked in the native dialog.
         ...(Array.isArray(addDirs) && addDirs.length ? { additionalDirectories: addDirs } : {}),
         ...(EFFORT_LEVELS.includes(effort) ? { extraArgs: { effort } } : {}),
+        // Ropeteam project context over MCP — see mcp-context.cjs.
+        ...(mcpServersFor() ?? {}),
       },
     });
   } catch (e) {

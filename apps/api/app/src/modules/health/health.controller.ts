@@ -1,4 +1,11 @@
-import { Controller, Get } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  HttpStatus,
+  Res,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiTags } from '@nestjs/swagger';
 import {
   HealthCheck,
@@ -9,6 +16,12 @@ import {
 import { Public } from '../../common/decorators/public.decorator.js';
 import { AppConfigService } from '../config/config.service.js';
 import { PostgresHealthIndicator } from './postgres.health.js';
+import {
+  COLLAB_ALERTS,
+  collabAlerts,
+  collabMetricsSnapshot,
+  collabOverlapSnapshot,
+} from '../ropeteam/collab-metrics.js';
 
 /**
  * Heap ceiling readiness will tolerate.
@@ -94,6 +107,65 @@ export class HealthController {
       () => this.memory.checkHeap('memory_heap', READINESS_HEAP_LIMIT_BYTES),
       () => this.dbHealth(),
     ]);
+  }
+
+  /**
+   * Collab feature health — metrics and breached thresholds.
+   *
+   * Deliberately its OWN endpoint and NOT part of readiness. Readiness failing
+   * pulls the instance from rotation; a degraded Collab feature must never do
+   * that, because it would turn "project context is slow" into a full outage of
+   * chat, sync and check-ins. An alerting system scrapes this separately.
+   *
+   * Reuses terminus rather than introducing a second monitoring surface: the
+   * response is the same shape every other probe returns, so whatever already
+   * watches /api/health can watch this with no new integration.
+   *
+   * Reports counts, ratios and latency only — never any project content.
+   */
+  @Public()
+  @Get('collab')
+  @HealthCheck()
+  async collab(@Res({ passthrough: true }) res: Response) {
+    // ── WHY THIS IS NOT A BARE `return this.health.check(...)` ───────────────
+    // Terminus signals a failing check by THROWING ServiceUnavailableException,
+    // and its payload puts the failing indicators in `error` as an OBJECT. The
+    // global exception filter only understands a string `message`/`error`, so
+    // it fell through to the generic branch: a breached threshold rendered as
+    // `{"statusCode":503,"error":"Internal server error"}` with the alerts,
+    // thresholds and per-route metrics all discarded. The monitoring endpoint
+    // said nothing in the one situation it exists for. Caught live in the beta
+    // smoke test, once real denials had actually tripped a threshold.
+    //
+    // Both consumers are served here: the status code stays 503 so a scraper
+    // that only knows "is it 200?" still pages, and the body keeps the detail
+    // so whoever looks next can see WHICH threshold broke.
+    try {
+      return await this.health.check([
+        (): Promise<HealthIndicatorResult> => {
+          const alerts = collabAlerts();
+          const metrics = collabMetricsSnapshot();
+          return Promise.resolve({
+            collab: {
+              status: alerts.length ? 'down' : 'up',
+              ...(alerts.length ? { alerts: alerts.map((a) => `${a.kind}: ${a.detail}`) } : {}),
+              // The bounds this status was judged against, so a scraper does
+              // not have to hard-code them and drift from the server.
+              thresholds: COLLAB_ALERTS,
+              // Phase D — the session-patches evidence. Counts only: every
+              // member, project and path that produced them was hashed away
+              // with a per-process salt before anything was counted.
+              overlap: collabOverlapSnapshot(),
+              routes: metrics,
+            },
+          });
+        },
+      ]);
+    } catch (e) {
+      res.status(HttpStatus.SERVICE_UNAVAILABLE);
+      const payload = e instanceof ServiceUnavailableException ? e.getResponse() : null;
+      return payload ?? { status: 'error', collab: { status: 'down' } };
+    }
   }
 
   /** Default probe — same as readiness. */

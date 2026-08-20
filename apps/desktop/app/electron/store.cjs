@@ -89,6 +89,7 @@ const DEFAULT_SETTINGS = {
     historyFrom: '',         // ISO date — activity before this never leaves the machine
     workDetail: false,       // org knob (Tier 1½): repo-relative paths and file sets may sync
     transcriptSync: false,   // org knob (Tier 2): capability only — per-device consent still gates
+    collabMcp: false,        // org knob (Collab): serve project context to the member's own Claude
   },
   titling: {
     apiKey: '',              // Anthropic key for Haiku session titling (local only)
@@ -251,6 +252,9 @@ function getSettings() {
         // itself, never a server-forced `||` like `enabled` above.
         workDetail: rs.workDetail === true || rs.transcriptSync === true,
         transcriptSync: rs.transcriptSync === true,
+        // Collab MCP — same rule: server-served, org-level, off unless the org
+        // turned it on. A member cannot enable their own MCP surface.
+        collabMcp: rs.collabMcp === true,
         // The server holds a key and answers @ropeteam itself — this device
         // stands down so one question never gets two answers.
         serverAnswersMentions: rs.serverAnswersMentions === true,

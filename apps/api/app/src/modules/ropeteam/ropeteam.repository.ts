@@ -11,6 +11,7 @@ import type {
   ManagerAdjustment,
   OneOnOnePrep,
   ProjectDoc,
+  ProjectAccess,
   ProjectDocKind,
   RopeProject,
   RopeTranscriptAccess,
@@ -40,6 +41,7 @@ export class RopeteamRepository {
   private readonly preps = new Map<string, OneOnOnePrep>(); // `${memberId}:${windowFrom}`
   private readonly projects = new Map<string, RopeProject>(); // by stable id
   private readonly projectDocs = new Map<string, ProjectDoc>(); // `${projectKey}:${kind}[:prev]`
+  private readonly projectAccess = new Map<string, ProjectAccess>(); // `${projectKey}:${memberId}`
   private readonly transcriptChunks = new Map<string, RopeTranscriptChunk>(); // by id
   private readonly transcriptIndexes = new Map<string, RopeTranscriptIndex>(); // by sessionId
   private readonly transcriptAccess: RopeTranscriptAccess[] = [];
@@ -145,6 +147,16 @@ export class RopeteamRepository {
 
   async listAllSnapshots(): Promise<DevSnapshot[]> {
     return [...this.snapshots.values()];
+  }
+
+  /** Snapshots for a named set of members — the roster-scoped read. */
+  async listSnapshotsForMembers(memberIds: string[]): Promise<DevSnapshot[]> {
+    const out: DevSnapshot[] = [];
+    for (const memberId of new Set(memberIds)) {
+      const snap = this.snapshots.get(memberId);
+      if (snap) out.push(snap);
+    }
+    return out;
   }
 
   // ── napster profiles (per-member omniagent + knowledge base) ──────────
@@ -336,6 +348,33 @@ export class RopeteamRepository {
     for (const kind of ['prd', 'decisions'] as const) {
       this.projectDocs.delete(`${projectKey}:${kind}`);
       this.projectDocs.delete(`${projectKey}:${kind}:prev`);
+    }
+  }
+
+  // ── project access (collaboration grants) ─────────────────────────────────
+  async getProjectAccess(projectKey: string, memberId: string): Promise<ProjectAccess | null> {
+    return this.projectAccess.get(`${projectKey}:${memberId}`) ?? null;
+  }
+
+  async saveProjectAccess(grant: ProjectAccess): Promise<ProjectAccess> {
+    this.projectAccess.set(`${grant.projectKey}:${grant.memberId}`, grant);
+    return grant;
+  }
+
+  /** Every grant on one project, whatever its status — the collaborators panel. */
+  async listProjectAccessForProject(projectKey: string): Promise<ProjectAccess[]> {
+    return [...this.projectAccess.values()].filter((g) => g.projectKey === projectKey);
+  }
+
+  /** Every grant naming one member — their pending invitations and active access. */
+  async listProjectAccessForMember(memberId: string): Promise<ProjectAccess[]> {
+    return [...this.projectAccess.values()].filter((g) => g.memberId === memberId);
+  }
+
+  /** Removing a project takes its grants with it — no orphan may outlive it. */
+  async deleteProjectAccessForProject(projectKey: string): Promise<void> {
+    for (const [k, g] of [...this.projectAccess.entries()]) {
+      if (g.projectKey === projectKey) this.projectAccess.delete(k);
     }
   }
 

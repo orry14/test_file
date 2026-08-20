@@ -16,6 +16,7 @@ import type { OrgMembership, OrgRole } from '../orgs/orgs.types.js';
 import { UsersService } from '../users/users.service.js';
 import { computeContentHash, signedMessage, verifyRopeSignature } from './ropeteam-crypto.util.js';
 import { RopeteamRepository } from './ropeteam.repository.js';
+import { recordSeqConflict } from './collab-metrics.js';
 import {
   MAX_ISSUED_AT_SKEW_MS,
   SYNC_PROTOCOL_VERSION,
@@ -198,6 +199,10 @@ export class DeviceSignatureGuard implements CanActivate {
           this.logger.warn(
             `Rejecting stale/replayed seq=${seq} (lastSeq=${lastSeq}) for device ${deviceId}`,
           );
+          // Counted for alerting: the desktop's serialized send queue makes
+          // this impossible, so a sustained rate means it is broken or bypassed
+          // — which breaks sync, not only Collab.
+          recordSeqConflict(memberId, deviceId, seq);
           throw new ConflictException('seq conflict — stale or replayed envelope');
         }
 

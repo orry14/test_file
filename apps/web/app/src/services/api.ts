@@ -1156,6 +1156,86 @@ const withDisplayName = (dev: ApiDevSnapshot): ApiDevSnapshot => ({
  *  `toDevCardShape`, so the two walls agree by construction. */
 const atTheBoundary = (dev: ApiDevSnapshot): ApiDevSnapshot => withFreshWindows(withDisplayName(dev));
 
+export type ApiProjectAccessStatus =
+  | 'pending'
+  /** The member asked; an approver has yet to answer. Opens nothing. */
+  | 'requested'
+  | 'active'
+  | 'revoked'
+  | 'declined';
+
+export interface ApiProjectAccess {
+  id: string;
+  projectKey: string;
+  projectName?: string;
+  memberId: string;
+  status: ApiProjectAccessStatus;
+  scopes: string[];
+  invitedBy: string;
+  invitedAt: string;
+  respondedAt?: string;
+  note?: string;
+}
+
+
+/** Graded attribution as the API returns it. Grades are closed unions. */
+export interface ApiWorkAttribution {
+  projectKey: string;
+  projectName: string;
+  workDetail: boolean;
+  feature?: {
+    matched: boolean;
+    sessionsMatched: number;
+    decisions: { title: string; date: string }[];
+    members: {
+      memberId: string;
+      memberName: string;
+      confidence: 'confirmed' | 'inferred';
+      basis: { committedSessions: number; decisionCitations: number; matchedSessions: number };
+      commits: number;
+      files?: string[];
+      moreFiles?: number;
+      lastActiveAt: string;
+      inProgress?: { files: number; added: number; removed: number; at: string };
+      sessions: { sessionId: string; title?: string; at: string; committed: boolean }[];
+    }[];
+  };
+  member?: {
+    resolution: 'ok' | 'not-found' | 'ambiguous';
+    candidates?: string[];
+    memberName?: string;
+    work?: {
+      totals: { sessions: number; commits: number };
+      firstActiveAt: string;
+      lastActiveAt: string;
+      sessions: { sessionId: string; title?: string; at: string; committed: boolean; commits: number; filesEdited?: number }[];
+      inProgress?: { files: number; added: number; removed: number; at: string; sessionTitle?: string };
+    } | null;
+  };
+}
+
+/** One project in a discovery listing — identity and size only, never context. */
+export interface ApiProjectListing {
+  key: string;
+  name: string;
+  memberCount: number;
+  via: 'member' | 'collaborator' | 'staff' | 'discoverable';
+  requestable: boolean;
+  accessStatus?: ApiProjectAccessStatus;
+  lastActiveAt?: string;
+}
+
+export interface ApiProjectCollaborator {
+  memberId: string;
+  name: string;
+  email: string;
+  status: ApiProjectAccessStatus;
+  scopes: string[];
+  invitedBy: string;
+  invitedAt: string;
+  respondedAt?: string;
+}
+
 export const ropeteamApi = {
   /** The manager Overview page's read — admins and team managers only. */
   snapshot: () =>
@@ -1243,6 +1323,77 @@ export const ropeteamApi = {
    * the projects the server has seen so the page can list them. `map` is keyed
    * by lowercased project name; `multiOrg` decides which labels the page offers.
    */
+  // ── project collaboration access ────────────────────────────────────────
+  /** Collaborators on a project, plus the caller's own pending/active grants. */
+  projectAccess: (projectKey?: string) =>
+    request<{
+      projectKey?: string;
+      projectName?: string;
+      collaborators: ApiProjectCollaborator[];
+      mine: ApiProjectAccess[];
+    }>(`/api/ropeteam/project-access${projectKey ? `?projectKey=${encodeURIComponent(projectKey)}` : ''}`),
+  /** Invite someone to collaborate. Project members and org staff only. */
+  inviteCollaborator: (projectKey: string, memberId: string, note?: string) =>
+    request<ApiProjectAccess>('/api/ropeteam/project-access/invite', {
+      body: { projectKey, memberId, ...(note ? { note } : {}) },
+    }),
+  /** Accept or decline an invitation addressed to you. */
+  respondCollaborator: (projectKey: string, accept: boolean) =>
+    request<ApiProjectAccess>('/api/ropeteam/project-access/respond', {
+      body: { projectKey, accept },
+    }),
+  /** The change picture: recent commits + in-flight counts. Metadata only. */
+  projectChanges: (projectKey: string) =>
+    request<{
+      projectKey: string;
+      projectName: string;
+      workDetail: boolean;
+      commits: {
+        sha: string;
+        at: string;
+        branch?: string;
+        memberId: string;
+        memberName: string;
+        sessionTitle?: string;
+      }[];
+      inProgress: {
+        memberId: string;
+        memberName: string;
+        sessionTitle?: string;
+        files: number;
+        added: number;
+        removed: number;
+        at: string;
+      }[];
+    }>(`/api/ropeteam/project-changes?projectKey=${encodeURIComponent(projectKey)}`),
+  /** Who worked on a feature / what one member did — graded server-side. */
+  workAttribution: (projectKey: string, q: { feature?: string; member?: string }) =>
+    request<ApiWorkAttribution>(
+      `/api/ropeteam/work-attribution?projectKey=${encodeURIComponent(projectKey)}` +
+        (q.feature ? `&feature=${encodeURIComponent(q.feature)}` : '') +
+        (q.member ? `&member=${encodeURIComponent(q.member)}` : ''),
+    ),
+  /** Ask a discoverable project for access. The requester is the caller. */
+  requestProjectAccess: (projectKey: string, note?: string) =>
+    request<ApiProjectAccess>('/api/ropeteam/project-access/request', {
+      body: { projectKey, ...(note ? { note } : {}) },
+    }),
+  /** Approve or decline someone's access request. Project members and org staff. */
+  decideProjectAccess: (projectKey: string, memberId: string, approve: boolean) =>
+    request<ApiProjectAccess>('/api/ropeteam/project-access/decide', {
+      body: { projectKey, memberId, approve },
+    }),
+  /** Projects the caller can read, plus discoverable ones they may request. */
+  visibleProjects: () =>
+    request<{
+      mine: ApiProjectListing[];
+      discoverable: ApiProjectListing[];
+    }>('/api/ropeteam/projects-visible'),
+  /** Revoke a collaborator's access — or your own, to leave a project. */
+  revokeCollaborator: (projectKey: string, memberId: string) =>
+    request<ApiProjectAccess>('/api/ropeteam/project-access/revoke', {
+      body: { projectKey, memberId },
+    }),
   myProjectSync: () =>
     request<{
       orgId: string;

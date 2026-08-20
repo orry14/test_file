@@ -24,6 +24,8 @@ export const ROPETEAM_EVENTS = {
   AGENT_ANSWERED: 'ropeteam.agent-answered',
   /** A project doc (PRD or decision log) gained a revision. */
   PROJECT_DOC_SAVED: 'ropeteam.project-doc-saved',
+  /** Someone was invited to collaborate on a project, or accepted an invitation. */
+  PROJECT_ACCESS_CHANGED: 'ropeteam.project-access-changed',
 } as const;
 
 export interface SessionsDroppedEvent {
@@ -106,4 +108,20 @@ export interface ProjectDocSavedEvent {
   rev: number;
   /** The revision's change note, already clamped — safe to post as-is. */
   note: string;
+}
+
+/**
+ * A project collaboration grant moved. Carries only ids and the project's
+ * display name — the notification side resolves people itself, the same way
+ * every other producer here stays decoupled from the notification domain.
+ */
+export interface ProjectAccessChangedEvent {
+  orgId: string;
+  projectKey: string;
+  projectName: string;
+  /** Who the notification is for. */
+  recipientId: string;
+  /** Who acted. */
+  actorId: string;
+  change: 'invited' | 'accepted' | 'requested' | 'approved' | 'rejected';
 }

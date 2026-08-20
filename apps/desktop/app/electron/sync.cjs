@@ -15,11 +15,16 @@ const crypto = require('crypto');
 // agent, every call dies as a bare "fetch failed" while the same machine's
 // browser is fine. net.fetch goes through Chromium, so it honours the system
 // proxy (including PAC) and the keychain's root certificates.
-const { net } = require('electron');
+// Guarded like store.cjs's own electron require: this module also runs OUTSIDE
+// Electron now, in the stdio MCP bridge (mcp-stdio.cjs), where `electron`
+// resolves to a path string and `net` is undefined.
+let net = null;
+try { ({ net } = require('electron')); } catch { /* not under Electron */ }
 const { buildSignals } = require('./signals.cjs');
 const { safeShotCaption } = require('./shot-caption.cjs');
 const { repoRootOf } = require('./dataReader.cjs');
 const transcript = require('./transcript.cjs');
+const { gitCommits, gitUncommittedShape } = require('./git-stat.cjs');
 
 // v2 folds the org into the signed bytes (server: SYNC_PROTOCOL_VERSION).
 const SYNC_PROTOCOL_VERSION = 2;
@@ -552,7 +557,124 @@ function shotToSend(s) {
   };
 }
 
-function buildSessionSummaries(sessions, privateIds = new Set(), records = [], inputs = [], settings = null, projectScope = null) {
+// ---- commit metadata (Phase D) ----
+//
+// A session that ran `git commit` landed something. The transcript records THAT
+// it happened but not WHICH commit, so the sha is read back from the repository
+// afterwards — read-only, on demand, and never as a hook: nothing here changes
+// how anyone commits.
+//
+// Captured once per session and remembered, so the three-minute sync loop does
+// not re-shell into git for work it already described. Every failure yields no
+// commits, never an error: a missing sha must not cost a session its sync.
+const capturedCommits = new Map(); // sessionId → CommitRef[]
+const MAX_COMMIT_SESSIONS_PER_TICK = 5;
+
+function resetCommitCache() {
+  capturedCommits.clear();
+}
+
+async function collectSessionCommits(sessions, privateIds = new Set(), { run } = {}) {
+  let budget = MAX_COMMIT_SESSIONS_PER_TICK;
+  for (const s of sessions || []) {
+    if (budget <= 0) break;
+    if (!s || !s.closure || !s.closure.committed) continue;
+    if (privateIds.has(s.id)) continue;          // a private session shares nothing
+    if (capturedCommits.has(s.id)) continue;     // already described
+    if (!s.projectPath || !s.firstTs) continue;
+    budget -= 1;
+    try {
+      const commits = await gitCommits(s.projectPath, {
+        sinceIso: s.firstTs,
+        // The session's own window, so a commit made hours later by other work
+        // is not attributed to it.
+        untilIso: s.lastTs || undefined,
+        ...(run ? { run } : {}),
+      });
+      capturedCommits.set(s.id, commits);
+    } catch {
+      capturedCommits.set(s.id, []);             // never retried in a loop
+    }
+  }
+  return capturedCommits;
+}
+
+/** One working tree described per tick, not one per session. */
+const MAX_SHAPE_PROJECTS_PER_TICK = 5;
+/** projectPath → shape, for this tick. Working trees change; nothing is cached across. */
+let capturedShape = new Map();
+
+/**
+ * The SHAPE of each project's uncommitted work — counts, never content.
+ *
+ * The deliberate alternative to session patches (see
+ * `docs/collab-session-patches-decision.md`): live overlap already says a
+ * collision exists, and this says how big it is, so a reader can tell a typo fix
+ * from a rewrite without a single line of source leaving the machine.
+ *
+ * Gated exactly like the file sets it describes — the org's `workDetail` knob —
+ * because it is the same category of data: paths and numbers about work, not the
+ * work itself. Private sessions are skipped, as everywhere.
+ *
+ * Keyed by PROJECT, not session: a working tree has one state, and several
+ * sessions of the same project would otherwise each pay for the same git call.
+ */
+async function collectUncommittedShape(sessions, privateIds = new Set(), settings = null, { run } = {}) {
+  capturedShape = new Map();
+  if (!workDetail(settings)) return capturedShape;
+  let budget = MAX_SHAPE_PROJECTS_PER_TICK;
+  const now = Date.now();
+  for (const s of sessions || []) {
+    if (budget <= 0) break;
+    if (!s || !s.projectPath || privateIds.has(s.id)) continue;
+    // Only while the work is current: an old session's project may have been
+    // dirty for weeks for reasons that have nothing to do with it.
+    if (!s.lastTs || now - new Date(s.lastTs).getTime() > FILE_SET_RECENCY_MS) continue;
+    const root = repoRootOf(String(s.projectPath));
+    if (!root || capturedShape.has(root)) continue;
+    budget -= 1;
+    try {
+      capturedShape.set(root, await gitUncommittedShape(root, run ? { run } : {}));
+    } catch {
+      capturedShape.set(root, null);       // never retried in a loop
+    }
+  }
+  return capturedShape;
+}
+
+/**
+ * The session's slice of its project's uncommitted shape.
+ *
+ * Narrowed to files this session already reports as edited, so a dirty file
+ * elsewhere in the tree — another ticket, a local experiment — is never
+ * described. Returns undefined when there is nothing to say.
+ */
+function shapeForSession(s, settings, shapeByRoot) {
+  if (!workDetail(settings) || !s || !s.projectPath) return undefined;
+  const root = repoRootOf(String(s.projectPath));
+  const shape = root ? shapeByRoot.get(root) : null;
+  if (!shape) return undefined;
+
+  const norm = (p) => String(p).replace(/\\+/g, '/');
+  const prefix = `${norm(root).replace(/\/+$/, '')}/`;
+  const mine = new Set(
+    (s.files?.edited || [])
+      .map((p) => norm(p))
+      .filter((p) => p.startsWith(prefix))
+      .map((p) => p.slice(prefix.length)),
+  );
+  const files = shape.files.filter((f) => mine.has(f.path));
+  if (!files.length && !shape.untracked) return undefined;
+  return {
+    files,
+    added: files.reduce((n, f) => n + f.added, 0),
+    removed: files.reduce((n, f) => n + f.removed, 0),
+    untracked: shape.untracked,
+    at: new Date().toISOString(),
+  };
+}
+
+function buildSessionSummaries(sessions, privateIds = new Set(), records = [], inputs = [], settings = null, projectScope = null, commitsBySession = capturedCommits, shapeByRoot = capturedShape) {
   const now = Date.now();
   if (now - lastShotResetAt >= SHOT_RESEND_INTERVAL_MS) {
     lastShotResetAt = now;
@@ -604,9 +726,16 @@ function buildSessionSummaries(sessions, privateIds = new Set(), records = [], i
       })),
       // Tier 1½ work detail — repo-relative, org-gated (see safeFileSet).
       files: safeFileSet(s, settings),
+      uncommitted: shapeForSession(s, settings, shapeByRoot),
       // Landed evidence: the session ran `git commit`. A boolean fact about
       // the work, same tier as tool counts.
       committed: s.closure && s.closure.committed ? true : undefined,
+      // Commit METADATA only — sha/branch/remote/time. Never a message or a
+      // diff: a collaborator inspects the commit in their own clone.
+      commits: (() => {
+        const c = commitsBySession && commitsBySession.get(s.id);
+        return c && c.length ? c : undefined;
+      })(),
       // Build screenshot — a downscaled picture of the app that was BUILT
       // (capture.cjs only ever grabs a window matching the project), riding
       // the session so private exclusion and retraction cover it too.
@@ -748,6 +877,17 @@ function joinUrl(endpoint, pathName) {
   return endpoint.replace(/\/+$/, '') + pathName;
 }
 
+// The one network call, behind a seam. Under Electron this is net.fetch
+// (Chromium's stack, so it honours system proxy/VPN settings). Outside Electron
+// — the stdio MCP bridge — there is no net, so Node's global fetch carries it;
+// the envelope, its signature and the FIFO below are identical either way, only
+// the socket differs. The explicit seam stays first and is still tests-only.
+let fetchImpl = null;
+function setTransportForTests(fn) { fetchImpl = fn; }
+function transport() {
+  return fetchImpl || (net && net.fetch) || globalThis.fetch;
+}
+
 async function post(endpoint, pathName, body, headers = {}) {
   // Hard timeout: a network that silently drops packets (VPN / firewall /
   // proxy) otherwise leaves this fetch pending forever, hanging OTP sign-in
@@ -756,7 +896,7 @@ async function post(endpoint, pathName, body, headers = {}) {
   const timer = setTimeout(() => ctrl.abort(), 20000);
   let res;
   try {
-    res = await net.fetch(joinUrl(endpoint, pathName), {
+    res = await transport()(joinUrl(endpoint, pathName), {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body),
@@ -790,8 +930,56 @@ async function post(endpoint, pathName, body, headers = {}) {
   return res.json();
 }
 
+// ---- signed-request FIFO ----
+//
+// The protocol requires a STRICTLY increasing `seq` per device: the server
+// rejects `seq <= lastSeq` as a replay (409, ConflictException in
+// DeviceSignatureGuard). Allocation itself is safe — nextSeq() is synchronous
+// and write-ahead, so two callers can never be handed the same number — but
+// two signed POSTs in flight AT ONCE can still arrive out of order, and the
+// lower seq is then refused as stale. Nothing retries it, and nothing should:
+// a genuine replay must not be retried. One member firing several context
+// reads in a row is enough to hit this.
+//
+// So signed sends are serialized: one in flight at a time, in the order they
+// were enqueued. Callers keep their exact shape and simply wait their turn.
+// Everything else still runs per request and is untouched — post()'s 20s abort
+// (which also bounds how long the head of the queue can block it), the
+// logout-on-"re-enrollment required" branch, and error propagation. A failure
+// therefore drains the queue rather than wedging it.
+//
+// INVARIANT this relies on: a caller must not `await` between makeEnvelope()
+// and postSigned(). Allocation is synchronous, so enqueue order equals seq
+// order only while that holds — every one of the current call sites does, and
+// a violation is audited below rather than left to surface as an opaque 409.
+let signedChain = Promise.resolve();
+let lastSentSeq = 0;
+
+function enqueueSigned(task) {
+  const result = signedChain.then(task);
+  // The chain must survive a rejection, or one failed request blocks every
+  // later one for the life of the process. Swallow here; `result` still
+  // rejects for the actual caller.
+  signedChain = result.then(() => undefined, () => undefined);
+  return result;
+}
+
 async function postSigned(endpoint, pathName, envelope, header) {
-  return post(endpoint, pathName, envelope, { 'x-rope-signature': header });
+  return enqueueSigned(() => {
+    const seq = envelope && typeof envelope.seq === 'number' ? envelope.seq : null;
+    if (seq !== null) {
+      if (seq <= lastSentSeq) {
+        // Only reachable if allocation ran out of order (someone awaited
+        // between makeEnvelope and postSigned). The server will refuse it, so
+        // record the real cause locally where it is diagnosable instead of
+        // leaving a bare 409. Still sent: the server stays the authority.
+        audit({ event: 'seq-out-of-order', seq, lastSentSeq, path: pathName });
+      } else {
+        lastSentSeq = seq;
+      }
+    }
+    return post(endpoint, pathName, envelope, { 'x-rope-signature': header });
+  });
 }
 
 // ---- enrollment ----
@@ -1527,6 +1715,115 @@ async function fetchProjectDocs({ settings, projectKey } = {}) {
   return res && res.data !== undefined ? res.data : res;
 }
 
+async function projectAccessList({ settings, projectKey } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const { envelope, header } = makeEnvelope('query', { projectKey: projectKey || '' });
+  const res = await postSigned(cfg.endpoint, '/project-access-list-device', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function projectCommits({ settings, projectKey } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const { envelope, header } = makeEnvelope('query', { projectKey: projectKey || '' });
+  const res = await postSigned(cfg.endpoint, '/project-commits-device', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function myOverlaps({ settings, projectKey, windowHours } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const body = { projectKey: projectKey || '' };
+  if (typeof windowHours === 'number') body.windowHours = windowHours;
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/overlaps-device', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+/**
+ * Which projects this device's member may read, plus which they may ask about.
+ *
+ * Takes no arguments beyond settings on purpose: the acting member is the one
+ * this device is enrolled as, proved by the envelope signature. There is no
+ * memberId to pass and therefore none to forge.
+ */
+async function projectList({ settings } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const { envelope, header } = makeEnvelope('query', {});
+  const res = await postSigned(cfg.endpoint, '/projects-visible-device', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+/** Ask a discoverable project for access. The requester is this device's member. */
+async function requestProjectAccess({ settings, projectKey, note } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const body = { projectKey: projectKey || '' };
+  if (note) body.note = String(note).slice(0, 280);
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/project-access-request-device', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+/** The change picture: recent commits + per-member in-flight counts. */
+async function projectChanges({ settings, projectKey } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const { envelope, header } = makeEnvelope('query', { projectKey: projectKey || '' });
+  const res = await postSigned(cfg.endpoint, '/project-changes-device', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+/** Who worked on a feature / what one member worked on — graded server-side. */
+async function workAttribution({ settings, projectKey, feature, member } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const body = { projectKey: projectKey || '' };
+  if (feature) body.feature = String(feature).slice(0, 200);
+  if (member) body.member = String(member).slice(0, 120);
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/work-attribution-device', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+/** Approve or decline someone's access request, as this device's member. */
+async function decideProjectAccess({ settings, projectKey, memberId, approve } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const body = { projectKey: projectKey || '', memberId: memberId || '', approve: approve === true };
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/project-access-decide-device', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+async function whoKnows({ settings, projectKey, path } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const { envelope, header } = makeEnvelope('query', { projectKey: projectKey || '', path: path || '' });
+  const res = await postSigned(cfg.endpoint, '/who-knows-device', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
 async function pushDocReview({ settings, projectKey, kind, reviewed } = {}) {
   const cfg = settings && settings.sync;
   if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
@@ -2233,6 +2530,8 @@ async function syncOnce({ settings, sessions, checkins, checkinCalls, records, i
   try {
     // Gets the pre-private sessions on purpose: it owns the private aggregate
     // counts and the forget list, and does its own exclusion.
+    await collectSessionCommits(scoped.sessions, privateIds);
+    await collectUncommittedShape(scoped.sessions, privateIds, settings);
     results.push(await sendPayload(cfg.endpoint, 'session_summaries', buildSessionSummaries(scoped.sessions, privateIds, open.records, open.inputs, settings, projectScope)));
     if (switching) return aborted();
     await sendTranscripts(cfg, scoped.sessions, privateIds, settings, results);
@@ -2337,17 +2636,19 @@ async function trySync({ settings, sessions, checkins, checkinCalls, records, in
 
 module.exports = {
   init, ensureKeypair, getIdentity, setIdentity, getStatus, enroll, requestOtp, enrollWithOtp, logout,
-  buildSessionSummaries, buildCheckins, buildCheckinCalls, buildHeartbeat, buildSignals, makeEnvelope,
+  buildSessionSummaries, collectSessionCommits, resetCommitCache,
+  collectUncommittedShape, shapeForSession, buildCheckins, buildCheckinCalls, buildHeartbeat, buildSignals, makeEnvelope,
   syncOnce, trySync, syncCheckinCallsNow, syncProfileNow, fetchCompanionConfig, createCallSession,
   fetchMyCheckins, fetchMyRole, fetchTeamSnapshot, fetchMemberSnapshot, fetchMyTeams,
   fetchMembersList, fetchMyOrgs, switchOrg,
   adminOpForDevice, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
-  fetchDocEvidence, pushDoc, fetchProjectDocs, pushDocReview,
+  fetchDocEvidence, pushDoc, fetchProjectDocs, pushDocReview, whoKnows, myOverlaps, projectCommits, projectAccessList,
+  projectList, requestProjectAccess, decideProjectAccess, projectChanges, workAttribution,
   fetchTeamDigest, fetchWorkReport, fetchTranscript, fetchTranscriptViews, fetchProjectWork, fetchMentionContext, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
   chatInbox, chatDirectory, chatThread, chatMembers, chatPost, chatMarkRead, chatStreamTicket, chatAgentReply, searchDevice,
   chatReact, chatReplies, chatEdit, chatDelete,
-  audit, readAudit, contentHash, canonical,
+  audit, readAudit, contentHash, canonical, setTransportForTests,
   buildWindows, historyFromMs, privateIdsFrom, withoutPrivate,
   boundOrgAt, scopeItems, ensureOrgPeriods, recordOrgPeriod,
   scopeToProjects, projectForgetIds, excludedProjectNames,

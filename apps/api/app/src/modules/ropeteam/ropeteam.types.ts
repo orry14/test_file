@@ -247,6 +247,21 @@ export interface RopeProject {
   members: { memberId: string; lastActiveAt: string }[];
   /** Umbrella products this repo belongs to (admin-grouped). */
   products?: string[];
+  /**
+   * May a member who has NO access to this project see that it exists?
+   *
+   * Off unless someone deliberately turns it on, and it is the ONLY thing that
+   * makes a project nameable to a non-member. It exists to break a deadlock:
+   * access requests are impossible if you can never learn a project is there,
+   * but listing every project to everyone leaks the roadmap — project names
+   * alone can give away clients, acquisitions and unannounced work.
+   *
+   * What it opens is deliberately tiny: name, key, and how many people are on
+   * it. Never docs, decisions, file history, sessions or member identities.
+   * Discoverability is an invitation to ask, not a form of access — the grant
+   * remains the only thing `assertReadable` will accept.
+   */
+  discoverable?: boolean;
   createdAt: string;
   updatedAt: string;
 }

@@ -472,6 +472,129 @@ describe('RopeteamService — device-authenticated reads (me/role, team-snapshot
     });
   });
 
+  describe('uncommitted change SHAPE — counts ingest, content cannot', () => {
+    const sendShape = (seq: number, uncommitted: unknown) =>
+      service.acceptSync(ctxFor('abhi'), {
+        memberId: 'abhi',
+        deviceId: 'abhi-device',
+        seq,
+        issuedAt: new Date().toISOString(),
+        payloadType: 'session_summaries',
+        body: {
+          sessions: [
+            {
+              sessionId: 'shape-1',
+              title: 'work',
+              project: 'ropeteam',
+              startedAt: new Date().toISOString(),
+              endedAt: new Date().toISOString(),
+              costUsd: 0.5,
+              uncommitted,
+            },
+          ],
+        },
+        contentHash: 'unused-in-these-tests',
+      });
+
+    const readBack = async () => {
+      const snap = await service.getMemberSnapshot('abhi', 'abhi');
+      return snap.sessions.find((x) => x.sessionId === 'shape-1')?.uncommitted;
+    };
+
+    it('accepts well-formed counts and recomputes the totals itself', async () => {
+      await sendShape(700, {
+        files: [
+          { path: 'src/a.ts', added: 40, removed: 2 },
+          { path: 'src/b.ts', added: 1, removed: 1, binary: true },
+        ],
+        added: 999,
+        removed: 999,
+        untracked: 3,
+        at: '2026-08-18T10:00:00.000Z',
+      });
+      const u = await readBack();
+      expect(u?.files).toHaveLength(2);
+      // Totals are DERIVED, never trusted: a client cannot claim a size its own
+      // rows do not add up to.
+      expect(u?.added).toBe(41);
+      expect(u?.removed).toBe(3);
+      expect(u?.untracked).toBe(3);
+    });
+
+    it('drops absolute and traversing paths rather than trimming them', async () => {
+      await sendShape(701, {
+        files: [
+          { path: '/Users/someone/secret/a.ts', added: 5, removed: 0 },
+          { path: '../../etc/passwd', added: 5, removed: 0 },
+          { path: 'src/ok.ts', added: 2, removed: 0 },
+        ],
+        untracked: 0,
+      });
+      const u = await readBack();
+      expect(u?.files.map((f) => f.path)).toEqual(['src/ok.ts']);
+      expect(JSON.stringify(u)).not.toContain('/Users/');
+      expect(JSON.stringify(u)).not.toContain('etc/passwd');
+    });
+
+    it('keeps only the fields it understands — a smuggled diff never lands', async () => {
+      await sendShape(702, {
+        files: [
+          {
+            path: 'src/a.ts',
+            added: 1,
+            removed: 0,
+            // Everything a client might try to attach alongside the counts.
+            patch: '@@ -1 +1 @@\n-const a = 1;\n+const a = 2;',
+            content: 'AWS_SECRET_ACCESS_KEY=hunter2',
+            hunks: [{ text: 'const secret = 1;' }],
+          },
+        ],
+        untracked: 0,
+        patch: 'diff --git a/x b/x',
+      });
+      const u = await readBack();
+      const blob = JSON.stringify(u);
+      for (const leak of ['@@ -', 'AWS_SECRET', 'const secret', 'diff --git', 'hunter2']) {
+        expect(blob).not.toContain(leak);
+      }
+      expect(Object.keys(u!.files[0]).sort()).toEqual(['added', 'path', 'removed']);
+    });
+
+    it('bounds hostile numbers instead of storing them', async () => {
+      await sendShape(703, {
+        files: [
+          { path: 'a.ts', added: -5, removed: Number.MAX_SAFE_INTEGER },
+          { path: 'b.ts', added: 1.9, removed: NaN },
+        ],
+        untracked: -1,
+      });
+      const u = await readBack();
+      expect(u!.files[0].added).toBe(0);
+      expect(u!.files[0].removed).toBeLessThanOrEqual(1_000_000);
+      expect(u!.files[1].added).toBe(1);
+      expect(u!.files[1].removed).toBe(0);
+      expect(u!.untracked).toBe(0);
+    });
+
+    it('an absent or empty shape stays absent', async () => {
+      await sendShape(704, undefined);
+      expect(await readBack()).toBeUndefined();
+      await sendShape(705, { files: [], untracked: 0 });
+      expect(await readBack()).toBeUndefined();
+      await sendShape(706, 'not an object');
+      expect(await readBack()).toBeUndefined();
+    });
+
+    it('caps how many files one session may describe', async () => {
+      await sendShape(707, {
+        files: Array.from({ length: 200 }, (_, i) => ({ path: `f${i}.ts`, added: 1, removed: 0 })),
+        untracked: 0,
+      });
+      const u = await readBack();
+      expect(u!.files.length).toBeLessThanOrEqual(25);
+    });
+  });
+
   describe('member project→org exclusions ride the sync', () => {
     const send = (seq: number, sessions: Record<string, unknown>[], extra = {}) =>
       service.acceptSync(ctxFor('abhi'), {

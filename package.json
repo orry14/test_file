@@ -48,6 +48,7 @@
     "build:api": "pnpm --filter ropeteam-api build",
     "build:desktop": "pnpm --filter ropeteam build",
     "build": "pnpm -r build",
-    "test:api": "pnpm --filter ropeteam-api test"
+    "test:api": "pnpm --filter ropeteam-api test",
+    "test:ui": "pnpm --filter @ropeteam/ui test"
   }
 }

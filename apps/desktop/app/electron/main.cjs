@@ -4,7 +4,12 @@ const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, nativeTheme, scree
 const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
-const { gitStat } = require('./git-stat.cjs');
+const { gitStat, gitShow, gitCompare } = require('./git-stat.cjs');
+// The whole module, for the freshness assessment's { localRepoIdentity, containsCommit }.
+const gitLocal = require('./git-stat.cjs');
+const { assessFreshness, renderFreshness } = require('./freshness.cjs');
+const mcpContext = require('./mcp-context.cjs');
+const mcpRegister = require('./mcp-register.cjs');
 const { Worker } = require('worker_threads');
 const logger = require('./logger.cjs');
 const { hasClaudeCodeData, PROJECTS_DIR, repoRootOf, collapseWorktree, STORY_SCRATCH_MARKER } = require('./dataReader.cjs');
@@ -20,6 +25,7 @@ const docGen = require('./doc-gen.cjs');
 const claudeCli = require('./claude-cli.cjs');
 const workbench = require('./workbench.cjs');
 const workbenchHistory = require('./workbench-history.cjs');
+const contextClient = require('./context-client.cjs');
 const chatAgent = require('./chat-agent.cjs');
 const napster = require('./napster.cjs');
 app.setName('Ropeteam');
@@ -840,6 +846,22 @@ function aboveFloor(ts) {
   return Number.isNaN(t) || t >= floor;
 }
 
+/**
+ * Local checkout for a project NAME, for the in-process MCP server.
+ *
+ * Kept as a plain cache refreshed by workbenchProjects() because the MCP tool
+ * path must stay synchronous and must never trigger a filesystem scan. Empty
+ * until the first projects read, which is the honest state: freshness answers
+ * UNKNOWN until the host actually knows where the project lives.
+ */
+const projectDirByName = new Map();
+
+const normalizeName = (n) =>
+  String(n || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-');
+
 async function workbenchProjects() {
   try {
     const { sessions } = await readAllAsync();
@@ -853,9 +875,17 @@ async function workbenchProjects() {
       if (!seen) byPath.set(root, { path: root, name: s.project || null, lastAt: endedAt });
       else if (endedAt && (!seen.lastAt || endedAt > seen.lastAt)) seen.lastAt = endedAt;
     }
-    return [...byPath.values()].sort((a, b) =>
+    const rows = [...byPath.values()].sort((a, b) =>
       String(b.lastAt || '').localeCompare(String(a.lastAt || '')),
     );
+    // Feed the MCP resolver from the same pass. Newest-first, so the freshest
+    // checkout wins when a project name appears under two paths.
+    projectDirByName.clear();
+    for (const r of rows) {
+      const key = normalizeName(r.name);
+      if (key && !projectDirByName.has(key)) projectDirByName.set(key, r.path);
+    }
+    return rows;
   } catch (e) {
     console.warn('[main] workbench projects failed:', e?.message || e);
     return [];
@@ -863,6 +893,149 @@ async function workbenchProjects() {
 }
 
 ipcMain.handle('workbench:projects', async () => workbenchProjects());
+
+// Workbench's in-process MCP server has no per-call cwd, so it could only ever
+// answer UNKNOWN for freshness. Hand it the mapping the host already derives.
+// The stdio bridge deliberately does NOT get this — there, cwd is the checkout.
+mcpContext.setProjectDirResolver((projectKey) => projectDirByName.get(normalizeName(projectKey)) || null);
+// Warm the cache once so the first MCP call has something to resolve against.
+void workbenchProjects();
+
+// Who else is in the files this project's open session is touching. The
+// renderer passes the cwd it is already showing; the project NAME is resolved
+// here from the same list the picker uses, so a filesystem path never travels
+// to the server. Every failure degrades to "no banner" — a collision heads-up
+// must never be able to break the composer.
+// Recent commits landed on this project — METADATA from Ropeteam. No diff
+// travels: the sha is all the server holds.
+// ── Collab context rail ────────────────────────────────────────────────────
+// Each handler resolves the project from the cwd the renderer is already
+// showing — a filesystem path never travels to the server — and returns null on
+// any refusal, so an unauthorized section renders as "not available" rather than
+// as an error the member cannot act on.
+
+/** The canonical project name for a cwd, or null when it is not a known project. */
+async function projectNameForCwd(cwd) {
+  if (!cwd) return null;
+  const root = projectRootOf(cwd);
+  const known = (await workbenchProjects()).find((p) => p.path === root || p.path === cwd);
+  return known && known.name ? known.name : null;
+}
+
+const collabRead = (fn) => async (_e, args = {}) => {
+  try {
+    const projectKey = await projectNameForCwd(args.cwd);
+    if (!projectKey) return null;
+    const res = await fn(projectKey, args);
+    return res && res.ok ? res : null;
+  } catch {
+    return null;
+  }
+};
+
+// The PRD and the decision log arrive together from /doc-cached, so the rail
+// asks once. Measured: two calls cost ~90ms of pure waste per cold open at
+// 80ms RTT, because signed requests serialize through the Step 1 FIFO.
+ipcMain.handle(
+  'collab:overview',
+  collabRead((projectKey) =>
+    contextClient.getProjectOverview({ projectKey, settings: store.getSettings() }),
+  ),
+);
+ipcMain.handle(
+  'collab:collaborators',
+  collabRead((projectKey) =>
+    contextClient.getCollaborators({ projectKey, settings: store.getSettings() }),
+  ),
+);
+ipcMain.handle(
+  'collab:whoKnows',
+  collabRead((projectKey, args) =>
+    contextClient.getPathKnowledge({
+      projectKey,
+      path: args.path || '',
+      settings: store.getSettings(),
+    }),
+  ),
+);
+
+ipcMain.handle('workbench:commits', async (_e, { cwd } = {}) => {
+  try {
+    if (!cwd) return { ok: false };
+    const root = projectRootOf(cwd);
+    const known = (await workbenchProjects()).find((p) => p.path === root || p.path === cwd);
+    if (!known || !known.name) return { ok: false };
+    const res = await contextClient.getProjectCommits({
+      projectKey: known.name,
+      settings: store.getSettings(),
+    });
+    return res && res.ok ? res : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+});
+
+// Inspect one commit — LOCALLY. This is the half that never touches Ropeteam:
+// the diff is read from the member's own clone with `git show`, so no source
+// code is uploaded, proxied or stored for this feature. Every failure is a
+// typed reason the renderer can explain, because "you don't have that commit
+// yet" is the ordinary case on a shared project, not an error.
+/**
+ * Compare two refs in the member's OWN clone.
+ *
+ * Purely local: git reads this working copy and the diff text never leaves the
+ * machine. No Ropeteam call is made, and none is possible from here — the same
+ * property `workbench:showCommit` already has.
+ */
+ipcMain.handle('workbench:compareRefs', async (_e, { cwd, base, head, mergeBase } = {}) => {
+  try {
+    const root = await knownProject(cwd);
+    if (!root) return { ok: false, reason: 'no-repo' };
+    return await gitCompare(root, base, head, mergeBase === false ? { mergeBase: false } : {});
+  } catch {
+    return { ok: false, reason: 'diff-failed' };
+  }
+});
+
+ipcMain.handle('workbench:showCommit', async (_e, { cwd, sha, latest } = {}) => {
+  try {
+    const root = await knownProject(cwd);
+    if (!root) return { ok: false, reason: 'no-repo' };
+    const shown = await gitShow(root, sha);
+    if (!shown || !shown.ok || !latest || !latest.sha) return shown;
+    // How this checkout stands against the newest commit Ropeteam knows.
+    //
+    // Computed HERE, from local git, using metadata the renderer already held —
+    // nothing is sent to Ropeteam to answer it, and the reader's own HEAD,
+    // branch and paths never leave this process. The assessment keeps its own
+    // conservative behaviour: a directory whose origin does not match this
+    // project yields UNKNOWN rather than a verdict.
+    try {
+      const f = await assessFreshness({ commits: [latest], dir: root, git: gitLocal });
+      return { ...shown, freshness: { state: f.state, detail: renderFreshness(f, undefined) } };
+    } catch {
+      return shown; // freshness is an extra, never a reason to lose the diff
+    }
+  } catch {
+    return { ok: false, reason: 'show-failed' };
+  }
+});
+
+ipcMain.handle('workbench:overlaps', async (_e, { cwd } = {}) => {
+  try {
+    if (!cwd) return { ok: false };
+    const root = projectRootOf(cwd);
+    const known = (await workbenchProjects()).find((p) => p.path === root || p.path === cwd);
+    if (!known || !known.name) return { ok: false };
+    const res = await contextClient.getMyOverlaps({
+      projectKey: known.name,
+      settings: store.getSettings(),
+    });
+    return res && res.ok ? res : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+});
 
 // Every project's Claude Code sessions, straight from the Agent SDK — the same
 // lists and titles `/resume` shows, including any /rename. Each row carries the
@@ -1155,6 +1328,9 @@ ipcMain.handle('sync:enroll', async (_e, { enrollToken, displayName }) => {
     // the check-in call works without the member pasting any keys.
     refreshCompanionConfig();
     rebuildTray();
+    // After the config fetch, so the org's collabMcp knob is known. Not awaited
+    // — the member is enrolled either way.
+    void registerMcpAfterEnroll();
     return { ok: true, ...identity };
   } catch (e) {
     return { ok: false, error: String(e.message || e) };
@@ -1179,6 +1355,45 @@ ipcMain.handle('auth:requestOtp', async (_e, { email }) => {
     return { ok: false, error: String(e.message || e) };
   }
 });
+
+/**
+ * Put the Ropeteam bridge into the member's own Claude Code, right after they
+ * sign in.
+ *
+ * ── WHY IT RUNS HERE ───────────────────────────────────────────────────────
+ * Enrolling is the moment we first know who they are and that Collab applies to
+ * them, and it is the last moment they are paying attention to setup. Leaving
+ * it until they open Claude Code means they open Claude Code and nothing is
+ * there — which was the actual experience: the app printed a command and the
+ * member had to find the bundled script path and run it themselves.
+ *
+ * ── WHY IT IS SAFE TO DO WITHOUT ASKING ────────────────────────────────────
+ * It adds ONE named server pointing at a file inside this app, using the
+ * member's own CLI, and it can be undone from Settings. It carries no
+ * credential. It is idempotent, so a member who already did it by hand is
+ * untouched. And it only runs when the ORG has Collab on — a member cannot
+ * enable this for themselves and neither can this function.
+ *
+ * Never blocks and never fails sign-in: an error here leaves the member
+ * enrolled with the printed fallback, exactly as before.
+ */
+async function registerMcpAfterEnroll() {
+  try {
+    const s = store.getSettings();
+    if (!s || !s.sync || s.sync.collabMcp !== true) return;
+    const res = await mcpRegister.ensureRegistered();
+    if (res.status === 'registered') {
+      console.log('[collab] registered the Ropeteam MCP server with Claude Code');
+    } else if (res.status === 'no-cli') {
+      console.log(`[collab] Claude Code not found; register manually: ${mcpRegister.manualCommand()}`);
+    } else if (res.status === 'failed') {
+      console.log(`[collab] MCP registration failed (${res.error}); run: ${mcpRegister.manualCommand()}`);
+    }
+  } catch {
+    /* setup convenience, never a sign-in blocker */
+  }
+}
+
 ipcMain.handle('auth:enrollWithOtp', async (_e, { email, otp }) => {
   const settings = store.getSettings();
   try {
@@ -1196,6 +1411,9 @@ ipcMain.handle('auth:enrollWithOtp', async (_e, { email, otp }) => {
     // call works with zero further setup.
     refreshCompanionConfig();
     rebuildTray();
+    // Same as the token path: hand the bridge to their own Claude Code so the
+    // member never has to run `claude mcp add` themselves.
+    void registerMcpAfterEnroll();
     return { ok: true, ...identity };
   } catch (e) {
     return { ok: false, error: String(e.message || e) };

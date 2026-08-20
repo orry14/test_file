@@ -5,6 +5,7 @@ import { UsersService } from '../users/users.service.js';
 import { displayNameFrom } from '../ropeteam/display-name.js';
 import { TASK_EVENTS, type TaskEventPayload } from '../tasks/tasks.events.js';
 import { CHAT_EVENTS, type SessionReplyEvent } from '../chat/chat.events.js';
+import { ROPETEAM_EVENTS, type ProjectAccessChangedEvent } from '../ropeteam/ropeteam.events.js';
 import { NotificationsService } from './notifications.service.js';
 
 /**
@@ -146,6 +147,49 @@ export class NotificationsListener {
         actorId,
         entityType: 'task',
         entityId: task.id,
+      });
+    });
+  }
+
+  @OnEvent(ROPETEAM_EVENTS.PROJECT_ACCESS_CHANGED)
+  async onProjectAccessChanged(evt: ProjectAccessChangedEvent): Promise<void> {
+    await this.guard('ropeteam.project-access-changed', async () => {
+      const actor = await this.displayName(evt.actorId);
+      const invited = evt.change === 'invited';
+      // The five changes fall into three notifications. `requested` is the only
+      // one that goes to the PROJECT rather than to one person, and it is the
+      // only one that asks the reader to do something.
+      const requested = evt.change === 'requested';
+      const rejected = evt.change === 'rejected';
+      await this.notifications.create({
+        recipientId: evt.recipientId,
+        kind: requested
+          ? 'project_access_requested'
+          : invited
+            ? 'project_access_invited'
+            : 'project_access_granted',
+        tone: requested || invited ? 'primary' : rejected ? 'info' : 'success',
+        title: requested
+          ? `${actor} asked for access to ${evt.projectName}`
+          : invited
+            ? `${actor} invited you to ${evt.projectName}`
+            : evt.change === 'approved'
+              ? `${actor} approved your ${evt.projectName} request`
+              : rejected
+                ? `${actor} declined your ${evt.projectName} request`
+                : `${actor} accepted your ${evt.projectName} invitation`,
+        body: requested
+          ? `Approve or decline their request to read ${evt.projectName}'s decisions and specs.`
+          : invited
+            ? `Accept to read ${evt.projectName}'s decisions and specs.`
+            : rejected
+              ? `You do not have access to ${evt.projectName}.`
+              : `They can now read ${evt.projectName}'s decisions and specs.`,
+        link: `/projects?project=${encodeURIComponent(evt.projectKey)}`,
+        actorId: evt.actorId,
+        entityType: 'project',
+        // One row per (project, member) that resurfaces rather than piling up.
+        entityId: evt.projectKey,
       });
     });
   }

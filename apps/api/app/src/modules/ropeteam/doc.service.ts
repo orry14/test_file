@@ -12,18 +12,23 @@ import { RopeteamService } from './ropeteam.service.js';
 import { DocLlmClient } from './doc-llm.client.js';
 import { looksLikeRefusal } from './story.service.js';
 import { ProjectRegistry, normalizeProjectKey } from './project-registry.js';
+import { grantRevoked, projectStanding } from './project-standing.js';
+import { normalizeConfidence, unsupportedCompletionClaims } from './doc-claims.js';
 import { clipSnapshotToFloor, historyFloorMsFrom } from './history-floor.js';
 import { callerIsOrgStaff } from '../teams/org-staff.js';
 import { TeamsService } from '../teams/teams.service.js';
+import { ProjectAccessService } from './project-access.service.js';
 import { AppConfigService } from '../config/config.service.js';
 import { currentOrgId } from '../../common/context/org-context.js';
 import { ROPETEAM_EVENTS, type ProjectDocSavedEvent } from './ropeteam.events.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import type {
   DecisionEntry,
+  PrdConfidence,
   PrdSection,
   ProjectDoc,
   ProjectDocKind,
+  ProjectListing,
   RopeProject,
   SessionSummary,
 } from './ropeteam.types.js';
@@ -104,6 +109,7 @@ export class DocService {
     private readonly repo: RopeteamRepository,
     private readonly ropeteam: RopeteamService,
     private readonly teams: TeamsService,
+    private readonly projectAccess: ProjectAccessService,
     private readonly llm: DocLlmClient,
     private readonly cfg: AppConfigService,
     private readonly events: EventEmitter2,
@@ -127,13 +133,17 @@ export class DocService {
     if (opts.projectKey) {
       const project = registry.resolve(opts.projectKey);
       if (!project) return { status: 'insufficient' };
-      const isMember = project.members.some((m) => m.memberId === actorId);
+      const isMember = await this.mayWriteProject(project, actorId);
       if (!isMember && !staff) throw new ForbiddenException('Not your project.');
       candidates = [project];
     } else {
       // Proactive tick: only projects the member is actually on — their own
       // machine writes docs for their own work, same as reports and stories.
-      candidates = projects.filter((p) => p.members.some((m) => m.memberId === actorId));
+      // Roster first so the grant lookup runs only for the handful of projects
+      // that could qualify, not for every project in the org.
+      const onRoster = projects.filter((p) => p.members.some((m) => m.memberId === actorId));
+      const native = await Promise.all(onRoster.map((p) => this.mayWriteProject(p, actorId)));
+      candidates = onRoster.filter((_, i) => native[i]);
     }
 
     const kinds: readonly ProjectDocKind[] = opts.kind ? [opts.kind] : DOC_KINDS;
@@ -233,7 +243,7 @@ export class DocService {
     const registry = new ProjectRegistry(projects);
     const project = registry.resolve(projectKey);
     if (!project) throw new NotFoundException('Unknown project.');
-    const isMember = project.members.some((m) => m.memberId === actorId);
+    const isMember = await this.mayWriteProject(project, actorId);
     if (!isMember && !callerIsOrgStaff(actorRole)) {
       throw new ForbiddenException('Not your project.');
     }
@@ -246,7 +256,10 @@ export class DocService {
     const current = await this.repo.getProjectDoc(project.key, kind);
     // Recomputed here rather than trusted from the push: the set of sessions a
     // citation may name is the server's fact.
-    const { sessionIds } = await this.collectEvidence(registry, project);
+    const { sessionIds, hasCommits: evidenceHasCommits } = await this.collectEvidence(
+      registry,
+      project,
+    );
     const knownIds = new Set(sessionIds);
 
     let sections: PrdSection[] | undefined;
@@ -256,10 +269,14 @@ export class DocService {
     if (kind === 'prd') {
       const given = Array.isArray(body.sections) ? (body.sections as unknown[]) : [];
       const byKey = new Map<string, string>();
+      const gradeByKey = new Map<string, PrdConfidence>();
       for (const raw of given) {
-        const s = (raw ?? {}) as { key?: unknown; body?: unknown };
+        const s = (raw ?? {}) as { key?: unknown; body?: unknown; confidence?: unknown };
         const key = str(s.key, 40);
-        if (key) byKey.set(key, str(s.body, SECTION_BODY_MAX));
+        if (key) {
+          byKey.set(key, str(s.body, SECTION_BODY_MAX));
+          gradeByKey.set(key, normalizeConfidence(s.confidence));
+        }
       }
       // The skeleton is the server's: unknown keys are dropped, missing ones
       // render empty rather than letting the model reshape the document.
@@ -267,9 +284,33 @@ export class DocService {
         key: s.key,
         title: s.title,
         body: byKey.get(s.key) ?? '',
+        // An ungraded section is `inferred`, never `observed`: the benefit of
+        // the doubt must not be the default for the one grade that licenses a
+        // completion claim.
+        confidence: gradeByKey.get(s.key) ?? 'inferred',
       }));
       if (!sections.some((s) => s.body)) {
         throw new UnprocessableEntityException('Generated PRD carried no content; discarded.');
+      }
+
+      // A completion claim needs a witness. `committed: yes` is the only signal
+      // in the evidence produced by the member's own git rather than by a model
+      // summarising a session title, so it is the only thing that can license
+      // "this is built". See doc-claims.ts for the failure this prevents.
+      const violations = unsupportedCompletionClaims({
+        sections,
+        hasCommittedEvidence: evidenceHasCommits,
+      });
+      if (violations.length) {
+        // Rejected the same way a refusal is: the device treats a throw as an
+        // error and regenerates on its next tick, so the document keeps its
+        // previous revision rather than gaining a false one.
+        const detail = violations.map((v) => `${v.key} ("${v.phrase}")`).join(', ');
+        this.logger.warn(`Discarded PRD with unsupported completion claims: ${detail}`);
+        throw new UnprocessableEntityException(
+          `Generated PRD claimed work was complete without evidence: ${detail}. ` +
+            'Say planned, in progress, or not verified instead.',
+        );
       }
       changed = !current || JSON.stringify(current.sections ?? []) !== JSON.stringify(sections);
     } else {
@@ -381,6 +422,78 @@ export class DocService {
   }
 
   /**
+   * Every project this member may READ, plus every one they may merely ASK
+   * about — kept in two disjoint lists that are never merged.
+   *
+   * ── WHY THIS EXISTS ────────────────────────────────────────────────────────
+   * Every context tool takes a `projectKey`, and nothing ever told the model
+   * what keys exist. The measured consequence was that Claude GUESSED — in the
+   * audit it guessed "ropeteam" while sitting in a checkout named
+   * "ropeteam-monorepo", which is a different project with different documents.
+   * A wrong guess is not a failed lookup; it is confidently reading the wrong
+   * project's context. Discovery removes the guess.
+   *
+   * ── WHY IT CANNOT LEAK ─────────────────────────────────────────────────────
+   * `mine` is computed by asking `canRead` — the SAME door every other read
+   * goes through, so a project can never be listed as readable unless it truly
+   * is, and a revoke removes it here on the very next call for free.
+   *
+   * `discoverable` is a strictly weaker tier: a project must have opted in via
+   * `discoverable`, the caller must NOT already be able to read it, and all
+   * that is returned is the name, the key and a head-count. It exists so a new
+   * joiner can ask for access to something they can see the name of, which is
+   * the deadlock that made a request flow impossible before.
+   */
+  async listProjectsFor(
+    actorId: string,
+    actorRole?: OrgRole,
+  ): Promise<{ mine: ProjectListing[]; discoverable: ProjectListing[] }> {
+    const projects = await this.repo.listProjects();
+    const mine: ProjectListing[] = [];
+    const discoverable: ProjectListing[] = [];
+    const staff = callerIsOrgStaff(actorRole);
+
+    for (const project of projects) {
+      const grant = await this.projectAccess.grantStatus(project.key, actorId);
+      // The real door, not a reimplementation of it. Anything else would be a
+      // second copy of the authorization rule, free to drift from the first.
+      const readable = await this.canRead(actorId, project.key, actorRole);
+      const listing: ProjectListing = {
+        key: project.key,
+        name: project.name,
+        memberCount: project.members.length,
+        via: staff
+          ? 'staff'
+          : grant === 'active'
+            ? 'collaborator'
+            : project.members.some((m) => m.memberId === actorId)
+              ? 'member'
+              : 'discoverable',
+        requestable: false,
+        accessStatus: grant ?? undefined,
+        lastActiveAt: project.members
+          .map((m) => m.lastActiveAt)
+          .sort()
+          .at(-1),
+      };
+
+      if (readable) {
+        mine.push(listing);
+        continue;
+      }
+      // Not readable. It may be advertised only if it opted in — and a revoked
+      // collaborator is deliberately still shown the door they may knock on
+      // again, because they already know the project exists.
+      if (project.discoverable === true) {
+        discoverable.push({ ...listing, via: 'discoverable', requestable: true });
+      }
+    }
+
+    const byName = (a: ProjectListing, b: ProjectListing): number => a.name.localeCompare(b.name);
+    return { mine: mine.sort(byName), discoverable: discoverable.sort(byName) };
+  }
+
+  /**
    * Mark a revision reviewed (or back to draft). Tighter than the read door on
    * purpose: sign-off comes from someone on the project, or org staff.
    */
@@ -395,7 +508,7 @@ export class DocService {
     const registry = new ProjectRegistry(projects);
     const project = registry.resolve(projectKey);
     if (!project) throw new NotFoundException('Unknown project.');
-    const isMember = project.members.some((m) => m.memberId === actorId);
+    const isMember = await this.mayWriteProject(project, actorId);
     if (!isMember && !callerIsOrgStaff(actorRole)) {
       throw new ForbiddenException('Only the project’s own members can review its docs.');
     }
@@ -430,6 +543,47 @@ export class DocService {
     }
   }
 
+  /**
+   * The same door as assertReadable, as a boolean.
+   *
+   * Exists so the collaborators panel can ask "may this person see the project"
+   * without duplicating the rule — one implementation, two callers, no drift.
+   * Non-throwing because "no" is a legitimate answer there, not an error.
+   */
+  async canRead(actorId: string, projectKey: string, actorRole?: OrgRole): Promise<boolean> {
+    try {
+      await this.assertReadable(actorId, projectKey, actorRole);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * May this actor write to `project` — generate, save or review its docs?
+   *
+   * The write doors ask this rather than reading `project.members` directly,
+   * because that roster records TOUCH, not permission: a collaborator who was
+   * granted access, did work, and was then revoked is still on it. See
+   * `projectStanding` for why a grant row, once it exists, is the authority.
+   *
+   * Deliberately WIDER than `isNativeProjectMember()`, which the project chat
+   * door uses: an active collaborator who has done work here could write this
+   * project's docs before Collab's revoke fix and still can — preserved
+   * behaviour, not a new grant. The two differ because the artefacts differ.
+   * The docs are the PROJECT's, and a collaborator is working on it; the room
+   * is the TEAM's, and they are not on it. Only `withdrawn` is excluded here.
+   */
+  private async mayWriteProject(project: RopeProject, actorId: string): Promise<boolean> {
+    const onRoster = project.members.some((m) => m.memberId === actorId);
+    if (!onRoster) return false;
+    const standing = projectStanding(
+      true,
+      await this.projectAccess.grantStatus(project.key, actorId),
+    );
+    return standing === 'native' || standing === 'collaborator';
+  }
+
   private async assertReadable(
     actorId: string,
     projectKey: string,
@@ -441,9 +595,65 @@ export class DocService {
     if (!project) throw new NotFoundException('Unknown project.');
     if (callerIsOrgStaff(actorRole)) return project;
     const roster = new Set(project.members.map((m) => m.memberId));
-    if (roster.has(actorId)) return project;
+    // One read, because three of the four axes below need the answer.
+    const grant = await this.projectAccess.grantStatus(project.key, actorId);
+
+    // 0. An explicit revoke DENIES, and beats every axis below it.
+    //
+    //    Without this, revoking was not reliably a revoke. Axis 3 admits anyone
+    //    who shares a team with someone on the roster, so a revoked
+    //    collaborator who happened to be a teammate of any project member kept
+    //    reading the docs — and the audit found the whole suite blind to it,
+    //    because no existing test ever created a team row (every
+    //    `listTeammateIds` call returned just the caller, making axis 3
+    //    vacuous).
+    //
+    //    The semantics chosen, and the reason: an admin who clicks Revoke is
+    //    making a statement about THIS PROJECT, and the least surprising
+    //    outcome is that access to this project ends. Org-level visibility is
+    //    not withdrawn — the person keeps their team, their org chart and
+    //    everything those legitimately show; what ends is this project's
+    //    documents, decisions and file knowledge. That separation is the whole
+    //    point of keeping the two channels distinct.
+    //
+    //    `grantRevoked` deliberately does NOT include `pending` or `declined`:
+    //    an outstanding or turned-down invitation must never remove access the
+    //    person already had. See project-standing.ts.
+    //
+    //    Org staff are checked ABOVE this line and are unaffected: revoking a
+    //    project grant is not a way to strip an admin of admin.
+    if (grantRevoked(grant)) {
+      throw new ForbiddenException('Your access to this project was revoked.');
+    }
+
+    // 1. Collaboration grant — the narrow second axis. Scoped to THIS project
+    //    and to this member, checked live on every read so a revoke lands on
+    //    the next call. `listTeammateIds` is deliberately untouched: a
+    //    collaborator gains the project's docs, not general visibility of the
+    //    people on it.
+    if (grant === 'active') return project;
+
+    // 2. Native project membership. `grant === null` is what makes this
+    //    NATIVE: a roster entry belonging to someone who holds a grant row is
+    //    a consequence of that grant, not independent evidence for access, so
+    //    it cannot outlive a revoke. See ProjectAccessService.overridesRoster.
+    if (grant === null && roster.has(actorId)) return project;
+
+    // 3. The org chart. Left to run even for a revoked collaborator, because
+    //    someone who genuinely shares a team with the people on this project
+    //    would see it with no grant at all — revoking withdraws what the grant
+    //    gave, not what the org structure gives.
+    //
+    //    `id !== actorId` is load-bearing, not a micro-optimisation.
+    //    `listTeammateIds` seeds its set with the caller themselves, so without
+    //    it a revoked collaborator who had done work on the project matched
+    //    their OWN roster entry and walked straight back in — rule 2 above,
+    //    re-entered through the side door. This axis asks whether someone ELSE
+    //    on the roster is a teammate; the caller's own membership is rule 2's
+    //    question and has already been answered.
     const visible = await this.teams.listTeammateIds(actorId);
-    for (const id of roster) if (visible.has(id)) return project;
+    for (const id of roster) if (id !== actorId && visible.has(id)) return project;
+
     throw new ForbiddenException('This project is not visible to you.');
   }
 
@@ -461,6 +671,15 @@ export class DocService {
     sessionIds: string[];
     owners: Map<string, string>;
     memberCount: number;
+    /**
+     * Did any evidence session actually LAND a commit?
+     *
+     * The one signal here that a model did not write. Session titles and
+     * summaries are themselves model output describing intent, so they cannot
+     * witness completion; `committed` comes from the member's own git via
+     * git-stat.cjs. It is what licenses a section to say something is built.
+     */
+    hasCommits: boolean;
   }> {
     const accepted = new Set(registry.namesOf(project.key));
     const memberIds = new Set(project.members.map((m) => m.memberId));
@@ -494,14 +713,51 @@ export class DocService {
       return parts.join('\n');
     });
     const header = `${kept.length} recent sessions by ${memberIds.size} contributor(s), newest first:`;
+
+    /**
+     * A LANDED-WORK block, from commit metadata the server already holds.
+     *
+     * The evidence above is entirely model-written: session titles and
+     * summaries describing what someone set out to do. Given only that, the
+     * generator had nothing to ground `current_state` in except its own prior
+     * prose, which is why the audit found a PRD confidently describing
+     * unbuilt features and a "Requirements & scope" section that restated the
+     * project's own name back at the reader.
+     *
+     * These few lines are the one part of the evidence produced by the
+     * members' own git rather than by a model. No shas, no messages, no
+     * paths — a count, a span, and how many people. That is enough to tell
+     * "a year of work by four people" from "two sessions yesterday", which is
+     * the distinction the document kept getting wrong.
+     */
+    const commitDates: string[] = [];
+    for (const s of sessions) for (const c of s.commits ?? []) if (c.at) commitDates.push(c.at);
+    commitDates.sort();
+    const landed = commitDates.length
+      ? [
+          '',
+          'LANDED WORK — from commit metadata, not from any summary:',
+          `- ${commitDates.length} commit(s) recorded, between ${commitDates[0].slice(0, 10)} and ` +
+            `${commitDates[commitDates.length - 1].slice(0, 10)}.`,
+          `- ${kept.filter((x) => x.committed).length} of the ${kept.length} sessions above landed a commit.`,
+          '- Only work backed by a commit here may be described as built. Everything else is',
+          '  intent: say planned, in progress, or not verified.',
+        ]
+      : [
+          '',
+          'LANDED WORK — none recorded. No commit metadata has been synced for this project,',
+          'so nothing below can be described as implemented, verified or shipped.',
+        ];
+
     return {
-      lines: [header, ...lines],
+      lines: [header, ...lines, ...landed],
       // Excerpt candidates rank by significance, citations keep recency order.
       sessionIds: [...kept]
         .sort((a, b) => significance(b) - significance(a))
         .map((s) => s.sessionId),
       owners,
       memberCount: memberIds.size,
+      hasCommits: kept.some((s) => s.committed === true),
     };
   }
 }

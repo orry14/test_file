@@ -74,4 +74,14 @@ export class UpdateOrgDto {
   @IsOptional()
   @IsBoolean()
   transcriptSync?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      "Collab MCP: members' desktops may serve this org's project context (PRD and " +
+      'decision log) to their own Claude over a local MCP server. Independent of the ' +
+      'transcript knobs — it opens no conversations. Off by default.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  collabMcp?: boolean;
 }

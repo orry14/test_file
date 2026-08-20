@@ -92,6 +92,8 @@ import {
   type SessionShot,
   type TranscriptTurn,
   type SessionSummary,
+  type CommitRef,
+  type UncommittedShape,
   type TeamSnapshot,
   type TrailPoint,
   type UsageWindow,
@@ -514,6 +516,75 @@ function normalizeFileSet(raw: unknown): SessionFiles | undefined {
   return edited.length || read.length ? { edited, read } : undefined;
 }
 
+/** Commits a session landed — the SERVER's shape, not the payload's.
+ *
+ *  Metadata only, and enforced here rather than trusted: a sha must be a real
+ *  40-hex object name, a remote is length-capped, and any extra field a client
+ *  invents (a message, a diff, a file list) is dropped on the floor. This is the
+ *  same discipline every other untrusted sub-object gets at ingest. */
+const SHA_RE = /^[0-9a-f]{40}$/;
+const MAX_COMMITS_PER_SESSION = 10;
+
+function normalizeCommits(raw: unknown): CommitRef[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: CommitRef[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (out.length >= MAX_COMMITS_PER_SESSION) break;
+    const c = (item ?? {}) as Record<string, unknown>;
+    const sha = typeof c.sha === 'string' ? c.sha.toLowerCase() : '';
+    const at = typeof c.at === 'string' ? c.at : '';
+    if (!SHA_RE.test(sha) || !at || seen.has(sha)) continue;
+    seen.add(sha);
+    out.push({
+      sha,
+      at,
+      branch: typeof c.branch === 'string' ? c.branch.slice(0, 200) : undefined,
+      remote: typeof c.remote === 'string' ? c.remote.slice(0, 300) : undefined,
+    });
+  }
+  return out.length ? out : undefined;
+}
+
+/** Shape only: every field is a number or a path, and none of it is content. */
+const MAX_SHAPE_FILES_PER_SESSION = 25;
+
+function normalizeUncommitted(raw: unknown): UncommittedShape | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const u = raw as Record<string, unknown>;
+  const rows = Array.isArray(u.files) ? u.files : [];
+  const files: UncommittedShape['files'] = [];
+  const seen = new Set<string>();
+  for (const item of rows) {
+    if (files.length >= MAX_SHAPE_FILES_PER_SESSION) break;
+    const f = (item ?? {}) as Record<string, unknown>;
+    const path = typeof f.path === 'string' ? f.path.slice(0, 200) : '';
+    // Absolute paths would disclose the layout of someone's machine; the client
+    // sends repo-relative, and anything else is dropped rather than trimmed.
+    if (!path || path.startsWith('/') || path.includes('..') || seen.has(path)) continue;
+    seen.add(path);
+    const num = (v: unknown): number =>
+      typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(Math.floor(v), 1_000_000) : 0;
+    files.push({
+      path,
+      added: num(f.added),
+      removed: num(f.removed),
+      ...(f.binary === true ? { binary: true } : {}),
+    });
+  }
+  const count = (v: unknown): number =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(Math.floor(v), 100_000) : 0;
+  const untracked = count(u.untracked);
+  if (!files.length && !untracked) return undefined;
+  return {
+    files,
+    added: files.reduce((n, f) => n + f.added, 0),
+    removed: files.reduce((n, f) => n + f.removed, 0),
+    untracked,
+    at: typeof u.at === 'string' ? u.at : new Date().toISOString(),
+  };
+}
+
 function normalizeSession(raw: Record<string, unknown>): SessionSummary | null {
   if (typeof raw.sessionId !== 'string' || typeof raw.costUsd !== 'number') return null;
   return {
@@ -538,6 +609,8 @@ function normalizeSession(raw: Record<string, unknown>): SessionSummary | null {
     shot: normalizeShot(raw.shot),
     files: normalizeFileSet(raw.files),
     committed: raw.committed === true ? true : undefined,
+    commits: normalizeCommits(raw.commits),
+    uncommitted: normalizeUncommitted(raw.uncommitted),
   };
 }
 
@@ -3427,6 +3500,7 @@ export class RopeteamService {
       historyFrom: string;
       workDetail: boolean;
       transcriptSync: boolean;
+      collabMcp: boolean;
       serverAnswersMentions: boolean;
     };
     projectSync: Record<string, 'sync' | 'off'>;
@@ -3457,6 +3531,8 @@ export class RopeteamService {
         // Tier 2 implies Tier 1½ on the way out too, whatever is stored.
         workDetail: org?.workDetail === true || org?.transcriptSync === true,
         transcriptSync: org?.transcriptSync === true,
+        // Collab MCP — the desktop starts no MCP server without it.
+        collabMcp: org?.collabMcp === true,
         // With a server key the mention agent answers centrally — devices
         // stand down so one question never gets two answers.
         serverAnswersMentions: this.cfg.isStoryConfigured(),

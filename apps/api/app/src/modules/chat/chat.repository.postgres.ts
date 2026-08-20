@@ -1,3 +1,4 @@
+import type { ProjectAccessStatus } from '@ropeteam/contracts';
 import { Injectable } from '@nestjs/common';
 import { DOC_TYPE } from '../storage/doc-types.js';
 import { PostgresBaseRepository } from '../postgres/postgres-base.repository.js';
@@ -67,6 +68,27 @@ export class PostgresChatRepository extends ChatRepository {
     return d
       ? { key: d.key, name: d.name, members: d.members ?? [], aliases: d.aliases ?? [] }
       : null;
+  }
+
+  /**
+   * This member's Collab grant for this project, or null if they were never
+   * invited. The channel door uses it to tell a NATIVE project member apart
+   * from a collaborator who joined the derived roster by syncing work — a grant
+   * opens the project's docs and must not open the team's room.
+   *
+   * Keyed exactly as ProjectAccessService writes it (`${projectKey}:${memberId}`),
+   * and org-scoped by the base repository like every other read here.
+   */
+  override async findProjectAccessStatus(
+    projectKey: string,
+    memberId: string,
+  ): Promise<ProjectAccessStatus | null> {
+    const docs = await this.base.queryDocs<{ status: ProjectAccessStatus }>(
+      `type = $1 AND doc->>'projectKey' = $2 AND doc->>'memberId' = $3`,
+      [DOC_TYPE.ROPE_PROJECT_ACCESS, projectKey, memberId],
+      { limit: 1 },
+    );
+    return docs[0]?.status ?? null;
   }
 
   override async deleteThreadCascade(threadKey: string): Promise<void> {

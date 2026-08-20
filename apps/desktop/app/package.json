@@ -30,9 +30,17 @@
     "check:undef": "eslint --no-inline-config electron",
     "test:gitstat": "node --test electron/git-stat.test.cjs",
     "test:titler": "node --test electron/titler.test.cjs",
-    "verify": "vite build && pnpm check:hooks && pnpm check:undef && pnpm typecheck && npm run test:workbench --silent && npm run test:chatagent --silent && npm run test:gitstat --silent && npm run test:presence --silent && npm run test:orgscope --silent && npm run test:titler --silent",
+    "verify": "vite build && pnpm check:hooks && pnpm check:undef && pnpm typecheck && npm run test:workbench --silent && npm run test:chatagent --silent && npm run test:gitstat --silent && npm run test:syncqueue --silent && npm run test:context --silent && npm run test:injection --silent && npm run test:presence --silent && npm run test:orgscope --silent && npm run test:titler --silent",
     "test:presence": "node --test electron/chat-presence.test.cjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:syncqueue": "node --test electron/sync-queue.test.cjs",
+    "test:context": "node --test electron/context-client.test.cjs",
+    "test:injection": "node --test electron/injection-corpus.test.cjs",
+    "test:mcpstdio": "node --test electron/mcp-stdio.test.cjs",
+    "test:freshness": "node --test electron/freshness.test.cjs",
+    "test:mcpsignals": "node --test electron/mcp-signals.test.cjs",
+    "test:gitcompare": "node --test electron/git-compare.test.cjs",
+    "test:shape": "node --test electron/uncommitted-shape.test.cjs"
   },
   "build": {
     "appId": "com.ropeteam.app",
@@ -72,6 +80,7 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.222",
+    "@modelcontextprotocol/sdk": "1.30.0",
     "@ropeteam/contracts": "workspace:*",
     "@ropeteam/core": "workspace:*",
     "@ropeteam/ui": "workspace:*",
@@ -80,7 +89,8 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "recharts": "^2.12.7",
-    "socket.io-client": "^4.8.3"
+    "socket.io-client": "^4.8.3",
+    "zod": "3.25.76"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",

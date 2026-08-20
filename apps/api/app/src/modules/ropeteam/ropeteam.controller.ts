@@ -28,7 +28,21 @@ import { RotateKeyDto } from './dto/rotate-key.dto.js';
 import { StoryRequestDto } from './dto/story-request.dto.js';
 import { AdjustItemDto, ReportRequestDto, TeamDigestRequestDto } from './dto/report-request.dto.js';
 import { TranscriptRequestDto } from './dto/transcript-request.dto.js';
+import { Throttle } from '@nestjs/throttler';
+import {
+  THROTTLE_ACCESS_LIMIT,
+  THROTTLE_ACCESS_TTL_MS,
+  THROTTLE_CONTEXT_LIMIT,
+  THROTTLE_CONTEXT_TTL_MS,
+} from '../../common/constants/throttler.constants.js';
 import { ProjectWorkRequestDto } from './dto/project-work.dto.js';
+import {
+  InviteCollaboratorDto,
+  RespondCollaboratorDto,
+  RequestAccessDto,
+  DecideAccessDto,
+  RevokeCollaboratorDto,
+} from './dto/project-access.dto.js';
 import {
   ProjectDocRefreshDto,
   ProjectDocReviewDto,
@@ -46,6 +60,12 @@ import { RopeteamService } from './ropeteam.service.js';
 import { StoryService } from './story.service.js';
 import { ReportService } from './report.service.js';
 import { DocService } from './doc.service.js';
+import { ProjectAccessService } from './project-access.service.js';
+import { PathKnowledgeService } from './path-knowledge.service.js';
+import { WorkAttributionService } from './work-attribution.service.js';
+import { LiveOverlapService } from './live-overlap.service.js';
+import { ProjectCommitsService } from './project-commits.service.js';
+import { measuredRead } from './collab-metrics.js';
 import { DocLlmClient } from './doc-llm.client.js';
 import { DigestMailService } from './digest-mail.service.js';
 import { KB_DOC_TYPES, type KbDocType } from './ropeteam.types.js';
@@ -66,6 +86,11 @@ export class RopeteamController {
     private readonly story: StoryService,
     private readonly report: ReportService,
     private readonly doc: DocService,
+    private readonly projectAccess: ProjectAccessService,
+    private readonly pathKnowledge: PathKnowledgeService,
+    private readonly workAttribution: WorkAttributionService,
+    private readonly liveOverlap: LiveOverlapService,
+    private readonly projectCommits_: ProjectCommitsService,
     private readonly docLlm: DocLlmClient,
     private readonly digestMail: DigestMailService,
     private readonly chat: ChatService,
@@ -298,6 +323,7 @@ export class RopeteamController {
     return this.ropeteam.getProjectWork(ctx.device.memberId, projectKey, ctx.role);
   }
 
+  @Throttle({ default: { limit: THROTTLE_CONTEXT_LIMIT, ttl: THROTTLE_CONTEXT_TTL_MS } })
   @Post('project-docs')
   @ApiBearerAuth()
   @ApiOperation({
@@ -327,6 +353,377 @@ export class RopeteamController {
     if (!this.docLlm.isConfigured()) return { kicked: false };
     void this.doc.refreshDocInBackground(dto.projectKey, dto.kind);
     return { kicked: true };
+  }
+
+  // ── project collaboration access ────────────────────────────────────────
+  // A grant is scoped to ONE project and opens ONE thing: that project's docs.
+  // It never widens team visibility (listTeammateIds is untouched), and no
+  // other reader consults it, so transcripts, screenshots, patches and DMs stay
+  // exactly as unreachable as before.
+
+  @Throttle({ default: { limit: THROTTLE_ACCESS_LIMIT, ttl: THROTTLE_ACCESS_TTL_MS } })
+  @Post('project-access/invite')
+  @ApiOperation({
+    summary:
+      'Invite a member to collaborate on a project. Project members and org staff only. ' +
+      'The invitee gets a pending invitation and reads nothing until they accept.',
+  })
+  inviteCollaborator(@CurrentUser() user: AuthenticatedUser, @Body() dto: InviteCollaboratorDto) {
+    return this.projectAccess.invite(
+      user.id,
+      dto.projectKey,
+      dto.memberId,
+      { note: dto.note },
+      user.role,
+    );
+  }
+
+  @Throttle({ default: { limit: THROTTLE_ACCESS_LIMIT, ttl: THROTTLE_ACCESS_TTL_MS } })
+  @Post('project-access/respond')
+  @ApiOperation({
+    summary:
+      'Accept or decline a project invitation addressed to you. Self-only — the acting ' +
+      'member comes from the token, never the body.',
+  })
+  respondCollaborator(@CurrentUser() user: AuthenticatedUser, @Body() dto: RespondCollaboratorDto) {
+    return this.projectAccess.respond(user.id, dto.projectKey, dto.accept);
+  }
+
+  @Throttle({ default: { limit: THROTTLE_ACCESS_LIMIT, ttl: THROTTLE_ACCESS_TTL_MS } })
+  @Post('project-access/request')
+  @ApiOperation({
+    summary:
+      'Ask a discoverable project for access. Writes a `requested` grant that opens nothing ' +
+      'until an approver acts. Undiscoverable projects answer as if they do not exist.',
+  })
+  requestCollaborator(@CurrentUser() user: AuthenticatedUser, @Body() dto: RequestAccessDto) {
+    return this.projectAccess.request(user.id, dto.projectKey, { note: dto.note });
+  }
+
+  @Throttle({ default: { limit: THROTTLE_ACCESS_LIMIT, ttl: THROTTLE_ACCESS_TTL_MS } })
+  @Post('project-access/decide')
+  @ApiOperation({
+    summary:
+      'Approve or decline someone’s access request. Project members and org staff only; ' +
+      'nobody may decide their own request.',
+  })
+  decideCollaborator(@CurrentUser() user: AuthenticatedUser, @Body() dto: DecideAccessDto) {
+    return this.projectAccess.decide(
+      user.id,
+      dto.projectKey,
+      dto.memberId,
+      dto.approve === true,
+      user.role,
+    );
+  }
+
+  @Throttle({ default: { limit: THROTTLE_ACCESS_LIMIT, ttl: THROTTLE_ACCESS_TTL_MS } })
+  @Post('project-access-decide-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of project-access/decide.' })
+  decideCollaboratorForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    // The DECIDER is the device's member, from the verified envelope. Only the
+    // subject of the decision comes from the body.
+    return this.projectAccess.decide(
+      ctx.device.memberId,
+      typeof b.projectKey === 'string' ? b.projectKey : '',
+      typeof b.memberId === 'string' ? b.memberId : '',
+      b.approve === true,
+      ctx.role,
+    );
+  }
+
+  @Throttle({ default: { limit: THROTTLE_ACCESS_LIMIT, ttl: THROTTLE_ACCESS_TTL_MS } })
+  @Post('project-access-request-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of project-access/request.' })
+  requestCollaboratorForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.projectAccess.request(
+      ctx.device.memberId,
+      typeof b.projectKey === 'string' ? b.projectKey : '',
+      { note: typeof b.note === 'string' ? b.note : undefined },
+    );
+  }
+
+  @Throttle({ default: { limit: THROTTLE_ACCESS_LIMIT, ttl: THROTTLE_ACCESS_TTL_MS } })
+  @Post('project-access/revoke')
+  @ApiOperation({
+    summary:
+      'Revoke a collaborator’s access. Project members and org staff may revoke anyone’s; ' +
+      'a collaborator may always revoke their own. Effective on the next read.',
+  })
+  revokeCollaborator(@CurrentUser() user: AuthenticatedUser, @Body() dto: RevokeCollaboratorDto) {
+    return this.projectAccess.revoke(user.id, dto.projectKey, dto.memberId, user.role);
+  }
+
+  @Throttle({ default: { limit: THROTTLE_CONTEXT_LIMIT, ttl: THROTTLE_CONTEXT_TTL_MS } })
+  @Get('project-access')
+  @ApiOperation({
+    summary:
+      'Collaborators on a project, plus your own pending/active invitations. The project ' +
+      'list is gated on the same door that governs its docs.',
+  })
+  async listCollaborators(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('projectKey') projectKey?: string,
+  ) {
+    const mine = await this.projectAccess.listMine(user.id);
+    if (!projectKey) return { collaborators: [], mine };
+    // The read door IS the doc door — asking who else can see a project is only
+    // answerable to someone who can see it. canRead is resolved by DocService
+    // so the two can never drift.
+    const canRead = await this.doc.canRead(user.id, projectKey, user.role);
+    const panel = await this.projectAccess.listCollaborators(user.id, projectKey, canRead);
+    return { ...panel, mine };
+  }
+
+  // ── discovery ────────────────────────────────────────────────────────────
+  // Two tiers, never merged: what you may READ, and what you may merely ASK
+  // about. `mine` is computed through the same `canRead` door as every other
+  // read, so a revoke drops a project off this list on the next call too.
+  @Throttle({ default: { limit: THROTTLE_CONTEXT_LIMIT, ttl: THROTTLE_CONTEXT_TTL_MS } })
+  @Get('projects-visible')
+  @ApiOperation({
+    summary:
+      'Projects this member may read, plus discoverable ones they may request. Names and ' +
+      'head-counts only — no docs, decisions, sessions or member identities.',
+  })
+  listVisibleProjects(@CurrentUser() user: AuthenticatedUser) {
+    return this.doc.listProjectsFor(user.id, user.role);
+  }
+
+  @Throttle({ default: { limit: THROTTLE_CONTEXT_LIMIT, ttl: THROTTLE_CONTEXT_TTL_MS } })
+  @Post('projects-visible-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET projects-visible.' })
+  listVisibleProjectsForDevice(@RopeSync() ctx: RopeSyncContext) {
+    // The acting member is the DEVICE's, from the verified envelope — there is
+    // deliberately no memberId in the body to read.
+    return this.doc.listProjectsFor(ctx.device.memberId, ctx.role);
+  }
+
+  @Throttle({ default: { limit: THROTTLE_CONTEXT_LIMIT, ttl: THROTTLE_CONTEXT_TTL_MS } })
+  @Post('project-access-list-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET project-access.' })
+  async listCollaboratorsForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const projectKey = typeof b.projectKey === 'string' ? b.projectKey : '';
+    const mine = await this.projectAccess.listMine(ctx.device.memberId);
+    if (!projectKey) return { collaborators: [], mine };
+    const canRead = await this.doc.canRead(ctx.device.memberId, projectKey, ctx.role);
+    const panel = await this.projectAccess.listCollaborators(
+      ctx.device.memberId,
+      projectKey,
+      canRead,
+    );
+    return { ...panel, mine };
+  }
+
+  @Throttle({ default: { limit: THROTTLE_ACCESS_LIMIT, ttl: THROTTLE_ACCESS_TTL_MS } })
+  @Post('project-access-respond-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of project-access/respond.' })
+  respondCollaboratorForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.projectAccess.respond(
+      ctx.device.memberId,
+      typeof b.projectKey === 'string' ? b.projectKey : '',
+      b.accept === true,
+    );
+  }
+
+  @Throttle({ default: { limit: THROTTLE_CONTEXT_LIMIT, ttl: THROTTLE_CONTEXT_TTL_MS } })
+  @Get('project-commits')
+  @ApiOperation({
+    summary:
+      'Recent commits landed on a project — sha, branch, remote, who and when. METADATA ONLY: ' +
+      'Ropeteam never stores or proxies the commit contents, and a reader inspects the change ' +
+      'in their own clone.',
+  })
+  projectCommits(@CurrentUser() user: AuthenticatedUser, @Query('projectKey') projectKey: string) {
+    return measuredRead(
+      { route: 'project-commits', actorId: user.id, projectKey: projectKey ?? '' },
+      () => this.projectCommits_.recentCommits(user.id, projectKey ?? '', user.role),
+    );
+  }
+
+  @Throttle({ default: { limit: THROTTLE_CONTEXT_LIMIT, ttl: THROTTLE_CONTEXT_TTL_MS } })
+  @Post('project-commits-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET project-commits — same door, same fields.' })
+  projectCommitsForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const key = typeof b.projectKey === 'string' ? b.projectKey : '';
+    return measuredRead(
+      { route: 'project-commits-device', actorId: ctx.device.memberId, projectKey: key },
+      () => this.projectCommits_.recentCommits(ctx.device.memberId, key, ctx.role),
+    );
+  }
+
+  @Throttle({ default: { limit: THROTTLE_CONTEXT_LIMIT, ttl: THROTTLE_CONTEXT_TTL_MS } })
+  @Get('project-changes')
+  @ApiOperation({
+    summary:
+      'The change picture: recent commits (metadata only) plus per-member in-flight work as ' +
+      'COUNTS — how many files, how big, how recent. No paths, no diffs, no content: the ' +
+      'in-flight half needs org.workDetail, and commit contents live only in readers’ clones.',
+  })
+  projectChanges(@CurrentUser() user: AuthenticatedUser, @Query('projectKey') projectKey: string) {
+    return measuredRead(
+      { route: 'project-changes', actorId: user.id, projectKey: projectKey ?? '' },
+      () => this.projectCommits_.recentChanges(user.id, projectKey ?? '', user.role),
+    );
+  }
+
+  @Throttle({ default: { limit: THROTTLE_CONTEXT_LIMIT, ttl: THROTTLE_CONTEXT_TTL_MS } })
+  @Post('project-changes-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET project-changes — same door, same fields.' })
+  projectChangesForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const key = typeof b.projectKey === 'string' ? b.projectKey : '';
+    return measuredRead(
+      { route: 'project-changes-device', actorId: ctx.device.memberId, projectKey: key },
+      () => this.projectCommits_.recentChanges(ctx.device.memberId, key, ctx.role),
+    );
+  }
+
+
+  @Throttle({ default: { limit: THROTTLE_CONTEXT_LIMIT, ttl: THROTTLE_CONTEXT_TTL_MS } })
+  @Get('work-attribution')
+  @ApiOperation({
+    summary:
+      'Who worked on a feature, or what one member worked on — graded evidence, never a guess. ' +
+      'CONFIRMED needs a commit or a validated decision citation; text matches alone are ' +
+      'INFERRED; no match is answered as no recorded evidence.',
+  })
+  workAttributionRead(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('projectKey') projectKey: string,
+    @Query('feature') feature?: string,
+    @Query('member') member?: string,
+  ) {
+    return measuredRead(
+      { route: 'work-attribution', actorId: user.id, projectKey: projectKey ?? '' },
+      () => this.workAttribution.attribute(user.id, projectKey ?? '', { feature, member }, user.role),
+    );
+  }
+
+  @Throttle({ default: { limit: THROTTLE_CONTEXT_LIMIT, ttl: THROTTLE_CONTEXT_TTL_MS } })
+  @Post('work-attribution-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET work-attribution — same door, same grading.' })
+  workAttributionForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return measuredRead(
+      {
+        route: 'work-attribution-device',
+        actorId: ctx.device.memberId,
+        projectKey: typeof b.projectKey === 'string' ? b.projectKey : '',
+      },
+      () =>
+        this.workAttribution.attribute(
+          ctx.device.memberId,
+          typeof b.projectKey === 'string' ? b.projectKey : '',
+          {
+            feature: typeof b.feature === 'string' ? b.feature : undefined,
+            member: typeof b.member === 'string' ? b.member : undefined,
+          },
+          ctx.role,
+        ),
+    );
+  }
+
+  @Throttle({ default: { limit: THROTTLE_CONTEXT_LIMIT, ttl: THROTTLE_CONTEXT_TTL_MS } })
+  @Get('overlaps')
+  @ApiOperation({
+    summary:
+      'Who else is editing the files you are editing on a project, right now. Self-only: the ' +
+      'caller is always one side, and only the INTERSECTION with their own edits is returned. ' +
+      'Requires org.workDetail.',
+  })
+  myOverlaps(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('projectKey') projectKey: string,
+    @Query('windowHours') windowHours?: string,
+  ) {
+    return measuredRead({ route: 'overlaps', actorId: user.id, projectKey: projectKey ?? '' }, () =>
+      this.liveOverlap.myOverlaps(
+        user.id,
+        projectKey ?? '',
+        windowHours ? Number(windowHours) : undefined,
+        user.role,
+      ),
+    );
+  }
+
+  @Throttle({ default: { limit: THROTTLE_CONTEXT_LIMIT, ttl: THROTTLE_CONTEXT_TTL_MS } })
+  @Post('overlaps-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET overlaps — same door, same fields.' })
+  myOverlapsForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const key = typeof b.projectKey === 'string' ? b.projectKey : '';
+    return measuredRead(
+      { route: 'overlaps-device', actorId: ctx.device.memberId, projectKey: key },
+      () =>
+        this.liveOverlap.myOverlaps(
+          ctx.device.memberId,
+          key,
+          typeof b.windowHours === 'number' ? b.windowHours : undefined,
+          ctx.role,
+        ),
+    );
+  }
+
+  @Throttle({ default: { limit: THROTTLE_CONTEXT_LIMIT, ttl: THROTTLE_CONTEXT_TTL_MS } })
+  @Get('who-knows')
+  @ApiOperation({
+    summary:
+      'Who has edited a path on a project — contributors, session counts and recency. ' +
+      'Requires org.workDetail (Tier 1½). Never returns anyone’s file list.',
+  })
+  whoKnows(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('projectKey') projectKey: string,
+    @Query('path') path: string,
+  ) {
+    return measuredRead(
+      { route: 'who-knows', actorId: user.id, projectKey: projectKey ?? '' },
+      () => this.pathKnowledge.whoKnows(user.id, projectKey ?? '', path ?? '', user.role),
+    );
+  }
+
+  @Throttle({ default: { limit: THROTTLE_CONTEXT_LIMIT, ttl: THROTTLE_CONTEXT_TTL_MS } })
+  @Post('who-knows-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET who-knows — same door, same fields.' })
+  whoKnowsForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    const key = typeof b.projectKey === 'string' ? b.projectKey : '';
+    return measuredRead(
+      { route: 'who-knows-device', actorId: ctx.device.memberId, projectKey: key },
+      () =>
+        this.pathKnowledge.whoKnows(
+          ctx.device.memberId,
+          key,
+          typeof b.path === 'string' ? b.path : '',
+          ctx.role,
+        ),
+    );
   }
 
   @Post('project-doc-review')
@@ -1041,6 +1438,7 @@ export class RopeteamController {
     return { stored: saved !== null, rev: saved?.rev ?? null };
   }
 
+  @Throttle({ default: { limit: THROTTLE_CONTEXT_LIMIT, ttl: THROTTLE_CONTEXT_TTL_MS } })
   @Post('doc-cached')
   @Public()
   @UseGuards(DeviceSignatureGuard)
@@ -1048,7 +1446,9 @@ export class RopeteamController {
   docCachedForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
     const b = dto.body ?? {};
     const projectKey = typeof b.projectKey === 'string' ? b.projectKey : '';
-    return this.doc.getDocs(ctx.device.memberId, projectKey, ctx.role);
+    return measuredRead({ route: 'doc-cached', actorId: ctx.device.memberId, projectKey }, () =>
+      this.doc.getDocs(ctx.device.memberId, projectKey, ctx.role),
+    );
   }
 
   @Post('doc-review')

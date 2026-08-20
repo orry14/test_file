@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { displayNameFrom } from '../ropeteam/display-name.js';
+import { isNativeProjectMember } from '../ropeteam/project-standing.js';
 import {
   ROPETEAM_EVENTS,
   type AgentAnsweredEvent,
@@ -159,15 +160,30 @@ export class WorkAgentListener {
     return true;
   }
 
-  /** May the room's whole active roster see every one of these members? */
+  /**
+   * May the room's whole active roster see every one of these members?
+   *
+   * The audience is who can actually OPEN the room, which is native members —
+   * not everyone on the derived roster. A Collab collaborator lands on that
+   * roster by syncing work, and is deliberately nobody's teammate, so counting
+   * them made `visibleToAll` false for essentially every native member: one
+   * collaborator silently suppressed this project's collision and blocker posts
+   * for the whole team, for a rolling week, renewed by every contribution. They
+   * cannot read the room, so they were never part of the question.
+   */
   private async mayName(projectKey: string, ids: string[]): Promise<boolean> {
     const hidden = await this.users.listHiddenFromPeers();
     if (ids.some((id) => hidden.has(id))) return false;
     const doc = await this.repo.findChannelProject(projectKey);
     const now = Date.now();
-    const audience = (doc?.members ?? [])
-      .filter((m) => now - Date.parse(m.lastActiveAt) <= PROJECT_ACTIVE_WINDOW_MS)
-      .map((m) => m.memberId);
+    const active = (doc?.members ?? []).filter(
+      (m) => now - Date.parse(m.lastActiveAt) <= PROJECT_ACTIVE_WINDOW_MS,
+    );
+    const audience: string[] = [];
+    for (const m of active) {
+      const grant = await this.repo.findProjectAccessStatus(doc?.key ?? projectKey, m.memberId);
+      if (isNativeProjectMember(true, grant)) audience.push(m.memberId);
+    }
     for (const id of ids) {
       if (!(await this.teams.visibleToAll(audience, id))) return false;
     }

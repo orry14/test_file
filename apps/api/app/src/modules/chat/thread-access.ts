@@ -6,6 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { currentOrgContextOrNull, currentOrgId } from '../../common/context/org-context.js';
+import { projectStanding } from '../ropeteam/project-standing.js';
 import { MembershipsRepository } from '../orgs/memberships.repository.js';
 import type { OrgRole } from '../orgs/orgs.types.js';
 import { callerIsOrgStaff, isOrgStaff } from '../teams/org-staff.js';
@@ -254,16 +255,46 @@ export class ThreadAccess {
       // anyone who can see one of them, staff — and anyone with a membership
       // row, because going quiet mutes a room but never evicts you from it.
       // Refusals stay uniform: a probe learns nothing about what exists.
+      //
+      // What a Collab grant must NOT do is satisfy any of it. A collaborator
+      // who syncs work under this project's name joins the DERIVED roster, and
+      // the roster alone used to open the room — so a grant whose only scope is
+      // `docs` was quietly handing out the team's conversation as well.
       if (project.orgId !== currentOrgId()) throw new ForbiddenException('Unknown channel');
       if (callerIsOrgStaff(actorRole)) return;
       const doc = await this.chatRepo?.findChannelProject(project.projectKey);
       const roster = new Set((doc?.members ?? []).map((m) => m.memberId));
-      if (roster.has(actorId)) return;
+      // Grants are filed under the CANONICAL key, which is not always the key
+      // in the thread key — a rename leaves aliases behind and old rooms keep
+      // resolving through them, so ask with the key the project doc reports.
+      const grant =
+        (await this.chatRepo?.findProjectAccessStatus(doc?.key ?? project.projectKey, actorId)) ??
+        null;
+      const standing = projectStanding(roster.has(actorId), grant);
+
+      // 1. The project's own people — native membership only.
+      if (standing === 'native') return;
+
+      // 2. Anyone who can see one of them. `id !== actorId` is load-bearing
+      //    now: listTeammateIds seeds its set with the caller, so without it a
+      //    collaborator sitting on the roster matches their OWN entry and walks
+      //    straight back in through rule 1's side door. It was unreachable
+      //    while rule 1 admitted every roster member, and a hole the moment it
+      //    stopped. Left running for a collaborator who genuinely shares a team
+      //    with someone here: they would have this room with no grant at all.
       if (roster.size) {
         const teammates = await this.teams.listTeammateIds(actorId);
-        for (const id of roster) if (teammates.has(id)) return;
+        for (const id of roster) if (id !== actorId && teammates.has(id)) return;
       }
-      if (await this.chatRepo?.findMembership(actorId, threadKey)) return;
+
+      // 3. A membership row — but only for someone Collab was never involved
+      //    with. The clause exists so a native member whose roster entry decayed
+      //    keeps the room they were already in. It must not be the way a
+      //    collaborator makes one visit permanent, which is precisely what it
+      //    had become: a single read wrote a CHAT_THREAD_MEMBER row, and from
+      //    then on access outlived both the roster and the revoke.
+      if (standing === 'none' && (await this.chatRepo?.findMembership(actorId, threadKey))) return;
+
       throw new ForbiddenException('Unknown channel');
     }
     const reserved = reservedChannelOf(threadKey);

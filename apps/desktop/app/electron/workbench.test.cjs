@@ -67,7 +67,14 @@ test('normalize maps an init line', () => {
     model: 'claude-opus-5',
     tools: ['Read', 'Bash'],
   });
-  assert.deepEqual(evt, { type: 'init', sessionId: 's1', cwd: '/repo', model: 'claude-opus-5', tools: 2 });
+  assert.deepEqual(evt, {
+    type: 'init',
+    sessionId: 's1',
+    cwd: '/repo',
+    model: 'claude-opus-5',
+    tools: 2,
+    mcpServers: [],
+  });
 });
 
 test('normalize drops hook chatter', () => {
@@ -345,4 +352,29 @@ test('the diff stat is read for a known project only', () => {
   );
   assert.ok(body.includes('await knownProject(dir)'), 'must validate the path');
   assert.ok(body.includes('if (!root) return { ok: false }'), 'must refuse an unknown path');
+});
+
+test('init carries MCP server status so a failed server is debuggable', () => {
+  // A broken MCP server never fails the run (Step 2 probe): the session simply
+  // lacks its tools. Without this field that is invisible to the Workbench.
+  const evt = workbench.normalize({
+    type: 'system',
+    subtype: 'init',
+    session_id: 's1',
+    tools: ['Read', 'Bash'],
+    mcp_servers: [
+      { name: 'ropeteam', status: 'connected' },
+      { name: 'broken', status: 'failed' },
+    ],
+  });
+  assert.equal(evt.type, 'init');
+  assert.deepEqual(evt.mcpServers, [
+    { name: 'ropeteam', status: 'connected' },
+    { name: 'broken', status: 'failed' },
+  ]);
+});
+
+test('init reports an empty MCP list rather than undefined when none are registered', () => {
+  const evt = workbench.normalize({ type: 'system', subtype: 'init', session_id: 's1', tools: [] });
+  assert.deepEqual(evt.mcpServers, [], 'none configured must be distinguishable from failed');
 });

@@ -84,6 +84,16 @@ export interface Org {
    * a per-device off switch.
    */
   transcriptSync?: boolean;
+  /**
+   * Collab MCP: members' desktops may expose this org's project context to
+   * their own Claude through the local MCP server.
+   *
+   * Independent of the transcript knobs on purpose — it opens the PRD and the
+   * decision log, which are org artifacts already readable in the app, and
+   * nothing else. Off until an admin turns it on, so an org that has not opted
+   * into Collab has no MCP surface at all.
+   */
+  collabMcp?: boolean;
 }
 
 /**

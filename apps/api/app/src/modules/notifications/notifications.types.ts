@@ -21,6 +21,10 @@ export const NOTIFICATION_KINDS = [
   'task_done', // work you delivered was confirmed done
   // ── chat-driven ────────────────────────────────────────────────────────
   'session_reply', // someone replied in a thread about your session
+  // ── collaboration ──────────────────────────────────────────────────────
+  'project_access_invited', // you were invited to collaborate on a project
+  'project_access_granted', // someone accepted your project invitation
+  'project_access_requested', // someone asked for access to a project you work on
   // ── future producers (declared, not yet emitted) ───────────────────────
   'task_deadline',
   'mention',
@@ -46,6 +50,7 @@ export const NOTIFICATION_ENTITY_TYPES = [
   'chat',
   'user',
   'integration',
+  'project',
 ] as const;
 export type NotificationEntityType = (typeof NOTIFICATION_ENTITY_TYPES)[number];
 

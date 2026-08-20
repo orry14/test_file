@@ -138,6 +138,7 @@ export interface UpdateOrgInput {
   autoJoinDomains?: string[];
   workDetail?: boolean;
   transcriptSync?: boolean;
+  collabMcp?: boolean;
 }
 
 /** One org a user was auto-joined into by email domain. */
@@ -504,6 +505,10 @@ export class OrgsService {
       patch.workDetail = input.workDetail;
       if (!input.workDetail) patch.transcriptSync = false;
     }
+    // Deliberately independent of the pair above: Collab MCP serves the PRD and
+    // decision log, which are org artifacts, not conversations. Coupling it to
+    // transcriptSync would imply it carries transcripts, which it does not.
+    if (input.collabMcp !== undefined) patch.collabMcp = input.collabMcp;
 
     const updated = await this.orgs.update(orgId, patch);
     if (!updated) throw new NotFoundException('Organization not found.');

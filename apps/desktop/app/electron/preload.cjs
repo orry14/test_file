@@ -93,6 +93,13 @@ contextBridge.exposeInMainWorld('tokenAPI', {
 
   // Workbench — run a Claude session in a real project and stream it back.
   workbenchProjects: () => ipcRenderer.invoke('workbench:projects'),
+  workbenchOverlaps: (args) => ipcRenderer.invoke('workbench:overlaps', args),
+  workbenchCommits: (args) => ipcRenderer.invoke('workbench:commits', args),
+  collabOverview: (args) => ipcRenderer.invoke('collab:overview', args),
+  collabCollaborators: (args) => ipcRenderer.invoke('collab:collaborators', args),
+  collabWhoKnows: (args) => ipcRenderer.invoke('collab:whoKnows', args),
+  workbenchShowCommit: (args) => ipcRenderer.invoke('workbench:showCommit', args),
+  workbenchCompareRefs: (args) => ipcRenderer.invoke('workbench:compareRefs', args),
   workbenchSessions: (args) => ipcRenderer.invoke('workbench:sessions', args),
   workbenchTranscript: (args) => ipcRenderer.invoke('workbench:transcript', args),
   workbenchPickPaths: (args) => ipcRenderer.invoke('workbench:pickPaths', args),

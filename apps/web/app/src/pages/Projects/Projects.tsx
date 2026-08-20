@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookOpen, Loader2 } from 'lucide-react';
+import { BookOpen, Loader2, Users } from 'lucide-react';
 import { projectChannelKeyFor } from '@ropeteam/ui';
 import { ropeteamApi } from '@services/api';
 import { useToast } from '@components/Feedback/ToastProvider';
+import { CollaboratorsPanel } from '@components/Projects/CollaboratorsPanel';
+import { WorkPanel } from '@components/Projects/WorkPanel';
+import { PendingInvitations } from '@components/Projects/PendingInvitations';
 
 /**
  * Projects — the signed-in member's own project→org routing, the web twin of the
@@ -48,6 +51,8 @@ export const Projects: React.FC = () => {
   const [data, setData] = useState<ProjectSync | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<Set<string>>(new Set());
+  /** Which project's collaborators panel is open — one at a time, by canonical key. */
+  const [openCollab, setOpenCollab] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -116,6 +121,8 @@ export const Projects: React.FC = () => {
         </p>
       </div>
 
+      <PendingInvitations />
+
       {failed ? (
         <div className="rounded-2xl border border-white/10 bg-white/5 p-6 text-sm text-text-muted">
           Couldn't load your projects. Try again in a moment.
@@ -140,7 +147,8 @@ export const Projects: React.FC = () => {
             // 'sync' reads as the default there rather than a missing option.
             const value = raw === 'off' ? 'off' : data.multiOrg ? raw ?? '' : '';
             return (
-              <div key={p.name} className="flex items-center justify-between gap-4 px-5 py-4">
+              <div key={p.name} className="flex flex-col">
+              <div className="flex items-center justify-between gap-4 px-5 py-4">
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <p className="truncate text-sm text-text-primary">{p.name}</p>
                   <p className="n-p3 text-text-muted">
@@ -168,6 +176,17 @@ export const Projects: React.FC = () => {
                       Docs
                     </button>
                   ) : null}
+                  {docsKey ? (
+                    <button
+                      type="button"
+                      title="Who else can read this project's context"
+                      onClick={() => setOpenCollab(openCollab === docsKey ? null : docsKey)}
+                      className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-sm text-text-secondary hover:text-text-primary"
+                    >
+                      <Users size={14} />
+                      People
+                    </button>
+                  ) : null}
                   {busy.has(key) && <Loader2 size={14} className="animate-spin text-text-muted" />}
                   <select
                     value={value}
@@ -187,6 +206,13 @@ export const Projects: React.FC = () => {
                     <option value="off">Don't sync</option>
                   </select>
                 </div>
+              </div>
+              {docsKey && openCollab === docsKey ? (
+                <div className="px-5 pb-4">
+                  <CollaboratorsPanel projectKey={docsKey} projectName={p.name} />
+                  <WorkPanel projectKey={docsKey} />
+                </div>
+              ) : null}
               </div>
             );
           })}

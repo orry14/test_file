@@ -24,7 +24,14 @@ import { ReportSweepService } from './report-sweep.service.js';
 import { StorySweepService } from './story-sweep.service.js';
 import { DocLlmClient } from './doc-llm.client.js';
 import { DocService } from './doc.service.js';
+import { ProjectAccessService } from './project-access.service.js';
+import { PathKnowledgeService } from './path-knowledge.service.js';
+import { LiveOverlapService } from './live-overlap.service.js';
+import { ProjectCommitsService } from './project-commits.service.js';
+import { WorkAttributionService } from './work-attribution.service.js';
+import { ProjectFileContextService } from './project-file-context.service.js';
 import { DocSweepService } from './doc-sweep.service.js';
+import { CollabAlertsService } from './collab-alerts.service.js';
 import { RecapService } from './recap.service.js';
 import { MentionAgentService } from './mention-agent.service.js';
 import { DigestMailService } from './digest-mail.service.js';
@@ -48,8 +55,15 @@ import { ToolSessionStore } from './tool-session.store.js';
     ReportSweepService,
     StorySweepService,
     DocService,
+    ProjectAccessService,
+    PathKnowledgeService,
+    LiveOverlapService,
+    ProjectCommitsService,
+    WorkAttributionService,
+    ProjectFileContextService,
     DocLlmClient,
     DocSweepService,
+    CollabAlertsService,
     RecapService,
     MentionAgentService,
     DigestMailService,
