@@ -67,7 +67,7 @@ export class WorkAttributionService {
       { requireWorkDetail: false },
     );
     const accepted = new Set(registry.namesOf(project.key));
-    const nameable = await this.ctx.nameableFilter(actorId, project.key, roster, actorRole);
+    const nameable = await this.ctx.nameableFilter(actorId, project, roster, actorRole);
     // Only people this caller may see named can appear in ANY answer — the
     // same rule the overlap and path-knowledge reads apply.
     const visible = snapshots.filter((s) => nameable(s.id));

@@ -138,7 +138,7 @@ export class LiveOverlapService {
       fps.filter((f: AreaFingerprint) => f.memberId !== actorId).map((f) => overlapOf(m, f)),
     );
 
-    const nameable = await this.ctx.nameableFilter(actorId, project.key, roster, actorRole);
+    const nameable = await this.ctx.nameableFilter(actorId, project, roster, actorRole);
     const lastActive = new Map(project.members.map((m) => [m.memberId, m.lastActiveAt]));
 
     // Change SHAPE for the same window and the same accepted project names, from

@@ -41,6 +41,8 @@ import {
   RespondCollaboratorDto,
   RequestAccessDto,
   DecideAccessDto,
+  SetFounderDto,
+  SetDiscoverableDto,
   RevokeCollaboratorDto,
 } from './dto/project-access.dto.js';
 import {
@@ -63,6 +65,7 @@ import { DocService } from './doc.service.js';
 import { ProjectAccessService } from './project-access.service.js';
 import { PathKnowledgeService } from './path-knowledge.service.js';
 import { WorkAttributionService } from './work-attribution.service.js';
+import { ProjectAdminService } from './project-admin.service.js';
 import { LiveOverlapService } from './live-overlap.service.js';
 import { ProjectCommitsService } from './project-commits.service.js';
 import { measuredRead } from './collab-metrics.js';
@@ -89,6 +92,7 @@ export class RopeteamController {
     private readonly projectAccess: ProjectAccessService,
     private readonly pathKnowledge: PathKnowledgeService,
     private readonly workAttribution: WorkAttributionService,
+    private readonly projectAdmin: ProjectAdminService,
     private readonly liveOverlap: LiveOverlapService,
     private readonly projectCommits_: ProjectCommitsService,
     private readonly docLlm: DocLlmClient,
@@ -481,6 +485,55 @@ export class RopeteamController {
     return { ...panel, mine };
   }
 
+
+  // ── owner/admin: project founder & discoverability ─────────────────────────
+  // Both settings gate authorization (native access; requestability), so both
+  // are org-staff-only — enforced by @Roles here AND by callerIsOrgStaff in the
+  // service. Cross-org is free: the org-scoped repository cannot resolve
+  // another org's project.
+  @Get('project-admin')
+  @Roles('owner', 'admin')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Inspect a project\u2019s founder, discoverability and eligible members. Owner/admin only.',
+  })
+  projectAdminInspect(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('projectKey') projectKey: string,
+  ) {
+    return this.projectAdmin.inspect(projectKey ?? '', user.role);
+  }
+
+  @Post('project-admin/founder')
+  @Roles('owner', 'admin')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Designate a project\u2019s founder (the native-access member). Owner/admin only; the ' +
+      'founder must be a roster member; audited; never taken from session metadata.',
+  })
+  projectAdminSetFounder(@CurrentUser() user: AuthenticatedUser, @Body() dto: SetFounderDto) {
+    return this.projectAdmin.setFounder(
+      user.id,
+      dto.projectKey,
+      dto.memberId,
+      { expectedCurrentFounder: dto.expectedCurrentFounder },
+      user.role,
+    );
+  }
+
+  @Post('project-admin/discoverable')
+  @Roles('owner', 'admin')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Enable or disable a project\u2019s discoverability. Owner/admin only.' })
+  projectAdminSetDiscoverable(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: SetDiscoverableDto,
+  ) {
+    return this.projectAdmin.setDiscoverable(user.id, dto.projectKey, dto.discoverable, user.role);
+  }
+
   // ── discovery ────────────────────────────────────────────────────────────
   // Two tiers, never merged: what you may READ, and what you may merely ASK
   // about. `mine` is computed through the same `canRead` door as every other
@@ -516,14 +569,114 @@ export class RopeteamController {
     const b = dto.body ?? {};
     const projectKey = typeof b.projectKey === 'string' ? b.projectKey : '';
     const mine = await this.projectAccess.listMine(ctx.device.memberId);
-    if (!projectKey) return { collaborators: [], mine };
+    if (!projectKey) return { collaborators: [], mine, canManage: false };
     const canRead = await this.doc.canRead(ctx.device.memberId, projectKey, ctx.role);
     const panel = await this.projectAccess.listCollaborators(
       ctx.device.memberId,
       projectKey,
       canRead,
     );
-    return { ...panel, mine };
+    // Whether THIS device's member may administer access — founder or org staff,
+    // computed by the same authz the writes assert. The desktop renders Invite /
+    // approve / revoke only when true; a client that shows them regardless is
+    // still refused by invite()/decide()/revoke(). Convenience, not the boundary.
+    const canManage = await this.projectAccess.canAdminister(
+      ctx.device.memberId,
+      projectKey,
+      ctx.role,
+    );
+    return { ...panel, mine, canManage };
+  }
+
+  @Throttle({ default: { limit: THROTTLE_ACCESS_LIMIT, ttl: THROTTLE_ACCESS_TTL_MS } })
+  @Post('project-access-invite-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of project-access/invite.' })
+  inviteCollaboratorForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    // The INVITER is the device's member, from the verified envelope; only the
+    // invitee and note come from the body. invite() enforces founder-or-staff.
+    return this.projectAccess.invite(
+      ctx.device.memberId,
+      typeof b.projectKey === 'string' ? b.projectKey : '',
+      typeof b.memberId === 'string' ? b.memberId : '',
+      { note: typeof b.note === 'string' ? b.note : undefined },
+      ctx.role,
+    );
+  }
+
+  @Throttle({ default: { limit: THROTTLE_ACCESS_LIMIT, ttl: THROTTLE_ACCESS_TTL_MS } })
+  @Post('project-access-revoke-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of project-access/revoke.' })
+  revokeCollaboratorForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    // Same rule as the JWT door: a member may always revoke their OWN grant;
+    // revoking anyone else's is founder-or-staff, enforced inside revoke().
+    return this.projectAccess.revoke(
+      ctx.device.memberId,
+      typeof b.projectKey === 'string' ? b.projectKey : '',
+      typeof b.memberId === 'string' ? b.memberId : '',
+      ctx.role,
+    );
+  }
+
+  // ── owner/admin: project founder & discoverability (device twins) ───────────
+  // The device siblings of the three JWT project-admin routes above. There is no
+  // @Roles guard here (device routes are @Public + DeviceSignatureGuard), so the
+  // staff-only rule rests entirely on ProjectAdminService.assertStaff(ctx.role) —
+  // the SAME check the JWT service call makes. No second authorization path.
+  @Post('project-admin-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of GET project-admin. Owner/admin devices only.' })
+  projectAdminInspectForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.projectAdmin.inspect(typeof b.projectKey === 'string' ? b.projectKey : '', ctx.role);
+  }
+
+  @Post('project-admin-founder-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of project-admin/founder. Owner/admin devices only.' })
+  projectAdminSetFounderForDevice(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    const b = dto.body ?? {};
+    return this.projectAdmin.setFounder(
+      ctx.device.memberId,
+      typeof b.projectKey === 'string' ? b.projectKey : '',
+      typeof b.memberId === 'string' ? b.memberId : '',
+      {
+        // Present-but-undefined and absent are different to setFounder (the
+        // confirmation token vs. force). Only forward the field when the client
+        // actually sent one, string or explicit null.
+        ...(b.expectedCurrentFounder === undefined
+          ? {}
+          : {
+              expectedCurrentFounder:
+                typeof b.expectedCurrentFounder === 'string' ? b.expectedCurrentFounder : null,
+            }),
+      },
+      ctx.role,
+    );
+  }
+
+  @Post('project-admin-discoverable-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({ summary: 'Device twin of project-admin/discoverable. Owner/admin devices only.' })
+  projectAdminSetDiscoverableForDevice(
+    @RopeSync() ctx: RopeSyncContext,
+    @Body() dto: SyncEnvelopeDto,
+  ) {
+    const b = dto.body ?? {};
+    return this.projectAdmin.setDiscoverable(
+      ctx.device.memberId,
+      typeof b.projectKey === 'string' ? b.projectKey : '',
+      b.discoverable === true,
+      ctx.role,
+    );
   }
 
   @Throttle({ default: { limit: THROTTLE_ACCESS_LIMIT, ttl: THROTTLE_ACCESS_TTL_MS } })
@@ -781,6 +934,19 @@ export class RopeteamController {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
   membersList(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
     return this.ropeteam.getMembersListForDevice(ctx);
+  }
+
+  @Post('members-assignable-device')
+  @Public()
+  @UseGuards(DeviceSignatureGuard)
+  @ApiOperation({
+    summary:
+      "Assignable org roster (active + invited) for the desktop's collaborator invite picker — " +
+      'the device twin of GET /users (listAssignable). Any enrolled member, same as the web.',
+  })
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- validated for its closed shape, not read
+  membersAssignable(@RopeSync() ctx: RopeSyncContext, @Body() dto: SyncEnvelopeDto) {
+    return this.ropeteam.getAssignableMembersForDevice(ctx);
   }
 
   @Post('my-teams')

@@ -6,6 +6,7 @@ import { ropeteamApi } from '@services/api';
 import { useToast } from '@components/Feedback/ToastProvider';
 import { CollaboratorsPanel } from '@components/Projects/CollaboratorsPanel';
 import { WorkPanel } from '@components/Projects/WorkPanel';
+import { ProjectAdminPanel } from '@components/Projects/ProjectAdminPanel';
 import { PendingInvitations } from '@components/Projects/PendingInvitations';
 
 /**
@@ -211,6 +212,7 @@ export const Projects: React.FC = () => {
                 <div className="px-5 pb-4">
                   <CollaboratorsPanel projectKey={docsKey} projectName={p.name} />
                   <WorkPanel projectKey={docsKey} />
+                  <ProjectAdminPanel projectKey={docsKey} />
                 </div>
               ) : null}
               </div>

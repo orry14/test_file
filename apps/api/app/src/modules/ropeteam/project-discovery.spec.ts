@@ -66,6 +66,7 @@ const project = (key: string, memberIds: string[], discoverable?: boolean): Rope
     memberId,
     lastActiveAt: '2026-07-29T10:00:00.000Z',
   })),
+  createdBy: memberIds[0],
   discoverable,
   createdAt: '2026-07-01T00:00:00.000Z',
   updatedAt: '2026-07-29T10:00:00.000Z',
@@ -171,10 +172,13 @@ describe('Project discovery and access requests', () => {
     await inOrg('newbie', 'member', async () => {
       const { discoverable } = await service.listProjectsFor('newbie');
       // Whatever else changes, these keys must never appear on a listing.
-      for (const forbidden of ['sections', 'entries', 'members', 'sessions', 'files', 'email']) {
+      for (const forbidden of ['sections', 'entries', 'members', 'sessions', 'files', 'email', 'lastActiveAt']) {
         expect(Object.keys(discoverable[0])).not.toContain(forbidden);
       }
+      // Head-count is allowed; activity timestamp is not — a non-member must
+      // not learn how recently a project they cannot read was worked on.
       expect(discoverable[0].memberCount).toBe(1);
+      expect(discoverable[0].lastActiveAt).toBeUndefined();
     });
   });
 

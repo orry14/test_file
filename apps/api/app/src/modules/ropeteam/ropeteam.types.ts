@@ -248,6 +248,30 @@ export interface RopeProject {
   /** Umbrella products this repo belongs to (admin-grouped). */
   products?: string[];
   /**
+   * The FOUNDER — the member the server recorded, from their authenticated
+   * device, as having first established this project. Set once, on creation,
+   * and never from a client-supplied session field.
+   *
+   * ── WHY THIS EXISTS ────────────────────────────────────────────────────────
+   * `members` is a derived TOUCH roster: `setMemberActivity` adds anyone whose
+   * synced session merely names the project. That is right for display and
+   * attribution and wrong for authorization — reading the roster as permission
+   * let any org member self-admit to any project by fabricating a session that
+   * names it (no grant, ignoring `discoverable`). So native READ access is no
+   * longer "on the roster"; it is "you are the founder". Everyone else reaches
+   * the project through an explicit grant, the org chart, or org staff.
+   *
+   * Server-verified provenance, not client metadata: it is the memberId on the
+   * authenticated envelope that first created the project entity, so sending
+   * more session fields cannot manufacture it. Absent only on projects created
+   * before this field existed; those are backfilled where it is unambiguous — a
+   * solo project's sole member — by ProjectRegistry.backfillSoleFounder on the
+   * next sync. A multi-member legacy project is left unset (its non-founders
+   * already hold grants, and org staff can name a founder explicitly), so no
+   * founder is ever guessed.
+   */
+  createdBy?: string;
+  /**
    * May a member who has NO access to this project see that it exists?
    *
    * Off unless someone deliberately turns it on, and it is the ONLY thing that

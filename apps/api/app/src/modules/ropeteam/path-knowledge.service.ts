@@ -81,7 +81,7 @@ export class PathKnowledgeService {
 
     const accepted = new Set(registry.namesOf(project.key));
     const found = contributorsForPath(snapshots, accepted, normalizeProjectKey, cleanPath);
-    const nameable = await this.ctx.nameableFilter(actorId, project.key, roster, actorRole);
+    const nameable = await this.ctx.nameableFilter(actorId, project, roster, actorRole);
 
     const people: PathKnowledgeResult['people'] = [];
     for (const c of found) {

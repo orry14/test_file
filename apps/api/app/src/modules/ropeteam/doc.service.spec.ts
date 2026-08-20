@@ -113,6 +113,7 @@ function project(key: string, memberIds: string[], over: Partial<RopeProject> = 
       memberId,
       lastActiveAt: '2026-07-29T10:00:00.000Z',
     })),
+    createdBy: memberIds[0],
     createdAt: '2026-07-01T00:00:00.000Z',
     updatedAt: '2026-07-29T10:00:00.000Z',
     ...over,
@@ -244,7 +245,7 @@ describe('DocService — living project docs', () => {
       // cooldown holds them; force skips it.
       await inOrg('abhi', 'member', () =>
         repo.saveProject(
-          project('alpha', [], {
+          project('alpha', ['abhi'], {
             members: [{ memberId: 'abhi', lastActiveAt: '2026-07-29T12:30:00.000Z' }],
           }),
         ),
@@ -404,11 +405,17 @@ describe('DocService — living project docs', () => {
       await inOrg('abhi', 'member', () => service.saveDoc('abhi', 'alpha', 'prd', PRD_PAYLOAD));
     });
 
-    it('roster members and org staff read; an unrelated member is refused', async () => {
-      const mine = await inOrg('rajeesh', 'member', () => service.getDocs('rajeesh', 'alpha'));
-      expect(mine.prd?.rev).toBe(1);
+    it('the founder and org staff read; a touch-only member and an unrelated member are refused', async () => {
+      const founder = await inOrg('abhi', 'member', () => service.getDocs('abhi', 'alpha'));
+      expect(founder.prd?.rev).toBe(1);
       const staff = await inOrg('edo', 'admin', () => service.getDocs('edo', 'alpha', 'admin'));
       expect(staff.prd?.rev).toBe(1);
+      // rajeesh is on the derived TOUCH roster with no grant. Post the
+      // self-admission fix that is display and attribution only — never read
+      // authorization — so rajeesh is refused exactly like a stranger.
+      await expect(
+        inOrg('rajeesh', 'member', () => service.getDocs('rajeesh', 'alpha')),
+      ).rejects.toThrow(/not visible/);
       await expect(
         inOrg('outsider', 'member', () => service.getDocs('outsider', 'alpha')),
       ).rejects.toThrow(/not visible/);
@@ -499,12 +506,17 @@ describe('DocService — living project docs', () => {
       ).rejects.toThrow(/Not your project/);
     });
 
-    it('review sign-off is roster-or-staff, not the wider read door', async () => {
-      const reviewed = await inOrg('rajeesh', 'member', () =>
-        service.setReviewed('rajeesh', 'alpha', 'prd', true),
+    it('review sign-off is founder-or-worked-collaborator-or-staff, not the read door', async () => {
+      const reviewed = await inOrg('abhi', 'member', () =>
+        service.setReviewed('abhi', 'alpha', 'prd', true),
       );
       expect(reviewed.status).toBe('reviewed');
-      expect(reviewed.reviewedBy).toBe('rajeesh');
+      expect(reviewed.reviewedBy).toBe('abhi');
+      // A touch-only roster member cannot sign off — touch is not authority.
+      await expect(
+        inOrg('rajeesh', 'member', () => service.setReviewed('rajeesh', 'alpha', 'prd', true)),
+      ).rejects.toThrow(/own members/);
+      // Nor can a pure reader: a grant opens the docs, not the review pen.
       await expect(
         inOrg('outsider', 'member', () => service.setReviewed('outsider', 'alpha', 'prd', true)),
       ).rejects.toThrow(/own members/);
@@ -547,8 +559,8 @@ describe('DocService — living project docs', () => {
     });
 
     it('a project member gets the contributors to a path', async () => {
-      const r = await inOrg('rajeesh', 'member', () =>
-        paths.whoKnows('rajeesh', 'alpha', 'src/auth/oauth.ts'),
+      const r = await inOrg('abhi', 'member', () =>
+        paths.whoKnows('abhi', 'alpha', 'src/auth/oauth.ts'),
       );
       expect(r.available).toBe(true);
       expect(r.people.map((p) => p.memberId)).toEqual(['abhi']);
@@ -609,8 +621,8 @@ describe('DocService — living project docs', () => {
     });
 
     it('an unknown path is an empty answer, not an error', async () => {
-      const r = await inOrg('rajeesh', 'member', () =>
-        paths.whoKnows('rajeesh', 'alpha', 'src/nope.ts'),
+      const r = await inOrg('abhi', 'member', () =>
+        paths.whoKnows('abhi', 'alpha', 'src/nope.ts'),
       );
       expect(r.available).toBe(true);
       expect(r.people).toHaveLength(0);
@@ -632,8 +644,8 @@ describe('DocService — living project docs', () => {
           cfgStub,
         ),
       );
-      const r = await inOrg('rajeesh', 'member', () =>
-        off.whoKnows('rajeesh', 'alpha', 'src/auth/oauth.ts'),
+      const r = await inOrg('abhi', 'member', () =>
+        off.whoKnows('abhi', 'alpha', 'src/auth/oauth.ts'),
       );
       expect(r.available).toBe(false);
       expect(r.people).toHaveLength(0);
@@ -736,6 +748,83 @@ describe('DocService — living project docs', () => {
         }
         // PRD_PAYLOAD grades nothing, so every section must be `inferred`.
         expect(saved!.sections!.every((x) => x.confidence === 'inferred')).toBe(true);
+      });
+    });
+
+    /**
+     * PRD REVIEW POLICY — a human sign-off is protected from AI overwrite.
+     *
+     * The policy: an unreviewed AI doc MAY be shown (it is always labelled a
+     * draft — verified in the MCP/UI layers), but once a human marks a revision
+     * `reviewed`, the automatic generators must never regenerate over it. Only
+     * an explicit human Refresh (`force`) may, and that resets it to draft.
+     */
+    describe('reviewed docs are protected from AI overwrite', () => {
+      const bump = async (): Promise<void> => {
+        // Make the project look worked-on AFTER the doc, so the auto picker
+        // would otherwise choose it to regenerate.
+        await inOrg('abhi', 'member', () =>
+          repo.saveProject(
+            project('alpha', ['abhi'], {
+              members: [{ memberId: 'abhi', lastActiveAt: '2026-08-05T12:30:00.000Z' }],
+            }),
+          ),
+        );
+      };
+
+      it('the automatic generator SKIPS a reviewed doc even when the project moved on', async () => {
+        // Review the PRD; leave decisions unwritten. The bare (automatic) pick
+        // must not choose the reviewed PRD — it falls to the missing decisions
+        // doc instead, proving the reviewed one was excluded from selection.
+        await inOrg('abhi', 'member', () => service.saveDoc('abhi', 'alpha', 'prd', PRD_PAYLOAD));
+        await inOrg('abhi', 'member', () => service.setReviewed('abhi', 'alpha', 'prd', true));
+        await bump();
+        const auto = await inOrg('abhi', 'member', () => service.prepareDoc('abhi', {}));
+        expect(auto.status).toBe('ok');
+        if (auto.status === 'ok') expect(auto.kind).toBe('decisions');
+      });
+
+      it('an explicit human Refresh (force) MAY regenerate a reviewed doc', async () => {
+        await inOrg('abhi', 'member', () => service.saveDoc('abhi', 'alpha', 'prd', PRD_PAYLOAD));
+        await inOrg('abhi', 'member', () => service.setReviewed('abhi', 'alpha', 'prd', true));
+        await bump();
+        const forced = await inOrg('abhi', 'member', () =>
+          service.prepareDoc('abhi', { projectKey: 'alpha', kind: 'prd', force: true }),
+        );
+        expect(forced.status).toBe('ok');
+      });
+
+      it('regenerating resets status to draft — a review never silently persists over new AI text', async () => {
+        const saved = await inOrg('abhi', 'member', () =>
+          service.saveDoc('abhi', 'alpha', 'prd', PRD_PAYLOAD),
+        );
+        expect(saved!.status).toBe('draft');
+        await inOrg('abhi', 'member', () => service.setReviewed('abhi', 'alpha', 'prd', true));
+        const reviewed = await repo.getProjectDoc('alpha', 'prd');
+        expect(reviewed!.status).toBe('reviewed');
+        // A forced regeneration with changed content lands as a draft again.
+        const regen = await inOrg('abhi', 'member', () =>
+          service.saveDoc('abhi', 'alpha', 'prd', {
+            sections: [{ key: 'overview', body: 'A materially different overview.' }],
+            changeNote: 'rewrite',
+          }),
+        );
+        expect(regen!.status).toBe('draft');
+        expect(regen!.reviewedBy).toBeUndefined();
+      });
+
+      it('the background sweep never regenerates a reviewed doc', async () => {
+        await inOrg('abhi', 'member', () => service.saveDoc('abhi', 'alpha', 'prd', PRD_PAYLOAD));
+        await inOrg('abhi', 'member', () => service.setReviewed('abhi', 'alpha', 'prd', true));
+        // isStoryConfigured() is false in this suite, so the sweep short-circuits
+        // anyway; the reviewed guard sits BEFORE generation regardless and the
+        // result is the same: no regeneration.
+        const did = await inOrg('abhi', 'member', () =>
+          service.refreshDocInBackground('alpha', 'prd'),
+        );
+        expect(did).toBe(false);
+        const doc = await repo.getProjectDoc('alpha', 'prd');
+        expect(doc!.status).toBe('reviewed'); // untouched
       });
     });
   });

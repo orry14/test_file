@@ -1142,6 +1142,59 @@ async function fetchMembersList({ settings }) {
   return { members: Array.isArray(data && data.members) ? data.members : [] };
 }
 
+/**
+ * The assignable org roster (active + invited) for the collaborator INVITE
+ * picker — device twin of the web's GET /users (listAssignable). Unlike
+ * fetchMembersList, which the server scopes to teammates for a non-staff caller,
+ * this returns the full org roster to any member, so a plain-member project
+ * founder can invite anyone the web lets them. The invite WRITE is still
+ * server-authorized founder/staff.
+ */
+async function fetchAssignableMembers({ settings }) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) return { skipped: true, members: [] };
+  const { envelope, header } = makeEnvelope('query', {});
+  const res = await postSigned(cfg.endpoint, '/members-assignable-device', envelope, header);
+  const data = res && res.data ? res.data : res;
+  return { members: Array.isArray(data && data.members) ? data.members : [] };
+}
+
+/**
+ * Union the locally-scanned projects with the projects the server says this
+ * member may READ (via a grant, founder, or staff). A project someone was
+ * invited to and accepted — but has never worked on locally — has no disk
+ * sessions, so without this it would never appear in the desktop Projects list.
+ * Pure and synchronous: the caller fetches both halves and hands them in.
+ *
+ * @param {Array<{name:string, sessions:number, lastTs:string}>} local  disk-scanned rows
+ * @param {Array<{key:string, name:string, lastActiveAt?:string, via?:string, accessStatus?:string}>} mine  server "readable" tier (doc.listProjectsFor -> mine)
+ * @returns {Array} local rows unchanged, plus one row per readable server-only project
+ */
+function mergeReadableProjects(local, mine) {
+  const rows = Array.isArray(local) ? local.map((r) => ({ ...r })) : [];
+  const seen = new Set(rows.map((r) => String(r.name || '').toLowerCase()));
+  for (const m of Array.isArray(mine) ? mine : []) {
+    const name = String((m && m.name) || '').trim();
+    const key = String((m && m.key) || '').trim();
+    if (!name && !key) continue;
+    // Already listed from disk (by display name or canonical key) — the local
+    // row stays the source of truth; it carries the real session count.
+    if (seen.has(name.toLowerCase()) || (key && seen.has(key.toLowerCase()))) continue;
+    seen.add(name.toLowerCase());
+    rows.push({
+      name: name || key,
+      sessions: 0,
+      lastTs: (m && m.lastActiveAt) || '',
+      // Flags the renderer uses to show Docs/People for a project with no local
+      // work of its own, and to hide the sync-routing control that would be
+      // meaningless there.
+      readable: true,
+      canonicalKey: key || name,
+    });
+  }
+  return rows;
+}
+
 // POST /set-manager — the Overview tab's device-signed door to the same write
 // the web makes via PATCH /users/:id/manager. Admin-only server-side; throws
 // on rejection (self-assignment, cycle, not-admin) so the caller can surface
@@ -1811,6 +1864,88 @@ async function decideProjectAccess({ settings, projectKey, memberId, approve } =
   const body = { projectKey: projectKey || '', memberId: memberId || '', approve: approve === true };
   const { envelope, header } = makeEnvelope('query', body);
   const res = await postSigned(cfg.endpoint, '/project-access-decide-device', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+/**
+ * Invite a member to collaborate, as this device's member. The server enforces
+ * founder-or-staff — this is the device twin of the web's Invite control, not a
+ * second authorization path. The INVITER is proved by the envelope signature;
+ * only the invitee id and optional note travel in the body.
+ */
+async function inviteProjectAccess({ settings, projectKey, memberId, note } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const body = { projectKey: projectKey || '', memberId: memberId || '' };
+  if (note) body.note = String(note).slice(0, 280);
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/project-access-invite-device', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+/** Revoke a collaborator's access, as this device's member (own grant always; others need founder/staff). */
+async function revokeProjectAccess({ settings, projectKey, memberId } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const body = { projectKey: projectKey || '', memberId: memberId || '' };
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/project-access-revoke-device', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+/** Accept or decline an invitation addressed to this device's member. Self-only. */
+async function respondProjectAccess({ settings, projectKey, accept } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const body = { projectKey: projectKey || '', accept: accept === true };
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/project-access-respond-device', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+/** Inspect a project's founder/discoverability/eligible members. Server: owner/admin only. */
+async function projectAdminInspect({ settings, projectKey } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const { envelope, header } = makeEnvelope('query', { projectKey: projectKey || '' });
+  const res = await postSigned(cfg.endpoint, '/project-admin-device', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+/**
+ * Designate a project's founder (native-access member). Server: owner/admin only.
+ * `expectedCurrentFounder` is the confirmation token — pass it (string or null)
+ * so a concurrent change is refused rather than silently clobbered.
+ */
+async function setProjectFounder({ settings, projectKey, memberId, expectedCurrentFounder } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const body = { projectKey: projectKey || '', memberId: memberId || '' };
+  if (expectedCurrentFounder !== undefined) body.expectedCurrentFounder = expectedCurrentFounder;
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/project-admin-founder-device', envelope, header);
+  return res && res.data !== undefined ? res.data : res;
+}
+
+/** Enable or disable a project's discoverability. Server: owner/admin only. */
+async function setProjectDiscoverable({ settings, projectKey, discoverable } = {}) {
+  const cfg = settings && settings.sync;
+  if (!cfg || !cfg.enabled || !cfg.endpoint || !getIdentity()) {
+    return { error: 'sync disabled or not enrolled' };
+  }
+  const body = { projectKey: projectKey || '', discoverable: discoverable === true };
+  const { envelope, header } = makeEnvelope('query', body);
+  const res = await postSigned(cfg.endpoint, '/project-admin-discoverable-device', envelope, header);
   return res && res.data !== undefined ? res.data : res;
 }
 
@@ -2640,11 +2775,13 @@ module.exports = {
   collectUncommittedShape, shapeForSession, buildCheckins, buildCheckinCalls, buildHeartbeat, buildSignals, makeEnvelope,
   syncOnce, trySync, syncCheckinCallsNow, syncProfileNow, fetchCompanionConfig, createCallSession,
   fetchMyCheckins, fetchMyRole, fetchTeamSnapshot, fetchMemberSnapshot, fetchMyTeams,
-  fetchMembersList, fetchMyOrgs, switchOrg,
+  fetchMembersList, fetchAssignableMembers, mergeReadableProjects, fetchMyOrgs, switchOrg,
   adminOpForDevice, fetchMemberStory, setManagerForDevice,
   fetchStoryEvidence, pushStory, fetchReportEvidence, pushReport, fetchDigestEvidence, pushDigest, fetchPrepEvidence, pushPrep, fetchMemberStoryCached,
   fetchDocEvidence, pushDoc, fetchProjectDocs, pushDocReview, whoKnows, myOverlaps, projectCommits, projectAccessList,
   projectList, requestProjectAccess, decideProjectAccess, projectChanges, workAttribution,
+  inviteProjectAccess, revokeProjectAccess, respondProjectAccess,
+  projectAdminInspect, setProjectFounder, setProjectDiscoverable,
   fetchTeamDigest, fetchWorkReport, fetchTranscript, fetchTranscriptViews, fetchProjectWork, fetchMentionContext, fetchOneOnOnePrep, fetchOnePager, pushAdjustItem,
   chatInbox, chatDirectory, chatThread, chatMembers, chatPost, chatMarkRead, chatStreamTicket, chatAgentReply, searchDevice,
   chatReact, chatReplies, chatEdit, chatDelete,

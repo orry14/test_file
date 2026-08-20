@@ -1964,7 +1964,12 @@ export class RopeteamService {
         // canonical name, so all read surfaces (and the Climb's exact-string
         // join) see one string per project. Self-heals on each member's sync.
         for (const s of admitted) {
-          if (s.project) s.project = registry.absorb(s.project, issuedAt).name;
+          // `memberId` is the AUTHENTICATED device's member (DeviceSignatureGuard
+          // set it from the verified envelope, never from the body), so when
+          // this sync is the first to name a project, that member is recorded
+          // as its founder. Naming an EXISTING project passes founderId along
+          // but absorb ignores it — an established project's founder is fixed.
+          if (s.project) s.project = registry.absorb(s.project, issuedAt, memberId).name;
         }
         // Tier 1½ never enters the store unless the org turned it on — the
         // client gates too, but the server holds the line whatever arrives.
@@ -2061,6 +2066,10 @@ export class RopeteamService {
           if (!workDetailOn && s.files) s.files = undefined;
         }
         registry.setMemberActivity(memberId, next.sessions);
+        // Legacy projects (created before `createdBy` existed) get a founder
+        // stamped only where it is unambiguous — a solo project's sole member.
+        // Safe and idempotent; see ProjectRegistry.backfillSoleFounder.
+        registry.backfillSoleFounder();
         for (const p of registry.changed()) await this.repo.saveProject(p);
         // The chat side turns this into a quiet 'work' stream ping — card
         // summaries only, never turns — so an open project room refreshes.
@@ -3243,6 +3252,35 @@ export class RopeteamService {
       });
     }
     return { members };
+  }
+
+  /**
+   * The org's ASSIGNABLE roster (active + invited) for the desktop's collaborator
+   * INVITE picker — the device twin of the web's GET /users (listAssignable).
+   *
+   * Deliberately NOT getMembersListForDevice: that door is teammate-scoped for a
+   * non-staff caller, which is correct for the People/Teams views but wrong here.
+   * A project FOUNDER who is a plain member must be able to invite ANY org member,
+   * exactly as the web lets them — GET /users carries no @Roles. Reusing
+   * listAssignable keeps ONE authorization rule (any member may read the
+   * assignable roster; the invite WRITE stays gated founder/staff by invite()).
+   */
+  async getAssignableMembersForDevice(ctx: RopeSyncContext): Promise<{
+    members: { id: string; name: string; email: string; role: string; status: string }[];
+  }> {
+    const users = await runInOrg(
+      { orgId: ctx.orgId, userId: ctx.device.memberId, role: 'member' },
+      () => this.users.listAssignable(),
+    );
+    return {
+      members: users.map((u) => ({
+        id: u.id,
+        name: u.name || u.email,
+        email: u.email,
+        role: u.role,
+        status: u.status,
+      })),
+    };
   }
 
   async getTeamsForDevice(ctx: RopeSyncContext): Promise<{

@@ -959,6 +959,44 @@ ipcMain.handle(
   ),
 );
 
+// ── Projects page: People / Collaborators / Project settings ────────────────
+// The web /projects "People → Collaborators → Invite" flow, brought to the
+// desktop. Unlike the Collab rail above (which resolves the project from the
+// cwd the Workbench is showing), these are keyed by an explicit projectKey the
+// member picked from the Projects list — the project NAME, which the server
+// resolves through the registry (aliases and all), exactly as the MCP tools do.
+//
+// Authorization is NOT re-implemented here: each call is a signed envelope whose
+// acting member is the enrolled device, and the server enforces founder/staff on
+// every write (invite/revoke/decide/founder/discoverable) through the very same
+// services the web routes call. The desktop only mirrors the controls the server
+// says are allowed (the panel's `canManage`, and project-admin's own 403).
+const peopleCall = (fn) => async (_e, args = {}) => {
+  try {
+    return await fn({ ...args, settings: store.getSettings() });
+  } catch (e) {
+    return { error: String((e && e.message) || e) };
+  }
+};
+ipcMain.handle('people:panel', peopleCall((a) => syncClient.projectAccessList(a)));
+// The invite picker uses the ASSIGNABLE roster (device twin of the web's GET
+// /users), not the teammate-scoped members-list — so a plain-member founder can
+// invite any org member, exactly as the web permits. The write stays gated.
+ipcMain.handle('people:roster', peopleCall((a) => syncClient.fetchAssignableMembers(a)));
+ipcMain.handle('people:invite', peopleCall((a) => syncClient.inviteProjectAccess(a)));
+ipcMain.handle('people:decide', peopleCall((a) => syncClient.decideProjectAccess(a)));
+ipcMain.handle('people:revoke', peopleCall((a) => syncClient.revokeProjectAccess(a)));
+ipcMain.handle('people:respond', peopleCall((a) => syncClient.respondProjectAccess(a)));
+// Employee-to-employee: ask a DISCOVERABLE project for access. Writes a
+// `requested` grant that opens nothing until a founder/admin approves; the
+// server enforces discoverability and refuses a revoked re-request.
+ipcMain.handle('people:request', peopleCall((a) => syncClient.requestProjectAccess(a)));
+ipcMain.handle('people:changes', peopleCall((a) => syncClient.projectChanges(a)));
+ipcMain.handle('people:attribution', peopleCall((a) => syncClient.workAttribution(a)));
+ipcMain.handle('people:admin', peopleCall((a) => syncClient.projectAdminInspect(a)));
+ipcMain.handle('people:setFounder', peopleCall((a) => syncClient.setProjectFounder(a)));
+ipcMain.handle('people:setDiscoverable', peopleCall((a) => syncClient.setProjectDiscoverable(a)));
+
 ipcMain.handle('workbench:commits', async (_e, { cwd } = {}) => {
   try {
     if (!cwd) return { ok: false };
@@ -1503,14 +1541,32 @@ ipcMain.handle('projects:syncList', async () => {
     for (const key of Object.keys(map)) {
       if (!listed.has(key)) byName.set(key, { name: key, sessions: 0, lastTs: '' });
     }
-    const projects = [...byName.values()].sort((a, b) => (b.lastTs || '').localeCompare(a.lastTs || ''));
+    let projects = [...byName.values()].sort((a, b) => (b.lastTs || '').localeCompare(a.lastTs || ''));
+    // The SERVER's two tiers: what this member may READ (mine — accepted
+    // invitations, founded projects, staff access) and what they may merely
+    // DISCOVER and request (name + head-count only, no contents). The readable
+    // tier is unioned into the project list; the discoverable tier drives the
+    // "Request to collaborate" surface. Best-effort: the local list still stands
+    // if the fetch fails.
+    let discoverable = [];
+    try {
+      const visible = await syncClient.projectList({ settings });
+      if (visible && Array.isArray(visible.mine)) {
+        projects = syncClient
+          .mergeReadableProjects(projects, visible.mine)
+          .sort((a, b) => (b.lastTs || '').localeCompare(a.lastTs || ''));
+      }
+      if (visible && Array.isArray(visible.discoverable)) {
+        discoverable = visible.discoverable;
+      }
+    } catch { /* offline — the locally-scanned list is still correct */ }
     let orgs = [];
     try {
       orgs = (await syncClient.fetchMyOrgs({ settings }))?.orgs || [];
     } catch { /* offline — Settings still lists projects, the nudge just stays quiet */ }
-    return { projects, map, orgs, currentOrgId: syncClient.getIdentity()?.orgId || null };
+    return { projects, discoverable, map, orgs, currentOrgId: syncClient.getIdentity()?.orgId || null };
   } catch (e) {
-    return { projects: [], map: {}, orgs: [], error: String(e.message || e) };
+    return { projects: [], discoverable: [], map: {}, orgs: [], error: String(e.message || e) };
   }
 });
 

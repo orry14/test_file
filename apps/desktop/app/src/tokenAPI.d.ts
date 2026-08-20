@@ -83,6 +83,25 @@ interface TokenAPI {
   projectGitStat(dir: string): Promise<any>;
   projectReveal(dir: string): Promise<any>;
   projectOpenTerminal(dir: string): Promise<any>;
+  // Projects page "People" flow — collaborators, invite, approve/decline,
+  // revoke, work attribution, and founder/discovery settings. All keyed by a
+  // project key; every write is authorized server-side by the enrolled device.
+  peoplePanel(args: { projectKey: string }): Promise<any>;
+  peopleRoster(args?: unknown): Promise<any>;
+  peopleInvite(args: { projectKey: string; memberId: string; note?: string }): Promise<any>;
+  peopleDecide(args: { projectKey: string; memberId: string; approve: boolean }): Promise<any>;
+  peopleRevoke(args: { projectKey: string; memberId: string }): Promise<any>;
+  peopleRespond(args: { projectKey: string; accept: boolean }): Promise<any>;
+  peopleRequest(args: { projectKey: string; note?: string }): Promise<any>;
+  peopleChanges(args: { projectKey: string }): Promise<any>;
+  peopleAttribution(args: { projectKey: string; feature?: string; member?: string }): Promise<any>;
+  peopleAdmin(args: { projectKey: string }): Promise<any>;
+  peopleSetFounder(args: {
+    projectKey: string;
+    memberId: string;
+    expectedCurrentFounder?: string | null;
+  }): Promise<any>;
+  peopleSetDiscoverable(args: { projectKey: string; discoverable: boolean }): Promise<any>;
   claudeStatus(args?: unknown): Promise<any>;
   claudeSignIn(): Promise<any>;
   onClaudeStatus(cb: (data: any) => void): () => void;

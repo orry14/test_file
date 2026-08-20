@@ -117,19 +117,20 @@ export class ProjectFileContextService {
    */
   async nameableFilter(
     actorId: string,
-    projectKey: string,
+    project: Pick<RopeProject, 'key' | 'createdBy'>,
     roster: ReadonlySet<string>,
     actorRole?: OrgRole,
   ): Promise<(memberId: string) => boolean> {
     if (callerIsOrgStaff(actorRole)) return () => true;
     const teammates = await this.teams.listTeammateIds(actorId);
-    // Same rule as the doors: a roster entry standing behind a grant row that
-    // is no longer active is not project-level access. Narrow but real — a
-    // revoked collaborator who still reaches this project through the teammate
-    // axis keeps their teammates, and stops being able to name the project's
-    // other contributors, which is what the grant had given them.
-    const grant = await this.projectAccess.grantStatus(projectKey, actorId);
-    const viaProject = grant === 'active' || (grant === null && roster.has(actorId));
+    // Same rule as the read door: project-level access is an active grant or
+    // being the FOUNDER — never a bare touch-roster entry. Without this a
+    // self-admitted member (or a teammate-of-a-member) could name the project's
+    // whole contributor list, which is exactly the context the read fix denies
+    // them. A revoked collaborator likewise loses it, keeping only teammates.
+    const grant = await this.projectAccess.grantStatus(project.key, actorId);
+    const viaProject =
+      grant === 'active' || (grant === null && project.createdBy != null && project.createdBy === actorId);
     const hidden = viaProject ? await this.users.listHiddenFromPeers() : new Set<string>();
     return (memberId: string) => {
       if (memberId === actorId) return true;

@@ -1214,6 +1214,16 @@ export interface ApiWorkAttribution {
   };
 }
 
+
+/** Owner/admin view of a project's founder and discoverability. */
+export interface ApiProjectAdminView {
+  projectKey: string;
+  projectName: string;
+  discoverable: boolean;
+  founder: { memberId: string; name: string } | null;
+  members: { memberId: string; name: string; isFounder: boolean }[];
+}
+
 /** One project in a discovery listing — identity and size only, never context. */
 export interface ApiProjectListing {
   key: string;
@@ -1373,6 +1383,21 @@ export const ropeteamApi = {
         (q.feature ? `&feature=${encodeURIComponent(q.feature)}` : '') +
         (q.member ? `&member=${encodeURIComponent(q.member)}` : ''),
     ),
+  /** Owner/admin: inspect a project's founder, discoverability and members. */
+  projectAdmin: (projectKey: string) =>
+    request<ApiProjectAdminView>(
+      `/api/ropeteam/project-admin?projectKey=${encodeURIComponent(projectKey)}`,
+    ),
+  /** Owner/admin: designate the project's founder. */
+  setProjectFounder: (projectKey: string, memberId: string, expectedCurrentFounder: string | null) =>
+    request<ApiProjectAdminView>('/api/ropeteam/project-admin/founder', {
+      body: { projectKey, memberId, expectedCurrentFounder },
+    }),
+  /** Owner/admin: enable or disable a project's discoverability. */
+  setProjectDiscoverable: (projectKey: string, discoverable: boolean) =>
+    request<ApiProjectAdminView>('/api/ropeteam/project-admin/discoverable', {
+      body: { projectKey, discoverable },
+    }),
   /** Ask a discoverable project for access. The requester is the caller. */
   requestProjectAccess: (projectKey: string, note?: string) =>
     request<ApiProjectAccess>('/api/ropeteam/project-access/request', {

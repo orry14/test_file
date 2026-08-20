@@ -83,7 +83,7 @@ export class ProjectCommitsService {
       { requireWorkDetail: false },
     );
     const accepted = new Set(registry.namesOf(project.key));
-    const nameable = await this.ctx.nameableFilter(actorId, project.key, roster, actorRole);
+    const nameable = await this.ctx.nameableFilter(actorId, project, roster, actorRole);
 
     const rows: ProjectCommit[] = [];
     const seen = new Set<string>();
@@ -150,7 +150,7 @@ export class ProjectCommitsService {
       { requireWorkDetail: false },
     );
     const accepted = new Set(registry.namesOf(project.key));
-    const nameable = await this.ctx.nameableFilter(actorId, project.key, roster, actorRole);
+    const nameable = await this.ctx.nameableFilter(actorId, project, roster, actorRole);
 
     const commits: ProjectCommit[] = [];
     const seenSha = new Set<string>();

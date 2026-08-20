@@ -126,20 +126,36 @@ export class ProjectAccessService {
   ): Promise<RopeProject> {
     const project = await this.resolveProject(projectKey);
     if (callerIsOrgStaff(actorRole)) return project;
-    // The roster alone is not enough here, for the same reason it is not enough
-    // at the read door — and the stakes are higher. Before this check, a
-    // collaborator who had been revoked but had done work on the project could
-    // still invite further collaborators and revoke the ones already there,
-    // because the work had put them on the roster. Revoking someone must not
-    // leave them holding the door.
-    if (
-      project.members.some((m) => m.memberId === actorId) &&
-      !(await this.overridesRoster(project.key, actorId))
-    ) {
+    // Administering access is the FOUNDER or org staff — never a bare touch
+    // roster entry, and deliberately not an active collaborator either: a grant
+    // opens the project's docs, and reading a project is not authority to widen
+    // who else can (the ruling recorded above). This is also the self-admission
+    // fix at its highest-stakes surface — before it, anyone who fabricated a
+    // session naming the project could invite and revoke, because the touch had
+    // put them on the roster.
+    if (project.createdBy != null && project.createdBy === actorId) {
       return project;
     }
     // Uniform with the read door: a stranger learns nothing about what exists.
     throw new ForbiddenException('Only people working on this project can manage its access.');
+  }
+
+  /**
+   * The boolean form of {@link assertCanAdminister}, for a surface that must
+   * SHOW-or-hide a control rather than allow-or-refuse an action — the desktop
+   * People panel decides whether to render Invite/approve/revoke on this. It
+   * asks the exact same question (founder or org staff) through the same private
+   * method, so the client gate and the server gate cannot drift. Every write
+   * still calls the asserting form, so this is convenience for rendering, never
+   * the boundary: a client that renders the buttons anyway is refused on use.
+   */
+  async canAdminister(actorId: string, projectKey: string, actorRole?: OrgRole): Promise<boolean> {
+    try {
+      await this.assertCanAdminister(actorId, projectKey, actorRole);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private async resolveProject(projectKey: string): Promise<RopeProject> {
@@ -174,14 +190,13 @@ export class ProjectAccessService {
     // One read, used for both questions below.
     const existing = await this.repo.getProjectAccess(project.key, inviteeId);
 
-    // "They already work on this project" is a reason to refuse only when that
-    // membership is NATIVE — no grant row behind it. A previously-revoked
-    // collaborator is on the derived roster BECAUSE of the access that was
-    // withdrawn: setMemberActivity() recorded the work they did while it was
-    // open. Refusing here would make a revoke permanent and unappealable, which
-    // is the one shape an access model must not have — the owner would be left
-    // with no way to change their mind.
-    if (project.members.some((m) => m.memberId === inviteeId) && !existing) {
+    // "They already work on this project" is true only of the FOUNDER — the one
+    // native member. A bare touch-roster entry is no longer access, so a member
+    // who merely appeared in the roster (including a previously-revoked
+    // collaborator, whose entry `setMemberActivity` recorded while their grant
+    // was open) can and should be invited/re-invited. Refusing on touch alone
+    // would make a revoke permanent and unappealable.
+    if (project.createdBy === inviteeId && !existing) {
       throw new BadRequestException('They already work on this project.');
     }
 
@@ -234,7 +249,11 @@ export class ProjectAccessService {
   async request(actorId: string, projectKey: string, opts: { note?: string } = {}): Promise<ProjectAccess> {
     const project = await this.resolveProject(projectKey);
 
-    if (project.members.some((m) => m.memberId === actorId)) {
+    // Only the FOUNDER "already works on it" natively; an active grant is
+    // handled below (returns the existing grant). A touch-roster member is no
+    // longer a member and may legitimately request access — which is the whole
+    // point of closing the self-admission hole: touch buys nothing, you ask.
+    if (project.createdBy === actorId) {
       throw new BadRequestException('You already work on this project.');
     }
     if (project.discoverable !== true) {

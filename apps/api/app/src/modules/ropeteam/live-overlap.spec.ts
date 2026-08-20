@@ -51,6 +51,7 @@ const project = (key: string, memberIds: string[]): RopeProject => ({
   name: key,
   aliases: [],
   members: memberIds.map((memberId) => ({ memberId, lastActiveAt: hoursAgo(1) })),
+  createdBy: memberIds[0],
   createdAt: hoursAgo(500),
   updatedAt: hoursAgo(1),
 });
@@ -419,7 +420,7 @@ describe('ProjectCommitsService — committed change awareness (metadata only)',
   });
 
   it('a project member sees the project’s commits, as metadata only', async () => {
-    const r = await inOrg('bo', 'member', () => commits.recentCommits('bo', 'alpha'));
+    const r = await inOrg('ada', 'member', () => commits.recentCommits('ada', 'alpha'));
     expect(r.commits).toHaveLength(1);
     expect(r.commits[0].sha).toBe(SHA_A);
     expect(r.commits[0].memberName).toBe('ADA');
@@ -442,7 +443,7 @@ describe('ProjectCommitsService — committed change awareness (metadata only)',
   });
 
   it('works with workDetail OFF — a sha is not file-set data', async () => {
-    const r = await inOrg('bo', 'member', () => commits.recentCommits('bo', 'alpha'));
+    const r = await inOrg('ada', 'member', () => commits.recentCommits('ada', 'alpha'));
     expect(r.commits).toHaveLength(1);
   });
 
@@ -476,7 +477,7 @@ describe('ProjectCommitsService — committed change awareness (metadata only)',
         ]),
       );
     });
-    const r = await inOrg('bo', 'member', () => commits.recentCommits('bo', 'alpha'));
+    const r = await inOrg('ada', 'member', () => commits.recentCommits('ada', 'alpha'));
     expect(r.commits.map((c) => c.sha)).toEqual([SHA_A]);
   });
 
@@ -484,13 +485,13 @@ describe('ProjectCommitsService — committed change awareness (metadata only)',
     await inOrg('ada', 'member', async () => {
       await repo.saveSnapshot(snapshot('ada', [commitSession('a1', [SHA_A], { private: true })]));
     });
-    const r = await inOrg('bo', 'member', () => commits.recentCommits('bo', 'alpha'));
+    const r = await inOrg('ada', 'member', () => commits.recentCommits('ada', 'alpha'));
     expect(r.commits).toHaveLength(0);
   });
 
   it('a session with no commits contributes nothing, and an unknown project is refused', async () => {
     await inOrg('ada', 'member', () => repo.saveSnapshot(snapshot('ada', [session('a1', [])])));
-    const r = await inOrg('bo', 'member', () => commits.recentCommits('bo', 'alpha'));
+    const r = await inOrg('ada', 'member', () => commits.recentCommits('ada', 'alpha'));
     expect(r.commits).toHaveLength(0);
     await expect(inOrg('bo', 'member', () => commits.recentCommits('bo', 'ghost'))).rejects.toThrow(
       /Unknown project/,
@@ -507,7 +508,7 @@ describe('ProjectCommitsService — committed change awareness (metadata only)',
       );
       await repo.saveSnapshot(snapshot('bo', [commitSession('b1', [SHA_B])]));
     });
-    const r = await inOrg('bo', 'member', () => commits.recentCommits('bo', 'alpha'));
+    const r = await inOrg('ada', 'member', () => commits.recentCommits('ada', 'alpha'));
     expect(r.commits.filter((c) => c.sha === SHA_A)).toHaveLength(1);
     expect(r.commits).toHaveLength(2);
   });

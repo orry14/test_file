@@ -29,6 +29,7 @@ import { PathKnowledgeService } from './path-knowledge.service.js';
 import { LiveOverlapService } from './live-overlap.service.js';
 import { ProjectCommitsService } from './project-commits.service.js';
 import { WorkAttributionService } from './work-attribution.service.js';
+import { ProjectAdminService } from './project-admin.service.js';
 import { ProjectFileContextService } from './project-file-context.service.js';
 import { DocSweepService } from './doc-sweep.service.js';
 import { CollabAlertsService } from './collab-alerts.service.js';
@@ -60,6 +61,7 @@ import { ToolSessionStore } from './tool-session.store.js';
     LiveOverlapService,
     ProjectCommitsService,
     WorkAttributionService,
+    ProjectAdminService,
     ProjectFileContextService,
     DocLlmClient,
     DocSweepService,

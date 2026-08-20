@@ -79,8 +79,14 @@ export class ProjectRegistry {
    * link is unambiguous. A more specific name arriving for a project known
    * under a shorter one upgrades the canonical (manifest names beat clone
    * folders); the old key stays as an alias so old clients keep landing.
+   *
+   * `founderId` is the authenticated member whose sync produced this name. It
+   * is stamped as `createdBy` ONLY when a project is newly created here, and
+   * never overwritten — the founder is whoever first established the project,
+   * recorded from their verified device identity, not from any session field.
+   * An existing project's founder is immutable; naming it later does nothing.
    */
-  absorb(rawName: string, at: string): RopeProject {
+  absorb(rawName: string, at: string, founderId?: string): RopeProject {
     const key = normalizeProjectKey(rawName);
     const exact = this.byKey.get(key) ?? this.byAlias.get(key);
     if (exact) return exact;
@@ -118,6 +124,11 @@ export class ProjectRegistry {
       name: rawName.trim(),
       aliases: [],
       members: [],
+      // The founder — the member who established the project. Server-verified
+      // provenance (the authenticated device that first synced this name), so
+      // it is the one thing about native membership a fabricated session
+      // cannot manufacture. See RopeProject.createdBy and assertReadable.
+      ...(founderId ? { createdBy: founderId } : {}),
       createdAt: at,
       updatedAt: at,
     };
@@ -152,6 +163,31 @@ export class ProjectRegistry {
         this.dirty.add(p);
       } else if (idx >= 0) {
         p.members.splice(idx, 1);
+        this.dirty.add(p);
+      }
+    }
+  }
+
+  /**
+   * Backfill a founder onto legacy projects, but ONLY where it is unambiguous.
+   *
+   * Projects created before `createdBy` existed have no recorded founder, and
+   * first-touch was never stored, so it cannot be reconstructed for a
+   * multi-member project without guessing — and a wrong guess either strands a
+   * legitimate founder or, worse, could be steered by a pre-fix self-admitter.
+   * So this stamps a founder only when the project has EXACTLY ONE roster
+   * member: a solo project has nobody else's context to expose, and its sole
+   * member is unambiguously its founder. Multi-member legacy projects are left
+   * unset on purpose — their non-founder members already reach the project
+   * through grants, and org staff can name a founder explicitly if needed.
+   *
+   * Idempotent and safe to run on every sync: it never overwrites an existing
+   * `createdBy` and never invents one it cannot justify.
+   */
+  backfillSoleFounder(): void {
+    for (const p of this.byKey.values()) {
+      if (!p.createdBy && p.members.length === 1) {
+        p.createdBy = p.members[0].memberId;
         this.dirty.add(p);
       }
     }

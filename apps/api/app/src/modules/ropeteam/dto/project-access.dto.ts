@@ -100,3 +100,50 @@ export class DecideAccessDto {
   @IsBoolean()
   approve!: boolean;
 }
+
+/**
+ * Owner/admin: designate a project's founder (native-access member). The
+ * target `memberId` is an explicit staff choice from the roster — never taken
+ * from session metadata. `expectedCurrentFounder` is the confirmation token:
+ * what the admin believes the current founder is, enforced server-side.
+ */
+export class SetFounderDto {
+  @ApiProperty({ example: 'ropeteam-api' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  @Transform(trimmed)
+  projectKey!: string;
+
+  @ApiProperty({ description: 'The roster member to make founder.' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  @Transform(trimmed)
+  memberId!: string;
+
+  @ApiPropertyOptional({
+    description:
+      'The founder the admin believes is current (or null). If it no longer matches, the change is refused.',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  @Transform(trimmed)
+  expectedCurrentFounder?: string | null;
+}
+
+/** Owner/admin: enable or disable a project's discoverability. */
+export class SetDiscoverableDto {
+  @ApiProperty({ example: 'ropeteam-api' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  @Transform(trimmed)
+  projectKey!: string;
+
+  @ApiProperty({ description: 'true makes the project requestable by non-members; false hides it.' })
+  @IsBoolean()
+  discoverable!: boolean;
+}

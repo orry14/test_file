@@ -91,7 +91,15 @@ function renderFreshness(f, contextUpdatedAt) {
     );
   } else if (f.latest) {
     const at = f.latest.at ? ` (${String(f.latest.at).slice(0, 10)})` : '';
-    const br = f.latest.branch ? ` on ${f.latest.branch}` : '';
+    // The branch is server-supplied commit metadata that ends up in a model's
+    // tool output, so it is sanitised the way the change tools defang the same
+    // field: git refs are already restricted (no spaces/control chars), but
+    // strip anything outside a conservative allowlist so a hostile ref can
+    // never smuggle a frame delimiter or reminder tag into this line.
+    const safeBranch = f.latest.branch
+      ? String(f.latest.branch).replace(/[^\w.\-/]/g, '').slice(0, 80)
+      : '';
+    const br = safeBranch ? ` on ${safeBranch}` : '';
     out.push(`Newest commit Ropeteam has recorded: ${f.latest.sha.slice(0, 8)}${at}${br}.`);
 
     if (f.state === 'behind') {

@@ -51,6 +51,7 @@ const project = (key: string, memberIds: string[]): RopeProject => ({
   name: key,
   aliases: [],
   members: memberIds.map((memberId) => ({ memberId, lastActiveAt: hoursAgo(1) })),
+  createdBy: memberIds[0],
   createdAt: hoursAgo(500),
   updatedAt: hoursAgo(1),
 });
@@ -235,7 +236,7 @@ describe('WorkAttributionService — who did what, graded', () => {
 
   it('"what did Ada do" resolves a partial name and lists her recorded work', async () => {
     await seed();
-    const r = await inOrg('bo', 'member', () => svc.attribute('bo', 'alpha', { member: 'ada' }));
+    const r = await inOrg('ada', 'member', () => svc.attribute('ada', 'alpha', { member: 'ada' }));
     expect(r.member!.resolution).toBe('ok');
     expect(r.member!.memberName).toBe('Ada Lovelace');
     expect(r.member!.work!.totals).toEqual({ sessions: 2, commits: 1 });
@@ -270,7 +271,7 @@ describe('WorkAttributionService — who did what, graded', () => {
       await repo.saveSnapshot(snapshot('ada2', [session('x1')]));
     });
     await seed();
-    const r = await inOrg('bo', 'member', () => svc.attribute('bo', 'alpha', { member: 'ada' }));
+    const r = await inOrg('ada', 'member', () => svc.attribute('ada', 'alpha', { member: 'ada' }));
     expect(r.member!.resolution).toBe('ambiguous');
     expect(r.member!.candidates!.sort()).toEqual(['Ada Byron', 'Ada Lovelace']);
   });

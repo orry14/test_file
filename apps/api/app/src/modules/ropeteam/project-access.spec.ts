@@ -27,6 +27,7 @@ const project = (key: string, memberIds: string[]): RopeProject => ({
   name: key,
   aliases: [],
   members: memberIds.map((memberId) => ({ memberId, lastActiveAt: '2026-08-18T00:00:00.000Z' })),
+  createdBy: memberIds[0],
   createdAt: '2026-08-01T00:00:00.000Z',
   updatedAt: '2026-08-18T00:00:00.000Z',
 });
